@@ -27,4 +27,4 @@ The server decides authentication, ownership, policy validity, and allowed opera
 
 ## Planned and deferred work
 
-Third-party import/export destinations, verified email and OIDC, MFA, recovery, durable activity history, richer AI workflows, and an Agent Gateway remain separate designs or deferred work. Use the [canonical roadmap](roadmap.md) for scope, dependencies, and gates. The [original grooming record](../../archive/product-grooming.md) preserves early stack and naming discussion.
+Verified email is staged through the reviewed [activation transition](../../operators/account-activation.md); its public journey is the #345 candidate, not a published feature. Third-party import/export destinations, OIDC, MFA, recovery, durable activity history, richer AI workflows, and an Agent Gateway remain separate designs or deferred work. Use the [canonical roadmap](roadmap.md) for scope, dependencies, and gates. The [original grooming record](../../archive/product-grooming.md) preserves early stack and naming discussion.

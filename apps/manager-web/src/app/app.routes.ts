@@ -5,6 +5,7 @@ import { ShellComponent } from './layout/shell/shell.component';
 import { authGuard } from './auth/auth.guard';
 
 export const routes: Routes = [
+  { path: 'verify-email', loadComponent: () => import('./pages/account/verify-email.component').then(page => page.VerifyEmailComponent) },
   {
     path: '',
     pathMatch: 'full',

@@ -3,7 +3,7 @@ package dev.keynest.manager.auth.verification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** Explicit one-attempt coordinator. No scheduler or HTTP route invokes it in this staged slice. */
+/** One-attempt coordinator. A configured ready installation polls it outside request transactions. */
 @Service
 public class VerificationDispatcher {
   private final VerificationStore store;

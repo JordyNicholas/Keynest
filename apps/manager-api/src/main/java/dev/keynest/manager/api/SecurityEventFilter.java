@@ -54,21 +54,43 @@ public class SecurityEventFilter extends OncePerRequestFilter {
 
   private static Action action(String method, String path) {
     if ("POST".equals(method)) {
-      if (ApiPaths.VAULT_RESTORE_PREVIEW.equals(path)) return Action.VAULT_RESTORE_PREVIEW;
-      if (ApiPaths.VAULT_RESTORE_APPLY.equals(path)) return Action.VAULT_RESTORE_APPLY;
-      if (ApiPaths.VAULT_EXPORT_PREVIEW.equals(path)) return Action.VAULT_EXPORT_PREVIEW;
-      if (ApiPaths.VAULT_EXPORT_DOWNLOAD.equals(path)) return Action.VAULT_EXPORT_DOWNLOAD;
-      if (ApiPaths.AI_EXPLAIN.equals(path)) return Action.AI_POLICY_EXPLAIN;
-      if (ApiPaths.AUTH_REGISTER.equals(path)) return Action.AUTH_REGISTER;
-      if (ApiPaths.AUTH_LOGIN.equals(path)) return Action.AUTH_LOGIN;
-      if (ApiPaths.AUTH_PASSWORD_CHANGE.equals(path)) return Action.AUTH_PASSWORD_CHANGE;
-      if (ApiPaths.AUTH_LOGOUT_ALL.equals(path)) return Action.AUTH_LOGOUT_ALL;
-      if (ApiPaths.AUTH_LOGOUT.equals(path)) return Action.AUTH_LOGOUT;
-      if (ApiPaths.AUTH_ME.equals(path)) return Action.AUTH_ME;
-      if (ApiPaths.VAULT_ITEMS.equals(path)) return Action.VAULT_CREATE;
-      if (REVEAL.matcher(path).matches()) return Action.VAULT_REVEAL;
+      if (ApiPaths.VAULT_RESTORE_PREVIEW.equals(path))
+        return Action.VAULT_RESTORE_PREVIEW;
+      if (ApiPaths.VAULT_RESTORE_APPLY.equals(path))
+        return Action.VAULT_RESTORE_APPLY;
+      if (ApiPaths.VAULT_EXPORT_PREVIEW.equals(path))
+        return Action.VAULT_EXPORT_PREVIEW;
+      if (ApiPaths.VAULT_EXPORT_DOWNLOAD.equals(path))
+        return Action.VAULT_EXPORT_DOWNLOAD;
+      if (ApiPaths.AI_EXPLAIN.equals(path))
+        return Action.AI_POLICY_EXPLAIN;
+      if (ApiPaths.REGISTRATION_REQUEST.equals(path))
+        return Action.REGISTRATION_REQUEST;
+      if (ApiPaths.REGISTRATION_ACTIVATE.equals(path))
+        return Action.REGISTRATION_ACTIVATE;
+      if (ApiPaths.OWNER_VERIFICATION_REQUEST.equals(path))
+        return Action.OWNER_VERIFICATION_REQUEST;
+      if (ApiPaths.OWNER_VERIFICATION_CONFIRM.equals(path))
+        return Action.OWNER_VERIFICATION_CONFIRM;
+      if (ApiPaths.AUTH_REGISTER.equals(path))
+        return Action.AUTH_REGISTER;
+      if (ApiPaths.AUTH_LOGIN.equals(path))
+        return Action.AUTH_LOGIN;
+      if (ApiPaths.AUTH_PASSWORD_CHANGE.equals(path))
+        return Action.AUTH_PASSWORD_CHANGE;
+      if (ApiPaths.AUTH_LOGOUT_ALL.equals(path))
+        return Action.AUTH_LOGOUT_ALL;
+      if (ApiPaths.AUTH_LOGOUT.equals(path))
+        return Action.AUTH_LOGOUT;
+      if (ApiPaths.AUTH_ME.equals(path))
+        return Action.AUTH_ME;
+      if (ApiPaths.VAULT_ITEMS.equals(path))
+        return Action.VAULT_CREATE;
+      if (REVEAL.matcher(path).matches())
+        return Action.VAULT_REVEAL;
     }
-    if (ApiPaths.VAULT_ITEMS.equals(path) && "GET".equals(method)) return Action.VAULT_LIST;
+    if (ApiPaths.VAULT_ITEMS.equals(path) && "GET".equals(method))
+      return Action.VAULT_LIST;
     if (ITEM.matcher(path).matches()) {
       return switch (method) {
         case "GET" -> Action.VAULT_READ;

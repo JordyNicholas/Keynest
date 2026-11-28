@@ -4,9 +4,9 @@ H1 / #278; implementation tracked by #286. This document describes the proposed 
 
 ## Build and delivery contract
 
-Use `npm run build` in Manager Web (or its existing Vercel wrapper). After a successful production Angular build, the wrapper inserts an enforcing CSP meta element before base/links/scripts and writes `web-security.json` alongside `index.html`. Both derive from the same validated `KEYNEST_API_BASE_URL` compiled into the application. The policy permits connections to self and only that explicit API origin; it has no HTTPS-wide/wildcard connection grant, script inline/eval exception or reporting egress. Existing Google Fonts origins and the reviewed style-only inline exception remain explicit limits. This is defense in depth; T02 is not eliminated.
+Use `npm run build` in Manager Web (or its existing Vercel wrapper). After a successful production Angular build, the wrapper inserts an enforcing CSP meta element before base/links/scripts and writes `web-security.json` alongside `index.html`. Both derive from the same validated `KEYNEST_API_BASE_URL` compiled into the application. The policy permits connections to self and only that explicit API origin; it has no HTTPS-wide/wildcard connection grant, script inline/eval exception or reporting egress. Locally bundled OFL fonts require only self resource origins. The reviewed style-only inline exception remains an explicit limit. This is defense in depth; T02 is not eliminated.
 
-Meta CSP does not enforce framing. Both supported `vercel.json` roots therefore supply `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff` and `no-referrer` as response headers on all routes. The header and meta policies restrict together; neither may be omitted. Existing install/build commands, output directories and SPA rewrites remain. The Build Output API preparation script validates the generated artifact and emits the complete response-header policy before filesystem/SPA routing. It does not substitute arbitrary policy text from operator input.
+Meta CSP does not enforce framing. Both supported `vercel.json` roots therefore supply `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, `no-referrer` and `Cache-Control: no-store` as response headers on all routes. The header and meta policies restrict together; neither may be omitted. Existing install/build commands, output directories and SPA rewrites remain. The Build Output API preparation script validates the generated artifact and emits the complete response-header policy before filesystem/SPA routing. It does not substitute arbitrary policy text from operator input.
 
 Explicit development builds/`ng serve` remain outside this production-build contract. Production output-path overrides are honored. Directly invoking Angular CLI instead of the supported build wrapper bypasses policy generation and is not a verified production path. Do not add another policy to source HTML: generation rejects pre-existing CSP meta rather than silently overriding it. Deliver the complete built artifact; do not edit policy metadata by hand or mix HTML from one build with headers from another API configuration.
 
@@ -29,6 +29,7 @@ keynest.example.invalid {
       X-Frame-Options DENY
       X-Content-Type-Options nosniff
       Referrer-Policy no-referrer
+      Cache-Control no-store
     }
     try_files {path} /index.html
     file_server

@@ -45,26 +45,7 @@ class SmtpVerificationMailTest {
 
   @BeforeAll
   static void generateEphemeralFixtureCertificate() throws Exception {
-    String password = UUID.randomUUID().toString();
-    Path keys = temporary.resolve("disposable.p12");
-    Path tool = Path.of(System.getProperty("java.home"), "bin", "keytool");
-    Process process = new ProcessBuilder(tool.toString(), "-genkeypair", "-alias", "smtp", "-keyalg", "RSA", "-keysize",
-      "2048", "-validity", "2", "-dname", "CN=localhost", "-ext", "SAN=dns:localhost", "-storetype", "PKCS12",
-      "-keystore", keys.toString(), "-storepass", password, "-noprompt").redirectOutput(ProcessBuilder.Redirect.DISCARD)
-      .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-    assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
-    assertThat(process.exitValue()).isZero();
-    KeyStore store = KeyStore.getInstance("PKCS12");
-    try (var input = Files.newInputStream(keys)) {
-      store.load(input, password.toCharArray());
-    }
-    var km = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-    km.init(store, password.toCharArray());
-    var tm = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-    tm.init(store);
-    fixtureTls = SSLContext.getInstance("TLS");
-    fixtureTls.init(km.getKeyManagers(), tm.getTrustManagers(), null);
-    Files.delete(keys);
+    fixtureTls = EphemeralMailTls.create(temporary);
   }
 
   @Test
@@ -314,10 +295,18 @@ class SmtpVerificationMailTest {
           value));
       context.getEnvironment().getPropertySources()
         .addFirst(new SystemEnvironmentPropertySource("disposable-mail", values));
+      context.registerBean(VerificationDispatcher.class, () -> org.mockito.Mockito.mock(VerificationDispatcher.class));
       context.register(VerificationMailConfiguration.class);
       context.refresh();
       assertThat(context.getBean(VerificationMail.class).readiness()).isEqualTo(VerificationMail.Readiness.READY);
       assertThat(sink.connections.get()).isZero();
+      assertThat(context.getBeansOfType(VerificationDeliverySchedule.class)).hasSize(1);
+      org.mockito.Mockito.verifyNoInteractions(context.getBean(VerificationDispatcher.class));
+    }
+    try (var context = new AnnotationConfigApplicationContext(VerificationMailConfiguration.class)) {
+      assertThat(context.getBeansOfType(VerificationDeliverySchedule.class)).isEmpty();
+      assertThat(context.getBean(VerificationMail.class).readiness())
+        .isEqualTo(VerificationMail.Readiness.UNCONFIGURED);
     }
     try (var mail = new SmtpVerificationMail(VerificationMailSettings.read(name -> null))) {
       assertThat(mail.readiness()).isEqualTo(VerificationMail.Readiness.UNCONFIGURED);

@@ -47,7 +47,7 @@ If any preflight result is non-zero or migration fails, keep writers stopped and
 
 V3 adds the expiry outbox, V4 adds dispatch claim and retry fields, and V5 adds recipient verification and consent fields. V6 adds nullable account password policy configuration. Existing accounts retain the built-in policy. Database migration does not enable external delivery. V7 adds the session expiry index; see [bounded cleanup, operator settings and V6-compatible rollback](../security/controls/session-cleanup.md). Index creation can block session writes, so preserve the stopped-writer rollout and assess large installations before upgrading.
 
-V8 adds activation eligibility and grandfathers only existing rows without claiming mailbox proof; V9 adds initially empty bounded verification state. The [activation transition and rollback](account-activation.md) takes precedence over historical V7/V2 compatibility notes below. Internal mail and application-use-case slices add no automatic sender or public activation path.
+V8 adds activation eligibility and grandfathers only existing rows without claiming mailbox proof; V9 adds initially empty bounded verification state. The [activation transition and rollback](account-activation.md) takes precedence over historical V7/V2 compatibility notes below. The #345 candidate adds the public activation journey and configured polling without another migration; deploy matching API/Web and preserve the restore invalidation below.
 
 ## Rollback
 

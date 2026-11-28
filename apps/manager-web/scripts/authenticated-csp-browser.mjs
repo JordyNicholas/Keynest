@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import { vaultLifecycle } from './csp-vault-lifecycle.mjs';
 import { sessionLifecycle } from './csp-session-lifecycle.mjs';
+import { signupLifecycle, ownerVerificationLifecycle } from './csp-verification-lifecycle.mjs';
 import { passwordLifecycle } from './csp-password-lifecycle.mjs';
 
 /** Real-time, isolated automation; never return DOM, response bodies or credentials. */
@@ -36,6 +37,7 @@ export async function authenticatedBrowser(url, profile, reducedMotion, apiBase 
     });
     stage = 'BOOT';await page.goto(url, { waitUntil: 'networkidle0' });
     await page.waitForSelector('#home-heading', { visible: true });
+    await signupLifecycle(page, url, value => { stage = value; });
     stage = 'SETUP_ACCOUNT';
     const email = `csp-${crypto.randomUUID()}@example.invalid`;
     const password = 'Synthetic account password!42';
@@ -72,6 +74,7 @@ export async function authenticatedBrowser(url, profile, reducedMotion, apiBase 
     await page.waitForFunction(secret => document.querySelector('output.secret')?.textContent === secret, {}, secret);
     stage = 'CONCEAL';await page.locator('.reveal-action').click();await page.waitForSelector('output.secret', { hidden: true });
     await vaultLifecycle(page, browser, profile, password, value => { stage = value; });
+    await ownerVerificationLifecycle(page, url, email, password, value => { stage = value; });
     const newPassword = 'Updated synthetic account password!42';
     await passwordLifecycle(page, email, password, newPassword, apiBase, value => { stage = value; });
     await sessionLifecycle(page, email, newPassword, apiBase, value => { stage = value; });

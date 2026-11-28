@@ -10,6 +10,7 @@ export const staticHeaders = Object.freeze({
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
+  'Cache-Control': 'no-store',
 });
 
 export function securityPolicy(destination) {
@@ -23,7 +24,7 @@ export function securityPolicy(destination) {
       throw new Error('Production Web CSP requires a DNS API hostname or a same-origin proxy');
     }
   }
-  const document = `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'${origin ? ' ' + origin : ''}; base-uri 'self'; object-src 'none'; form-action 'self'`;
+  const document = `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'${origin ? ' ' + origin : ''}; base-uri 'self'; object-src 'none'; form-action 'self'`;
   return { schemaVersion: 1, apiBaseUrl: api, document,
     responseHeaders: { ...staticHeaders, 'Content-Security-Policy': document + "; frame-ancestors 'none'" } };
 }

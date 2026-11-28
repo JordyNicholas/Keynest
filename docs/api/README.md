@@ -7,6 +7,8 @@ Paths below use the `/api/v1` base. Start the API using [local setup](../operato
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/auth/register` | Retired on unreleased `main`: fixed HTTP 410 `REGISTRATION_REQUIRES_VERIFICATION`, no account or session |
+| POST | `/auth/registrations/request`, `/auth/registrations/activate` | Email-only intent and explicit [verified activation](account-verification.md); no session on activation |
+| POST | `/account/email-verification/request`, `/account/email-verification/confirm` | Fresh-password request and same-session owner confirmation |
 | POST | `/auth/login` | Verify the account password and issue a session |
 | POST | `/auth/me` | Check session/identity; unreleased `main` adds owner-only `emailVerified` |
 | POST | `/auth/logout` | End the current session |
@@ -16,7 +18,7 @@ Paths below use the `/api/v1` base. Start the API using [local setup](../operato
 
 See the [session transport decision](../architecture/decisions/ADR-0007-session-token-storage-and-browser-transport.md) and the separate contracts for [owner-wide sign-out](../architecture/decisions/ADR-0017-owner-wide-session-revocation.md) and [password change](../architecture/decisions/ADR-0018-account-password-change.md).
 
-New signup is temporarily unavailable on this implementation branch while verified-email activation is built. Existing owners retain access. See the [activation transition guide](../operators/account-activation.md); this is a signup API compatibility change, not a new published release.
+New signup requires a complete valid installation SMTP configuration on the unreleased candidate; missing/invalid mail keeps it unavailable. Existing owners retain access. See the [activation transition guide](../operators/account-activation.md); this is a signup API compatibility change, not a new published release.
 
 ## Vault
 

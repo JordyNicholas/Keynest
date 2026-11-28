@@ -85,7 +85,7 @@ describe('Manager entry routes', () => {
     TestBed.inject(HttpTestingController).expectNone(() => true);
   });
 
-  it('opens paused signup and cancels a later sign-in before the closing animation', async () => {
+  it('opens email-only signup and cancels a later sign-in before the closing animation', async () => {
     const harness = await RouterTestingHarness.create('/?auth=signup');
     await harness.fixture.whenStable();
     const dialog = TestBed.inject(MatDialog).openDialogs[0];
@@ -94,6 +94,7 @@ describe('Manager entry routes', () => {
     const form = component.form()!;
     form.email.set('sample@example.test');form.password.set('Sample master password');form.submit();
     TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/register');
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/registrations/request').flush({ message: 'accepted' });
     form.switchMode();harness.detectChanges();await harness.fixture.whenStable();
     form.email.set('sample@example.test');form.password.set('Existing account password');form.submit();
     const request = TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/login');

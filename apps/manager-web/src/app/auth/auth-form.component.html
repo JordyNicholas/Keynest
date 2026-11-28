@@ -1,25 +1,24 @@
 <kn-inline-error [(message)]="error" />
-@if (mode() === 'signup') {
-  <p role="status">New accounts are temporarily unavailable while email verification is being prepared. Existing owners can sign in.</p>
-  <button mat-stroked-button type="button" (click)="switchMode()">Sign in instead</button>
-} @else {
+@if (notice()) { <p role="status" id="signup-notice">{{ notice() }}</p> }
 <form (ngSubmit)="submit()" [attr.aria-busy]="pending()">
   <label for="auth-email">Email</label>
-  <input id="auth-email" type="email" name="email" autocomplete="username" required
+  <input id="auth-email" type="text" inputmode="email" maxlength="320" name="email" autocomplete="username" required
          [disabled]="pending()" [ngModel]="email()" (ngModelChange)="email.set($event)" />
+  @if (mode() === 'signin') {
   <label for="auth-password">Keynest password</label>
   <input id="auth-password" type="password" name="password" required
          autocomplete="current-password"
          aria-describedby="keynest-password-help"
          [disabled]="pending()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
   <p id="keynest-password-help">Use your account password to sign in to this Keynest instance.</p>
+  } @else {
+    <p>We will email a verification link. Choose your password only after opening it; then sign in normally. Use one ASCII mailbox, without a display name or address list.</p>
+  }
   @if (pending()) {
-    <p role="status">Signing in…</p>
+    <p role="status">{{ mode() === 'signup' ? 'Requesting a verification link…' : 'Signing in…' }}</p>
   }
   <div class="auth-actions">
-    <button mat-flat-button type="submit" [disabled]="pending()">Sign in</button>
-    <button mat-stroked-button type="button" (click)="switchMode()" [disabled]="pending()">Create an account</button>
+    <button mat-flat-button type="submit" [disabled]="pending()">{{ mode() === 'signup' ? 'Email verification link' : 'Sign in' }}</button>
+    <button mat-stroked-button type="button" (click)="switchMode()" [disabled]="pending()">{{ mode() === 'signup' ? 'Sign in instead' : 'Create an account' }}</button>
   </div>
 </form>
-
-}

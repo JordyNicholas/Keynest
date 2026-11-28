@@ -15,13 +15,17 @@ HASH = '$argon2id$v=19$m=65536,t=3,p=1$wAj9BMeT0cE8OgR15FSz8A$xrBsFUWabTkqGSeEko
 COMPOSE_FILES = ('deploy/docker-compose.yml', 'deploy/docker-compose.hosted.yml')
 
 
-def seed(email, compose_file='deploy/docker-compose.yml'):
+def validate_fixture_environment(email, compose_file='deploy/docker-compose.yml'):
   if not re.fullmatch(r'keynest-(?:hosted-)?ci-[0-9]+-[0-9]+', os.environ.get('COMPOSE_PROJECT_NAME', '')):
     raise ValueError('requires an explicitly disposable CI Compose project name')
   if compose_file not in COMPOSE_FILES:
     raise ValueError('unsupported disposable Compose file')
   if not re.fullmatch(r'(?:compose-[0-9a-f]{24}|csp-[0-9a-f-]{36})@example\.invalid', email):
     raise ValueError('requires a synthetic fixture address')
+
+
+def seed(email, compose_file='deploy/docker-compose.yml'):
+  validate_fixture_environment(email, compose_file)
   # Values are generated here or strictly constrained above; stdin never enters a shell command.
   sql = ("INSERT INTO users (id,email,password_hash,created_at,legacy_access_granted) VALUES ('"
     + str(uuid.uuid4()) + "','" + email + "','" + HASH + "',CURRENT_TIMESTAMP,TRUE);\n")

@@ -23,6 +23,10 @@ public final class ApiPaths {
 
   public static final String AUTH = API_V1 + "/auth";
   public static final String AUTH_REGISTER = AUTH + "/register";
+  public static final String REGISTRATION_REQUEST = AUTH + "/registrations/request";
+  public static final String REGISTRATION_ACTIVATE = AUTH + "/registrations/activate";
+  public static final String OWNER_VERIFICATION_REQUEST = API_V1 + "/account/email-verification/request";
+  public static final String OWNER_VERIFICATION_CONFIRM = API_V1 + "/account/email-verification/confirm";
   public static final String AUTH_LOGIN = AUTH + "/login";
   public static final String AUTH_LOGOUT = AUTH + "/logout";
   public static final String AUTH_LOGOUT_ALL = AUTH + "/logout-all";
@@ -44,19 +48,10 @@ public final class ApiPaths {
    * POST surfaces throttled for brute-force / oracle abuse (#17).
    * Keep in sync with controller mappings that use these constants.
    */
-  public static final Set<String> RATE_LIMITED_POSTS = Set.of(
-    TOOLS_VALIDATE,
-    TOOLS_HASH_PASSWORD,
-    TOOLS_VERIFY_PASSWORD,
-    AUTH_REGISTER,
-    AUTH_LOGIN,
-    AUTH_LOGOUT_ALL,
-    AUTH_PASSWORD_CHANGE,
-    VAULT_EXPORT_PREVIEW,
-    VAULT_EXPORT_DOWNLOAD,
-    VAULT_RESTORE_PREVIEW,
-    VAULT_RESTORE_APPLY
-  );
+  public static final Set<String> RATE_LIMITED_POSTS = Set.of(TOOLS_VALIDATE, TOOLS_HASH_PASSWORD,
+    TOOLS_VERIFY_PASSWORD, AUTH_REGISTER, REGISTRATION_REQUEST, REGISTRATION_ACTIVATE, OWNER_VERIFICATION_REQUEST,
+    OWNER_VERIFICATION_CONFIRM, AUTH_LOGIN, AUTH_LOGOUT_ALL, AUTH_PASSWORD_CHANGE, VAULT_EXPORT_PREVIEW,
+    VAULT_EXPORT_DOWNLOAD, VAULT_RESTORE_PREVIEW, VAULT_RESTORE_APPLY);
 
   private ApiPaths() {
   }
