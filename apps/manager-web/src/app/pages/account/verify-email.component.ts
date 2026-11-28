@@ -1,0 +1,111 @@
+import { Component, DestroyRef, ElementRef, HostListener, NgZone, effect, inject, signal, viewChild } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
+import { MatButtonModule } from '@angular/material/button';
+import { Subscription, timeout } from 'rxjs';
+import { AuthService } from '../../auth/auth.service';
+import { onVerificationLink, takeVerificationLink } from '../../auth/verification-fragment';
+import { API_BASE_URL } from '../../injectionTokens';
+import { InlineErrorComponent } from '../inline-error.component';
+
+@Component({
+  selector: 'kn-verify-email',
+  imports: [RouterLink, MatButtonModule, InlineErrorComponent],
+  templateUrl: './verify-email.component.html',
+  styleUrls: ['../page-shared.css', './verify-email.component.css'],
+})
+export class VerifyEmailComponent {
+  readonly auth = inject(AuthService);
+  private readonly http = inject(HttpClient);
+  private readonly api = inject(API_BASE_URL);
+  private readonly session = this.auth.token();
+  private readonly next = viewChild<ElementRef<HTMLInputElement>>('next');
+  private readonly confirmation = viewChild<ElementRef<HTMLInputElement>>('confirmation');
+  private request?: Subscription;
+  private token = '';
+  private attempt = 0;
+  private expiry?: ReturnType<typeof setTimeout>;
+  readonly purpose = signal<'NEW_ACCOUNT' | 'EXISTING_OWNER' | null>(null);
+  readonly available = signal(false);
+  readonly busy = signal(false);
+  readonly visible = signal(false);
+  readonly error = signal('');
+  readonly notice = signal('Open a verification link from your mailbox. Links can expire or be replaced; request another link if needed.');
+
+  constructor() {
+    this.acceptLink();
+    const zone = inject(NgZone);
+    const unsubscribe = onVerificationLink(() => zone.run(() => this.acceptLink()));
+    effect(() => {
+      if (this.auth.token() !== this.session) this.discard('Your session changed. Request a new verification link from the current session.');
+    });
+    inject(DestroyRef).onDestroy(() => { unsubscribe();this.discard(); });
+  }
+
+  private acceptLink(): void {
+    this.discard();this.purpose.set(null);this.error.set('');
+    this.notice.set('Open a verification link from your mailbox. Links can expire or be replaced; request another link if needed.');
+    const link = takeVerificationLink();
+    if (link) {
+      this.purpose.set(link.purpose);
+      if (link.purpose === 'EXISTING_OWNER' && !this.session) {
+        this.notice.set('Return to the same tab and session that requested this link. If that session is gone, sign in and request a new link from Account settings.');
+      } else {
+        this.token = link.token;this.available.set(true);this.notice.set('');
+        this.expiry = setTimeout(() => this.discard('This link is no longer kept in this tab. Request a new link.'),
+          Math.max(0, 10 * 60 * 1000 - (Date.now() - link.capturedAt)));
+      }
+    }
+  }
+
+  submit(event: Event): void {
+    event.preventDefault();if (this.busy() || !this.available() || !this.token) return;
+    this.error.set('');
+    const owner = this.purpose() === 'EXISTING_OWNER';
+    const newPassword = this.next()?.nativeElement.value ?? '';
+    const confirmation = this.confirmation()?.nativeElement.value ?? '';
+    this.clearPasswords();
+    if (owner && (!this.session || this.auth.token() !== this.session)) { this.discard('Return to the initiating session and request a new link.');return; }
+    if (!owner && (newPassword.length > 32768 || Array.from(newPassword).length < 15 || !newPassword.trim() || newPassword !== confirmation)) {
+      this.error.set('Choose matching, nonblank passwords of at least 15 characters.');return;
+    }
+    const attempt = ++this.attempt;this.busy.set(true);
+    this.request = this.http.post<void>(`${this.api}${owner ? '/account/email-verification/confirm' : '/auth/registrations/activate'}`,
+      owner ? { token: this.token } : { token: this.token, newPassword }, owner ? { headers: this.auth.authHeaders() } : {})
+      .pipe(timeout(20000)).subscribe({
+        next: () => {
+          if (attempt !== this.attempt || this.auth.token() !== this.session) return;
+          this.discard(owner ? 'Your email is verified. Return to Account settings.'
+            : 'Your account is activated. Sign in normally with the password you chose.');
+        },
+        error: ({ status, error }) => {
+          if (attempt !== this.attempt || this.auth.token() !== this.session) return;
+          this.busy.set(false);this.clearPasswords();
+          if (!owner && status === 400 && error?.code === 'INVALID_REQUEST') {
+            this.error.set('Check the password requirements and enter matching passwords again.');return;
+          }
+          this.discard(status === 400 || status === 401 ? 'This link cannot confirm this request. It may be expired, used, replaced or bound to another session. Request a new link.'
+            : owner ? 'Confirmation may have completed. Check Account settings before requesting another link. It will not be retried automatically.'
+            : 'Activation may have completed. Try ordinary sign-in with your chosen password before requesting another link. It will not be retried automatically.');
+        },
+      });
+  }
+
+  cancel(): void {
+    this.discard(this.busy() ? 'The request may have completed. Check Account settings or try ordinary sign-in. It will not be retried automatically.' : 'Verification cancelled. Request a new link when you are ready.');
+  }
+  @HostListener('window:pagehide') leave(): void { this.discard(); }
+  @HostListener('document:visibilitychange') conceal(): void {
+    this.clearPasswords();if (document.hidden && this.busy()) this.cancel();
+  }
+  private clearPasswords(): void {
+    for (const field of [this.next(), this.confirmation()]) if (field) field.nativeElement.value = '';
+    this.visible.set(false);
+  }
+  private discard(message = ''): void {
+    ++this.attempt;this.request?.unsubscribe();this.request = undefined;this.token = '';
+    if (this.expiry) clearTimeout(this.expiry);this.expiry = undefined;
+    this.available.set(false);this.busy.set(false);this.clearPasswords();this.error.set('');
+    if (message) this.notice.set(message);
+  }
+}

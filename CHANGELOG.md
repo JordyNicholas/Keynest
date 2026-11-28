@@ -4,13 +4,9 @@
 
 ### Changed
 
-- Add internal atomic activation, fresh-password/same-session owner verification and explicit one-attempt delivery coordination, with owner-ordered logout and reviewed restore-authority invalidation. Public signup/activation routes and automatic delivery remain closed; see [the use-case contract](docs/architecture/account-verification-use-cases.md).
+- Add email-only signup, explicit verified activation followed by ordinary sign-in, and fresh-password/same-session legacy owner verification. Strict bounded no-store API routes and transient fragment custody accompany configured post-readiness TLS mail delivery with no replay of claimed work. Missing/invalid SMTP preserves existing-owner access and keeps onboarding unavailable. Bundle the existing fonts locally under OFL and deliver the Web artifact with no-store responses. See [API/Web behavior](docs/api/account-verification.md) and [mail configuration/limits](docs/operators/verification-mail.md).
 
-- Add an internal verification-mail adapter with authenticated TLS, bounded socket cancellation, fixed HTTPS links and maintained mailbox parsing. No automatic sender or public activation endpoint is enabled; see [configuration and limits](docs/operators/verification-mail.md).
-
-- Add internal verification-state tables, shared bounded admission and single-claim delivery jobs with digest-only tokens and scheduled cleanup. No mail sender or activation endpoint is enabled; see [the state contract](docs/architecture/verification-state.md).
-
-- Account activation foundation: direct signup returns HTTP 410 while mandatory email activation is implemented. The V8 migration preserves existing owners' password/session/Vault access without claiming verified email; fresh installs cannot onboard new accounts yet. See [transition and rollback](docs/operators/account-activation.md). This is an unreleased signup API compatibility change.
+- Add V8 eligibility and V9 digest-only verification/quota/reference-job state, owner-ordered activation/confirmation/logout and explicit stopped-writer restore-authority invalidation. Direct signup remains HTTP 410; no new unverified-account bypass, account recovery, session transport or key/envelope change is introduced. See [transition and rollback](docs/operators/account-activation.md). This is an unreleased signup API compatibility change, not a new release or real mailbox acceptance claim.
 
 - Randomize Java-generated password category positions with Fisher–Yates before policy validation, preserving requirements, exclusions and bounded retries.
 

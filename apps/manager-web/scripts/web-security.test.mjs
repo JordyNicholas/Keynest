@@ -29,6 +29,9 @@ test('CSP/HTML delimiter and credential inputs are rejected without value disclo
 test('tampered or incomplete metadata cannot supply weaker deployment headers', () => {
   const policy = securityPolicy();
   assert.equal(validatePolicy(policy), policy);
+  assert.equal(policy.responseHeaders['Cache-Control'], 'no-store');
+  assert.ok(policy.document.includes("font-src 'self';"));
+  assert.ok(!policy.document.includes('googleapis') && !policy.document.includes('gstatic'));
   for (const change of [{ ...policy, document: "default-src *" }, { ...policy, responseHeaders: {} },
     { ...policy, extra: true }, { ...policy, schemaVersion: 2 }]) assert.throws(() => validatePolicy(change));
 });

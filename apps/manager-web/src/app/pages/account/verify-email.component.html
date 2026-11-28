@@ -1,0 +1,38 @@
+<main class="verification-page" aria-labelledby="verify-heading">
+  <a class="brand" routerLink="/">Keynest</a>
+  <section class="panel">
+    <h1 id="verify-heading" tabindex="-1">{{ purpose() === 'EXISTING_OWNER' ? 'Confirm your email' : 'Activate your account' }}</h1>
+    <kn-inline-error [(message)]="error" />
+    @if (notice()) { <p role="status" id="verification-notice">{{ notice() }}</p> }
+    @if (available()) {
+      @if (purpose() === 'EXISTING_OWNER') {
+        <p>Confirm only from the same tab and session that requested this link. This does not sign you in, change your password or affect your Vault.</p>
+      } @else {
+        <p>Choose your Keynest password now. After activation, sign in normally. This link cannot claim or reset an existing account.</p>
+      }
+      <form (submit)="submit($event)" [attr.aria-busy]="busy()">
+        @if (purpose() === 'NEW_ACCOUNT') {
+          <label for="verification-password">New Keynest password</label>
+          <input #next id="verification-password" [type]="visible() ? 'text' : 'password'" autocomplete="new-password"
+            required maxlength="32768" aria-describedby="verification-password-help" [disabled]="busy()" />
+          <label for="verification-confirmation">Confirm new password</label>
+          <input #confirmation id="verification-confirmation" [type]="visible() ? 'text' : 'password'" autocomplete="new-password"
+            required maxlength="32768" [disabled]="busy()" />
+          <p id="verification-password-help">At least 15 characters. Spaces and Unicode are kept exactly as entered.</p>
+          <button mat-stroked-button type="button" [disabled]="busy()" [attr.aria-pressed]="visible()"
+            aria-controls="verification-password verification-confirmation" (click)="visible.set(!visible())">{{ visible() ? 'Hide passwords' : 'Show passwords' }}</button>
+        }
+        <div class="row">
+          <button mat-flat-button id="verification-submit" type="submit" [disabled]="busy()">{{ busy() ? 'Confirming…' : purpose() === 'EXISTING_OWNER' ? 'Confirm email' : 'Activate account' }}</button>
+          <button mat-stroked-button type="button" (click)="cancel()">Cancel</button>
+        </div>
+        @if (busy()) { <p role="status">Confirmation is being submitted once. Closing this page does not undo a completed request.</p> }
+      </form>
+    }
+    <div class="row verification-links">
+      @if (auth.signedIn()) { <a mat-stroked-button routerLink="/account">Account settings</a> }
+      @else { <a mat-stroked-button routerLink="/" [queryParams]="{auth: 'signin'}">Sign in</a> }
+      <a mat-button routerLink="/" [queryParams]="{auth: 'signup'}">Request a signup link</a>
+    </div>
+  </section>
+</main>

@@ -14,14 +14,14 @@ The filter marks successful authentication only for its current dispatch, withou
 
 ## Explicit current surfaces
 
-The catalog declares 29 method/path/handler decisions: eight public, three optional-bearer and eighteen authenticated.
+The catalog declares 33 method/path/handler decisions: ten public, three optional-bearer and twenty authenticated.
 
 | Treatment | Surfaces |
 | --- | --- |
-| Public | Register/login; idempotent logout; tool health; bounded hash/verify tools |
+| Public | Retired register/login; email-only signup request/explicit activation; idempotent logout; tool health; bounded hash/verify tools |
 | Public subject to existing operator gate | Development seal/open; Docker/production gate still refuses them |
 | Optional bearer | Policy, generate and validate: no header uses the default policy; a supplied header must be valid before using account policy |
-| Authenticated | Password-confirmed owner-wide sign-out and account password change; identity lookup; Vault CRUD/reveal/search/overview; account policy; export/restore preview/apply; AI explanation |
+| Authenticated | Password-confirmed owner-wide sign-out and account password change; fresh-password email verification request/same-session confirmation; identity lookup; Vault CRUD/reveal/search/overview; account policy; export/restore preview/apply; AI explanation |
 
 GET-backed HEAD requests keep the same admission as their selected GET handler. The existing exact-origin/method/header configuration moves from late MVC handling to a Spring CorsFilter before authentication, with no credentialed CORS added. This single configuration source handles preflight without application execution and supplies the allowed origin on early 401s, so split-origin clients can observe expiry rather than a generic network failure. Unlisted origins still receive no grant. Public routes retain their existing handling of irrelevant Authorization headers. Protected/optional supplied credentials must be exactly one header; the earlier per-controller first-header behavior is tightened. Public logout remains an idempotent digest-revocation endpoint and grants no authentication.
 
@@ -29,7 +29,7 @@ Existing ordering is explicit: API baseline headers, fixed security outcomes, CO
 
 ## Scope and compatibility
 
-Actuator/status/error handling outside the API keeps its existing independent configuration. Hidden Actuator endpoints do not become public. The servlet inventory pins the current application to DispatcherServlet; new servlets, early-response filters, custom HandlerMappings, WebSocket/agent transports or management contexts need separate security review and tests. This is not a universal guard for arbitrary code or transports that bypass the reviewed Servlet/MVC pipeline. No OIDC, email activation, action confirmation, cookie/CSRF migration or new public capabilities follow from this change.
+Actuator/status/error handling outside the API keeps its existing independent configuration. Hidden Actuator endpoints do not become public. The servlet inventory pins the current application to DispatcherServlet; new servlets, early-response filters, custom HandlerMappings, WebSocket/agent transports or management contexts need separate security review and tests. This is not a universal guard for arbitrary code or transports that bypass the reviewed Servlet/MVC pipeline. The #345 verification routes are explicit additional decisions in this catalog. OIDC, action codes and cookie/CSRF migration remain separate.
 
 Before promoting, verify direct and ingress-visible responses, exact CORS, proxy/context-path behavior and all tenant/revocation/bulk operations on the intended deployment. H1 ingress/transport and H4 session-lifecycle gates remain separate. Current controller authorization stays in place; this slice does not consolidate away redundant checks at the cost of a fresh-read guarantee.
 

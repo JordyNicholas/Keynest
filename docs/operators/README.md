@@ -15,4 +15,4 @@
 
 - [Account activation transition](account-activation.md): unreleased signup pause, retained-owner eligibility, upgrade and compatible rollback.
 
-The [verification-mail adapter](verification-mail.md) is an internal staged implementation: SMTP configuration does not reopen signup or send messages automatically.
+The unreleased [verified-email journey](../api/account-verification.md) requires complete installation [SMTP settings](verification-mail.md) for onboarding and enables queued delivery after readiness. Existing-owner access remains available without mail.

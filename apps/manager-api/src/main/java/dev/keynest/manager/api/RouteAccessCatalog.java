@@ -19,12 +19,16 @@ import org.springframework.web.util.pattern.PathPatternParser;
 /** Explicit HTTP/handler decisions; a new application mapping has no implicit grant. */
 @Component
 public class RouteAccessCatalog {
-  public enum Access { PUBLIC, OPTIONAL_BEARER, AUTHENTICATED }
+  public enum Access {
+    PUBLIC, OPTIONAL_BEARER, AUTHENTICATED
+  }
   public record Route(String method, String pattern, Class<?> controller, String handler, Access access) {
     public Route {
       // An overloaded handler name must be reviewed explicitly, never collapsed into one grant.
-      long matches = java.util.Arrays.stream(controller.getDeclaredMethods()).filter(candidate -> candidate.getName().equals(handler)).count();
-      if (matches != 1 || access == null) throw new IllegalStateException("Ambiguous route access binding");
+      long matches = java.util.Arrays.stream(controller.getDeclaredMethods())
+        .filter(candidate -> candidate.getName().equals(handler)).count();
+      if (matches != 1 || access == null)
+        throw new IllegalStateException("Ambiguous route access binding");
     }
     public boolean matches(String verb, String path, HandlerMethod target) {
       return method.equals(verb) && pattern.equals(path)
@@ -35,6 +39,12 @@ public class RouteAccessCatalog {
 
   private static final List<Route> ROUTES = List.of(
     new Route("POST", ApiPaths.AUTH_REGISTER, AuthController.class, "register", Access.PUBLIC),
+    new Route("POST", ApiPaths.REGISTRATION_REQUEST, VerificationController.class, "requestSignup", Access.PUBLIC),
+    new Route("POST", ApiPaths.REGISTRATION_ACTIVATE, VerificationController.class, "activate", Access.PUBLIC),
+    new Route("POST", ApiPaths.OWNER_VERIFICATION_REQUEST, VerificationController.class, "requestOwner",
+      Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.OWNER_VERIFICATION_CONFIRM, VerificationController.class, "confirmOwner",
+      Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AUTH_LOGIN, AuthController.class, "login", Access.PUBLIC),
     // Logout remains idempotent without a usable session; its controller revokes any presented digest.
     new Route("POST", ApiPaths.AUTH_LOGOUT, AuthController.class, "logout", Access.PUBLIC),
@@ -58,23 +68,26 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.VAULT_ITEMS + "/{id}/reveal", VaultController.class, "reveal", Access.AUTHENTICATED),
     new Route("GET", ApiPaths.VAULT_OVERVIEW, VaultQueryController.class, "overview", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_SEARCH, VaultQueryController.class, "search", Access.AUTHENTICATED),
-    new Route("GET", "/api/v1/account/password-policy", AccountPasswordPolicyController.class, "read", Access.AUTHENTICATED),
-    new Route("PUT", "/api/v1/account/password-policy", AccountPasswordPolicyController.class, "update", Access.AUTHENTICATED),
+    new Route("GET", "/api/v1/account/password-policy", AccountPasswordPolicyController.class, "read",
+      Access.AUTHENTICATED),
+    new Route("PUT", "/api/v1/account/password-policy", AccountPasswordPolicyController.class, "update",
+      Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_EXPORT_PREVIEW, VaultExportController.class, "preview", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_EXPORT_DOWNLOAD, VaultExportController.class, "download", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_RESTORE_PREVIEW, VaultRestoreController.class, "preview", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_RESTORE_APPLY, VaultRestoreController.class, "apply", Access.AUTHENTICATED),
-    new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED)
-  );
+    new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED));
   private static final Map<Route, org.springframework.web.util.pattern.PathPattern> PATTERNS = ROUTES.stream()
-    .collect(Collectors.toUnmodifiableMap(Function.identity(), route -> PathPatternParser.defaultInstance.parse(route.pattern())));
+    .collect(Collectors.toUnmodifiableMap(Function.identity(),
+      route -> PathPatternParser.defaultInstance.parse(route.pattern())));
 
-  public List<Route> routes() { return ROUTES; }
+  public List<Route> routes() {
+    return ROUTES;
+  }
 
   public Access pathAccess(String method, PathContainer path) {
     String verb = "HEAD".equals(method) ? "GET" : method;
-    return ROUTES.stream().filter(route -> route.method().equals(verb)
-      && PATTERNS.get(route).matches(path))
+    return ROUTES.stream().filter(route -> route.method().equals(verb) && PATTERNS.get(route).matches(path))
       .map(Route::access).findFirst().orElse(Access.AUTHENTICATED);
   }
 

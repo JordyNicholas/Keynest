@@ -28,7 +28,7 @@ npm ci
 npm start
 ```
 
-Open `http://localhost:4200`. The development web build targets `http://localhost:8080/api/v1`; the Compose API allows that web origin. See the [Manager user guide](../manager/README.md) for the next steps.
+Open `http://localhost:4200`. The development web build targets `http://localhost:8080/api/v1`; the Compose API allows that web origin. New onboarding on the unreleased candidate needs complete [SMTP settings](verification-mail.md) and a matching HTTPS Web origin; local HTTP startup alone does not establish that journey. Existing owners keep access without mail. See the [Manager user guide](../manager/README.md) for the next steps.
 
 For a separately hosted static frontend, including Vercel, build with its reachable HTTPS API destination using `KEYNEST_API_BASE_URL` and configure the deployed API's exact CORS origins. The local demo Compose must first be adapted to real key/database custody and TLS before exposing it. See [web deployment configuration](web-deployment.md) and [health probe routing](runtime.md). No hosted-provider deployment is claimed by this local rehearsal.
 
@@ -45,7 +45,7 @@ The standalone profile listens on `127.0.0.1:8080` and uses H2 in memory. Accoun
 
 ## Disposable HTTP smoke test
 
-Use a fresh, isolated project with no existing data and ports 8080/5432 free. On unreleased `main`, signup is paused; this test explicitly seeds synthetic existing-owner rows in PostgreSQL. It is not a production onboarding procedure:
+Use a fresh, isolated project with no existing data and ports 8080/5432 free. Without SMTP, fresh signup remains unavailable on the unreleased candidate; this test explicitly seeds synthetic existing-owner rows in PostgreSQL. It is not a production onboarding procedure:
 
 ```bash
 export COMPOSE_PROJECT_NAME=keynest-ci-0-1

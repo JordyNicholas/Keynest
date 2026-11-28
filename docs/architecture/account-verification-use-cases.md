@@ -1,6 +1,6 @@
 # Account verification application use cases
 
-Internal implementation candidate #343 under #338 and accepted [ADR-0021](decisions/ADR-0021-verified-email-activation.md), after merged [state](verification-state.md) #340 and [mail adapter](../operators/verification-mail.md) #342. This connects application transactions and an explicit one-attempt coordinator. It adds **no HTTP endpoint, Web landing flow or automatic delivery schedule**. Signup remains paused; no existing account is marked verified by migration/startup.
+Internal implementation merged through #343/#344 under #338 and accepted [ADR-0021](decisions/ADR-0021-verified-email-activation.md), after merged [state](verification-state.md) #340 and [mail adapter](../operators/verification-mail.md) #342. This connects application transactions and an explicit one-attempt coordinator. The subsequent [#345 HTTP/Web/worker candidate](../api/account-verification.md) wires these use cases; no existing account is marked verified by migration/startup.
 
 ## New accounts
 
@@ -24,7 +24,7 @@ Logout now shares the same owner-first ordering already used by sign-in issuance
 
 `VerificationDispatcher.dispatchOne` checks configuration before claiming and refuses an enclosing account transaction. It obtains at most one committed delivery claim, passes a trusted exact-generation eligibility callback to the SMTP adapter, then records a fixed sent/failed/ambiguous result and clears the material even on failure. A thrown send is conservatively ambiguous. Stale/replaced/expired completion is terminal; there is no reclaim/replay, token renewal or automatic retry. A configuration/claim/finish failure is a fixed unavailable outcome. `EMPTY` means no delivery material was returned, including suppression/capacity; it does not certify that every queued reference is gone.
 
-No scheduler/controller invokes this coordinator yet. This class alone does not enable mail, public signup, mailbox ownership, account recovery, export/restore action confirmation or an authentication method. The later worker must retain the database claim/lease and SMTP deadline contract. No network operation occurs inside the database transaction.
+The #345 configured worker invokes this coordinator only after readiness. The coordinator itself does not grant mailbox ownership, account recovery, export/restore action confirmation or authentication. The worker retains the database claim/lease and SMTP deadline contract. No network operation occurs inside the database transaction.
 
 ## Recovery and acceptance
 
@@ -34,4 +34,4 @@ The PostgreSQL dump/restore rehearsal retains the installation key, consumes a l
 
 Shared H2/real PostgreSQL tests cover creation/no-session, proof/password bounds, preflight/hashing/transaction separation, concurrent application replicas, resend while hashing, stale proof after all three revoking writers, both confirmation/logout orders, failed writes, post-commit uncertainty, same-session authority and retained legacy credentials/Vault data. Dispatcher tests use a fake port; the earlier mail-adapter slice provides isolated TLS evidence. Real PostgreSQL, full Java/Angular/Compose and four origin/motion browser results must be recorded on the concrete PR, not inferred from H2 or a skipped container test.
 
-Remaining #338 work includes strict bounded public DTOs/route inventory/CORS/ingress admission, generic response/timing checks, complete inert accessible Web fragment custody and activation/confirmation guidance, automatic worker rollout, real disposable-mailbox receipt/confirmation and actual deployment/recovery acceptance. Action codes #302, optional OIDC #301, cookie/CSRF migration, H1/T01/M1 and publication decisions remain separate.
+The #345 candidate supplies public transport, Web custody and configured polling; exact-source validation and review remain required. Remaining #338 acceptance includes separately authorized real disposable-mailbox receipt/confirmation and actual deployment/recovery evidence. Action codes #302, optional OIDC #301, cookie/CSRF migration, H1/T01/M1 and publication decisions remain separate.

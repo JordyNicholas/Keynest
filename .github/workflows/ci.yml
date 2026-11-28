@@ -159,8 +159,8 @@ jobs:
       - name: Test sanitized container diagnostic classification
         run: python3 -m unittest discover -s scripts/tests -p 'test_container_diagnostics.py'
 
-      - name: Test disposable account setup guards
-        run: python3 -m unittest discover -s scripts/tests -p 'test_disposable_accounts.py'
+      - name: Test disposable account and verification setup guards
+        run: python3 -m unittest discover -s scripts/tests -p 'test_disposable*.py'
 
       - name: Test opt-in ingress checker against disposable loopback TLS
         run: python3 -m unittest discover -s scripts/tests -p 'test_https_ingress.py'

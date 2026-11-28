@@ -2,7 +2,7 @@ import { Component, DestroyRef, effect, inject, model, output, signal, untracked
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { Subscription } from 'rxjs';
+import { Subscription, timeout } from 'rxjs';
 import { API_BASE_URL } from '../injectionTokens';
 import { InlineErrorComponent } from '../pages/inline-error.component';
 import { AuthService } from './auth.service';
@@ -29,6 +29,7 @@ export class AuthFormComponent {
   readonly password = signal('');
   readonly pending = signal(false);
   readonly error = signal('');
+  readonly notice = signal('');
 
   constructor() {
     effect(() => {
@@ -44,26 +45,19 @@ export class AuthFormComponent {
 
   submit(): void {
     if (this.pending()) return;
-    if (this.mode() === 'signup') {
-      this.password.set('');
-      this.error.set('New accounts are temporarily unavailable while email verification is being prepared. Existing owners can sign in.');
-      return;
-    }
-    this.error.set('');
-    const emailInput = document.createElement('input');
-    emailInput.type = 'email';emailInput.required = true;emailInput.value = this.email().trim();
-    if (!emailInput.checkValidity()) {
+    this.error.set('');this.notice.set('');
+    const email = this.email().trim();
+    if (!email || email.length > 320 || email.lastIndexOf('@') < 1 || email.endsWith('@') || /[\r\n\0]/.test(email)) {
       this.error.set('Enter a valid email address, such as name@example.com.');return;
     }
-    if (!this.password()) {
-      this.error.set('Enter your Keynest password.');return;
-    }
+    if (this.mode() === 'signup') { this.requestSignup(email);return; }
+    if (!this.password()) { this.error.set('Enter your Keynest password.');return; }
     const attempt = ++this.attempt;
     this.requestToken = this.auth.token();
     this.pending.set(true);
     this.request = this.http.post<AuthResponse>(`${this.api}/auth/login`, {
       email: this.email().trim(), password: this.password(),
-    }).subscribe({
+    }).pipe(timeout(20000)).subscribe({
       next: (body) => {
         if (attempt !== this.attempt || this.auth.token() !== this.requestToken) return;
         this.pending.set(false);this.password.set('');this.error.set('');
@@ -82,6 +76,26 @@ export class AuthFormComponent {
     });
   }
 
+  private requestSignup(email: string): void {
+    this.password.set('');this.pending.set(true);
+    const attempt = ++this.attempt;this.requestToken = this.auth.token();
+    this.request = this.http.post(`${this.api}/auth/registrations/request`, { email }).pipe(timeout(20000)).subscribe({
+      next: () => {
+        if (attempt !== this.attempt || this.auth.token() !== this.requestToken) return;
+        this.pending.set(false);this.email.set('');
+        this.notice.set('If this address can be used, a verification link will arrive. Check your inbox or try again later. You will choose a password after opening the link.');
+      },
+      error: ({ status }) => {
+        if (attempt !== this.attempt || this.auth.token() !== this.requestToken) return;
+        this.pending.set(false);this.email.set('');
+        this.error.set(status === 400 ? 'Use one supported email address, without a display name or address list.'
+          : status === 429 ? 'Too many requests. Wait and explicitly request another link later.'
+          : status === 503 ? 'Email verification is unavailable on this instance. Existing owners can still sign in.'
+          : 'The request may have been accepted. Check your inbox before explicitly requesting another link. It will not be retried automatically.');
+      },
+    });
+  }
+
   switchMode(): void {
     this.resetAttempt();
     this.mode.set(this.mode() === 'signin' ? 'signup' : 'signin');
@@ -93,6 +107,6 @@ export class AuthFormComponent {
 
   private resetAttempt(): void {
     ++this.attempt;this.request?.unsubscribe();this.request = undefined;
-    this.pending.set(false);this.password.set('');this.error.set('');
+    this.pending.set(false);this.password.set('');this.error.set('');this.notice.set('');
   }
 }

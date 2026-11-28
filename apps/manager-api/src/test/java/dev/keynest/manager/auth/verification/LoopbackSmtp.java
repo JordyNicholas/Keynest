@@ -28,6 +28,7 @@ final class LoopbackSmtp implements AutoCloseable {
   final AtomicInteger connections = new AtomicInteger();
   final AtomicInteger authentications = new AtomicInteger();
   final AtomicInteger messages = new AtomicInteger();
+  final java.util.concurrent.BlockingQueue<String> capturedMessages = new java.util.concurrent.LinkedBlockingQueue<>(4);
   volatile String captured;
   volatile String protocol;
   volatile boolean authenticatedOverTls;
@@ -35,8 +36,14 @@ final class LoopbackSmtp implements AutoCloseable {
   private volatile Socket active;
 
   LoopbackSmtp(SSLContext tls, boolean implicit, Mode mode) throws Exception {
+    this(tls, implicit, mode, 1);
+  }
+  LoopbackSmtp(SSLContext tls, boolean implicit, Mode mode, int connections) throws Exception {
     server = new ServerSocket(0, 2, InetAddress.getLoopbackAddress());
-    thread = new Thread(() -> serve(tls, implicit, mode), "disposable-smtp-fixture");
+    thread = new Thread(() -> {
+      for (int i = 0; i < connections; i++)
+        serve(tls, implicit, mode);
+    }, "disposable-smtp-fixture");
     thread.setDaemon(true);
     thread.start();
   }
@@ -117,6 +124,7 @@ final class LoopbackSmtp implements AutoCloseable {
             body.append(line).append("\r\n");
           }
           captured = body.toString();
+          capturedMessages.offer(captured);
           messages.incrementAndGet();
           if (mode != Mode.LOST_ACK)
             reply(output, "250 accepted");
@@ -164,6 +172,7 @@ final class LoopbackSmtp implements AutoCloseable {
       active.close();
     thread.join(3000);
     captured = null;
+    capturedMessages.clear();
   }
   @Override
   public String toString() {

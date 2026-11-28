@@ -23,18 +23,20 @@ describe('Shared account-entry form', () => {
     return { fixture, form, http: TestBed.inject(HttpTestingController), auth: TestBed.inject(AuthService) };
   }
 
-  it('pauses signup without collecting credentials or sending a registration request', () => {
+  it('requests an email-only signup link without choosing a password or establishing a session', () => {
     const { form, fixture, http, auth } = setup('signup');
-    expect(fixture.nativeElement.querySelector('form')).toBeNull();
-    expect(fixture.nativeElement.querySelector('input')).toBeNull();
-    expect(fixture.nativeElement.textContent).toContain('temporarily unavailable');
+    expect(fixture.nativeElement.querySelector('form')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('input[type=password]')).toBeNull();
     form.submit();expect(form.password()).toBe('');expect(auth.signedIn()).toBeFalse();
+    const request = http.expectOne('/api/v1/auth/registrations/request');
+    expect(Object.keys(request.request.body)).toEqual(['email']);
+    request.flush({ message: 'accepted' });
+    expect(form.notice()).toContain('If this address can be used');
     http.expectNone('/api/v1/auth/register');http.expectNone('/api/v1/auth/login');
     form.switchMode();fixture.detectChanges();
     form.email.set('invalid');form.submit();expect(form.error()).toContain('valid email');
     form.email.set('sample@example.test');form.password.set('short');form.submit();
-    const request = http.expectOne('/api/v1/auth/login');expect(request.request.body.password).toBe('short');
-    request.flush({}, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/v1/auth/login').flush({}, { status: 401, statusText: 'Unauthorized' });
     expect(form.error()).toBe('The email address or Keynest password is incorrect.');
   });
 

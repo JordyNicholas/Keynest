@@ -4,6 +4,7 @@ import { HttpClient } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { RequestVerificationDialogComponent } from './request-verification-dialog.component';
 import { ChangePasswordDialogComponent } from './change-password-dialog.component';
 import { SignOutDevicesDialogComponent } from './sign-out-devices-dialog.component';
 import { MatButtonModule } from '@angular/material/button';
@@ -82,6 +83,13 @@ export class AccountPageComponent {
     this.dialogs.open(SignOutDevicesDialogComponent, {
       id: 'sign-out-devices', width: 'min(36rem, 94vw)', maxWidth: '94vw',
       ariaLabelledBy: 'sign-out-devices-title', autoFocus: 'first-tabbable', restoreFocus: true,
+    });
+  }
+
+  requestVerification(): void {
+    if (this.loggingOut() || !this.verificationPending() || this.dialogs.getDialogById('request-email-verification')) return;
+    this.dialogs.open(RequestVerificationDialogComponent, {
+      id: 'request-email-verification', width: '32rem', maxWidth: 'calc(100vw - 2rem)', ariaLabel: 'Verify your email', autoFocus: 'first-tabbable', restoreFocus: true,
     });
   }
 
