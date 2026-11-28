@@ -80,7 +80,8 @@ class VerificationHttpIntegrationTest {
       try {
         mvc.perform(post(ApiPaths.REGISTRATION_ACTIVATE).contentType(MediaType.APPLICATION_JSON).content(body))
           .andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"))
-          .andExpect(header().doesNotExist("Set-Cookie")).andExpect(content().string(""));
+          .andExpect(header().doesNotExist("Set-Cookie"))
+          .andExpect(result -> assertThat(result.getResponse().getContentAsString().isEmpty()).isTrue());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Integer.class)).isZero();
         var owner = users.findByEmailIgnoreCase(address).orElseThrow();
         assertThat(owner.isEmailVerified()).isTrue();
@@ -118,7 +119,8 @@ class VerificationHttpIntegrationTest {
         mvc
           .perform(post(ApiPaths.OWNER_VERIFICATION_CONFIRM).header("Authorization", owner.token())
             .contentType(MediaType.APPLICATION_JSON).content(body))
-          .andExpect(status().isNoContent()).andExpect(content().string(""));
+          .andExpect(status().isNoContent())
+          .andExpect(result -> assertThat(result.getResponse().getContentAsString().isEmpty()).isTrue());
         assertThat(auth.requireUser(owner.token()).isEmailVerified()).isTrue();
       } finally {
         Arrays.fill(token, '\0');

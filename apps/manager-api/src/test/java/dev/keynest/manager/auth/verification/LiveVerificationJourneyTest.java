@@ -98,7 +98,8 @@ class LiveVerificationJourneyTest {
     mvc
       .perform(post(ApiPaths.REGISTRATION_ACTIVATE).contentType(MediaType.APPLICATION_JSON)
         .content(json.writeValueAsString(Map.of("token", signup, "newPassword", "Chosen after mailbox proof!42"))))
-      .andExpect(status().isNoContent()).andExpect(header().doesNotExist("Set-Cookie")).andExpect(content().string(""));
+      .andExpect(status().isNoContent()).andExpect(header().doesNotExist("Set-Cookie"))
+      .andExpect(result -> assertThat(result.getResponse().getContentAsString().isEmpty()).isTrue());
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Integer.class)).isZero();
     assertThat(auth.login(address, "Chosen after mailbox proof!42").userId()).isNotNull();
     UUID id = UUID.randomUUID();

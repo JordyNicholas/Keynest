@@ -42,7 +42,7 @@ export async function signupLifecycle(page, url, stage) {
   stage('SIGNUP_FRAGMENT');
   const token = proof(email, 'NEW_ACCOUNT');
   let submissions = 0;
-  const observe = request => { if (new URL(request.url()).pathname === '/api/v1/auth/registrations/activate') submissions++; };
+  const observe = request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/auth/registrations/activate') submissions++; };
   page.on('request', observe);
   try {
     await landing(page, url, 'NEW_ACCOUNT', token);assert.equal(submissions, 0);
@@ -60,7 +60,9 @@ export async function signupLifecycle(page, url, stage) {
     await page.locator('#verification-password').fill(password);await page.locator('#verification-confirmation').fill(password);
     const result = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/auth/registrations/activate');
     await page.locator('#verification-submit').click();assert.equal((await result).status(), 204);
+    stage('SIGNUP_ACTIVATION_COUNT');
     await page.waitForSelector('#verification-notice', { visible: true });assert.equal(submissions, 1);
+    stage('SIGNUP_ACTIVATION_NO_SESSION');
     assert.ok(await page.evaluate(() => !sessionStorage.getItem('keynest.token') && !document.querySelector('#verification-password')));
     stage('SIGNUP_REPLAY');await landing(page, url, 'NEW_ACCOUNT', token);
     await page.locator('#verification-password').fill('Different synthetic password!42');

@@ -66,11 +66,15 @@ class VerificationHttpInputTest {
     request.setContent(("{\"token\":\"" + proof + "\",\"newPassword\":\"Chosen synthetic password!42\"}")
       .getBytes(StandardCharsets.UTF_8));
     var input = VerificationHttpInput.read(request, VerificationHttpInput.Operation.ACTIVATE);
-    assertThat(input.toString()).isEqualTo("VerificationHttpInput[redacted]");
+    assertThat(input.toString().equals("VerificationHttpInput[redacted]")).isTrue();
     char[] token = input.token, password = input.password;
     assertThat(token.length).isEqualTo(43);
     input.close();
-    assertThat(token).containsOnly('\0');
-    assertThat(password).containsOnly('\0');
+    boolean cleared = true;
+    for (char value : token)
+      cleared &= value == '\0';
+    for (char value : password)
+      cleared &= value == '\0';
+    assertThat(cleared).as("owned secret buffers cleared without assertion payloads").isTrue();
   }
 }
