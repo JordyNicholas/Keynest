@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, open } from 'node:fs/promises';
 import { join } from 'node:path';
+import { startRotationDiagnostics, rotationDiagnosticOutcome, stopRotationDiagnostics } from './rotation-diagnostics.mjs';
 
 // Synthetic disposable records only. The caller suppresses errors and removes the
 // entire private browser profile (including downloads) after closing Chrome.
@@ -115,30 +116,38 @@ export async function vaultLifecycle(page, browser, profile, accountPassword, st
   stage('ROTATION_OPTIONS');
   await page.locator('details.rotation-generator summary').click();
   stage('ROTATION_GENERATE_CLICK');
+  await startRotationDiagnostics(page);
   try {
-    await page.locator(button('Generate replacement')).click();
-  } catch (error) {
-    // Fixed geometry flags only: never return DOM, generated values or errors.
     try {
-      const state = await page.evaluate(() => {
-        const details = document.querySelector('details.rotation-generator');
-        const action = details?.querySelector('.row button');
-        const bounds = action?.getBoundingClientRect();
-        return {
-          open: !!details?.open,
-          action: !!action,
-          disabled: !!action?.disabled,
-          clipped: !!details && getComputedStyle(details, '::details-content').overflowY === 'clip',
-          onscreen: !!bounds && bounds.top >= 0 && bounds.bottom <= innerHeight && bounds.left >= 0 && bounds.right <= innerWidth,
-        };
-      });
-      stage('ROTATION_GENERATE_CLICK_' + (!state.open ? 'CLOSED' : !state.action ? 'MISSING_ACTION'
-        : state.disabled ? 'DISABLED' : state.onscreen ? 'ONSCREEN' : state.clipped ? 'OFFSCREEN_CLIPPED' : 'OFFSCREEN'));
-    } catch { stage('ROTATION_GENERATE_CLICK_STATE_UNAVAILABLE'); }
-    throw error;
-  }
-  stage('ROTATION_GENERATE_VALUE');
-  await page.waitForFunction(() => document.querySelector('#rotation-password')?.value.length === 20);
+      await page.locator(button('Generate replacement')).click();
+    } catch (error) {
+      // Fixed geometry flags only: never return DOM, generated values or errors.
+      try {
+        const state = await page.evaluate(() => {
+          const details = document.querySelector('details.rotation-generator');
+          const action = details?.querySelector('.row button');
+          const bounds = action?.getBoundingClientRect();
+          return {
+            open: !!details?.open,
+            action: !!action,
+            disabled: !!action?.disabled,
+            clipped: !!details && getComputedStyle(details, '::details-content').overflowY === 'clip',
+            onscreen: !!bounds && bounds.top >= 0 && bounds.bottom <= innerHeight && bounds.left >= 0 && bounds.right <= innerWidth,
+          };
+        });
+        stage('ROTATION_GENERATE_CLICK_' + (!state.open ? 'CLOSED' : !state.action ? 'MISSING_ACTION'
+          : state.disabled ? 'DISABLED' : state.onscreen ? 'ONSCREEN' : state.clipped ? 'OFFSCREEN_CLIPPED' : 'OFFSCREEN'));
+      } catch { stage('ROTATION_GENERATE_CLICK_STATE_UNAVAILABLE'); }
+      throw error;
+    }
+    stage('ROTATION_GENERATE_VALUE');
+    try {
+      await page.waitForFunction(() => document.querySelector('#rotation-password')?.value.length === 20);
+    } catch (error) {
+      stage('ROTATION_GENERATE_VALUE_' + await rotationDiagnosticOutcome(page));
+      throw error;
+    }
+  } finally { await stopRotationDiagnostics(page); }
   const replacement = await page.$eval('#rotation-password', input => input.value);
   stage('ROTATION_MASK');
   assert.equal(await page.$eval('#rotation-password', input => input.type), 'password');
