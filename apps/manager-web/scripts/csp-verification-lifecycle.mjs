@@ -14,7 +14,9 @@ function proof(email, purpose, session) {
 async function landing(page, url, purpose, token) {
   let privateRequest = false, externalResource = false;
   const observe = request => {
-    if (request.url().includes(token) || (request.headers().referer ?? '').includes(token)) privateRequest = true;
+    // Chrome diagnostics retain navigation fragments; HTTP request targets never include them.
+    const target = new URL(request.url());target.hash = '';
+    if (target.href.includes(token) || (request.headers().referer ?? '').includes(token)) privateRequest = true;
     if (['font', 'stylesheet', 'script'].includes(request.resourceType()) && new URL(request.url()).origin !== new URL(url).origin) externalResource = true;
   };
   page.on('request', observe);
@@ -49,10 +51,10 @@ export async function signupLifecycle(page, url, stage) {
     await page.setViewport({ width: 390, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
       && document.querySelector('label[for="verification-password"]') && document.querySelector('label[for="verification-confirmation"]')));
-    await page.locator('button[aria-controls="verification-password"]').click();
-    assert.ok(await page.evaluate(() => document.querySelector('#verification-password').type === 'text'));
+    await page.locator('button[aria-controls~="verification-password"]').click();
+    await page.waitForFunction(() => document.querySelector('#verification-password')?.type === 'text');
     await page.keyboard.press('Space');
-    assert.ok(await page.evaluate(() => document.querySelector('#verification-password').type === 'password'));
+    await page.waitForFunction(() => document.querySelector('#verification-password')?.type === 'password');
     await page.setViewport({ width: 1280, height: 900 });
     stage('SIGNUP_EXPLICIT_ACTIVATION');
     await page.locator('#verification-password').fill(password);await page.locator('#verification-confirmation').fill(password);
