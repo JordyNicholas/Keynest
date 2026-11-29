@@ -177,10 +177,13 @@ final class BrowserCsrfComponents {
     public DeferredCsrfToken loadDeferredToken(HttpServletRequest request, HttpServletResponse response) {
       return new DeferredCsrfToken() {
         private CsrfToken token;
+        private boolean loaded;
         @Override
         public CsrfToken get() {
-          if (token == null)
+          if (!loaded) {
             token = loadToken(request);
+            loaded = true;
+          }
           if (token == null)
             throw new MissingState();
           return token;

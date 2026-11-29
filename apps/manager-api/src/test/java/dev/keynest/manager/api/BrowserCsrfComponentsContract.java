@@ -88,6 +88,21 @@ abstract class BrowserCsrfComponentsContract {
   }
 
   @Test
+  void deferredAbsenceStaysAbsentWithinTheScopeAfterAnotherRequestAllocatesTheBinding() {
+    var binding = candidate(BrowserCredentialParser.Channel.BOOTSTRAP);
+    var repository = new BrowserCsrfComponents.Repository(state);
+    try (var scope = new BrowserCsrfComponents.Scope(request("GET"), binding)) {
+      var deferred = repository.loadDeferredToken(scope, new MockHttpServletResponse());
+      assertThat(fixedFailure(deferred::get)).isTrue();
+      assertThat(components.admitBootstrap(request("POST"), binding.digest(), "test-client"))
+        .isEqualTo(BrowserCsrfState.Admission.ACCEPTED);
+      assertThat(fixedFailure(deferred::get)).isTrue();
+      assertThat(fixedFailure(deferred::isGenerated)).isTrue();
+    }
+    assertThat(!masked(binding).isEmpty()).isTrue();
+  }
+
+  @Test
   void spiGenerationAndSaveCannotBypassAdmissionOrDeleteExistingState() {
     var binding = bootstrap();
     var repository = new BrowserCsrfComponents.Repository(state);
