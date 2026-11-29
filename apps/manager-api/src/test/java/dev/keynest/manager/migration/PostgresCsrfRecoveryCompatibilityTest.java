@@ -13,7 +13,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** Updated recovery still supports V9/V10 and atomically refuses partially restored V11 state. */
+/** Updated recovery still supports V9/V10/V11 and atomically refuses partially restored V11 state. */
 @Testcontainers(disabledWithoutDocker = true)
 class PostgresCsrfRecoveryCompatibilityTest {
   @Container
@@ -21,8 +21,8 @@ class PostgresCsrfRecoveryCompatibilityTest {
     .withDatabaseName("csrf_recovery").withUsername("keynest").withPassword("disposable-test");
 
   @Test
-  void v9AndV10RecoveryWorksAndPartialV11SchemaCannotPartlyRevokeAuthority() throws Exception {
-    for (String version : java.util.List.of("9", "10")) {
+  void v9ThroughV11RecoveryWorksAndPartialV11SchemaCannotPartlyRevokeAuthority() throws Exception {
+    for (String version : java.util.List.of("9", "10", "11")) {
       var migrations = Flyway.configure()
         .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).cleanDisabled(false)
         .target(version).load();
@@ -52,7 +52,10 @@ class PostgresCsrfRecoveryCompatibilityTest {
         }
         seed(db, owner);
         try (var sql = db.createStatement()) {
-          sql.execute("CREATE TABLE browser_csrf_gate (id INTEGER PRIMARY KEY)");
+          if (version.equals("11"))
+            sql.execute("DROP TABLE browser_csrf_sessions");
+          else
+            sql.execute("CREATE TABLE browser_csrf_gate (id INTEGER PRIMARY KEY)");
         }
         assertThat(run(script) != 0).isTrue();
         try (var sql = db.createStatement(); var row = sql.executeQuery("SELECT COUNT(*) FROM auth_sessions")) {

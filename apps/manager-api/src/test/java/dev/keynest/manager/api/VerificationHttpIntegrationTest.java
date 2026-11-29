@@ -163,6 +163,21 @@ class VerificationHttpIntegrationTest {
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM verification_challenges", Integer.class)).isZero();
   }
   @Test
+  void initiatingTransportCannotBeSelectedThroughPublicRequestBodies() throws Exception {
+    var owner = legacy();
+    for (String body : new String[]{"{\"currentPassword\":\"old\",\"transport\":\"BROWSER_COOKIE\"}",
+      "{\"currentPassword\":\"old\",\"sessionTransport\":\"BEARER\"}"}) {
+      mvc.perform(post(ApiPaths.OWNER_VERIFICATION_REQUEST).header("Authorization", owner.token())
+        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+    }
+    mvc
+      .perform(post(ApiPaths.REGISTRATION_REQUEST).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"email\":\"test@example.invalid\",\"transport\":\"BROWSER_COOKIE\"}"))
+      .andExpect(status().isBadRequest());
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM verification_challenges", Integer.class)).isZero();
+  }
+
+  @Test
   void byteBoundsApplyToDeclaredRequestsAndTokenOnlyConfirmation() throws Exception {
     for (String route : new String[]{ApiPaths.REGISTRATION_REQUEST, ApiPaths.REGISTRATION_ACTIVATE}) {
       int bound = route.equals(ApiPaths.REGISTRATION_REQUEST) ? 4096 : 400 * 1024;

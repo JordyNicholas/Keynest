@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth.verification;
 
+import dev.keynest.manager.auth.SessionTransport;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -24,9 +25,13 @@ public record VerificationRequest(Purpose purpose, String recipient, String deli
     NEW_ACCOUNT, EXISTING_OWNER
   }
 
-  public record OwnerBinding(UUID ownerId, String sessionDigest) {
+  public record OwnerBinding(UUID ownerId, String sessionDigest, SessionTransport transport) {
+    /** Existing callers and existing HTTP routes remain bearer-only. */
+    public OwnerBinding(UUID ownerId, String sessionDigest) {
+      this(ownerId, sessionDigest, SessionTransport.BEARER);
+    }
     public OwnerBinding {
-      if (ownerId == null || sessionDigest == null || !sessionDigest.matches("[0-9a-f]{64}")) {
+      if (ownerId == null || sessionDigest == null || !sessionDigest.matches("[0-9a-f]{64}") || transport == null) {
         throw new IllegalArgumentException("Invalid verification owner binding");
       }
     }

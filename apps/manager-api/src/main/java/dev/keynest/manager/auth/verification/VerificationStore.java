@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth.verification;
 
+import dev.keynest.manager.auth.SessionTransport;
 import dev.keynest.manager.auth.verification.VerificationRequest.OwnerBinding;
 import dev.keynest.manager.auth.verification.VerificationRequest.Purpose;
 import java.sql.Connection;
@@ -99,13 +100,16 @@ public class VerificationStore {
         jdbc.update("DELETE FROM verification_challenges WHERE recipient_key = ? AND purpose = ?", request.recipient(),
           request.purpose().name());
         UUID generation = UUID.randomUUID();
-        jdbc.update("""
-          INSERT INTO verification_challenges
-          (id, recipient_key, delivery_address, purpose, owner_id, session_digest, created_at, intent_expires_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          """, generation, request.recipient(), request.deliveryAddress(), request.purpose().name(),
+        jdbc.update(
+          """
+            INSERT INTO verification_challenges
+            (id, recipient_key, delivery_address, purpose, owner_id, session_digest, session_transport, created_at, intent_expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+          generation, request.recipient(), request.deliveryAddress(), request.purpose().name(),
           request.owner() == null ? null : request.owner().ownerId(),
-          request.owner() == null ? null : request.owner().sessionDigest(), utc(now), utc(now.plusSeconds(300)));
+          request.owner() == null ? null : request.owner().sessionDigest(),
+          request.owner() == null ? null : request.owner().transport().name(), utc(now), utc(now.plusSeconds(300)));
         jdbc.update("INSERT INTO verification_delivery_jobs (challenge_id, status, created_at) VALUES (?, 'QUEUED', ?)",
           generation, utc(now));
         return Admission.ACCEPTED;
@@ -279,10 +283,10 @@ public class VerificationStore {
     return jdbc.queryForList("""
       SELECT u.email FROM users u JOIN auth_sessions s ON s.user_id = u.id
       WHERE u.id = ? AND s.token_digest = ? AND s.expires_at > ?
-        AND s.transport_kind = 'BEARER'
+        AND s.transport_kind = ?
         AND u.email_verified_at IS NULL AND u.legacy_access_granted = TRUE
-      """, String.class, request.owner().ownerId(), request.owner().sessionDigest(), utc(now)).stream()
-      .anyMatch(email -> email.equals(request.deliveryAddress()));
+      """, String.class, request.owner().ownerId(), request.owner().sessionDigest(), utc(now),
+      request.owner().transport().name()).stream().anyMatch(email -> email.equals(request.deliveryAddress()));
   }
 
   private boolean accountExists(String recipient) {
@@ -349,7 +353,10 @@ public class VerificationStore {
     return new Row(result.getObject("id", UUID.class),
       new VerificationRequest(Purpose.valueOf(result.getString("purpose")), result.getString("recipient_key"),
         result.getString("delivery_address"),
-        owner == null ? null : new OwnerBinding(owner, result.getString("session_digest"))),
+        owner == null
+          ? null
+          : new OwnerBinding(owner, result.getString("session_digest"),
+            SessionTransport.valueOf(result.getString("session_transport")))),
       result.getString("status"), result.getObject("claim_id", UUID.class), instant(result, "claim_until"),
       result.getString("token_digest"), instant(result, "token_expires_at"));
   }

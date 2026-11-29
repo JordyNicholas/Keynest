@@ -63,7 +63,11 @@ public class AuthSession {
   }
 
   public boolean isBearer() {
-    return "BEARER".equals(transportKind);
+    return matchesTransport(SessionTransport.BEARER);
+  }
+
+  public boolean matchesTransport(SessionTransport transport) {
+    return transport != null && transport.name().equals(transportKind);
   }
 
   public boolean isExpired(Instant now) {

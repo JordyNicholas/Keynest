@@ -129,3 +129,7 @@ The two existing `AuthService` constructor findings still retain the Spring-mana
 ## Verification use-case source review (#343)
 
 The two `AccountVerificationTransactions` constructor findings retain the Spring-managed EntityManager/session repository references so owner/session refresh and JDBC proof consumption share the real account transaction. They are not caller-owned collections, raw secrets or public getters; copying/replacing the managed proxies would break that ownership. Both exact fingerprints use `managed-dependency`, bound to the reviewed source digest. `AuthService` retains its same two constructor findings; its updated digest covers owner-ordered logout and package-scoped token extraction without changing dependency custody. No analyzer severity, threshold, existing fingerprint or general exclusion is weakened.
+
+## Verification transport source review (#360)
+
+`AccountVerificationTransactions` still retains the same Spring-managed EntityManager and session repository in its constructor. The new typed transaction methods preserve owner-first locking and refresh the persisted session before each exact transport/expiry check; they add no mutable dependency exposure or caller-owned collection. Those same two exact `EI_EXPOSE_REP2` findings keep their original count and `managed-dependency` rationale. Only the reviewed source digest is updated after formatting. No category suppression, threshold change or new exception is introduced; final-source analyzer output must match the unchanged inventory.
