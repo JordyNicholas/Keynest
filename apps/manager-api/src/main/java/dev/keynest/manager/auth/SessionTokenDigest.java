@@ -6,13 +6,13 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Objects;
 
-/** One-way database lookup value for a high-entropy opaque session token. */
-final class SessionTokenDigest {
+/** One-way lookup shared with transport-edge parsing; a digest alone never grants authority. */
+public final class SessionTokenDigest {
 
   private SessionTokenDigest() {
   }
 
-  static String digest(String token) {
+  public static String digest(String token) {
     Objects.requireNonNull(token, "token");
     try {
       byte[] digest = MessageDigest.getInstance("SHA-256")
