@@ -23,6 +23,7 @@ The emitted Web policy is defined in [web-security.mjs](../../../apps/manager-we
 | Gate | Current state / next step |
 | --- | --- |
 | Browser transport | ADR-0007 still uses a JavaScript-readable tab bearer. The [focused cookie/CSRF boundary](ADR_0007_REASSESSMENT.md) was accepted through #279/#331; no runtime amendment or cookie migration is implemented. |
+| Session provenance | [ADR-0022](../../architecture/decisions/ADR-0022-session-transport-provenance.md) and V10 merged through approved #349/#351; existing bearers remain usable, reserved cookie rows are rejected. This is not cookie issuance/CSRF. The [#352 runtime contract](COOKIE_RUNTIME_CONTRACT.md) remains proposed. |
 | Same-origin HTTPS | Existing local HTTP forwarding fixtures do not prove TLS, Secure cookies or ingress behavior. A cookie implementation needs an isolated HTTPS/proxy fixture and negative/migration tests. |
 | Actual deployment | Public hostname, TLS, HSTS/domain/subdomain readiness, proxy trust, framing headers and cache/cookie forwarding require the operator's real ingress check. The [opt-in response-contract checker](../../operators/https-ingress.md) under #333 supports selected checks; its loopback tests are not deployment evidence. Hosting remains deferred; no live host was probed. |
 | Supplementary journeys | #268 retains platform, upgrade, cross-instance and post-commit lost-response checks. Historical manual evidence remains pinned to its recorded revision. |
