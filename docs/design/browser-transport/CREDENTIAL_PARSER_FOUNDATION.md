@@ -1,6 +1,6 @@
-# Credential parser foundation — implementation draft
+# Credential parser foundation — implementation candidate
 
-The maintainer approved the #352 / PR #353 cookie/CSRF contract on November 29, 2026. Its merge is pending because GitHub Actions reported startup_failure without jobs and rejected the unchanged-source retry. This independent #354 implementation draft is stacked on that reviewed source; it is not ready for merge.
+The maintainer approved the #352 / PR #353 contract on November 29, 2026. This independent #354 candidate builds on that reviewed source. At first publication the contract merge was blocked by GitHub Actions startup failures and a rejected rerun, and the workspace executor was unavailable. An identical-tree commit subsequently started new checks. Current readiness and exact-source execution evidence belong in PR #355; initial source inspection is not compilation or test evidence.
 
 ## Code scope
 
@@ -10,8 +10,8 @@ The existing pure `SessionTokenDigest` helper becomes public for reuse by the AP
 
 There is no filter/controller registration, HTTP route, cookie issuance, CSRF repository, mode/default switch, database migration or dependency addition in this slice. Existing request paths continue through the unchanged authentication flow. The bounded shared CSRF repository, framework adapter, transport-bound owner verification, HTTPS cookie lifecycle and rollout/recovery gates remain later implementation work under the [approved contract](COOKIE_RUNTIME_CONTRACT.md).
 
-## Verification still required
+## Verification conditions
 
-Eleven unit cases are written for absence/unrelated cookies, channel separation/digest compatibility/redaction, retained bearer forms, duplicate and folded Authorization, duplicate recognized cookies across fields, mixed credentials, canonical lengths/padding bits/quoting/whitespace, field combinations, controls/non-ASCII, size boundaries and null input. These are source only: **not compiled or executed** in this unavailable execution environment. Static source inspection does not replace those tests.
+Eleven unit cases cover absent/unrelated cookies, channel/digest separation and redaction, retained bearer forms, duplicate/folded Authorization, duplicate recognized cookies, mixed credentials, canonical encodings and padding bits, controls, size boundaries and null input. They were authored without an execution workspace. The first CI attempt stopped at formatting; its four reported test-layout changes were applied without changing behavior. No pass is inferred from publishing or reading back source.
 
-Before marking the draft ready: merge #353 after its required checks, retarget/rebase this slice, run formatting and Java 21/25 tests with coverage/static analysis, verify no new unreviewed findings, and run the relevant full required CI. Do not weaken a check or infer a pass from existing main. Runtime/security merge still requires review of this new diff. Manual, real-email and actual ingress acceptance remain deferred; H1/T01/T02/M1 stay open.
+Before merge, land the contract dependency, verify the final diff, pass formatting and Java 21/25 tests with coverage/static analysis, require zero unreviewed findings and complete required CI/dependency matching on the exact candidate. PR #355 records actual execution outcomes and unsupported boundaries. Keep this candidate unmerged until these checks pass and the new runtime/security diff is reviewed. The shared CSRF repository, real cookie/HTTPS lifecycle and rollout remain later work; manual, real-email and actual ingress acceptance stay deferred. H1/T01/T02/M1 remain open.
