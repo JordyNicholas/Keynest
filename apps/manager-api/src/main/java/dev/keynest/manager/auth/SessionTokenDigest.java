@@ -15,8 +15,7 @@ public final class SessionTokenDigest {
   public static String digest(String token) {
     Objects.requireNonNull(token, "token");
     try {
-      byte[] digest = MessageDigest.getInstance("SHA-256")
-              .digest(token.getBytes(StandardCharsets.UTF_8));
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
       return HexFormat.of().formatHex(digest);
     } catch (NoSuchAlgorithmException exception) {
       throw new IllegalStateException("SHA-256 is unavailable", exception);
