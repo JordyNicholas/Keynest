@@ -103,7 +103,8 @@ public class AccountVerificationTransactions {
     return owner;
   }
   private void active(UUID ownerId, String digest) {
-    AuthSession session = sessions.findByTokenDigest(digest).orElseThrow(AccountVerificationTransactions::denied);
+    AuthSession session = sessions.findByTokenDigest(digest).filter(AuthSession::isBearer)
+      .orElseThrow(AccountVerificationTransactions::denied);
     if (!ownerId.equals(session.getUserId()) || session.isExpired(clock.instant()))
       throw denied();
   }

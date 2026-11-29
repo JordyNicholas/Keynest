@@ -279,6 +279,7 @@ public class VerificationStore {
     return jdbc.queryForList("""
       SELECT u.email FROM users u JOIN auth_sessions s ON s.user_id = u.id
       WHERE u.id = ? AND s.token_digest = ? AND s.expires_at > ?
+        AND s.transport_kind = 'BEARER'
         AND u.email_verified_at IS NULL AND u.legacy_access_granted = TRUE
       """, String.class, request.owner().ownerId(), request.owner().sessionDigest(), utc(now)).stream()
       .anyMatch(email -> email.equals(request.deliveryAddress()));

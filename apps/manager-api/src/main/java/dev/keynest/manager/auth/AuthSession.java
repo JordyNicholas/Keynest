@@ -12,53 +12,61 @@ import java.util.UUID;
 @Table(name = "auth_sessions")
 public class AuthSession {
 
-    @Id
-    private UUID id;
+  @Id
+  private UUID id;
 
-    @Column(name = "user_id", nullable = false)
-    private UUID userId;
+  @Column(name = "user_id", nullable = false)
+  private UUID userId;
 
-    @Column(name = "token_digest", nullable = false, unique = true, length = 64)
-    private String tokenDigest;
+  @Column(name = "token_digest", nullable = false, unique = true, length = 64)
+  private String tokenDigest;
 
-    @Column(name = "expires_at", nullable = false)
-    private Instant expiresAt;
+  // Only BEARER is issuable. The reserved cookie namespace has no authentication path yet.
+  @Column(name = "transport_kind", nullable = false, length = 16)
+  private String transportKind = "BEARER";
 
-    @Column(name = "created_at", nullable = false)
-    private Instant createdAt;
+  @Column(name = "expires_at", nullable = false)
+  private Instant expiresAt;
 
-    protected AuthSession() {
-    }
+  @Column(name = "created_at", nullable = false)
+  private Instant createdAt;
 
-    public AuthSession(UUID id, UUID userId, String tokenDigest, Instant expiresAt, Instant createdAt) {
-        this.id = id;
-        this.userId = userId;
-        this.tokenDigest = tokenDigest;
-        this.expiresAt = expiresAt;
-        this.createdAt = createdAt;
-    }
+  protected AuthSession() {
+  }
 
-    public UUID getId() {
-        return id;
-    }
+  public AuthSession(UUID id, UUID userId, String tokenDigest, Instant expiresAt, Instant createdAt) {
+    this.id = id;
+    this.userId = userId;
+    this.tokenDigest = tokenDigest;
+    this.expiresAt = expiresAt;
+    this.createdAt = createdAt;
+  }
 
-    public UUID getUserId() {
-        return userId;
-    }
+  public UUID getId() {
+    return id;
+  }
 
-    public String getTokenDigest() {
-        return tokenDigest;
-    }
+  public UUID getUserId() {
+    return userId;
+  }
 
-    public Instant getExpiresAt() {
-        return expiresAt;
-    }
+  public String getTokenDigest() {
+    return tokenDigest;
+  }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
+  public Instant getExpiresAt() {
+    return expiresAt;
+  }
 
-    public boolean isExpired(Instant now) {
-        return !expiresAt.isAfter(now);
-    }
+  public Instant getCreatedAt() {
+    return createdAt;
+  }
+
+  public boolean isBearer() {
+    return "BEARER".equals(transportKind);
+  }
+
+  public boolean isExpired(Instant now) {
+    return !expiresAt.isAfter(now);
+  }
 }

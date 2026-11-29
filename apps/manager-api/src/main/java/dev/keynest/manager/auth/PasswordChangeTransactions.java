@@ -16,16 +16,21 @@ public class PasswordChangeTransactions {
   private final EntityManager em;
 
   public PasswordChangeTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em) {
-    this.users = users;this.sessions = sessions;this.em = em;
+    this.users = users;
+    this.sessions = sessions;
+    this.em = em;
   }
 
   @Transactional(timeout = 10)
   public AuthService.AuthResponse replace(UUID owner, String verifiedHash, String actingDigest, String newHash) {
     UserAccount current = users.findForPolicyUpdate(owner).orElseThrow(PasswordChangeTransactions::denied);
     em.refresh(current, LockModeType.PESSIMISTIC_WRITE);
-    if (!verifiedHash.equals(current.getPasswordHash())) throw denied();
-    AuthSession acting = sessions.findByTokenDigest(actingDigest).orElseThrow(PasswordChangeTransactions::denied);
-    if (!owner.equals(acting.getUserId()) || acting.isExpired(Instant.now())) throw denied();
+    if (!verifiedHash.equals(current.getPasswordHash()))
+      throw denied();
+    AuthSession acting = sessions.findByTokenDigest(actingDigest).filter(AuthSession::isBearer)
+      .orElseThrow(PasswordChangeTransactions::denied);
+    if (!owner.equals(acting.getUserId()) || acting.isExpired(Instant.now()))
+      throw denied();
     current.replacePasswordHash(newHash);
     sessions.deleteForOwner(owner);
     var replacement = AuthSessionIssuer.issue(current, sessions);
@@ -33,5 +38,7 @@ public class PasswordChangeTransactions {
     return replacement;
   }
 
-  private static ResponseStatusException denied() { return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "session unavailable"); }
+  private static ResponseStatusException denied() {
+    return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "session unavailable");
+  }
 }

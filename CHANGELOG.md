@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add V10 explicit bearer-session provenance with a reserved, unusable browser-cookie namespace. Reject reserved rows at bearer authentication, fresh account transactions and bound verification delivery/consumption; retain owner-wide revocation, cleanup and recovery across all namespaces. Existing sessions/data remain usable. Cookie issuance/CSRF remains separate; see [upgrade and rollback](docs/operators/database-migrations.md).
+
 ### Changed
 
 - Add email-only signup, explicit verified activation followed by ordinary sign-in, and fresh-password/same-session legacy owner verification. Strict bounded no-store API routes and transient fragment custody accompany configured post-readiness TLS mail delivery with no replay of claimed work. Missing/invalid SMTP preserves existing-owner access and keeps onboarding unavailable. Bundle the existing fonts locally under OFL and deliver the Web artifact with no-store responses. See [API/Web behavior](docs/api/account-verification.md) and [mail configuration/limits](docs/operators/verification-mail.md).

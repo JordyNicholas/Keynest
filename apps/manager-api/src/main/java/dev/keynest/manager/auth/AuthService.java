@@ -72,7 +72,7 @@ public class AuthService {
   @Transactional(readOnly = true)
   public UserAccount requireUser(String authorizationHeader) {
     String token = extractToken(authorizationHeader);
-    AuthSession session = sessions.findByTokenDigest(SessionTokenDigest.digest(token))
+    AuthSession session = sessions.findByTokenDigest(SessionTokenDigest.digest(token)).filter(AuthSession::isBearer)
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid session"));
     if (session.isExpired(Instant.now())) {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "session expired");
@@ -87,11 +87,11 @@ public class AuthService {
       return;
     }
     String digest = SessionTokenDigest.digest(extractToken(authorizationHeader));
-    sessions.findByTokenDigest(digest).ifPresent(session -> {
+    sessions.findByTokenDigest(digest).filter(AuthSession::isBearer).ifPresent(session -> {
       // All current authority-revoking writers share the owner-first verification ordering.
       users.findForPolicyUpdate(session.getUserId()).ifPresent(owner -> {
         em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
-        sessions.deleteByTokenDigest(digest);
+        sessions.deleteBearerByTokenDigest(digest);
       });
     });
   }

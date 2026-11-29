@@ -402,7 +402,7 @@ abstract class AccountVerificationContract {
 
   @Test
   void ownerRequestRefreshesHashAndSessionAfterPasswordProofAgainstAllRevokingWriters() throws Exception {
-    for (int writer = 0; writer < 3; writer++) {
+    for (int writer = 0; writer < 4; writer++) {
       var owner = legacy(null);
       var current = users.findById(owner.userId()).orElseThrow();
       var verified = new CountDownLatch(1);
@@ -422,9 +422,15 @@ abstract class AccountVerificationContract {
             auth.logout(owner.token());
           else if (writer == 1)
             revocation.revoke(owner.userId(), current.getPasswordHash(), SessionTokenDigest.digest(owner.token()));
-          else
+          else if (writer == 2)
             passwordChange.replace(owner.userId(), current.getPasswordHash(), SessionTokenDigest.digest(owner.token()),
               passwords.hash(password()));
+          else
+            new TransactionTemplate(manager).executeWithoutResult(status -> {
+              users.findForPolicyUpdate(owner.userId()).orElseThrow();
+              jdbc.update("UPDATE auth_sessions SET transport_kind = 'BROWSER_COOKIE' WHERE token_digest = ?",
+                SessionTokenDigest.digest(owner.token()));
+            });
         } finally {
           release.countDown();
         }
@@ -480,6 +486,86 @@ abstract class AccountVerificationContract {
       assertThat(zero(token) && zero(chosen)).isTrue();
       verify(passwords, never()).hashAndClear(any());
       assertThat(store.canConsume(link.copy(), VerificationRequest.Purpose.NEW_ACCOUNT, null)).isTrue();
+    }
+  }
+
+  @Test
+  void reservedTransportCannotAuthorizeOrdinaryOrFreshOwnerLockedBearerOperations() {
+    var owner = legacy(null);
+    String digest = SessionTokenDigest.digest(owner.token());
+    String hash = users.findById(owner.userId()).orElseThrow().getPasswordHash();
+    assertThat(auth.requireUser(owner.token()).getId()).isEqualTo(owner.userId());
+    jdbc.update("UPDATE auth_sessions SET transport_kind = 'BROWSER_COOKIE' WHERE token_digest = ?", digest);
+    assertThat(outcome(() -> auth.requireUser(owner.token()))).isEqualTo(401);
+    assertThat(outcome(() -> revocation.revoke(owner.userId(), hash, digest))).isEqualTo(401);
+    assertThat(outcome(() -> passwordChange.replace(owner.userId(), hash, digest, hash))).isEqualTo(401);
+    assertThat(outcome(() -> transactions.requestOwner(owner.userId(), hash, digest, "client-owner"))).isEqualTo(401);
+    auth.logout(owner.token());
+    int deleted = new TransactionTemplate(manager).execute(status -> sessions.deleteBearerByTokenDigest(digest));
+    assertThat(deleted).isZero();
+    assertThat(sessions.count()).isEqualTo(1);
+    assertThat(users.findById(owner.userId()).orElseThrow().getPasswordHash().equals(hash)).isTrue();
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM verification_challenges", Integer.class)).isZero();
+    var replacement = auth.login(owner.email(), "old");
+    assertThat(sessions.findByTokenDigest(SessionTokenDigest.digest(replacement.token())).orElseThrow().isBearer())
+      .isTrue();
+    // Valid bearer authority still revokes every namespace for this owner.
+    revocation.revoke(owner.userId(), hash, SessionTokenDigest.digest(replacement.token()));
+    assertThat(sessions.count()).isZero();
+  }
+
+  @Test
+  void passwordReplacementRevokesReservedRowsAndIssuesOnlyABearerSession() {
+    var owner = legacy(null);
+    jdbc.update("UPDATE auth_sessions SET transport_kind = 'BROWSER_COOKIE' WHERE user_id = ?", owner.userId());
+    var bearer = auth.login(owner.email(), "old");
+    String hash = users.findById(owner.userId()).orElseThrow().getPasswordHash();
+    var replacement = passwordChange.replace(owner.userId(), hash, SessionTokenDigest.digest(bearer.token()), hash);
+    assertThat(sessions.count()).isEqualTo(1);
+    assertThat(sessions.findByTokenDigest(SessionTokenDigest.digest(replacement.token())).orElseThrow().isBearer())
+      .isTrue();
+    assertThat(outcome(() -> auth.requireUser(owner.token()))).isEqualTo(401);
+  }
+
+  @Test
+  void reservedTransportSuppressesQueuedOwnerProofAndCannotAdmitAnother() {
+    var owner = legacy(null);
+    app.requestOwner(owner.token(), "old".toCharArray(), "client-owner");
+    String digest = SessionTokenDigest.digest(owner.token());
+    jdbc.update("UPDATE auth_sessions SET transport_kind = 'BROWSER_COOKIE' WHERE token_digest = ?", digest);
+    assertThat(store.claimNext().isEmpty()).isTrue();
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM verification_delivery_jobs WHERE outcome = 'SUPPRESSED'",
+      Integer.class)).isEqualTo(1);
+    // Independent recipient avoids admission cooldown hiding the binding decision.
+    var another = legacy(null);
+    String otherDigest = SessionTokenDigest.digest(another.token());
+    jdbc.update("UPDATE auth_sessions SET transport_kind = 'BROWSER_COOKIE' WHERE token_digest = ?", otherDigest);
+    assertThat(store.admit(new VerificationRequest(VerificationRequest.Purpose.EXISTING_OWNER, another.email(),
+      another.email(), new VerificationRequest.OwnerBinding(another.userId(), otherDigest)), "client-other"))
+      .isEqualTo(VerificationStore.Admission.INVALID_BINDING);
+  }
+
+  @Test
+  void claimedProofRechecksTransportBeforeDeliveryAndConsumptionWithoutConsumingOnDenial() {
+    var owner = legacy(null);
+    app.requestOwner(owner.token(), "old".toCharArray(), "client-owner");
+    String digest = SessionTokenDigest.digest(owner.token());
+    var binding = new VerificationRequest.OwnerBinding(owner.userId(), digest);
+    try (Link link = claim()) {
+      assertThat(store.canDeliver(link.delivery)).isTrue();
+      jdbc.update("UPDATE auth_sessions SET transport_kind = 'BROWSER_COOKIE' WHERE token_digest = ?", digest);
+      assertThat(store.canDeliver(link.delivery)).isFalse();
+      assertThat(store.canConsume(link.copy(), VerificationRequest.Purpose.EXISTING_OWNER, binding)).isFalse();
+      boolean refused = new TransactionTemplate(manager)
+        .execute(status -> store.consume(link.copy(), VerificationRequest.Purpose.EXISTING_OWNER, binding).isEmpty());
+      assertThat(refused).isTrue();
+      assertThat(outcome(() -> transactions.confirmOwner(owner.userId(), digest, link.copy()))).isEqualTo(401);
+      assertThat(outcome(() -> app.confirmOwner(owner.token(), link.copy()))).isEqualTo(401);
+      assertThat(users.findById(owner.userId()).orElseThrow().isEmailVerified()).isFalse();
+      // Test-only metadata restoration proves the denied attempt did not consume proof.
+      jdbc.update("UPDATE auth_sessions SET transport_kind = 'BEARER' WHERE token_digest = ?", digest);
+      app.confirmOwner(owner.token(), link.copy());
+      assertThat(users.findById(owner.userId()).orElseThrow().isEmailVerified()).isTrue();
     }
   }
 
