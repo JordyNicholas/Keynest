@@ -1,6 +1,6 @@
-# Credential parser foundation — implementation candidate
+# Credential parser foundation — accepted implementation
 
-The maintainer approved the #352 / PR #353 contract on November 29, 2026. This independent #354 candidate builds on that reviewed source. At first publication the contract merge was blocked by GitHub Actions startup failures and a rejected rerun, and the workspace executor was unavailable. An identical-tree commit subsequently started new checks. Current readiness and exact-source execution evidence belong in PR #355; initial source inspection is not compilation or test evidence.
+The maintainer approved #354 / PR #355 on November 29, 2026, after accepting the #352 / PR #353 design. #355 merged at `968413175facb0785fa6a26179dfdc53a3759bbf`, matching the reviewed head `7a44ee28495918165f5e2a75d0cf6225eb673e1d` and tree `0f72cba2eb4626b30d5b2d24b7ee6777e23edd74`. The parser remains unwired.
 
 ## Code scope
 
@@ -12,6 +12,8 @@ There is no filter/controller registration, HTTP route, cookie issuance, CSRF re
 
 ## Verification conditions
 
-Eleven unit cases cover absent/unrelated cookies, channel/digest separation and redaction, retained bearer forms, duplicate/folded Authorization, duplicate recognized cookies, mixed credentials, canonical encodings and padding bits, controls, size boundaries and null input. They were authored without an execution workspace. The first CI attempt stopped at formatting; its four reported test-layout changes were applied without changing behavior. No pass is inferred from publishing or reading back source.
+Eleven unit cases cover absent/unrelated cookies, channel/digest separation and redaction, retained bearer forms, duplicate/folded Authorization, duplicate recognized cookies, mixed credentials, canonical encodings and padding bits, controls, size boundaries and null input. They were initially authored without an executor. The first CI attempt stopped at formatting; the four reported test-layout corrections changed no behavior.
 
-Before merge, land the contract dependency, verify the final diff, pass formatting and Java 21/25 tests with coverage/static analysis, require zero unreviewed findings and complete required CI/dependency matching on the exact candidate. PR #355 records actual execution outcomes and unsupported boundaries. Keep this candidate unmerged until these checks pass and the new runtime/security diff is reviewed. The shared CSRF repository, real cookie/HTTPS lifecycle and rollout remain later work; manual, real-email and actual ingress acceptance stay deferred. H1/T01/T02/M1 remain open.
+Final-source [CI 46254620567](https://github.com/JordyNicholas/Keynest/actions/runs/46254620567) passed all seven application checks on attempt 3 and [dependency matching 46254620566](https://github.com/JordyNicholas/Keynest/actions/runs/46254620566) passed on attempt 1. The original JDK 21 Maven metadata HTTP 429 and the later #328 action-not-observed browser timeout remain recorded; bounded failed-job-only retries passed on unchanged source, without establishing a browser cause. Each JDK ran 471 Manager tests with zero skips, including the eleven parser cases; all four browser topology/motion journeys passed. Both analysis gates reported zero unreviewed findings; coverage floors passed.
+
+Post-merge [main CI 46262504940](https://github.com/JordyNicholas/Keynest/actions/runs/46262504940) and [dependency checks 46262504961](https://github.com/JordyNicholas/Keynest/actions/runs/46262504961) passed on attempt 1. The #356 [shared-state candidate](SHARED_CSRF_STATE.md), framework adapter, real cookie/HTTPS lifecycle and rollout remain separate work; manual, real-email and actual ingress acceptance stay deferred. H1/T01/T02/M1 remain open.

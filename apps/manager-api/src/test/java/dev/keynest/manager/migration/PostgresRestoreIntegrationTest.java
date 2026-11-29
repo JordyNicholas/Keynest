@@ -68,6 +68,10 @@ class PostgresRestoreIntegrationTest {
         session = source.getBean(PasswordChangeService.class).change("Bearer " + session.token(),
           password.toCharArray(), newPassword.toCharArray());
         sessionDigest = source.getBean(AuthSessionRepository.class).findAll().getFirst().getTokenDigest();
+        var csrf = source.getBean(dev.keynest.manager.auth.csrf.BrowserCsrfState.class);
+        assertThat(csrf.admitBootstrap(dev.keynest.manager.auth.SessionTokenDigest.digest(UUID.randomUUID().toString()),
+          UUID.randomUUID().toString().toCharArray(), "disposable-restore-csrf"))
+          .isEqualTo(dev.keynest.manager.auth.csrf.BrowserCsrfState.Admission.ACCEPTED);
         var state = source.getBean(dev.keynest.manager.auth.verification.VerificationStore.class);
         assertThat(state.admit(new dev.keynest.manager.auth.verification.VerificationRequest(
           dev.keynest.manager.auth.verification.VerificationRequest.Purpose.NEW_ACCOUNT, pendingAddress, pendingAddress,
@@ -93,10 +97,12 @@ class PostgresRestoreIntegrationTest {
       try (ConfigurableApplicationContext restored = startManager(RESTORED_DB, keyHex)) {
         JdbcTemplate jdbc = restored.getBean(JdbcTemplate.class);
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class)).isEqualTo(RESTORED_DB);
-        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("10");
+        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("11");
         restored.getBean(Flyway.class).validate();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_bootstraps", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_admissions", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM vault_items", Long.class)).isEqualTo(1L);
 
         AuthService auth = restored.getBean(AuthService.class);
@@ -124,6 +130,13 @@ class PostgresRestoreIntegrationTest {
           postgres.getUsername(), postgres.getPassword());
         var sql = db.createStatement()) {
         assertThat(sql.executeUpdate("UPDATE auth_sessions SET transport_kind = 'BROWSER_COOKIE'")).isPositive();
+        try (var bind = db.prepareStatement("""
+          INSERT INTO browser_csrf_sessions (session_digest, csrf_value, created_at, expires_at)
+          SELECT token_digest, ?, created_at, expires_at FROM auth_sessions
+          """)) {
+          bind.setString(1, UUID.randomUUID().toString());
+          assertThat(bind.executeUpdate()).isPositive();
+        }
       }
       String recovery;
       try (var input = getClass().getResourceAsStream("/recovery/invalidate-restored-authority.sql")) {
@@ -138,6 +151,10 @@ class PostgresRestoreIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM verification_challenges", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM verification_delivery_jobs", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_bootstraps", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_sessions", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_clients", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_admissions", Long.class)).isEqualTo(1L);
         assertThat(recovered.getBean(dev.keynest.manager.auth.verification.VerificationStore.class).canConsume(
           pendingProof[0].clone(), dev.keynest.manager.auth.verification.VerificationRequest.Purpose.NEW_ACCOUNT, null))
           .isFalse();

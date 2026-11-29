@@ -1,8 +1,8 @@
-# ADR-0007 reassessment — proposed browser transport amendment
+# ADR-0007 reassessment — accepted browser transport design boundary
 
-Status: proposed, refreshed November 27, 2026; focused design #331 under H1 #278 / #279. This is a review proposal, not an accepted amendment or a cookie implementation. ADR-0007's accepted bearer transport remains authoritative.
+Status: the focused #331 direction was accepted through #279; the detailed #352 [runtime contract](COOKIE_RUNTIME_CONTRACT.md) was approved and merged through #353 on November 29, 2026. This page preserves the initial recommendation and required evidence. Design acceptance is distinct from runtime implementation acceptance: ADR-0007's bearer contract remains authoritative.
 
-The provenance prerequisite is now accepted and merged through [ADR-0022 / #351](../../architecture/decisions/ADR-0022-session-transport-provenance.md). The next [detailed runtime contract under #352](COOKIE_RUNTIME_CONTRACT.md) supplies proposed routes, shared bounds, managed-framework integration and rollout gates. These additions do not accept or enable cookie issuance.
+The provenance prerequisite is accepted and merged through [ADR-0022 / #351](../../architecture/decisions/ADR-0022-session-transport-provenance.md); the unwired parser merged through #355. The #356 [shared-state candidate](SHARED_CSRF_STATE.md) follows, without a cookie issuer or filter. The detailed accepted contract governs routes, shared bounds, managed-framework integration and rollout gates.
 
 ## Source and recommendation
 
@@ -58,7 +58,7 @@ Rollback must revoke incompatible cookie sessions, expire cookies, clear incompa
 | Ingress | Actual secure attributes through the supported proxy, no credential logging/caching, path/cookie pass-through, exact origins/trusted peers; current same-origin fixture is HTTP and does not prove secure-cookie or public TLS behavior |
 
 
-No cookie/CSRF/browser migration tests have run for this proposal. Required evidence includes each supported topology; CSRF missing/mismatch/login/logout failures; hostile/sibling/null origins; credential ambiguity and session fixation; expiry/revocation; cross-tab behavior; restart/restore; local development isolation; and rollback. Record source, browser/version, domain and ingress fixture, and sanitized outcomes. Maintainer review of this proposed amendment is distinct from implementation approval and does not close H1 alone. #331 tracks this design decision; #278 retains implementation/ingress gates and #268 retains supplementary environment/recovery checks.
+The provenance and parser foundations have recorded automated evidence; the shared-state candidate records its own H2/PostgreSQL migration and persistence checks. Cookie/CSRF HTTP integration and browser migration remain unimplemented. Required evidence includes each supported topology; CSRF missing/mismatch/login/logout failures; hostile/sibling/null origins; credential ambiguity and session fixation; expiry/revocation; cross-tab behavior; restart/restore; local development isolation; and rollback. Record source, browser/version, domain and ingress fixture, and sanitized outcomes. Maintainer acceptance of this design is distinct from implementation approval and does not close H1 alone. #331 tracks this design decision; #278 retains implementation/ingress gates and #268 retains supplementary environment/recovery checks.
 
 ## Primary references
 
