@@ -2,13 +2,13 @@
 
 ## Status
 
-Proposed implementation decision under #349 / H1 #278, November 28, 2026. Requires maintainer review of this decision and its runtime diff before merge. This narrowly extends ADR-0007 with server-side session provenance; it does not adopt or enable the broader [cookie/CSRF proposal](../../design/browser-transport/ADR_0007_REASSESSMENT.md).
+Accepted with the maintainer-approved #349 / PR #351 runtime diff on November 28, 2026; merged at `ead38bdf4bfa646aafd4a3807ba4f6c9b3ec7b9d`. This narrowly extends ADR-0007 with server-side session provenance; it does not adopt or enable the broader [cookie/CSRF proposal](../../design/browser-transport/ADR_0007_REASSESSMENT.md).
 
 ## Context
 
 ADR-0007 retains digest-only opaque bearer sessions. The accepted direction of #331 calls for transport isolation before any future same-origin HTTPS browser-cookie mode. A token's entropy and digest do not identify the transport that is allowed to present it. A later cookie issuer must not accidentally create a credential accepted by the existing bearer paths.
 
-## Proposed decision
+## Decision
 
 - Add V10 `auth_sessions.transport_kind`, non-null `VARCHAR(16)`, default `BEARER`, checked against `BEARER` and reserved `BROWSER_COOKIE`. Existing rows become `BEARER` without changing owner, digest, creation/expiry timestamps or Vault data.
 - All current constructors and issuance paths create only `BEARER`. There is no public transport selector, cookie factory, cookie authentication path, Set-Cookie response, CSRF bootstrap or browser storage change in this slice. `BROWSER_COOKIE` is reserved and unusable; tests alone insert/relabel it with direct database access.
@@ -29,3 +29,7 @@ Prefer a provenance-aware forward fix. Pre-V10 binaries ignore the label and the
 The PR records exact-source checks. The shared H2/PostgreSQL V9 upgrade contract checks unchanged owner/digest/timestamps, safe defaults and invalid-label refusal. Existing populated legacy upgrades retain readable Vault data and usable bearer sessions. Shared application tests cover wrong-transport authority, fresh transaction checks, queued/claimed proof refusal, non-consumption, owner-wide invalidation and bearer-only replacement. HTTP tests suppress credential-bearing request/response dumps and compare status or booleans. Expiry cleanup and PostgreSQL stopped-writer restore invalidate reserved rows as well.
 
 This foundation does not mitigate JavaScript readout of existing bearer tokens, implement CSRF or prove cookie/ingress/browser lifecycle behavior. T02, H1, T01, M1 and actual deployment/mailbox acceptance stay open. Maintainer-assisted testing is deferred while unavailable; automated evidence is recorded separately.
+
+## Approval and verification receipt
+
+The maintainer explicitly approved PR #351 in chat. Reviewed head `1cb4fd180ab6cad4ccd47948a25955633d68cc68` and merged main have the identical tree `215ae7569d1128c64e1b43856c8a5533a94e9823`. [Candidate CI 46214470286](https://github.com/JordyNicholas/Keynest/actions/runs/46214470286) passed all seven application checks on attempt 2 after one unchanged-source failed-job-only retry; [dependency run 46214470276](https://github.com/JordyNicholas/Keynest/actions/runs/46214470276) passed on attempt 1. Both JDKs ran 460 Manager cases with zero skips, and all four browser topology/motion journeys passed on the retry. The original action-not-observed timeout remains recorded under #328 and is not a fixed product cause. Manual, mailbox and deployed-ingress acceptance remain deferred; this acceptance covers provenance only.

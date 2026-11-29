@@ -2,6 +2,8 @@
 
 Status: proposed, refreshed November 27, 2026; focused design #331 under H1 #278 / #279. This is a review proposal, not an accepted amendment or a cookie implementation. ADR-0007's accepted bearer transport remains authoritative.
 
+The provenance prerequisite is now accepted and merged through [ADR-0022 / #351](../../architecture/decisions/ADR-0022-session-transport-provenance.md). The next [detailed runtime contract under #352](COOKIE_RUNTIME_CONTRACT.md) supplies proposed routes, shared bounds, managed-framework integration and rollout gates. These additions do not accept or enable cookie issuance.
+
 ## Source and recommendation
 
 Reviewed main `f13fda2d5b95748559cb48ad748dc500d679f421`. `AuthService` in Manager Web restores a bearer from `sessionStorage` and builds an Authorization header; API authentication returns a token in JSON. `KeynestConfig` permits exact configured origins without credentialed CORS. #281 added API headers, and #293/#295 subsequently delivered production Web CSP/header enforcement and four real same/split-origin normal/reduced-motion browser lifecycle cases. Those controls do not remove JavaScript token access. See the [current H1 evidence and remaining gates](H1_HEADERS.md).
