@@ -76,8 +76,8 @@ class BrowserCredentialParserTest {
     int index = alphabet.indexOf(value.charAt(42));
     // 32 bytes have two unused low bits in the final symbol. A lenient decoder alone accepts these.
     String noncanonical = value.substring(0, 42) + alphabet.charAt(index + 1);
-    for (String malformed : List.of(value + "=", value.substring(1), "\"" + value + "\"", value + " ",
-      " " + value, value.substring(0, 42) + "!", noncanonical)) {
+    for (String malformed : List.of(value + "=", value.substring(1), "\"" + value + "\"", value + " ", " " + value,
+      value.substring(0, 42) + "!", noncanonical)) {
       reject(List.of(), List.of(session(malformed)));
       reject(List.of(), List.of(bootstrap(malformed)));
     }
@@ -88,8 +88,8 @@ class BrowserCredentialParserTest {
   @Test
   void multipleCookieFieldsMayContainOneRecognizedCredentialAndUnrelatedValues() {
     String value = credential();
-    var candidate = BrowserCredentialParser.parse(List.of(), List.of("theme=dark", "\t" + session(value),
-      "unrelated=ordinary")).orElseThrow();
+    var candidate = BrowserCredentialParser
+      .parse(List.of(), List.of("theme=dark", "\t" + session(value), "unrelated=ordinary")).orElseThrow();
     assertThat(candidate.channel()).isEqualTo(BrowserCredentialParser.Channel.BROWSER_COOKIE);
     assertThat(candidate.digest().equals(SessionTokenDigest.digest(value))).isTrue();
   }
@@ -100,8 +100,8 @@ class BrowserCredentialParserTest {
     reject(List.of("Bearer " + value + "\r\n"), List.of());
     reject(List.of(), List.of("theme=dark\n" + session(value)));
     reject(List.of(), List.of(session(value.substring(0, 42) + "\u00e9")));
-    assertThat(BrowserCredentialParser.parse(List.of(), List.of("\""
-      + BrowserCredentialParser.SESSION_COOKIE + "\"=" + value)).isEmpty()).isTrue();
+    assertThat(BrowserCredentialParser
+      .parse(List.of(), List.of("\"" + BrowserCredentialParser.SESSION_COOKIE + "\"=" + value)).isEmpty()).isTrue();
   }
 
   @Test
@@ -110,8 +110,9 @@ class BrowserCredentialParserTest {
     reject(List.of(), List.of("x=" + "a".repeat(8191)));
     reject(List.of(), List.of("x=" + "a".repeat(8189), ""));
     reject(List.of(" ".repeat(513)), List.of());
-    assertThat(BrowserCredentialParser.parse(List.of("Bearer " + credential()), List.of("x=" + "a".repeat(8190)))
-      .isPresent()).isTrue();
+    assertThat(
+      BrowserCredentialParser.parse(List.of("Bearer " + credential()), List.of("x=" + "a".repeat(8190))).isPresent())
+      .isTrue();
   }
 
   @Test
