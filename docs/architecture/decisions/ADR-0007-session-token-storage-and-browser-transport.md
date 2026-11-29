@@ -35,4 +35,4 @@ Keynest currently supports a split-origin topology such as Vercel web plus a sep
 
 ## Follow-on decisions
 
-[ADR-0022](ADR-0022-session-transport-provenance.md) was accepted through #351 and adds explicit bearer provenance with a reserved, unusable cookie namespace. The [#352 detailed cookie/CSRF runtime contract](../../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md) is a proposed amendment, requiring explicit review and implementation evidence before cookie issuance becomes usable. The accepted bearer contract above remains in force.
+[ADR-0022](ADR-0022-session-transport-provenance.md) was accepted through #351 and adds explicit bearer provenance with a reserved, unusable cookie namespace. The [#352 detailed cookie/CSRF runtime contract](../../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md) was accepted as design through #353 on November 29, 2026. Reviewed implementation and switch/rollback evidence are still required before cookie issuance becomes usable. The accepted bearer contract above remains in force.

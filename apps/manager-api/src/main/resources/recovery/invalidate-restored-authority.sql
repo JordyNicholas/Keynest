@@ -6,8 +6,26 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 LOCK TABLE users, auth_sessions, verification_gate, verification_challenges, verification_delivery_jobs
   IN ACCESS EXCLUSIVE MODE;
+-- V11 state is optional only for prior V9/V10 databases. Refuse a partial V11 schema.
+DO $recovery$
+BEGIN
+  IF to_regclass('browser_csrf_gate') IS NOT NULL OR to_regclass('browser_csrf_bootstraps') IS NOT NULL
+    OR to_regclass('browser_csrf_sessions') IS NOT NULL OR to_regclass('browser_csrf_clients') IS NOT NULL
+    OR to_regclass('browser_csrf_admissions') IS NOT NULL THEN
+    IF to_regclass('browser_csrf_gate') IS NULL OR to_regclass('browser_csrf_bootstraps') IS NULL
+      OR to_regclass('browser_csrf_sessions') IS NULL OR to_regclass('browser_csrf_clients') IS NULL
+      OR to_regclass('browser_csrf_admissions') IS NULL THEN
+      RAISE EXCEPTION 'Incomplete browser CSRF recovery schema';
+    END IF;
+    EXECUTE 'LOCK TABLE browser_csrf_gate, browser_csrf_bootstraps, browser_csrf_sessions,
+      browser_csrf_clients, browser_csrf_admissions IN ACCESS EXCLUSIVE MODE';
+    EXECUTE 'DELETE FROM browser_csrf_bootstraps';
+    EXECUTE 'DELETE FROM browser_csrf_sessions';
+  END IF;
+END;
+$recovery$;
 -- Cascades reference-only jobs; keep rolling quota events and existing account/Vault state.
 DELETE FROM verification_challenges;
--- Revoke every restored bearer, including initiating legacy-verification sessions.
+-- Revoke every restored session across namespaces, including initiating legacy-verification sessions.
 DELETE FROM auth_sessions;
 COMMIT;
