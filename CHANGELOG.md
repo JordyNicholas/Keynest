@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an unwired CSRF framework adapter using Boot-managed Spring Security Web, with non-allocating deferred reads, explicit-only generation, maintained XOR masking/comparison, a single bounded header and request-scoped value custody. No cookie/authentication route, filter registration or mode switch is enabled. See [scope and remaining gates](docs/design/browser-transport/FRAMEWORK_CSRF_ADAPTER.md).
+
 - Add V11 internal shared bootstrap/CSRF state with bounded admission, quotas, expiry and owner-transaction binding. Extend stopped-writer restore invalidation to clear this state while preserving quota history and account/Vault data; retain V9/V10 recovery compatibility. Cookie issuance, HTTP CSRF enforcement and operator opt-in remain separate implementation work. See [state scope](docs/design/browser-transport/SHARED_CSRF_STATE.md) and [migration/recovery](docs/operators/database-migrations.md).
 
 - Add V10 explicit bearer-session provenance with a reserved, unusable browser-cookie namespace. Reject reserved rows at bearer authentication, fresh account transactions and bound verification delivery/consumption; retain owner-wide revocation, cleanup and recovery across all namespaces. Existing sessions/data remain usable. Cookie issuance/CSRF remains separate; see [upgrade and rollback](docs/operators/database-migrations.md).
