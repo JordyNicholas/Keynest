@@ -62,6 +62,8 @@ abstract class ExpiredSessionCleanupContract {
     UUID next = add(NOW.minusSeconds(1));
     UUID boundary = add(NOW);
     UUID active = add(NOW.plusSeconds(1));
+    // Cleanup is administrative lifecycle work, independent of the authentication namespace.
+    jdbc.update("UPDATE auth_sessions SET transport_kind = 'BROWSER_COOKIE' WHERE id IN (?, ?)", oldest, active);
     assertThat(sessions.findExpiredIds(NOW, PageRequest.of(0, 2))).containsExactly(oldest, next);
     assertThat(cleanup.cleanBatch()).isEqualTo(2);
     assertThat(sessions.existsById(boundary)).isTrue();

@@ -26,7 +26,7 @@ This upgrade changes the physical session column from `token` to `token_digest` 
    WHERE u.id IS NULL;
    ```
 
-6. Start exactly one upgraded API instance. Flyway baselines the non-empty schema at V1 and applies all subsequent migrations. The current schema ends at V9; the V8 activation transition deliberately pauses new signup while retaining existing-owner access. See [account activation](account-activation.md) before upgrading. Do not start the rest of the fleet until this instance is healthy.
+6. Start exactly one upgraded API instance. Flyway baselines the non-empty schema at V1 and applies all subsequent migrations. The current schema ends at V10; V8 introduced eligibility while retaining existing-owner access; the merged activation journey requires configured mail for new onboarding. See [account activation](account-activation.md) before upgrading. Do not start the rest of the fleet until this instance is healthy.
 7. Verify migration history and column state:
 
    ```sql
@@ -37,19 +37,32 @@ This upgrade changes the physical session column from `token` to `token_digest` 
    SELECT column_name
    FROM information_schema.columns
    WHERE table_name = 'auth_sessions'
-     AND column_name IN ('token', 'token_digest');
+     AND column_name IN ('token', 'token_digest', 'transport_kind');
    ```
 
-   Expected: successful V1 baseline and V2 through V9 migration records; `token_digest` exists and `token` does not.
-8. Verify that direct signup returns the documented fixed HTTP 410 and an existing owner can sign in, list, create and reveal with non-production test data. Fresh installs cannot onboard owners during this staged transition. Restore normal instance capacity only after the matching API/Web transition checks pass.
+   Expected: successful V1 baseline and V2 through V10 migration records; `token_digest` and `transport_kind` exist and `token` does not. All pre-V10 sessions have transport `BEARER`.
+8. Verify that direct signup returns the documented fixed HTTP 410 and an existing owner can sign in, list, create and reveal with non-production test data. Fresh installs onboard through the explicit email activation journey only when mail is configured; do not revive direct signup as a workaround. Restore normal instance capacity only after the matching API/Web transition checks pass.
 
 If any preflight result is non-zero or migration fails, keep writers stopped and investigate. Do not delete orphaned or encrypted rows merely to make the migration pass.
 
 V3 adds the expiry outbox, V4 adds dispatch claim and retry fields, and V5 adds recipient verification and consent fields. V6 adds nullable account password policy configuration. Existing accounts retain the built-in policy. Database migration does not enable external delivery. V7 adds the session expiry index; see [bounded cleanup, operator settings and V6-compatible rollback](../security/controls/session-cleanup.md). Index creation can block session writes, so preserve the stopped-writer rollout and assess large installations before upgrading.
 
-V8 adds activation eligibility and grandfathers only existing rows without claiming mailbox proof; V9 adds initially empty bounded verification state. The [activation transition and rollback](account-activation.md) takes precedence over historical V7/V2 compatibility notes below. The #345 candidate adds the public activation journey and configured polling without another migration; deploy matching API/Web and preserve the restore invalidation below.
+V8 adds activation eligibility and grandfathers only existing rows without claiming mailbox proof; V9 adds initially empty bounded verification state. The [activation transition and rollback](account-activation.md) takes precedence over historical V7/V2 compatibility notes below. The merged #345/#346 implementation adds the public activation journey and configured polling without another migration; deploy matching API/Web and preserve the restore invalidation below.
+
+V10 adds explicit [session transport provenance](../architecture/decisions/ADR-0022-session-transport-provenance.md). Current issuance remains bearer-only; `BROWSER_COOKIE` is a reserved, unusable namespace. Existing digests, expiry and Vault data are retained. Bearer callers cannot authenticate or authorize fresh account transactions with a reserved row; owner-wide revocation, cleanup and restore invalidation still remove sessions across all namespaces. No cookie/CSRF mode is enabled.
 
 ## Rollback
+
+V10-aware applications enforce provenance. A pre-V10 binary ignores it and must not run with non-BEARER rows. Prefer a compatible forward fix. If considering an otherwise compatible older bearer-only binary, stop all writers, revoke incompatible sessions and verify the non-BEARER count is zero before starting it; retain V10 schema/history and all activation/recovery restrictions. Never relabel reserved credentials as bearer. Current code cannot issue reserved sessions, but a modified database or future issuer invalidates any assumption that all rows are bearer. The full future cookie switch/rollback remains separate.
+
+
+Check only counts, never export session digests for the compatibility inventory:
+
+```sql
+SELECT COUNT(*) FROM auth_sessions WHERE transport_kind <> 'BEARER';
+```
+
+A nonzero result blocks a pre-V10 application start until those incompatible sessions have been revoked with all writers stopped. This check alone does not establish compatibility with older activation or migration contracts.
 
 Current V8/V9 applications retain signup retirement and owner eligibility on rollback. Do not deploy a pre-V8 signup handler, remove constraints/columns/history, or restore an old database merely to reopen signup. Retain the matching key and use a compatible forward fix. Restoring V9+ state requires the authority invalidation below before traffic/delivery resumes.
 

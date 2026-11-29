@@ -93,7 +93,7 @@ class PostgresRestoreIntegrationTest {
       try (ConfigurableApplicationContext restored = startManager(RESTORED_DB, keyHex)) {
         JdbcTemplate jdbc = restored.getBean(JdbcTemplate.class);
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class)).isEqualTo(RESTORED_DB);
-        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("9");
+        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("10");
         restored.getBean(Flyway.class).validate();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isEqualTo(1L);
@@ -118,6 +118,13 @@ class PostgresRestoreIntegrationTest {
           .as("an older database can revive a consumed pending proof before explicit recovery invalidation").isTrue();
       }
 
+      // Reserved rows are test-only: recovery must invalidate every transport namespace.
+      try (
+        var db = java.sql.DriverManager.getConnection(postgres.getJdbcUrl().replace(SOURCE_DB, RESTORED_DB),
+          postgres.getUsername(), postgres.getPassword());
+        var sql = db.createStatement()) {
+        assertThat(sql.executeUpdate("UPDATE auth_sessions SET transport_kind = 'BROWSER_COOKIE'")).isPositive();
+      }
       String recovery;
       try (var input = getClass().getResourceAsStream("/recovery/invalidate-restored-authority.sql")) {
         assertThat(input).isNotNull();

@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(print = org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint.NONE)
 class AuthSessionSecurityIntegrationTest {
 
   @Autowired
@@ -28,6 +28,9 @@ class AuthSessionSecurityIntegrationTest {
 
   @Autowired
   AuthSessionRepository sessions;
+
+  @Autowired
+  org.springframework.jdbc.core.JdbcTemplate jdbc;
 
   @Autowired
   UserAccountRepository users;
@@ -41,7 +44,9 @@ class AuthSessionSecurityIntegrationTest {
     String digest = SessionTokenDigest.digest(registered.token());
 
     AuthSession persisted = sessions.findByTokenDigest(digest).orElseThrow();
-    assertThat(persisted.getTokenDigest()).isEqualTo(digest).isNotEqualTo(registered.token()).hasSize(64);
+    assertThat(persisted.getTokenDigest().equals(digest) && !persisted.getTokenDigest().equals(registered.token())
+      && digest.length() == 64).isTrue();
+    assertThat(persisted.isBearer()).isTrue();
 
     mockMvc.perform(post(ApiPaths.AUTH_ME).header("Authorization", "Bearer " + registered.token()))
       .andExpect(status().isOk());
@@ -125,6 +130,21 @@ class AuthSessionSecurityIntegrationTest {
     assertThat(sessions.findByTokenDigest(SessionTokenDigest.digest(registered.token()))).isEmpty();
     mockMvc.perform(post(ApiPaths.AUTH_ME).header("Authorization", "Bearer " + registered.token()))
       .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void reservedCookieCredentialCannotBeReplayedAsBearerAndLogoutCannotDeleteIt() throws Exception {
+    RegisteredSession registered = register();
+    String digest = SessionTokenDigest.digest(registered.token());
+    jdbc.update("UPDATE auth_sessions SET transport_kind = 'BROWSER_COOKIE' WHERE token_digest = ?", digest);
+    // Assert only status/booleans; never print credential-bearing requests or response bodies.
+    var denied = mockMvc.perform(post(ApiPaths.AUTH_ME).header("Authorization", "Bearer " + registered.token()))
+      .andReturn();
+    assertThat(denied.getResponse().getStatus()).isEqualTo(401);
+    var logout = mockMvc.perform(post(ApiPaths.AUTH_LOGOUT).header("Authorization", "Bearer " + registered.token()))
+      .andReturn();
+    assertThat(logout.getResponse().getStatus()).isEqualTo(200);
+    assertThat(sessions.findByTokenDigest(digest).isPresent()).isTrue();
   }
 
   private RegisteredSession register() throws Exception {
