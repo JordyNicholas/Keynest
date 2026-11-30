@@ -1,6 +1,6 @@
-# Atomic browser-session issuance — implementation candidate
+# Atomic browser-session issuance — accepted implementation
 
-**Scope:** #366 under H1 #278, following accepted #352/#353 design and approved #364/#365 resolver. This internal runtime diff requires final-source gates and explicit approval before merge. Current HTTP issuance/authentication stays bearer-only; no browser route, cookie header writer, origin/mode setting, Web switch or maintenance schedule is registered.
+**Scope:** #366 under H1 #278, following accepted #352/#353 design and approved #364/#365 resolver. Approved #367 merged at `f77f070e66b08728101d6a37454651667b64702c`, matching reviewed tree `53da0d482b7c404c727b7850303e71df83a688e7`. Current HTTP issuance/authentication stays bearer-only; no browser route, cookie header writer, origin/mode setting, Web switch or maintenance schedule is registered.
 
 ## Trusted prerequisites and transaction
 
@@ -28,4 +28,6 @@ The shared H2/PostgreSQL contract covers fresh digest-only issuance, preserved b
 
 No migration, dependency, envelope/key or public response contract changes. Existing cleanup, owner-wide revocation and stopped-writer recovery already cover every session namespace. Retain schema, quota history and matching Vault keys. Prefer a provenance-aware compatible forward fix. If internal issuance has been invoked, stop writers and follow the existing incompatible-authority invalidation/fresh-sign-in rules before a restricted rollback; never relabel cookies as bearer or drop history/checks. [Database recovery](../../operators/database-migrations.md) and the accepted [runtime contract](COOKIE_RUNTIME_CONTRACT.md) retain their full switch/recovery requirements.
 
-Next: trusted password/admission integration and maintained-nonce edge composition, exact cookie emission and browser control routes, complete Origin/CSRF/route/dispatch checks and fresh typed mutation checks, then Web/cross-tab and isolated HTTPS switch/restart/restore/rollback evidence. This candidate issues no usable HTTP cookie and does not enable a public mode. H1/T01/T02/M1, #328/#338 and manual/real-email/actual deployment/recovery acceptance remain open; no provider, deployment or publication is enabled.
+[Final-source CI 46417163209](https://github.com/JordyNicholas/Keynest/actions/runs/46417163209) and [dependency matching 46417163297](https://github.com/JordyNicholas/Keynest/actions/runs/46417163297) passed on attempt 1 with 623 Manager cases per JDK and zero skips. All seven application checks and four browser variants passed. Post-merge [main CI 46434924810](https://github.com/JordyNicholas/Keynest/actions/runs/46434924810) and [dependency matching 46434924735](https://github.com/JordyNicholas/Keynest/actions/runs/46434924735) passed on attempt 1.
+
+Next: the #368 [trusted sign-in composition candidate](SIGNIN_COMPOSITION.md), exact cookie emission and browser control routes, complete Origin/CSRF/route/dispatch checks and fresh typed mutation checks, then Web/cross-tab and isolated HTTPS switch/restart/restore/rollback evidence. This candidate issues no usable HTTP cookie and does not enable a public mode. H1/T01/T02/M1, #328/#338 and manual/real-email/actual deployment/recovery acceptance remain open; no provider, deployment or publication is enabled.

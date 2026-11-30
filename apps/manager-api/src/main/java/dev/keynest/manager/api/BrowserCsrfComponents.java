@@ -64,13 +64,16 @@ final class BrowserCsrfComponents {
   char[] sessionNonce(HttpServletRequest request) {
     if (!TransactionSynchronizationManager.isActualTransactionActive()
       || TransactionSynchronizationManager.isCurrentTransactionReadOnly())
-      throw new IllegalStateException("Browser CSRF generation requires a writable issuance transaction");
+      throw new IllegalStateException("Browser CSRF mutation requires a writable owner transaction");
     char[] expected = null;
     try {
-      try (var scope = new Scope(request, null)) { expected = generator.generateToken(scope).getToken().toCharArray(); }
+      try (var scope = new Scope(request, null)) {
+        expected = generator.generateToken(scope).getToken().toCharArray();
+      }
       return expected;
     } catch (RuntimeException failure) {
-      if (expected != null) java.util.Arrays.fill(expected, '\0');
+      if (expected != null)
+        java.util.Arrays.fill(expected, '\0');
       throw new IllegalStateException("Browser CSRF generation unavailable");
     }
   }

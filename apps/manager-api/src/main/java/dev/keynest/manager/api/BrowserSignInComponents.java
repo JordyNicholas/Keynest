@@ -13,23 +13,34 @@ final class BrowserSignInComponents {
   private final BrowserSignInService signIns;
   private final BrowserCsrfComponents csrf;
   BrowserSignInComponents(BrowserSignInService signIns, BrowserCsrfComponents csrf) {
-    this.signIns = signIns; this.csrf = csrf;
+    this.signIns = signIns;
+    this.csrf = csrf;
   }
   Optional<BrowserSessionGrant> signInForBootstrap(HttpServletRequest request, HttpServletResponse response,
     BrowserCredentialParser.Candidate bootstrap, Supplier<Credentials> boundedBody) throws IOException {
     if (request == null || response == null || !"POST".equals(request.getMethod()) || bootstrap == null
       || bootstrap.channel() != BrowserCredentialParser.Channel.BOOTSTRAP || boundedBody == null)
       throw new IllegalArgumentException("Invalid browser sign-in context");
-    if (!csrf.verify(request, response, bootstrap)) return Optional.empty();
+    if (!csrf.verify(request, response, bootstrap))
+      return Optional.empty();
     Credentials body;
-    try { body = boundedBody.get(); if (body == null) throw new IllegalArgumentException("Missing browser credentials"); }
-    catch (RuntimeException failure) {
-      response.setStatus(400); response.setContentType("application/json");
-      response.getWriter().write("{\"error\":\"invalid_credentials_request\"}"); return Optional.empty();
+    try {
+      body = boundedBody.get();
+      if (body == null)
+        throw new IllegalArgumentException("Missing browser credentials");
+    } catch (RuntimeException failure) {
+      response.setStatus(400);
+      response.setContentType("application/json");
+      response.getWriter().write("{\"error\":\"invalid_credentials_request\"}");
+      return Optional.empty();
     }
-    return Optional.of(signIns.signIn(body.email(), body.password(), bootstrap.digest(), () -> csrf.sessionNonce(request)));
+    return Optional
+      .of(signIns.signIn(body.email(), body.password(), bootstrap.digest(), () -> csrf.sessionNonce(request)));
   }
   record Credentials(String email, String password) {
-    @Override public String toString() { return "BrowserCredentials[redacted]"; }
+    @Override
+    public String toString() {
+      return "BrowserCredentials[redacted]";
+    }
   }
 }

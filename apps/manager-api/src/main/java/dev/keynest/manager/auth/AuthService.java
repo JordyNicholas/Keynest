@@ -51,7 +51,8 @@ public class AuthService {
 
   /** Internal synchronous callback only. Callers repeat fresh owner/hash checks before issuing authority. */
   public <T> T withVerifiedSignIn(String email, String password, BiFunction<UUID, String, T> issue) {
-    if (issue == null) throw new IllegalArgumentException("Sign-in callback required");
+    if (issue == null)
+      throw new IllegalArgumentException("Sign-in callback required");
     String normalized = normalizeEmail(email);
     if (normalized.isEmpty() || normalized.length() > UserAccount.EMAIL_MAX_LENGTH || password == null
       || password.isBlank())

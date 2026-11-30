@@ -1,0 +1,33 @@
+# Browser sign-in composition — implementation candidate
+
+**Scope:** #368 under H1 #278, following approved #366/#367 atomic issuance. This runtime diff requires final-source checks and approval before merge. HTTP authentication/issuance remains bearer-only; no browser route/filter, cookie writer, mode/origin setting, Web or deployment change is registered.
+
+## Shared password and admission policy
+
+`AuthService.withVerifiedSignIn` factors the existing sign-in work into one internal synchronous callback boundary. Both callers normalize the identifier identically, use the same bounded account-attempt limiter, prepared missing-account hash and global password-work semaphore, verify once, refuse unknown/ineligible/wrong-password attempts generically and mark success only after issuance returns. A matching dummy hash still cannot produce a session. There is no second throttle namespace, per-request dummy hash or alternate password budget.
+
+The bearer `login` entry keeps its existing transaction and fresh owner lock/refresh/hash/eligibility checks before the existing bearer issuer. Constructor dependencies, account normalization, legacy-password eligibility, DTOs, lifetime and HTTP responses retain their contracts. The callback receives only a server-owned owner UUID and verified hash snapshot; it is not a public credential DTO. Trusted callers must use it synchronously and repeat fresh owner/hash checks before issuing authority. Do not expose the callback through a handler, retain the snapshot across requests or derive it from a body field.
+
+`BrowserSignInService` refuses an ambient transaction before password work, then uses this same policy to call the accepted atomic browser issuer. Password verification finishes outside the owner mutation transaction; the issuer refreshes owner/hash/eligibility and consumes the exact bootstrap under its existing locks. An empty issuance result is the same generic authentication refusal. Existing fixed password-capacity/admission statuses remain; unexpected runtime diagnostics become a fixed cause-free availability error. A pending grant closes if admission completion fails after issuance, without claiming that already committed database state rolled back. No automatic replay occurs.
+
+## Maintained CSRF and lazy body composition
+
+The package-private `BrowserSignInComponents` is an unwired bootstrap branch, not a general HTTP dispatcher. Its trusted caller must first select the admitted POST login route, enforce canonical configured Origin/Fetch Metadata and strict actual-request credential parsing, and supply a bounded strict JSON reader. Other browser/bearer credential branches and public status rules remain the future outer router's responsibility. Missing/wrong internal candidate type, method or body reader is a fixed programming-context refusal before work.
+
+For a parsed bootstrap, maintained CSRF comparison completes before the lazy body reader or password work. Denial returns the adapter's fixed no-store refusal without consuming bootstrap/session state. Query/form values or another header cannot replace the reviewed CSRF header. Body-reader runtime diagnostics are discarded in favor of a fixed 400 response, without echoing input or retaining a cause. The inbound credentials value has fixed redacted string output; it is never returned as a response DTO.
+
+Only successful comparison and a decoded body reach the password facade. Its lazy nonce supplier calls the maintained framework generator inside the admitted writable issuance transaction, after parent creation. `BrowserCsrfComponents.sessionNonce` refuses outside writable transaction context, isolates servlet state with the existing scope, clears a created array if generation/scope closure fails and preserves the prior writable-owner refusal. The state port consumes/clears returned nonce arrays. Existing explicit binding uses this same generator. This adds no servlet session, default Security chain, cookie or lazy state allocation.
+
+The returned resource is the approved committed single-delivery grant. This component does not serialize it, write Set-Cookie, return a raw credential/nonce or publish browser identity. A future writer must close it on every exit and use separate identity/expiry/masked-CSRF metadata. Immutable password/framework strings and trusted callbacks cannot all be erased; no complete heap-erasure or sandbox guarantee is claimed.
+
+## Evidence and remaining gates
+
+Unit checks cover normalized proof binding, matching-dummy refusal, shared account throttling in both directions, the real shared hashing semaphore across bearer/browser work, issuance refusal without bearer fallback, sanitized failures, no password work in an ambient transaction and grant cleanup after admission-completion failure. Existing bearer sign-in tests remain.
+
+A shared H2/real PostgreSQL contract covers correct password/bootstrap composition and preserved bearer access, fresh nonce binding and masked presentation, malformed/repeated/cross-binding/missing/expired CSRF refusal before body work, header-only comparison, wrong/missing account refusal, private body diagnostics, internal method/channel misuse, generation transaction boundaries, replay and actual shared account cooldown. A password-service spy verifies browser hash work occurs outside the issuance transaction. Fixtures generate credentials only in memory, report booleans/status/counts and disable request dumps. No real mail/provider or operator installation is contacted. Final exact-head Java 21/25, PostgreSQL, architecture, coverage/analysis, dependency, consumer, Compose and four-browser receipts belong on the PR; local Docker skips do not establish PostgreSQL execution.
+
+## Compatibility and next work
+
+No schema, dependency, key/envelope, public response or transport-default changes. Use a provenance-aware compatible build for rollback, preserving schema/quota history and existing incompatible-authority invalidation rules. Keep the approved atomic issuance and H2 fixes. Pending or uncertain issuance still requires explicit discovery/fresh sign-in rather than automatic retry; closing memory is not database revocation.
+
+Next: complete outer Origin/credential/route/dispatch admission, bounded browser login/bootstrap readers, exact secure cookie emission and browser control routes, then typed mutation integration, Web/cross-tab and isolated HTTPS switch/restart/restore/rollback evidence. H1/T01/T02/M1, #328/#338 and manual/real-email/actual deployment/recovery acceptance remain open. No public cookie mode, external service or publication is enabled.
