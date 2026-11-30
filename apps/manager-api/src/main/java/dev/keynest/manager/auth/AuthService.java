@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.BiFunction;
 
 @Service
 public class AuthService {
@@ -38,30 +39,34 @@ public class AuthService {
 
   @Transactional
   public AuthResponse login(String email, String password) {
+    return withVerifiedSignIn(email, password, (ownerId, verifiedHash) -> {
+      UserAccount current = users.findForPolicyUpdate(ownerId)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials"));
+      em.refresh(current, LockModeType.PESSIMISTIC_WRITE);
+      if (!verifiedHash.equals(current.getPasswordHash()) || !current.isActivationEligible())
+        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
+      return issueSession(current);
+    });
+  }
+
+  /** Internal synchronous callback only. Callers repeat fresh owner/hash checks before issuing authority. */
+  public <T> T withVerifiedSignIn(String email, String password, BiFunction<UUID, String, T> issue) {
+    if (issue == null) throw new IllegalArgumentException("Sign-in callback required");
     String normalized = normalizeEmail(email);
     if (normalized.isEmpty() || normalized.length() > UserAccount.EMAIL_MAX_LENGTH || password == null
-      || password.isBlank()) {
+      || password.isBlank())
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
-    }
     try (var attempt = loginAttempts.begin(normalized)) {
       UserAccount user = users.findByEmailIgnoreCase(normalized).orElse(null);
-      // Admitted known/unknown attempts still share the same password-work budget.
       String verifiedHash = user == null ? missingAccountHash : user.getPasswordHash();
       boolean verified = passwords.verify(password, verifiedHash);
       if (user == null || !verified || !user.isActivationEligible()) {
         attempt.failed();
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
       }
-      // Hashing finishes before acquiring the lock shared with owner-wide revocation.
-      UserAccount current = users.findForPolicyUpdate(user.getId())
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials"));
-      em.refresh(current, LockModeType.PESSIMISTIC_WRITE);
-      if (!verifiedHash.equals(current.getPasswordHash()) || !current.isActivationEligible()) {
-        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
-      }
-      AuthResponse response = issueSession(current);
+      T result = issue.apply(user.getId(), verifiedHash);
       attempt.succeeded();
-      return response;
+      return result;
     }
   }
 
