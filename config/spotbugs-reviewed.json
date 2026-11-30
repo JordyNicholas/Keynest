@@ -93,7 +93,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.AuthService",
-    "source_sha256": "3383012d3aa7797138ae28622f89f26145c48e3477473fd5ad1df212a7135f67",
+    "source_sha256": "4ce44e337e3a58c74c8c78d7d8c403400e7a7e1f17837b7d3b3a1d173b5cade6",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

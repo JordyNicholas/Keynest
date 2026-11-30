@@ -26,6 +26,7 @@ import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
 import org.springframework.security.web.csrf.DeferredCsrfToken;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Unwired edge components only: no filter bean, origin gate, authentication or cookie issuer. */
 final class BrowserCsrfComponents {
@@ -56,8 +57,24 @@ final class BrowserCsrfComponents {
 
   /** Caller must already hold the writable issuance transaction; no account/session is created here. */
   void bindSession(HttpServletRequest request, UUID owner, String digest) {
-    try (var scope = new Scope(request, null)) {
-      state.bindSession(owner, digest, generator.generateToken(scope).getToken().toCharArray());
+    state.bindSession(owner, digest, sessionNonce(request));
+  }
+
+  /** Lazy managed generation inside admitted issuance. The state port consumes/clears the result. */
+  char[] sessionNonce(HttpServletRequest request) {
+    if (!TransactionSynchronizationManager.isActualTransactionActive()
+      || TransactionSynchronizationManager.isCurrentTransactionReadOnly())
+      throw new IllegalStateException("Browser CSRF mutation requires a writable owner transaction");
+    char[] expected = null;
+    try {
+      try (var scope = new Scope(request, null)) {
+        expected = generator.generateToken(scope).getToken().toCharArray();
+      }
+      return expected;
+    } catch (RuntimeException failure) {
+      if (expected != null)
+        java.util.Arrays.fill(expected, '\0');
+      throw new IllegalStateException("Browser CSRF generation unavailable");
     }
   }
 
