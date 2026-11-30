@@ -21,7 +21,7 @@ public class AuthSession {
   @Column(name = "token_digest", nullable = false, unique = true, length = 64)
   private String tokenDigest;
 
-  // Only BEARER is issuable. The reserved cookie namespace has no authentication path yet.
+  // Existing HTTP issuance is bearer-only; internal browser issuance has a separate transaction boundary.
   @Column(name = "transport_kind", nullable = false, length = 16)
   private String transportKind = "BEARER";
 
@@ -40,6 +40,13 @@ public class AuthSession {
     this.tokenDigest = tokenDigest;
     this.expiresAt = expiresAt;
     this.createdAt = createdAt;
+  }
+
+  /** Fresh object only; an existing bearer credential is never converted to another channel. */
+  static AuthSession browserCookie(UUID id, UUID owner, String digest, Instant expiresAt, Instant createdAt) {
+    var session = new AuthSession(id, owner, digest, expiresAt, createdAt);
+    session.transportKind = SessionTransport.BROWSER_COOKIE.name();
+    return session;
   }
 
   public UUID getId() {

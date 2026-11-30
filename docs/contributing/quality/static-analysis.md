@@ -81,6 +81,9 @@ The inventory is generated here for readability from the committed entries; the 
 | `dev.keynest.manager.auth.AuthenticatedSessionResolver` | `EI_EXPOSE_REP2`: `constructor (source)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.AuthService` | `EI_EXPOSE_REP2`: `constructor (em)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.AuthService` | `EI_EXPOSE_REP2`: `constructor (sessions)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.auth.BrowserSessionTransactions` | `EI_EXPOSE_REP2`: `constructor (csrf)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.auth.BrowserSessionTransactions` | `EI_EXPOSE_REP2`: `constructor (em)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.auth.BrowserSessionTransactions` | `EI_EXPOSE_REP2`: `constructor (sessions)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.ExpiredSessionCleanup` | `EI_EXPOSE_REP2`: `constructor (sessions)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.LoginAttemptLimiter` | `CT_CONSTRUCTOR_THROW`: `constructor` | 2 | `startup-validation` |
 | `dev.keynest.manager.auth.LoginAttemptLimiter` | `DMI_RANDOM_USED_ONLY_ONCE`: `constructor` | 1 | `one-time-csprng-process-key` |

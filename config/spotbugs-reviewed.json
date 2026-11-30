@@ -130,6 +130,37 @@
   },
   {
     "module": "apps/manager-api",
+    "class": "dev.keynest.manager.auth.BrowserSessionTransactions",
+    "source_sha256": "c35b51a02ee257e75ba2c48aeb07fa889d5b8f3338de38b9336896833129b3f2",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "csrf",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "em",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "sessions",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.ExpiredSessionCleanup",
     "source_sha256": "a98143c0955a764b1cac46ef531c9d6b6feacc68596f649ac0cc151a358a2b72",
     "findings": [

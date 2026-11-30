@@ -2,6 +2,7 @@ package dev.keynest.manager.auth.csrf;
 
 import dev.keynest.manager.auth.SessionTokenDigest;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -9,7 +10,9 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +22,8 @@ import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -76,12 +81,12 @@ public class BrowserCsrfState {
         if (!existing && count("SELECT COUNT(*) FROM browser_csrf_clients") >= limits.clients())
           return Admission.CLIENT_CAPACITY;
         if (existing)
-          jdbc.update("UPDATE browser_csrf_clients SET touched_at = ? WHERE client_key = ?", utc(now), client);
+          update("UPDATE browser_csrf_clients SET touched_at = ? WHERE client_key = ?", utc(now), client);
         else
-          jdbc.update("INSERT INTO browser_csrf_clients (client_key, touched_at) VALUES (?, ?)", client, utc(now));
-        jdbc.update("INSERT INTO browser_csrf_admissions (id, client_key, accepted_at) VALUES (?, ?, ?)",
-          UUID.randomUUID(), client, utc(now));
-        jdbc.update("""
+          update("INSERT INTO browser_csrf_clients (client_key, touched_at) VALUES (?, ?)", client, utc(now));
+        update("INSERT INTO browser_csrf_admissions (id, client_key, accepted_at) VALUES (?, ?, ?)", UUID.randomUUID(),
+          client, utc(now));
+        update("""
           INSERT INTO browser_csrf_bootstraps (binding_digest, csrf_value, created_at, expires_at) VALUES (?, ?, ?, ?)
           """, digest, new String(expected), utc(now), utc(now.plusSeconds(300)));
         return Admission.ACCEPTED;
@@ -95,7 +100,7 @@ public class BrowserCsrfState {
   public Optional<StoredValue> loadBootstrap(String digest) {
     validateDigest(digest);
     requireIndependent();
-    return transaction(() -> jdbc.query("""
+    return transaction(() -> query("""
       SELECT csrf_value, expires_at FROM browser_csrf_bootstraps WHERE binding_digest = ? AND expires_at > ?
       """, this::value, digest, utc(now())).stream().findFirst());
   }
@@ -103,7 +108,7 @@ public class BrowserCsrfState {
   public Optional<StoredValue> loadSession(String digest) {
     validateDigest(digest);
     requireIndependent();
-    return transaction(() -> jdbc.query("""
+    return transaction(() -> query("""
       SELECT b.csrf_value, b.expires_at FROM browser_csrf_sessions b JOIN auth_sessions s
         ON s.token_digest = b.session_digest
       WHERE b.session_digest = ? AND b.expires_at > ? AND s.expires_at > ? AND s.transport_kind = 'BROWSER_COOKIE'
@@ -119,7 +124,7 @@ public class BrowserCsrfState {
     return transaction(() -> {
       if (!lockOwner(owner))
         return false;
-      return gated(now -> jdbc.update("DELETE FROM browser_csrf_bootstraps WHERE binding_digest = ? AND expires_at > ?",
+      return gated(now -> update("DELETE FROM browser_csrf_bootstraps WHERE binding_digest = ? AND expires_at > ?",
         digest, utc(now)) == 1);
     });
   }
@@ -140,7 +145,7 @@ public class BrowserCsrfState {
           if (count("SELECT COUNT(*) FROM browser_csrf_sessions") >= limits.sessions()
             || count("SELECT COUNT(*) FROM browser_csrf_sessions WHERE session_digest = ?", digest) != 0)
             throw new Unavailable();
-          int changed = jdbc.update("""
+          int changed = update("""
             INSERT INTO browser_csrf_sessions (session_digest, csrf_value, created_at, expires_at)
             SELECT token_digest, ?, ?, expires_at FROM auth_sessions
             WHERE token_digest = ? AND user_id = ? AND transport_kind = 'BROWSER_COOKIE' AND expires_at > ?
@@ -159,8 +164,7 @@ public class BrowserCsrfState {
   public void removeBootstrap(String digest) {
     validateDigest(digest);
     requireIndependent();
-    transaction(
-      () -> gated(now -> jdbc.update("DELETE FROM browser_csrf_bootstraps WHERE binding_digest = ?", digest)));
+    transaction(() -> gated(now -> update("DELETE FROM browser_csrf_bootstraps WHERE binding_digest = ?", digest)));
   }
 
   /** Explicit maintenance only in this slice; never more than the shared batch budget in one transaction. */
@@ -170,24 +174,24 @@ public class BrowserCsrfState {
   }
 
   private int prune(Instant now) {
-    int changed = jdbc.update("""
+    int changed = update("""
       DELETE FROM browser_csrf_bootstraps WHERE binding_digest IN (SELECT binding_digest FROM browser_csrf_bootstraps
         WHERE expires_at <= ? ORDER BY expires_at, binding_digest LIMIT ?)
       """, utc(now), limits.batch());
     if (changed < limits.batch())
-      changed += jdbc.update("""
+      changed += update("""
         DELETE FROM browser_csrf_sessions WHERE session_digest IN (SELECT b.session_digest FROM browser_csrf_sessions b
           WHERE b.expires_at <= ? OR NOT EXISTS (SELECT 1 FROM auth_sessions s WHERE s.token_digest = b.session_digest
             AND s.transport_kind = 'BROWSER_COOKIE' AND s.expires_at > ?)
           ORDER BY b.expires_at, b.session_digest LIMIT ?)
         """, utc(now), utc(now), limits.batch() - changed);
     if (changed < limits.batch())
-      changed += jdbc.update("""
+      changed += update("""
         DELETE FROM browser_csrf_admissions WHERE id IN (SELECT id FROM browser_csrf_admissions
           WHERE accepted_at <= ? ORDER BY accepted_at, id LIMIT ?)
         """, utc(now.minusSeconds(3600)), limits.batch() - changed);
     if (changed < limits.batch())
-      changed += jdbc.update(
+      changed += update(
         """
           DELETE FROM browser_csrf_clients WHERE client_key IN (SELECT c.client_key FROM browser_csrf_clients c
             WHERE c.touched_at <= ? AND NOT EXISTS (SELECT 1 FROM browser_csrf_admissions a WHERE a.client_key = c.client_key)
@@ -217,20 +221,59 @@ public class BrowserCsrfState {
   }
 
   private <T> T gated(Function<Instant, T> work) {
-    if (jdbc.update("UPDATE browser_csrf_gate SET turn = NOT turn WHERE id = 1") != 1)
+    if (update("UPDATE browser_csrf_gate SET turn = NOT turn WHERE id = 1") != 1)
       throw new Unavailable();
     return work.apply(now());
   }
 
   private boolean lockOwner(UUID owner) {
-    return !jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", UUID.class, owner).isEmpty();
+    return !query("SELECT id FROM users WHERE id = ? FOR UPDATE", (row, index) -> row.getObject(1, UUID.class), owner)
+      .isEmpty();
   }
 
   private int count(String query, Object... parameters) {
-    Integer count = jdbc.queryForObject(query, Integer.class, parameters);
+    var rows = query(query, (row, index) -> row.getObject(1, Integer.class), parameters);
+    Integer count = rows.size() == 1 ? rows.getFirst() : null;
     if (count == null)
       throw new Unavailable();
     return count;
+  }
+
+  /** Direct parameter binding avoids StatementCreatorUtils TRACE logging of nonces and lookup metadata. */
+  private <T> T statement(String sql, StatementWork<T> work, Object... parameters) {
+    return jdbc.execute((ConnectionCallback<T>) connection -> {
+      try (var prepared = connection.prepareStatement(sql)) {
+        DataSourceUtils.applyTimeout(prepared, jdbc.getDataSource(), 5);
+        int remaining = prepared.getQueryTimeout();
+        prepared.setQueryTimeout(remaining > 0 ? Math.min(5, remaining) : 5);
+        for (int i = 0; i < parameters.length; i++)
+          prepared.setObject(i + 1, parameters[i]);
+        return work.run(prepared);
+      } catch (SQLException | RuntimeException failure) {
+        // No SQL translator/rollback logger receives a sensitive driver or mapper cause.
+        throw new Unavailable();
+      }
+    });
+  }
+
+  private int update(String sql, Object... parameters) {
+    return statement(sql, PreparedStatement::executeUpdate, parameters);
+  }
+
+  private <T> List<T> query(String sql, RowMapper<T> mapper, Object... parameters) {
+    return statement(sql, prepared -> {
+      var values = new ArrayList<T>();
+      try (var rows = prepared.executeQuery()) {
+        for (int index = 0; rows.next(); index++)
+          values.add(mapper.mapRow(rows, index));
+      }
+      return values;
+    }, parameters);
+  }
+
+  @FunctionalInterface
+  private interface StatementWork<T> {
+    T run(PreparedStatement prepared) throws SQLException;
   }
 
   private StoredValue value(ResultSet row, int ignored) throws SQLException {
