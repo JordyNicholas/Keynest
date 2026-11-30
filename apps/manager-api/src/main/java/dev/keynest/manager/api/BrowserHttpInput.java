@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.StreamReadFeature;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -86,7 +87,7 @@ final class BrowserHttpInput implements AutoCloseable {
       return new BrowserHttpInput(values);
     } catch (ResponseStatusException fixed) {
       throw fixed;
-    } catch (Exception failure) {
+    } catch (IOException | RuntimeException failure) {
       throw invalid(400);
     } finally {
       if (bytes != null)
