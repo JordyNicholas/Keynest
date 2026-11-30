@@ -44,11 +44,17 @@ class DisposableVerificationGuards(unittest.TestCase):
     self.assertNotIn(self.digest, str(args))
     self.assertIn(b'token_digest,token_expires_at', options['input'])
     self.assertIn(b's.expires_at>CURRENT_TIMESTAMP', options['input'])
+    self.assertTrue(b"s.transport_kind='BEARER'" in options['input'])
+    self.assertTrue(b'session_digest,session_transport,created_at' in options['input'])
+    self.assertTrue(b"','BEARER',CURRENT_TIMESTAMP" in options['input'])
     self.assertNotIn(b'INSERT INTO users', options['input'])
     self.assertNotIn(b'password', options['input'])
     self.assertIs(options['stdout'], verification.subprocess.DEVNULL)
     self.assertIs(options['stderr'], verification.subprocess.DEVNULL)
     self.assertEqual(options['timeout'], 15)
+    with patch.dict(os.environ, {'COMPOSE_PROJECT_NAME': 'keynest-ci-1-1'}):
+      verification.seed(self.email, self.digest, 'NEW_ACCOUNT')
+    self.assertTrue(b"'NEW_ACCOUNT',NULL,NULL,NULL,CURRENT_TIMESTAMP" in run.call_args.kwargs['input'])
 
 
 if __name__ == '__main__':

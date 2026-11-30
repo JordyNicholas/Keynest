@@ -43,7 +43,7 @@ abstract class BrowserCsrfMigrationContract {
         sql.setObject(5, expires);
         sql.executeUpdate();
       }
-      assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+      assertThat(latest.migrate().migrationsExecuted).isEqualTo(2);
       latest.validate();
       try (var sql = db.createStatement(); var row = sql.executeQuery("SELECT * FROM auth_sessions")) {
         assertThat(row.next()).isTrue();

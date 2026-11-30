@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.keynest.manager.auth.UserAccount;
+import dev.keynest.manager.auth.SessionTransport;
 import dev.keynest.manager.auth.UserAccountRepository;
 import dev.keynest.manager.auth.verification.VerificationRequest.OwnerBinding;
 import dev.keynest.manager.auth.verification.VerificationRequest.Purpose;
@@ -420,6 +421,67 @@ abstract class VerificationStoreContract {
   }
 
   @Test
+  void bothTransportBindingsRoundTripAndOppositeTransportCannotPreflightOrConsume() {
+    for (var transport : SessionTransport.values()) {
+      var request = owner(transport);
+      assertThat(store.admit(request, "client-a")).isEqualTo(Admission.ACCEPTED);
+      try (var delivery = store.claimNext().orElseThrow()) {
+        assertThat(delivery.request().owner().transport()).isEqualTo(transport);
+        var wrong = new OwnerBinding(request.owner().ownerId(), request.owner().sessionDigest(), opposite(transport));
+        char[] preflight = token(delivery), consumption = token(delivery);
+        assertThat(store.canConsume(preflight, Purpose.EXISTING_OWNER, wrong)).isFalse();
+        assertThat(consume(consumption, Purpose.EXISTING_OWNER, wrong).isEmpty()).isTrue();
+        assertThat(allZero(preflight) && allZero(consumption)).isTrue();
+        assertThat(store.canDeliver(delivery)).isTrue();
+        assertThat(store.canConsume(token(delivery), Purpose.EXISTING_OWNER, request.owner())).isTrue();
+        assertThat(consume(token(delivery), Purpose.EXISTING_OWNER, request.owner()).isPresent()).isTrue();
+        assertThat(consume(token(delivery), Purpose.EXISTING_OWNER, request.owner()).isEmpty()).isTrue();
+      }
+    }
+  }
+
+  @Test
+  void queuedProofRequiresItsPersistedTransportAtClaimAndAdmission() {
+    for (var transport : SessionTransport.values()) {
+      var request = owner(transport);
+      assertThat(store.admit(request, "client-a")).isEqualTo(Admission.ACCEPTED);
+      UUID generation = generation(request);
+      jdbc.update("UPDATE auth_sessions SET transport_kind = ? WHERE token_digest = ?", opposite(transport).name(),
+        request.owner().sessionDigest());
+      assertThat(store.claimNext().isEmpty()).isTrue();
+      assertThat(jdbc.queryForObject(
+        "SELECT COUNT(*) FROM verification_delivery_jobs WHERE challenge_id = ? AND outcome = 'SUPPRESSED'",
+        Integer.class, generation)).isEqualTo(1);
+      var another = owner(transport);
+      var wrong = new VerificationRequest(Purpose.EXISTING_OWNER, another.recipient(), another.deliveryAddress(),
+        new OwnerBinding(another.owner().ownerId(), another.owner().sessionDigest(), opposite(transport)));
+      assertThat(store.admit(wrong, "client-b")).isEqualTo(Admission.INVALID_BINDING);
+      assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM verification_challenges WHERE owner_id = ?", Integer.class,
+        another.owner().ownerId())).isZero();
+    }
+  }
+
+  @Test
+  void claimedProofRechecksTransportAtDeliveryAndUseWithoutConsumingOnRefusal() {
+    for (var transport : SessionTransport.values()) {
+      var request = owner(transport);
+      store.admit(request, "client-a");
+      try (var delivery = store.claimNext().orElseThrow()) {
+        jdbc.update("UPDATE auth_sessions SET transport_kind = ? WHERE token_digest = ?", opposite(transport).name(),
+          request.owner().sessionDigest());
+        assertThat(store.canDeliver(delivery)).isFalse();
+        assertThat(store.canConsume(token(delivery), Purpose.EXISTING_OWNER, request.owner())).isFalse();
+        assertThat(consume(token(delivery), Purpose.EXISTING_OWNER, request.owner()).isEmpty()).isTrue();
+        // Test-only restoration proves the denied path did not consume proof; production never relabels sessions.
+        jdbc.update("UPDATE auth_sessions SET transport_kind = ? WHERE token_digest = ?", transport.name(),
+          request.owner().sessionDigest());
+        assertThat(store.canDeliver(delivery)).isTrue();
+        assertThat(consume(token(delivery), Purpose.EXISTING_OWNER, request.owner()).isPresent()).isTrue();
+      }
+    }
+  }
+
+  @Test
   void publicPurposeResendsCannotRevokeAnOwnerLinkAndQuotasRemainCombined() {
     var request = owner();
     store.admit(request, "client-a");
@@ -566,6 +628,17 @@ abstract class VerificationStoreContract {
       clock.instant().plusSeconds(3600).atOffset(ZoneOffset.UTC));
     return new VerificationRequest(Purpose.EXISTING_OWNER, email, email, new OwnerBinding(id, digest));
   }
+  private VerificationRequest owner(SessionTransport transport) {
+    var request = owner();
+    jdbc.update("UPDATE auth_sessions SET transport_kind = ? WHERE token_digest = ?", transport.name(),
+      request.owner().sessionDigest());
+    return new VerificationRequest(request.purpose(), request.recipient(), request.deliveryAddress(),
+      new OwnerBinding(request.owner().ownerId(), request.owner().sessionDigest(), transport));
+  }
+  private static SessionTransport opposite(SessionTransport value) {
+    return value == SessionTransport.BEARER ? SessionTransport.BROWSER_COOKIE : SessionTransport.BEARER;
+  }
+
   private UUID generation(VerificationRequest request) {
     return jdbc.queryForObject("SELECT id FROM verification_challenges WHERE recipient_key = ? AND purpose = ?",
       UUID.class, request.recipient(), request.purpose().name());

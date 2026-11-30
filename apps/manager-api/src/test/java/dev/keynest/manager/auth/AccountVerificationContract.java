@@ -43,7 +43,7 @@ abstract class AccountVerificationContract {
   AccountVerificationTransactions transactions;
   @Autowired
   AuthService auth;
-  @Autowired
+  @MockitoSpyBean
   VerificationStore store;
   @Autowired
   UserAccountRepository users;
@@ -567,6 +567,94 @@ abstract class AccountVerificationContract {
       app.confirmOwner(owner.token(), link.copy());
       assertThat(users.findById(owner.userId()).orElseThrow().isEmailVerified()).isTrue();
     }
+  }
+
+  @Test
+  void typedOwnerTransactionsMatchTransportAndCannotConsumeThroughTheBearerEntryPoint() {
+    for (var transport : SessionTransport.values()) {
+      var owner = legacy(null);
+      String digest = SessionTokenDigest.digest(owner.token());
+      jdbc.update("UPDATE auth_sessions SET transport_kind = ? WHERE token_digest = ?", transport.name(), digest);
+      String hash = users.findById(owner.userId()).orElseThrow().getPasswordHash();
+      var binding = new VerificationRequest.OwnerBinding(owner.userId(), digest, transport);
+      var wrong = new VerificationRequest.OwnerBinding(owner.userId(), digest,
+        transport == SessionTransport.BEARER ? SessionTransport.BROWSER_COOKIE : SessionTransport.BEARER);
+      assertThat(outcome(() -> transactions.requestOwnerForSession(wrong, hash, "client-other"))).isEqualTo(401);
+      assertThat(outcome(() -> transactions.requestOwnerForSession(binding, hash + "invalid", "client-other")))
+        .isEqualTo(401);
+      assertThat(transactions.requestOwnerForSession(binding, hash, "client-owner"))
+        .isEqualTo(VerificationStore.Admission.ACCEPTED);
+      try (Link link = claim()) {
+        char[] denied = link.copy();
+        assertThat(outcome(() -> transactions.confirmOwnerForSession(wrong, denied))).isEqualTo(401);
+        assertThat(zero(denied)).isTrue();
+        if (transport == SessionTransport.BROWSER_COOKIE) {
+          assertThat(outcome(() -> app.confirmOwner(owner.token(), link.copy()))).isEqualTo(401);
+          assertThat(outcome(() -> transactions.confirmOwner(owner.userId(), digest, link.copy()))).isEqualTo(401);
+        }
+        assertThat(store.canConsume(link.copy(), VerificationRequest.Purpose.EXISTING_OWNER, binding)).isTrue();
+        char[] proof = link.copy();
+        transactions.confirmOwnerForSession(binding, proof);
+        assertThat(zero(proof)).isTrue();
+        assertThat(users.findById(owner.userId()).orElseThrow().isEmailVerified()).isTrue();
+        assertThat(outcome(() -> transactions.confirmOwnerForSession(binding, link.copy()))).isEqualTo(400);
+      }
+    }
+  }
+
+  @Test
+  void finalTransportRecheckRefreshesJpaStateAndRollbackRestoresProofAndParentMetadata() {
+    for (var transport : SessionTransport.values()) {
+      var owner = legacy(null);
+      String digest = SessionTokenDigest.digest(owner.token());
+      jdbc.update("UPDATE auth_sessions SET transport_kind = ? WHERE token_digest = ?", transport.name(), digest);
+      String hash = users.findById(owner.userId()).orElseThrow().getPasswordHash();
+      var binding = new VerificationRequest.OwnerBinding(owner.userId(), digest, transport);
+      transactions.requestOwnerForSession(binding, hash, "client-owner");
+      try (Link link = claim()) {
+        doAnswer(call -> {
+          Object consumed = call.callRealMethod();
+          // Same transaction, after consumption: a stale JPA entity must not hide the changed row.
+          jdbc.update("UPDATE auth_sessions SET transport_kind = ? WHERE token_digest = ?",
+            transport == SessionTransport.BEARER ? "BROWSER_COOKIE" : "BEARER", digest);
+          return consumed;
+        }).when(store).consume(any(), any(), any());
+        char[] proof = link.copy();
+        assertThat(outcome(() -> transactions.confirmOwnerForSession(binding, proof))).isEqualTo(401);
+        assertThat(zero(proof)).isTrue();
+        assertThat(users.findById(owner.userId()).orElseThrow().isEmailVerified()).isFalse();
+        assertThat(sessions.findByTokenDigest(digest).orElseThrow().matchesTransport(transport)).isTrue();
+        assertThat(store.canConsume(link.copy(), VerificationRequest.Purpose.EXISTING_OWNER, binding)).isTrue();
+        doCallRealMethod().when(store).consume(any(), any(), any());
+        transactions.confirmOwnerForSession(binding, link.copy());
+        assertThat(users.findById(owner.userId()).orElseThrow().isEmailVerified()).isTrue();
+      }
+    }
+  }
+
+  @Test
+  void typedConfirmationIsSingleUseAcrossConcurrentTransactions() throws Exception {
+    var owner = legacy(null);
+    String digest = SessionTokenDigest.digest(owner.token());
+    jdbc.update("UPDATE auth_sessions SET transport_kind = 'BROWSER_COOKIE' WHERE token_digest = ?", digest);
+    var binding = new VerificationRequest.OwnerBinding(owner.userId(), digest, SessionTransport.BROWSER_COOKIE);
+    String hash = users.findById(owner.userId()).orElseThrow().getPasswordHash();
+    transactions.requestOwnerForSession(binding, hash, "client-owner");
+    try (Link link = claim(); var executor = Executors.newFixedThreadPool(2)) {
+      var start = new CountDownLatch(1);
+      var a = executor.submit(() -> {
+        await(start);
+        return outcome(() -> transactions.confirmOwnerForSession(binding, link.copy()));
+      });
+      var b = executor.submit(() -> {
+        await(start);
+        return outcome(() -> transactions.confirmOwnerForSession(binding, link.copy()));
+      });
+      start.countDown();
+      assertThat(java.util.List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS)))
+        .containsExactlyInAnyOrder(204, 400);
+    }
+    assertThat(users.findById(owner.userId()).orElseThrow().isEmailVerified()).isTrue();
   }
 
   private AuthService.AuthResponse legacy(String address) {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add V12 initiating-session transport to owner-verification proofs, explicitly preserving existing proofs as bearer and signup as session-independent. Recheck live owner/digest/transport at delivery, consumption and final mutation, including refreshing cached JPA session state; retain bearer-only HTTP behavior. Stop old verification writers before upgrading; see [compatibility and forward-fix rules](docs/operators/database-migrations.md).
+
 - Add an unwired CSRF framework adapter using Boot-managed Spring Security Web, with non-allocating deferred reads, explicit-only generation, maintained XOR masking/comparison, a single bounded header and request-scoped value custody. No cookie/authentication route, filter registration or mode switch is enabled. See [scope and remaining gates](docs/design/browser-transport/FRAMEWORK_CSRF_ADAPTER.md).
 
 - Add V11 internal shared bootstrap/CSRF state with bounded admission, quotas, expiry and owner-transaction binding. Extend stopped-writer restore invalidation to clear this state while preserving quota history and account/Vault data; retain V9/V10 recovery compatibility. Cookie issuance, HTTP CSRF enforcement and operator opt-in remain separate implementation work. See [state scope](docs/design/browser-transport/SHARED_CSRF_STATE.md) and [migration/recovery](docs/operators/database-migrations.md).

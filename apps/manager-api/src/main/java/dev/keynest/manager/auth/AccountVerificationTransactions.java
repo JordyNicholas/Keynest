@@ -8,6 +8,7 @@ import dev.keynest.manager.auth.verification.VerificationStore;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Clock;
+import java.util.Arrays;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -56,11 +57,20 @@ public class AccountVerificationTransactions {
   @Transactional(timeout = 10, isolation = Isolation.READ_COMMITTED)
   public VerificationStore.Admission requestOwner(UUID ownerId, String verifiedHash, String digest,
     String trustedClient) {
+    return requestOwnerForSession(new OwnerBinding(ownerId, digest), verifiedHash, trustedClient);
+  }
+
+  /** Internal resolved-session entry point; no HTTP transport selector or password-proof bypass. */
+  @Transactional(timeout = 10, isolation = Isolation.READ_COMMITTED)
+  public VerificationStore.Admission requestOwnerForSession(OwnerBinding binding, String verifiedHash,
+    String trustedClient) {
     try {
-      UserAccount owner = lock(ownerId);
+      if (binding == null)
+        throw denied();
+      UserAccount owner = lock(binding.ownerId());
       if (!owner.getPasswordHash().equals(verifiedHash))
         throw denied();
-      active(ownerId, digest);
+      active(binding);
       if (owner.isEmailVerified())
         return VerificationStore.Admission.INVALID_BINDING;
       VerificationMailbox mailbox;
@@ -70,8 +80,9 @@ public class AccountVerificationTransactions {
         throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
           "verification unavailable for current address");
       }
-      return store.admit(new VerificationRequest(Purpose.EXISTING_OWNER, mailbox.identity(), mailbox.delivery(),
-        new OwnerBinding(ownerId, digest)), trustedClient);
+      return store.admit(
+        new VerificationRequest(Purpose.EXISTING_OWNER, mailbox.identity(), mailbox.delivery(), binding),
+        trustedClient);
     } catch (ResponseStatusException fixed) {
       throw fixed;
     } catch (RuntimeException failure) {
@@ -82,18 +93,33 @@ public class AccountVerificationTransactions {
   @Transactional(timeout = 10, isolation = Isolation.READ_COMMITTED)
   public void confirmOwner(UUID ownerId, String digest, char[] token) {
     try {
-      UserAccount owner = lock(ownerId);
-      active(ownerId, digest);
-      var request = store.consume(token, Purpose.EXISTING_OWNER, new OwnerBinding(ownerId, digest))
+      confirmOwnerForSession(new OwnerBinding(ownerId, digest), token);
+    } finally {
+      if (token != null)
+        Arrays.fill(token, '\0');
+    }
+  }
+
+  @Transactional(timeout = 10, isolation = Isolation.READ_COMMITTED)
+  public void confirmOwnerForSession(OwnerBinding binding, char[] token) {
+    try {
+      if (binding == null)
+        throw denied();
+      UserAccount owner = lock(binding.ownerId());
+      active(binding);
+      var request = store.consume(token, Purpose.EXISTING_OWNER, binding)
         .orElseThrow(AccountVerificationTransactions::invalidLink);
       // Expiry is rechecked just before mutation, even if the preceding database work waited.
-      active(ownerId, digest);
+      active(binding);
       owner.confirmEmail(request.deliveryAddress(), clock.instant());
       em.flush();
     } catch (ResponseStatusException fixed) {
       throw fixed;
     } catch (RuntimeException failure) {
       throw unavailable();
+    } finally {
+      if (token != null)
+        Arrays.fill(token, '\0');
     }
   }
 
@@ -102,10 +128,13 @@ public class AccountVerificationTransactions {
     em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
     return owner;
   }
-  private void active(UUID ownerId, String digest) {
-    AuthSession session = sessions.findByTokenDigest(digest).filter(AuthSession::isBearer)
+  private void active(OwnerBinding binding) {
+    AuthSession session = sessions.findByTokenDigest(binding.sessionDigest())
       .orElseThrow(AccountVerificationTransactions::denied);
-    if (!ownerId.equals(session.getUserId()) || session.isExpired(clock.instant()))
+    // A second repository lookup may return a cached entity; refresh persisted provenance/expiry too.
+    em.refresh(session);
+    if (!binding.ownerId().equals(session.getUserId()) || !session.matchesTransport(binding.transport())
+      || session.isExpired(clock.instant()))
       throw denied();
   }
   static ResponseStatusException invalidLink() {

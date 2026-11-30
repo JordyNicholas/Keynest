@@ -22,12 +22,12 @@ def seed(email, digest, purpose, session_digest=None, compose_file='deploy/docke
   if session_digest and not re.fullmatch(r'[0-9a-f]{64}', session_digest):
     raise ValueError('requires a session digest only')
   generation, claim = str(uuid.uuid4()), str(uuid.uuid4())
-  binding = ("u.id,'" + session_digest + "'" if session_digest else 'NULL,NULL')
+  binding = ("u.id,'" + session_digest + "','BEARER'" if session_digest else 'NULL,NULL,NULL')
   source = (" FROM users u JOIN auth_sessions s ON s.user_id=u.id WHERE u.email='" + email
-    + "' AND s.token_digest='" + session_digest + "' AND s.expires_at>CURRENT_TIMESTAMP" if session_digest else '')
+    + "' AND s.token_digest='" + session_digest + "' AND s.transport_kind='BEARER' AND s.expires_at>CURRENT_TIMESTAMP" if session_digest else '')
   sql = ("BEGIN; INSERT INTO verification_recipients(recipient_key,created_at) VALUES ('" + email
     + "',CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING; DELETE FROM verification_challenges WHERE recipient_key='" + email
-    + "' AND purpose='" + purpose + "'; INSERT INTO verification_challenges(id,recipient_key,delivery_address,purpose,owner_id,session_digest,created_at,intent_expires_at,token_digest,token_expires_at) SELECT '"
+    + "' AND purpose='" + purpose + "'; INSERT INTO verification_challenges(id,recipient_key,delivery_address,purpose,owner_id,session_digest,session_transport,created_at,intent_expires_at,token_digest,token_expires_at) SELECT '"
     + generation + "','" + email + "','" + email + "','" + purpose + "'," + binding
     + ",CURRENT_TIMESTAMP,CURRENT_TIMESTAMP+INTERVAL '5 minutes','" + digest
     + "',CURRENT_TIMESTAMP+INTERVAL '10 minutes'" + source + "; INSERT INTO verification_delivery_jobs(challenge_id,status,claim_id,claim_until,created_at) VALUES ('"
