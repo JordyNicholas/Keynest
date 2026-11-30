@@ -1,6 +1,6 @@
-# Authenticated-session resolver — implementation candidate
+# Authenticated-session resolver — accepted implementation
 
-**Scope:** #364 under H1 #278, following accepted #352/#353 design, the strict parser #355, shared CSRF components #357/#359, transport-bound verification #362 and approved H2 driver fix #363. This runtime diff requires final-source gates and explicit approval before merge. Public authentication and issuance remain bearer-only.
+**Scope:** #364 under H1 #278, following accepted #352/#353 design, the strict parser #355, shared CSRF components #357/#359, transport-bound verification #362 and approved H2 driver fix #363. Approved #365 merged at `d7dc5ae58949f0dcb51b52ba754ceee264b433b5`, matching reviewed tree `177bae15918338e0d816a0b26e8c6bbf4b5d4ede`. Public authentication and issuance remain bearer-only.
 
 ## Fresh entry lookup
 
@@ -24,4 +24,6 @@ The shared H2/PostgreSQL contract exercises both channels and replay directions,
 
 There is no new filter/interceptor registration, SecurityContext grant, cookie issuer/lifecycle, mode/origin property, browser endpoint, public transport selector, Web change, dependency or schema migration. Existing `AuthService` and bearer-only use cases retain their contracts. The future HTTP edge must enforce exact configured Origin, route/dispatch admission, CSRF for every cookie-authorized method and fresh initiating-session checks before any handler receives authority. Password replacement, bulk reauthentication and revocation need their reviewed typed integration; the resolver alone does not make them cookie-capable.
 
-Next: reviewed cookie issuance and atomic CSRF/parent lifecycle, complete route/origin/dispatch integration, Web/cross-tab behavior and isolated HTTPS switch/restart/restore/rollback evidence. Existing bearer clients remain supported. H1/T01/T02/M1, #328/#338 and manual/real-email/deployment/recovery acceptance remain open. No external service, public deployment or publication is enabled.
+[Candidate CI 46409319789](https://github.com/JordyNicholas/Keynest/actions/runs/46409319789) and [dependency matching 46409319776](https://github.com/JordyNicholas/Keynest/actions/runs/46409319776) passed on attempt 1 with 581 Manager cases per JDK and zero skips. All seven application checks and four browser variants passed. Post-merge [main CI 46412026618](https://github.com/JordyNicholas/Keynest/actions/runs/46412026618) and [dependency matching 46412026736](https://github.com/JordyNicholas/Keynest/actions/runs/46412026736) also passed on attempt 1.
+
+Next: the #366 [atomic issuance candidate](ATOMIC_BROWSER_ISSUANCE.md), complete route/origin/dispatch integration, Web/cross-tab behavior and isolated HTTPS switch/restart/restore/rollback evidence. Existing bearer clients remain supported. H1/T01/T02/M1, #328/#338 and manual/real-email/deployment/recovery acceptance remain open. No external service, public deployment or publication is enabled.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add internal atomic browser-session issuance from a consumed bootstrap, fresh verified owner/hash snapshot and managed nonce port, returning a committed single-delivery credential handle. Harden shared CSRF parameter binding against TRACE exposure; current HTTP remains bearer-only. See [transaction and custody boundaries](docs/design/browser-transport/ATOMIC_BROWSER_ISSUANCE.md).
+
 - Add an internal, unwired authenticated-session resolver that checks exact transport, fresh eligible-owner state and absolute expiry independently of stale JPA/transaction snapshots. Keep bearer-only HTTP and issuance unchanged; see [the resolver contract](docs/design/browser-transport/AUTHENTICATED_SESSION_RESOLVER.md).
 
 - Pin Manager H2 to 2.5.250 to preserve verification writes after migration connections close or pooled physical connections are replaced. Retain all applied migrations and CHECK constraints; see [H2 lifecycle and compatibility limits](docs/operators/h2-connection-lifecycle.md).
