@@ -64,7 +64,8 @@ final class BrowserHttpAdmission {
       throw refused(404);
     if (!selected.method.equals(request.getMethod()))
       throw refused(405);
-    if (!origin.equals(single(request, "Origin", 512, true)))
+    String presentedOrigin = single(request, "Origin", 512, selected != Operation.SESSION);
+    if (presentedOrigin != null && !origin.equals(presentedOrigin))
       throw refused(403);
     String site = single(request, "Sec-Fetch-Site", 32, false);
     String mode = single(request, "Sec-Fetch-Mode", 32, false);

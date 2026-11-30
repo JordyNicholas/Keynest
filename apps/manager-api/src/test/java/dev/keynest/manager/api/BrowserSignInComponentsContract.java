@@ -42,6 +42,8 @@ abstract class BrowserSignInComponentsContract {
   @Autowired
   AuthService auth;
   @Autowired
+  dev.keynest.manager.auth.AuthenticatedSessionResolver resolver;
+  @Autowired
   TestAccounts accounts;
   @Autowired
   JdbcTemplate jdbc;
@@ -417,6 +419,43 @@ abstract class BrowserSignInComponentsContract {
     assertThat(fixedDelivery(() -> BrowserCookieWriter.session(committed, grant)) && closed(grant)).isTrue();
     assertThat(committed.getHeaders("Set-Cookie").isEmpty() && !present(boot)).isTrue();
     assertThat(count("auth_sessions")).isEqualTo(2);
+  }
+
+  @Test
+  void browserStyleDiscoveryWithoutOriginStillRequiresBoundMaintainedCsrfAndFreshSessionResolution() throws Exception {
+    var boot = bootstrap();
+    var login = httpLogin(boot, boot.mask);
+    var admitted = new BrowserHttpAdmission("https://vault.example.invalid").admit(login);
+    dev.keynest.manager.auth.AuthenticatedSession binding;
+    String raw;
+    try (var grant = flow
+      .signInForBootstrap(login, new MockHttpServletResponse(), admitted.credential().orElseThrow(), () -> {
+        try (var input = BrowserHttpInput.read(login, BrowserHttpInput.Shape.LOGIN)) {
+          return input.credentials();
+        }
+      }).orElseThrow()) {
+      binding = grant.session();
+      raw = grant.useCredential(String::new);
+    }
+    var candidate = new BrowserCredentialParser.Candidate(BrowserCredentialParser.Channel.BROWSER_COOKIE,
+      binding.digest());
+    String mask = csrf
+      .presentation(new MockHttpServletRequest("POST", "/internal-fixture"), new MockHttpServletResponse(), candidate)
+      .orElseThrow();
+    var read = new MockHttpServletRequest("GET", "/api/v1/browser/session");
+    read.addHeader("Cookie", BrowserCredentialParser.SESSION_COOKIE + "=" + raw);
+    read.addHeader("Sec-Fetch-Site", "same-origin");
+    read.addHeader(BrowserCsrfComponents.HEADER, mask);
+    var parsed = new BrowserHttpAdmission("https://vault.example.invalid").admit(read);
+    assertThat(csrf.verify(read, new MockHttpServletResponse(), parsed.credential().orElseThrow())).isTrue();
+    assertThat(resolver.resolve(parsed.credential().orElseThrow().digest(), SessionTransport.BROWSER_COOKIE)
+      .map(value -> value.ownerId().equals(bearer.userId())).orElse(false)).isTrue();
+    read.removeHeader(BrowserCsrfComponents.HEADER);
+    var response = new MockHttpServletResponse();
+    assertThat(!csrf.verify(read, response, parsed.credential().orElseThrow()) && response.getStatus() == 403).isTrue();
+    assertThat(read.getSession(false) == null).isTrue();
+    assertThat(count("auth_sessions")).isEqualTo(2);
+    assertThat(count("browser_csrf_sessions")).isEqualTo(1);
   }
 
   private MockHttpServletRequest httpLogin(Bootstrap boot, String mask) throws Exception {

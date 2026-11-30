@@ -204,6 +204,22 @@ class BrowserHttpAdmissionTest {
     assertThat(admission.admit(chunked).operation() == BrowserHttpAdmission.Operation.BOOTSTRAP).isTrue();
   }
 
+  @Test
+  void discoveryAcceptsBrowserGetWithoutOriginButNeverAHostilePresentedOriginOrMetadata() {
+    var request = request(BrowserHttpAdmission.Operation.SESSION);
+    cookie(request, BrowserCredentialParser.SESSION_COOKIE);
+    request.removeHeader("Origin");
+    request.addHeader(BrowserCsrfComponents.HEADER, "comparison-is-still-required");
+    request.addHeader("Sec-Fetch-Site", "same-origin");
+    assertThat(admission.admit(request).operation() == BrowserHttpAdmission.Operation.SESSION).isTrue();
+    request.addHeader("Origin", "https://other.example.invalid");
+    assertThat(status(request, 403)).isTrue();
+    request.removeHeader("Origin");
+    request.removeHeader("Sec-Fetch-Site");
+    request.addHeader("Sec-Fetch-Site", "same-site");
+    assertThat(status(request, 403)).isTrue();
+  }
+
   private boolean status(jakarta.servlet.http.HttpServletRequest request, int expected) {
     try {
       admission.admit(request);
