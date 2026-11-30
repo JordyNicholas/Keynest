@@ -322,14 +322,18 @@ abstract class BrowserSignInComponentsContract {
     var request = httpLogin(boot, boot.mask);
     var emitted = new java.util.ArrayList<String>();
     var response = new MockHttpServletResponse() {
-      @Override public void addHeader(String name, String value) {
-        if ("Set-Cookie".equalsIgnoreCase(name)) emitted.add(value);
+      @Override
+      public void addHeader(String name, String value) {
+        if ("Set-Cookie".equalsIgnoreCase(name))
+          emitted.add(value);
         super.addHeader(name, value);
       }
     };
     var admitted = new BrowserHttpAdmission("https://vault.example.invalid").admit(request);
     var grant = flow.signInForBootstrap(request, response, admitted.credential().orElseThrow(), () -> {
-      try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN)) { return input.credentials(); }
+      try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN)) {
+        return input.credentials();
+      }
     }).orElseThrow();
     var metadata = grant.session();
     var delivered = BrowserCookieWriter.session(response, grant);
@@ -340,13 +344,18 @@ abstract class BrowserSignInComponentsContract {
         String value = header.substring(prefix.length(), header.indexOf(';'));
         exact = value.length() == 43 && SessionTokenDigest.digest(value).equals(metadata.digest())
           && header.equals(prefix + value + "; Path=/; Secure; HttpOnly; SameSite=Lax");
-      } else expiredBootstrap = header.equals(BrowserCredentialParser.BOOTSTRAP_COOKIE + "=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0");
+      } else
+        expiredBootstrap = header
+          .equals(BrowserCredentialParser.BOOTSTRAP_COOKIE + "=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0");
     }
     assertThat(exact && expiredBootstrap && emitted.size() == 2 && delivered == metadata).isTrue();
-    assertThat(response.getContentAsByteArray().length == 0 && request.getSession(false) == null && "no-store".equals(response.getHeader("Cache-Control"))).isTrue();
+    assertThat(response.getContentAsByteArray().length == 0 && request.getSession(false) == null
+      && "no-store".equals(response.getHeader("Cache-Control"))).isTrue();
     assertThat(closed(grant)).isTrue();
     var repeat = new MockHttpServletResponse();
-    assertThat(fixedDelivery(() -> BrowserCookieWriter.session(repeat, grant)) && repeat.getHeaders("Set-Cookie").isEmpty()).isTrue();
+    assertThat(
+      fixedDelivery(() -> BrowserCookieWriter.session(repeat, grant)) && repeat.getHeaders("Set-Cookie").isEmpty())
+      .isTrue();
     assertThat(count("auth_sessions")).isEqualTo(2);
   }
 
@@ -360,7 +369,9 @@ abstract class BrowserSignInComponentsContract {
     var reads = new AtomicInteger();
     assertThat(flow.signInForBootstrap(request, response, admitted.credential().orElseThrow(), () -> {
       reads.incrementAndGet();
-      try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN)) { return input.credentials(); }
+      try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN)) {
+        return input.credentials();
+      }
     }).isEmpty()).isTrue();
     assertThat(reads.get() == 0 && response.getStatus() == 403 && present(boot)).isTrue();
     assertThat(count("auth_sessions")).isEqualTo(1);
@@ -372,16 +383,40 @@ abstract class BrowserSignInComponentsContract {
     var boot = bootstrap();
     var request = httpLogin(boot, boot.mask);
     var admitted = new BrowserHttpAdmission("https://vault.example.invalid").admit(request);
-    var grant = flow.signInForBootstrap(request, new MockHttpServletResponse(), admitted.credential().orElseThrow(), () -> {
-      try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN)) { return input.credentials(); }
-    }).orElseThrow();
+    var grant = flow
+      .signInForBootstrap(request, new MockHttpServletResponse(), admitted.credential().orElseThrow(), () -> {
+        try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN)) {
+          return input.credentials();
+        }
+      }).orElseThrow();
     var broken = new MockHttpServletResponse() {
-      @Override public void addHeader(String name, String value) { throw new IllegalStateException(UUID.randomUUID().toString()); }
+      @Override
+      public void addHeader(String name, String value) {
+        throw new IllegalStateException(UUID.randomUUID().toString());
+      }
     };
     assertThat(fixedDelivery(() -> BrowserCookieWriter.session(broken, grant)) && closed(grant)).isTrue();
     assertThat(!present(boot) && broken.getHeaders("Set-Cookie").isEmpty()).isTrue();
     assertThat(count("auth_sessions")).isEqualTo(2);
     assertThat(count("browser_csrf_sessions")).isEqualTo(1);
+  }
+
+  @Test
+  void anAlreadyCommittedResponseCannotLeaveTheIssuedGrantAvailableForReuse() throws Exception {
+    var boot = bootstrap();
+    var request = httpLogin(boot, boot.mask);
+    var admitted = new BrowserHttpAdmission("https://vault.example.invalid").admit(request);
+    var grant = flow
+      .signInForBootstrap(request, new MockHttpServletResponse(), admitted.credential().orElseThrow(), () -> {
+        try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN)) {
+          return input.credentials();
+        }
+      }).orElseThrow();
+    var committed = new MockHttpServletResponse();
+    committed.setCommitted(true);
+    assertThat(fixedDelivery(() -> BrowserCookieWriter.session(committed, grant)) && closed(grant)).isTrue();
+    assertThat(committed.getHeaders("Set-Cookie").isEmpty() && !present(boot)).isTrue();
+    assertThat(count("auth_sessions")).isEqualTo(2);
   }
 
   private MockHttpServletRequest httpLogin(Bootstrap boot, String mask) throws Exception {
@@ -390,17 +425,30 @@ abstract class BrowserSignInComponentsContract {
     request.setContentType("application/json");
     request.addHeader("Origin", "https://vault.example.invalid");
     request.addHeader("Sec-Fetch-Site", "same-origin");
-    byte[] bytes = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(java.util.Map.of("email", email, "password", password));
-    try { request.setContent(bytes.clone()); } finally { Arrays.fill(bytes, (byte)0); }
+    byte[] bytes = new com.fasterxml.jackson.databind.ObjectMapper()
+      .writeValueAsBytes(java.util.Map.of("email", email, "password", password));
+    try {
+      request.setContent(bytes.clone());
+    } finally {
+      Arrays.fill(bytes, (byte) 0);
+    }
     return request;
   }
   private static boolean closed(BrowserSessionGrant grant) {
-    try { grant.session(); return false; }
-    catch (IllegalStateException failure) { return "Browser session credential unavailable".equals(failure.getMessage()); }
+    try {
+      grant.session();
+      return false;
+    } catch (IllegalStateException failure) {
+      return "Browser session credential unavailable".equals(failure.getMessage());
+    }
   }
   private static boolean fixedDelivery(Runnable work) {
-    try { work.run(); return false; }
-    catch (IllegalStateException failure) { return "Browser cookie delivery unavailable".equals(failure.getMessage()) && failure.getCause() == null; }
+    try {
+      work.run();
+      return false;
+    } catch (IllegalStateException failure) {
+      return "Browser cookie delivery unavailable".equals(failure.getMessage()) && failure.getCause() == null;
+    }
   }
 
   private Bootstrap bootstrap() throws Exception {
