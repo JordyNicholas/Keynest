@@ -78,6 +78,7 @@ The inventory is generated here for readability from the committed entries; the 
 | `dev.keynest.manager.api.RateLimitFilter` | `CT_CONSTRUCTOR_THROW`: `constructor` | 1 | `startup-validation` |
 | `dev.keynest.manager.api.RateLimitFilter` | `EI_EXPOSE_REP2`: `constructor (properties)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.api.VaultExportRequest` | `REC_CATCH_EXCEPTION`: `read` | 1 | `sanitized-failure-boundary` |
+| `dev.keynest.manager.auth.AuthenticatedSessionResolver` | `EI_EXPOSE_REP2`: `constructor (source)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.AuthService` | `EI_EXPOSE_REP2`: `constructor (em)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.AuthService` | `EI_EXPOSE_REP2`: `constructor (sessions)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.ExpiredSessionCleanup` | `EI_EXPOSE_REP2`: `constructor (sessions)` | 1 | `managed-dependency` |

@@ -115,6 +115,21 @@
   },
   {
     "module": "apps/manager-api",
+    "class": "dev.keynest.manager.auth.AuthenticatedSessionResolver",
+    "source_sha256": "a16c8d948cc8281f8b7b7491dee4270f4200793d762dac3cdc7ebfbebcf67970",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "source",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.ExpiredSessionCleanup",
     "source_sha256": "a98143c0955a764b1cac46ef531c9d6b6feacc68596f649ac0cc151a358a2b72",
     "findings": [

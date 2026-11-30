@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an internal, unwired authenticated-session resolver that checks exact transport, fresh eligible-owner state and absolute expiry independently of stale JPA/transaction snapshots. Keep bearer-only HTTP and issuance unchanged; see [the resolver contract](docs/design/browser-transport/AUTHENTICATED_SESSION_RESOLVER.md).
+
 - Pin Manager H2 to 2.5.250 to preserve verification writes after migration connections close or pooled physical connections are replaced. Retain all applied migrations and CHECK constraints; see [H2 lifecycle and compatibility limits](docs/operators/h2-connection-lifecycle.md).
 
 - Add V12 initiating-session transport to owner-verification proofs, explicitly preserving existing proofs as bearer and signup as session-independent. Recheck live owner/digest/transport at delivery, consumption and final mutation, including refreshing cached JPA session state; retain bearer-only HTTP behavior. Stop old verification writers before upgrading; see [compatibility and forward-fix rules](docs/operators/database-migrations.md).
