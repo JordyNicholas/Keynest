@@ -137,6 +137,38 @@ class AuthenticatedSessionResolverFailureTest {
     assertThat(!output.getAll().contains(privateMarker)).isTrue();
   }
 
+  @Test
+  void statementBudgetCapsLongTransactionsAndPreservesShorterRemainders() throws Exception {
+    for (int budget : new int[]{10, 2}) {
+      var source = mock(DataSource.class);
+      var db = mock(Connection.class);
+      var query = mock(PreparedStatement.class);
+      var rows = mock(ResultSet.class);
+      var applied = new java.util.concurrent.atomic.AtomicInteger();
+      when(db.prepareStatement(anyString())).thenReturn(query);
+      when(query.executeQuery()).thenReturn(rows);
+      org.mockito.Mockito.doAnswer(call -> {
+        applied.set(call.getArgument(0));
+        return null;
+      }).when(query).setQueryTimeout(org.mockito.ArgumentMatchers.anyInt());
+      when(query.getQueryTimeout()).thenAnswer(call -> applied.get());
+      var holder = new org.springframework.jdbc.datasource.ConnectionHolder(db);
+      holder.setTimeoutInSeconds(budget);
+      org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(source, holder);
+      try {
+        var resolver = new AuthenticatedSessionResolver(source, transactionManager(), Clock.systemUTC());
+        assertThat(resolver
+          .resolve(SessionTokenDigest.digest(AuthenticatedSessionResolverContract.token()), SessionTransport.BEARER)
+          .isEmpty()).isTrue();
+        assertThat(applied.get() > 0 && applied.get() <= Math.min(5, budget)).isTrue();
+        if (budget == 10)
+          assertThat(applied.get()).isEqualTo(5);
+      } finally {
+        org.springframework.transaction.support.TransactionSynchronizationManager.unbindResourceIfPossible(source);
+      }
+    }
+  }
+
   private static PlatformTransactionManager transactionManager() {
     var manager = mock(PlatformTransactionManager.class);
     when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());

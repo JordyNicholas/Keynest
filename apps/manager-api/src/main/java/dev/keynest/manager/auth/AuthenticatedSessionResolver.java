@@ -59,6 +59,9 @@ public final class AuthenticatedSessionResolver {
         AND (u.email_verified_at IS NOT NULL OR u.legacy_access_granted = TRUE)
       """)) {
       DataSourceUtils.applyTimeout(query, source, 5);
+      // Spring's remaining transaction timeout overrides the supplied statement timeout.
+      int remaining = query.getQueryTimeout();
+      query.setQueryTimeout(remaining > 0 ? Math.min(5, remaining) : 5);
       query.setMaxRows(2);
       // Bind directly: Spring JDBC parameter TRACE logging must not print the lookup digest.
       query.setString(1, digest);
