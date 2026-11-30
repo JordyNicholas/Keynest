@@ -15,6 +15,11 @@
   <name>Keynest Manager API</name>
   <description>Spring Boot vault API that dogfoods Keynest tools</description>
 
+  <properties>
+    <!-- H2 2.4.240 captures a closed session in IN CHECK constraints (#361). -->
+    <keynest.h2.version>2.5.250</keynest.h2.version>
+  </properties>
+
   <dependencies>
 
     <dependency>
@@ -65,6 +70,7 @@
     <dependency>
       <groupId>com.h2database</groupId>
       <artifactId>h2</artifactId>
+      <version>${keynest.h2.version}</version>
       <scope>runtime</scope>
     </dependency>
     <dependency>

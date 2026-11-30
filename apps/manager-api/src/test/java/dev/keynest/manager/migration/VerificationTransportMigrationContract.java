@@ -22,89 +22,82 @@ abstract class VerificationTransportMigrationContract {
 
   @Test
   void upgradeExplicitlyLabelsOldOwnerProofsBearerAndPreservesTheirStateAndQuotas() throws Exception {
-    // Match the application's pooled migration lifecycle; pre-V12 H2 IN checks retain that session.
-    try (var migrations = new com.zaxxer.hikari.HikariDataSource()) {
-      migrations.setJdbcUrl(url());
-      migrations.setUsername(username());
-      migrations.setPassword(password());
-      migrations.setMaximumPoolSize(4);
-      var latest = Flyway.configure().dataSource(migrations).cleanDisabled(false).load();
-      latest.clean();
-      Flyway.configure().dataSource(migrations).target("11").load().migrate();
-      try (var db = DriverManager.getConnection(url(), username(), password())) {
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC).withNano(0);
-        UUID owner = seedOwner(db, now);
-        String first = seed(db, owner, now, true, false);
-        seed(db, seedOwner(db, now), now, true, true);
-        seed(db, owner, now, false, true);
-        try (var sql = db.prepareStatement(
-          "INSERT INTO verification_admissions (id,recipient_key,accepted_at) SELECT ?,recipient_key,created_at FROM verification_challenges ORDER BY id LIMIT 1")) {
-          sql.setObject(1, UUID.randomUUID());
-          sql.executeUpdate();
-        }
-        String challengeQuery = "SELECT id,recipient_key,delivery_address,purpose,owner_id,session_digest,created_at,intent_expires_at,token_digest,token_expires_at FROM verification_challenges ORDER BY id";
-        String jobQuery = "SELECT challenge_id,status,outcome,claim_id,claim_until,created_at FROM verification_delivery_jobs ORDER BY challenge_id";
-        var challenges = snapshot(db, challengeQuery);
-        var jobs = snapshot(db, jobQuery);
-        var sessions = snapshot(db, "SELECT * FROM auth_sessions ORDER BY id");
-        var accounts = snapshot(db, "SELECT * FROM users ORDER BY id");
-        var quotas = snapshot(db, "SELECT * FROM verification_admissions ORDER BY id");
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
-        latest.validate();
-        assertThat(snapshot(db, challengeQuery).equals(challenges)).isTrue();
-        assertThat(snapshot(db, jobQuery).equals(jobs)).isTrue();
-        assertThat(snapshot(db, "SELECT * FROM auth_sessions ORDER BY id").equals(sessions)).isTrue();
-        assertThat(snapshot(db, "SELECT * FROM users ORDER BY id").equals(accounts)).isTrue();
-        assertThat(snapshot(db, "SELECT * FROM verification_admissions ORDER BY id").equals(quotas)).isTrue();
-        var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(url(), username(), password());
-        var state = new dev.keynest.manager.auth.verification.VerificationStore(source,
-          new org.springframework.jdbc.datasource.DataSourceTransactionManager(source),
-          java.time.Clock.fixed(now.plusSeconds(30).toInstant(), ZoneOffset.UTC));
-        // After the retained claim leases expire, the queued bearer proof remains usable; no provider/SMTP is contacted.
-        try (var delivery = state.claimNext().orElseThrow()) {
-          assertThat(delivery.request().owner().transport() == dev.keynest.manager.auth.SessionTransport.BEARER)
-            .isTrue();
-          assertThat(state.canDeliver(delivery)).isTrue();
-        }
-        try (var sql = db.createStatement()) {
-          try (var row = sql.executeQuery(
-            "SELECT COUNT(*) FROM verification_challenges WHERE purpose = 'EXISTING_OWNER' AND session_transport = 'BEARER'")) {
-            assertThat(row.next()).isTrue();
-            assertThat(row.getInt(1)).isEqualTo(2);
-          }
-          try (var row = sql.executeQuery(
-            "SELECT COUNT(*) FROM verification_challenges WHERE purpose = 'NEW_ACCOUNT' AND session_transport IS NULL")) {
-            assertThat(row.next()).isTrue();
-            assertThat(row.getInt(1)).isEqualTo(1);
-          }
-          // Expected constraint failures must not log a full metadata-bearing test row on PostgreSQL.
-          if (db.getMetaData().getDatabaseProductName().equals("PostgreSQL")) {
-            sql.execute("SET log_min_messages = PANIC");
-            sql.execute("SET log_min_error_statement = PANIC");
-          }
-          assertThat(rejected(() -> sql.executeUpdate(
-            "UPDATE verification_challenges SET session_transport = NULL WHERE purpose = 'EXISTING_OWNER'"))).isTrue();
-          assertThat(rejected(() -> sql.executeUpdate(
-            "UPDATE verification_challenges SET session_transport = 'UNKNOWN' WHERE purpose = 'EXISTING_OWNER'")))
-            .isTrue();
-          assertThat(rejected(() -> sql.executeUpdate(
-            "UPDATE verification_challenges SET session_transport = 'BEARER' WHERE purpose = 'NEW_ACCOUNT'"))).isTrue();
-          assertThat(sql.executeUpdate(
-            "UPDATE verification_challenges SET session_transport = 'BROWSER_COOKIE' WHERE purpose = 'EXISTING_OWNER'"))
-            .isEqualTo(2);
-          // Label validity alone never establishes parent authority; the shared-store contract checks that join.
-        }
-        // Old owner-proof writers omitting the new field must refuse rather than silently infer a transport.
-        try (var sql = db.prepareStatement(
-          "INSERT INTO verification_challenges (id,recipient_key,delivery_address,purpose,owner_id,session_digest,created_at,intent_expires_at) SELECT ?,recipient_key,delivery_address,'EXISTING_OWNER',?,?,created_at,intent_expires_at FROM verification_challenges WHERE purpose = 'NEW_ACCOUNT'")) {
-          sql.setObject(1, UUID.randomUUID());
-          sql.setObject(2, owner);
-          sql.setString(3, first);
-          assertThat(rejected(sql::executeUpdate)).isTrue();
-        }
+    // Migration connections close before verification writes; do not keep an H2 DDL session alive.
+    var latest = Flyway.configure().dataSource(url(), username(), password()).cleanDisabled(false).load();
+    latest.clean();
+    Flyway.configure().dataSource(url(), username(), password()).target("11").load().migrate();
+    try (var db = DriverManager.getConnection(url(), username(), password())) {
+      OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC).withNano(0);
+      UUID owner = seedOwner(db, now);
+      String first = seed(db, owner, now, true, false);
+      seed(db, seedOwner(db, now), now, true, true);
+      seed(db, owner, now, false, true);
+      try (var sql = db.prepareStatement(
+        "INSERT INTO verification_admissions (id,recipient_key,accepted_at) SELECT ?,recipient_key,created_at FROM verification_challenges ORDER BY id LIMIT 1")) {
+        sql.setObject(1, UUID.randomUUID());
+        sql.executeUpdate();
       }
-      assertThat(latest.migrate().migrationsExecuted).isZero();
+      String challengeQuery = "SELECT id,recipient_key,delivery_address,purpose,owner_id,session_digest,created_at,intent_expires_at,token_digest,token_expires_at FROM verification_challenges ORDER BY id";
+      String jobQuery = "SELECT challenge_id,status,outcome,claim_id,claim_until,created_at FROM verification_delivery_jobs ORDER BY challenge_id";
+      var challenges = snapshot(db, challengeQuery);
+      var jobs = snapshot(db, jobQuery);
+      var sessions = snapshot(db, "SELECT * FROM auth_sessions ORDER BY id");
+      var accounts = snapshot(db, "SELECT * FROM users ORDER BY id");
+      var quotas = snapshot(db, "SELECT * FROM verification_admissions ORDER BY id");
+      assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+      latest.validate();
+      assertThat(snapshot(db, challengeQuery).equals(challenges)).isTrue();
+      assertThat(snapshot(db, jobQuery).equals(jobs)).isTrue();
+      assertThat(snapshot(db, "SELECT * FROM auth_sessions ORDER BY id").equals(sessions)).isTrue();
+      assertThat(snapshot(db, "SELECT * FROM users ORDER BY id").equals(accounts)).isTrue();
+      assertThat(snapshot(db, "SELECT * FROM verification_admissions ORDER BY id").equals(quotas)).isTrue();
+      var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(url(), username(), password());
+      var state = new dev.keynest.manager.auth.verification.VerificationStore(source,
+        new org.springframework.jdbc.datasource.DataSourceTransactionManager(source),
+        java.time.Clock.fixed(now.plusSeconds(30).toInstant(), ZoneOffset.UTC));
+      // After the retained claim leases expire, the queued bearer proof remains usable; no provider/SMTP is contacted.
+      try (var delivery = state.claimNext().orElseThrow()) {
+        assertThat(delivery.request().owner().transport() == dev.keynest.manager.auth.SessionTransport.BEARER).isTrue();
+        assertThat(state.canDeliver(delivery)).isTrue();
+      }
+      try (var sql = db.createStatement()) {
+        try (var row = sql.executeQuery(
+          "SELECT COUNT(*) FROM verification_challenges WHERE purpose = 'EXISTING_OWNER' AND session_transport = 'BEARER'")) {
+          assertThat(row.next()).isTrue();
+          assertThat(row.getInt(1)).isEqualTo(2);
+        }
+        try (var row = sql.executeQuery(
+          "SELECT COUNT(*) FROM verification_challenges WHERE purpose = 'NEW_ACCOUNT' AND session_transport IS NULL")) {
+          assertThat(row.next()).isTrue();
+          assertThat(row.getInt(1)).isEqualTo(1);
+        }
+        // Expected constraint failures must not log a full metadata-bearing test row on PostgreSQL.
+        if (db.getMetaData().getDatabaseProductName().equals("PostgreSQL")) {
+          sql.execute("SET log_min_messages = PANIC");
+          sql.execute("SET log_min_error_statement = PANIC");
+        }
+        assertThat(rejected(() -> sql.executeUpdate(
+          "UPDATE verification_challenges SET session_transport = NULL WHERE purpose = 'EXISTING_OWNER'"))).isTrue();
+        assertThat(rejected(() -> sql.executeUpdate(
+          "UPDATE verification_challenges SET session_transport = 'UNKNOWN' WHERE purpose = 'EXISTING_OWNER'")))
+          .isTrue();
+        assertThat(rejected(() -> sql.executeUpdate(
+          "UPDATE verification_challenges SET session_transport = 'BEARER' WHERE purpose = 'NEW_ACCOUNT'"))).isTrue();
+        assertThat(sql.executeUpdate(
+          "UPDATE verification_challenges SET session_transport = 'BROWSER_COOKIE' WHERE purpose = 'EXISTING_OWNER'"))
+          .isEqualTo(2);
+        // Label validity alone never establishes parent authority; the shared-store contract checks that join.
+      }
+      // Old owner-proof writers omitting the new field must refuse rather than silently infer a transport.
+      try (var sql = db.prepareStatement(
+        "INSERT INTO verification_challenges (id,recipient_key,delivery_address,purpose,owner_id,session_digest,created_at,intent_expires_at) SELECT ?,recipient_key,delivery_address,'EXISTING_OWNER',?,?,created_at,intent_expires_at FROM verification_challenges WHERE purpose = 'NEW_ACCOUNT'")) {
+        sql.setObject(1, UUID.randomUUID());
+        sql.setObject(2, owner);
+        sql.setString(3, first);
+        assertThat(rejected(sql::executeUpdate)).isTrue();
+      }
     }
+    assertThat(latest.migrate().migrationsExecuted).isZero();
   }
 
   private static UUID seedOwner(Connection db, OffsetDateTime now) throws Exception {
