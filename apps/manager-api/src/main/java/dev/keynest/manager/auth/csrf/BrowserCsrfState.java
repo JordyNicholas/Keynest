@@ -232,7 +232,11 @@ public class BrowserCsrfState {
   }
 
   private int count(String query, Object... parameters) {
-    var rows = query(query, (row, index) -> row.getObject(1, Integer.class), parameters);
+    // PostgreSQL COUNT is BIGINT; typed getObject(Integer.class) rejects that result type.
+    var rows = query(query, (row, index) -> {
+      long value = row.getLong(1);
+      return row.wasNull() ? null : Math.toIntExact(value);
+    }, parameters);
     Integer count = rows.size() == 1 ? rows.getFirst() : null;
     if (count == null)
       throw new Unavailable();
