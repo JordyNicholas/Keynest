@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pin Manager H2 to 2.5.250 to preserve verification writes after migration connections close or pooled physical connections are replaced. Retain all applied migrations and CHECK constraints; see [H2 lifecycle and compatibility limits](docs/operators/h2-connection-lifecycle.md).
+
 - Add V12 initiating-session transport to owner-verification proofs, explicitly preserving existing proofs as bearer and signup as session-independent. Recheck live owner/digest/transport at delivery, consumption and final mutation, including refreshing cached JPA session state; retain bearer-only HTTP behavior. Stop old verification writers before upgrading; see [compatibility and forward-fix rules](docs/operators/database-migrations.md).
 
 - Add an unwired CSRF framework adapter using Boot-managed Spring Security Web, with non-allocating deferred reads, explicit-only generation, maintained XOR masking/comparison, a single bounded header and request-scoped value custody. No cookie/authentication route, filter registration or mode switch is enabled. See [scope and remaining gates](docs/design/browser-transport/FRAMEWORK_CSRF_ADAPTER.md).
