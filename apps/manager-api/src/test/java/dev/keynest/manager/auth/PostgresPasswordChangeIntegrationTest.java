@@ -50,6 +50,10 @@ class PostgresPasswordChangeIntegrationTest {
   @Autowired
   PasswordChangeTransactions changeTransactions;
   @Autowired
+  OwnerSessionProof ownerProof;
+  @Autowired
+  BrowserSessionTransactions browserTransactions;
+  @Autowired
   SessionRevocationService revocations;
   @Autowired
   UserAccountRepository users;
@@ -163,7 +167,7 @@ class PostgresPasswordChangeIntegrationTest {
   void independentPasswordChangesCannotBothCommitFromTheSameOldAuthority() throws Exception {
     var first = register();
     var second = auth.login(first.email(), CURRENT);
-    var independent = new PasswordChangeService(auth, passwords, changeTransactions);
+    var independent = new PasswordChangeService(auth, passwords, changeTransactions, ownerProof, browserTransactions);
     var hashed = new CountDownLatch(2);
     var release = new CountDownLatch(1);
     holdHash(hashed, release);

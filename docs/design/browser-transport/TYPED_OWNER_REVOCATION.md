@@ -1,6 +1,6 @@
-# Typed owner password proof and revocation — implementation candidate
+# Typed owner password proof and revocation — accepted internal slice
 
-**Scope:** #372 under #370/H1, after approved #371. This is an internal typed owner mutation boundary. The existing bearer endpoint and its public contracts remain; no browser handler, route, cookie mode, Web behavior, operator selection or maintenance is registered.
+**Scope:** approved #372 / PR #373, merged at `30b8e9746d45b6052bd1eb5c4304a2403f602576` with reviewed tree `d79450a831a8b52396082aff648f2537da30a716`, under #370/H1 after approved #371. This is an internal typed owner mutation boundary. The existing bearer endpoint and its public contracts remain; no browser handler, route, cookie mode, Web behavior, operator selection or maintenance is registered.
 
 ## Proof and authority
 
@@ -27,3 +27,7 @@ New unit checks cover fixed lookup/hasher/callback diagnostics, input clearing, 
 Exact-source JDK21/25, actual PostgreSQL, architecture, formatting, source-reviewed analysis/coverage, dependency, consumer, Compose and four-browser receipts belong on the PR. Local Docker skips are not PostgreSQL execution. Maintainer-assisted, real-email, actual ingress/recovery and H1/T01/T02/M1 acceptance stay open. No provider, installation, publication or release is contacted or enabled.
 
 Removing this internal slice needs no migration; it cannot undo a committed revocation. Retain accepted provenance/schema/quota/key/history and compatible recovery constraints. Next under #370: typed password replacement with committed cookie grant, verification/export/restore and remaining authenticated callers, followed by complete default-disabled lifecycle registration, Web/cross-tab and isolated HTTPS/switch/restart/restore/rollback evidence. No capability is enabled by inference from these tests.
+
+## Approval and post-merge receipt
+
+The maintainer approved the reviewed change in chat. Candidate [CI 46546782774](https://github.com/JordyNicholas/Keynest/actions/runs/46546782774) and [dependency matching 46546782886](https://github.com/JordyNicholas/Keynest/actions/runs/46546782886) passed on attempt 1: 727 Manager cases per JDK without skips, 237 classes / 54 reviewed / zero unreviewed, all coverage floors and four browser variants. The earlier PostgreSQL fixture failure and correction remain on PR #373. Post-merge [application CI 46630164323](https://github.com/JordyNicholas/Keynest/actions/runs/46630164323) passed on attempt 1; [dependency matching 46630164434](https://github.com/JordyNicholas/Keynest/actions/runs/46630164434) failed with a now-matched cross-spawn advisory in the Web dev tree. Focused #375 / PR #376 prepares the patched dependency; no vulnerability-clear baseline follows from application checks. The #374 [typed password replacement candidate](TYPED_PASSWORD_REPLACEMENT.md) follows and inherits that exact dependency fix.
