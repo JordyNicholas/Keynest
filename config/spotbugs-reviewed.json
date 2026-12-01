@@ -70,7 +70,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.AccountVerificationTransactions",
-    "source_sha256": "0d3e6dd4d310ba70073f6e5c2973d291dccd28ede29fb0352e7330e4e1ee8cc4",
+    "source_sha256": "ca9aa281c383094fd4097f10916e1142ddeb6d34905f9b23ed41983fc62da86d",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

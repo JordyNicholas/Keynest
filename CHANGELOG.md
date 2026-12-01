@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add internal typed browser owner-verification requests/confirmation with shared password admission and fresh transaction/final-authority checks; HTTP wiring remains pending (#378).
+
 - Add internal typed browser password replacement with shared admission, atomic session/CSRF rotation and committed grant custody; HTTP wiring remains pending (#374).
 
 - Add internal fresh typed owner-password proof and owner-wide revocation, sharing the bearer operation permit and retaining transport checks; browser HTTP wiring remains pending (#372).

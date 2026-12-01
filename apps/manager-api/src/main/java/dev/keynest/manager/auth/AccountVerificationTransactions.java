@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Short account transactions only; passwords and SMTP never execute while these locks are held. */
@@ -65,6 +66,7 @@ public class AccountVerificationTransactions {
   public VerificationStore.Admission requestOwnerForSession(OwnerBinding binding, String verifiedHash,
     String trustedClient) {
     try {
+      fresh();
       if (binding == null)
         throw denied();
       UserAccount owner = lock(binding.ownerId());
@@ -103,12 +105,16 @@ public class AccountVerificationTransactions {
   @Transactional(timeout = 10, isolation = Isolation.READ_COMMITTED)
   public void confirmOwnerForSession(OwnerBinding binding, char[] token) {
     try {
+      fresh();
       if (binding == null)
         throw denied();
       UserAccount owner = lock(binding.ownerId());
       active(binding);
       var request = store.consume(token, Purpose.EXISTING_OWNER, binding)
         .orElseThrow(AccountVerificationTransactions::invalidLink);
+      em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
+      if (!owner.isActivationEligible())
+        throw denied();
       // Expiry is rechecked just before mutation, even if the preceding database work waited.
       active(binding);
       owner.confirmEmail(request.deliveryAddress(), clock.instant());
@@ -126,7 +132,19 @@ public class AccountVerificationTransactions {
   private UserAccount lock(UUID ownerId) {
     UserAccount owner = users.findForPolicyUpdate(ownerId).orElseThrow(AccountVerificationTransactions::denied);
     em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
+    if (!owner.isActivationEligible())
+      throw denied();
     return owner;
+  }
+  private void fresh() {
+    if (!TransactionSynchronizationManager.isActualTransactionActive()
+      || TransactionSynchronizationManager.isCurrentTransactionReadOnly())
+      throw unavailable();
+    // Declared isolation does not replace an ambient transaction's isolation. Refuse a stale snapshot.
+    em.unwrap(org.hibernate.Session.class).doWork(connection -> {
+      if (connection.getTransactionIsolation() != java.sql.Connection.TRANSACTION_READ_COMMITTED)
+        throw unavailable();
+    });
   }
   private void active(OwnerBinding binding) {
     AuthSession session = sessions.findByTokenDigest(binding.sessionDigest())

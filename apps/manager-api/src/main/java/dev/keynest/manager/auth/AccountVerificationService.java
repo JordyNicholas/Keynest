@@ -4,10 +4,13 @@ import dev.keynest.manager.auth.verification.VerificationMail;
 import dev.keynest.manager.auth.verification.VerificationMailbox;
 import dev.keynest.manager.auth.verification.VerificationRequest;
 import dev.keynest.manager.auth.verification.VerificationRequest.Purpose;
+import dev.keynest.manager.auth.verification.VerificationRequest.OwnerBinding;
 import dev.keynest.manager.auth.verification.VerificationStore;
 import dev.keynest.manager.security.PasswordHashingService;
 import java.util.Arrays;
+import java.time.Clock;
 import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -21,15 +24,20 @@ public class AccountVerificationService {
   private final AccountVerificationTransactions transactions;
   private final VerificationStore store;
   private final VerificationMail mail;
+  private final OwnerSessionProof proof;
+  private final Clock clock;
   private final Semaphore passwordOperation = new Semaphore(1);
 
   public AccountVerificationService(AuthService auth, PasswordHashingService passwords,
-    AccountVerificationTransactions transactions, VerificationStore store, VerificationMail mail) {
+    AccountVerificationTransactions transactions, VerificationStore store, VerificationMail mail,
+    OwnerSessionProof proof, Clock clock) {
     this.auth = auth;
     this.passwords = passwords;
     this.transactions = transactions;
     this.store = store;
     this.mail = mail;
+    this.proof = proof;
+    this.clock = clock;
   }
 
   public VerificationStore.Admission requestSignup(String address, String trustedClient) {
@@ -80,13 +88,7 @@ public class AccountVerificationService {
   }
 
   public VerificationStore.Admission requestOwner(String authorization, char[] currentPassword, String trustedClient) {
-    boolean admitted = false;
-    try {
-      independent();
-      if (currentPassword == null || currentPassword.length == 0 || currentPassword.length > 32768)
-        throw badRequest();
-      if (!(admitted = passwordOperation.tryAcquire()))
-        throw busy();
+    return ownerRequest(currentPassword, () -> {
       UserAccount owner = auth.requireUser(authorization);
       ready();
       String verifiedHash = owner.getPasswordHash();
@@ -94,6 +96,29 @@ public class AccountVerificationService {
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "password verification failed");
       return transactions.requestOwner(owner.getId(), verifiedHash,
         SessionTokenDigest.digest(AuthService.extractToken(authorization)), trustedClient);
+    });
+  }
+
+  /** Internal cookie use case. The trusted HTTP caller must already enforce Origin, CSRF and route admission. */
+  public VerificationStore.Admission requestOwnerBrowser(AuthenticatedSession acting, char[] currentPassword,
+    String trustedClient) {
+    return ownerRequest(currentPassword, () -> {
+      OwnerBinding binding = browserBinding(acting);
+      ready();
+      return proof.verify(acting, currentPassword,
+        hash -> transactions.requestOwnerForSession(binding, hash, trustedClient));
+    });
+  }
+
+  private <T> T ownerRequest(char[] currentPassword, Supplier<T> operation) {
+    boolean admitted = false;
+    try {
+      independent();
+      if (currentPassword == null || currentPassword.length == 0 || currentPassword.length > 32768)
+        throw badRequest();
+      if (!(admitted = passwordOperation.tryAcquire()))
+        throw busy();
+      return operation.get();
     } catch (ResponseStatusException fixed) {
       throw fixed;
     } catch (RuntimeException failure) {
@@ -120,6 +145,29 @@ public class AccountVerificationService {
     } finally {
       clear(token);
     }
+  }
+
+  /** Confirmation remains bound to its exact initiating cookie session; it never grants a new session. */
+  public void confirmOwnerBrowser(AuthenticatedSession acting, char[] token) {
+    try {
+      independent();
+      if (token == null || token.length != 43)
+        throw AccountVerificationTransactions.invalidLink();
+      transactions.confirmOwnerForSession(browserBinding(acting), token);
+    } catch (ResponseStatusException fixed) {
+      throw fixed;
+    } catch (RuntimeException failure) {
+      throw AccountVerificationTransactions.unavailable();
+    } finally {
+      clear(token);
+    }
+  }
+
+  private OwnerBinding browserBinding(AuthenticatedSession acting) {
+    if (acting == null || acting.transport() != SessionTransport.BROWSER_COOKIE
+      || !acting.expiresAt().isAfter(clock.instant()))
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "session unavailable");
+    return new OwnerBinding(acting.ownerId(), acting.digest(), acting.transport());
   }
 
   private void ready() {

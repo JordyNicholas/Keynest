@@ -43,6 +43,8 @@ abstract class AccountVerificationContract {
   AccountVerificationTransactions transactions;
   @Autowired
   AuthService auth;
+  @Autowired
+  OwnerSessionProof proof;
   @MockitoSpyBean
   VerificationStore store;
   @Autowired
@@ -190,7 +192,7 @@ abstract class AccountVerificationContract {
   @Test
   void twoApplicationReplicasCannotActivateTheSameProofTwice() throws Exception {
     try (Link link = signup(signupAddress()); var executor = Executors.newFixedThreadPool(2)) {
-      var other = new AccountVerificationService(auth, passwords, transactions, store, mail);
+      var other = new AccountVerificationService(auth, passwords, transactions, store, mail, proof, clock);
       var hashed = new CountDownLatch(2);
       var release = new CountDownLatch(1);
       holdHash(hashed, release);
@@ -255,7 +257,7 @@ abstract class AccountVerificationContract {
         transactions.activate(call.getArgument(0), call.getArgument(1));
         throw new TransactionSystemException("Private commit acknowledgement detail");
       }).when(uncertain).activate(any(), any());
-      var service = new AccountVerificationService(auth, passwords, uncertain, store, mail);
+      var service = new AccountVerificationService(auth, passwords, uncertain, store, mail, proof, clock);
       String chosen = password();
       char[] proof = link.copy(), input = chosen.toCharArray();
       assertThatThrownBy(() -> service.activate(proof, input)).isInstanceOfSatisfying(ResponseStatusException.class,
