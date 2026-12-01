@@ -390,7 +390,12 @@ abstract class BrowserPasswordReplacementContract {
       return value;
     }).when(passwords).verify(anyString(), anyString());
     try (var pool = Executors.newSingleThreadExecutor()) {
-      var login = pool.submit(() -> status(() -> auth.login(bearer.email(), password)));
+      // The retained bearer login uses the normal READ_COMMITTED installation contract.
+      // Keep the pool repeatable-read for the typed replacement, whose own transaction must override it.
+      var bearerLogin = new TransactionTemplate(manager);
+      bearerLogin.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+      var login = pool
+        .submit(() -> status(() -> bearerLogin.executeWithoutResult(tx -> auth.login(bearer.email(), password))));
       try {
         await(ready);
         assertThat(replace(changes)).isEqualTo(200);
