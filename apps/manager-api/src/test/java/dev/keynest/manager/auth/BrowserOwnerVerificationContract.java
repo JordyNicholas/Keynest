@@ -362,8 +362,10 @@ abstract class BrowserOwnerVerificationContract {
         }));
         try {
           await(locked);
+          // Retained bearer work uses normal installation isolation even with this typed-path stress pool.
           var other = pool.submit(() -> confirmationFirst
-            ? status(() -> revocations.revoke(browser.ownerId(), hash, SessionTokenDigest.digest(bearer.token())))
+            ? status(() -> committed().executeWithoutResult(
+              tx -> revocations.revoke(browser.ownerId(), hash, SessionTokenDigest.digest(bearer.token()))))
             : status(() -> app.confirmOwnerBrowser(browser, link.copy())));
           release.countDown();
           holder.get(15, TimeUnit.SECONDS);
