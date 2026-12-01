@@ -1,6 +1,6 @@
-# Browser sign-in composition — implementation candidate
+# Browser sign-in composition — accepted implementation
 
-**Scope:** #368 under H1 #278, following approved #366/#367 atomic issuance. This runtime diff requires final-source checks and approval before merge. HTTP authentication/issuance remains bearer-only; no browser route/filter, cookie writer, mode/origin setting, Web or deployment change is registered.
+**Scope:** #368 under H1 #278, following approved #366/#367 atomic issuance. The maintainer approved PR #369; it merged at `1b0f13dfe40711a70f70b173b034f9c5fc5ae216`, matching reviewed tree `101e574a076e753a001b13f7e263d950f7217fb2`. HTTP authentication/issuance remains bearer-only; no browser route/filter, cookie writer, mode/origin setting, Web or deployment change is registered.
 
 ## Shared password and admission policy
 
@@ -26,8 +26,12 @@ Unit checks cover normalized proof binding, matching-dummy refusal, shared accou
 
 A shared H2/real PostgreSQL contract covers correct password/bootstrap composition and preserved bearer access, fresh nonce binding and masked presentation, malformed/repeated/cross-binding/missing/expired CSRF refusal before body work, header-only comparison, wrong/missing account refusal, private body diagnostics, internal method/channel misuse, generation transaction boundaries, replay and actual shared account cooldown. A password-service spy verifies browser hash work occurs outside the issuance transaction. Fixtures generate credentials only in memory, report booleans/status/counts and disable request dumps. No real mail/provider or operator installation is contacted. Final exact-head Java 21/25, PostgreSQL, architecture, coverage/analysis, dependency, consumer, Compose and four-browser receipts belong on the PR; local Docker skips do not establish PostgreSQL execution.
 
+## Approval and verification receipt
+
+Reviewed head `e3c8ef4ff3d76fc039488a246406f5ef9f6edc8a` passed all seven [application checks 46494097652](https://github.com/JordyNicholas/Keynest/actions/runs/46494097652), final attempt 2, and [dependency matching 46494097226](https://github.com/JordyNicholas/Keynest/actions/runs/46494097226), attempt 1. Both JDKs ran 657 Manager cases with zero skips; all four browser variants passed. Initial Hosted Compose dependency resolution hit confirmed Maven Central HTTP 429; one failed-job-only unchanged-source retry passed, preserving both attempts without a source fix. Post-merge [main CI 46499585830](https://github.com/JordyNicholas/Keynest/actions/runs/46499585830) and [dependency matching 46499585899](https://github.com/JordyNicholas/Keynest/actions/runs/46499585899) passed on attempt 1. This approves the internal composition only.
+
 ## Compatibility and next work
 
 No schema, dependency, key/envelope, public response or transport-default changes. Use a provenance-aware compatible build for rollback, preserving schema/quota history and existing incompatible-authority invalidation rules. Keep the approved atomic issuance and H2 fixes. Pending or uncertain issuance still requires explicit discovery/fresh sign-in rather than automatic retry; closing memory is not database revocation.
 
-Next: complete outer Origin/credential/route/dispatch admission, bounded browser login/bootstrap readers, exact secure cookie emission and browser control routes, then typed mutation integration, Web/cross-tab and isolated HTTPS switch/restart/restore/rollback evidence. H1/T01/T02/M1, #328/#338 and manual/real-email/actual deployment/recovery acceptance remain open. No public cookie mode, external service or publication is enabled.
+Next under #370: the [HTTP boundary candidate](HTTP_BOUNDARY.md) prepares admission, bounded bodies and cookie delivery without registration. Complete outer Origin/credential/route/dispatch admission, bounded browser login/bootstrap readers, exact secure cookie emission and browser control routes, then typed mutation integration, Web/cross-tab and isolated HTTPS switch/restart/restore/rollback evidence. H1/T01/T02/M1, #328/#338 and manual/real-email/actual deployment/recovery acceptance remain open. No public cookie mode, external service or publication is enabled.

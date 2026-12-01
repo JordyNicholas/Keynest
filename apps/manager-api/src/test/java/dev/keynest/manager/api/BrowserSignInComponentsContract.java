@@ -42,6 +42,8 @@ abstract class BrowserSignInComponentsContract {
   @Autowired
   AuthService auth;
   @Autowired
+  dev.keynest.manager.auth.AuthenticatedSessionResolver resolver;
+  @Autowired
   TestAccounts accounts;
   @Autowired
   JdbcTemplate jdbc;
@@ -314,6 +316,178 @@ abstract class BrowserSignInComponentsContract {
       401)).isTrue();
     assertThat(status(() -> auth.login(email, password), 429)).isTrue();
     assertThat(present(boot)).isTrue();
+  }
+
+  @Test
+  void admittedStrictBodyAndCommittedGrantProduceOnlySecureSessionCookieHeaders() throws Exception {
+    var boot = bootstrap();
+    var request = httpLogin(boot, boot.mask);
+    var emitted = new java.util.ArrayList<String>();
+    var response = new MockHttpServletResponse() {
+      @Override
+      public void addHeader(String name, String value) {
+        if ("Set-Cookie".equalsIgnoreCase(name))
+          emitted.add(value);
+        super.addHeader(name, value);
+      }
+    };
+    var admitted = new BrowserHttpAdmission("https://vault.example.invalid").admit(request);
+    var grant = flow.signInForBootstrap(request, response, admitted.credential().orElseThrow(), () -> {
+      try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN)) {
+        return input.credentials();
+      }
+    }).orElseThrow();
+    var metadata = grant.session();
+    var delivered = BrowserCookieWriter.session(response, grant);
+    boolean exact = false, expiredBootstrap = false;
+    for (String header : emitted) {
+      if (header.startsWith(BrowserCredentialParser.SESSION_COOKIE + "=")) {
+        String prefix = BrowserCredentialParser.SESSION_COOKIE + "=";
+        String value = header.substring(prefix.length(), header.indexOf(';'));
+        exact = value.length() == 43 && SessionTokenDigest.digest(value).equals(metadata.digest())
+          && header.equals(prefix + value + "; Path=/; Secure; HttpOnly; SameSite=Lax");
+      } else
+        expiredBootstrap = header
+          .equals(BrowserCredentialParser.BOOTSTRAP_COOKIE + "=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0");
+    }
+    assertThat(exact && expiredBootstrap && emitted.size() == 2 && delivered == metadata).isTrue();
+    assertThat(response.getContentAsByteArray().length == 0 && request.getSession(false) == null
+      && "no-store".equals(response.getHeader("Cache-Control"))).isTrue();
+    assertThat(closed(grant)).isTrue();
+    var repeat = new MockHttpServletResponse();
+    assertThat(
+      fixedDelivery(() -> BrowserCookieWriter.session(repeat, grant)) && repeat.getHeaders("Set-Cookie").isEmpty())
+      .isTrue();
+    assertThat(count("auth_sessions")).isEqualTo(2);
+  }
+
+  @Test
+  void maintainedCsrfRefusalPrecedesStrictHttpBodyReader() throws Exception {
+    var boot = bootstrap();
+    var request = httpLogin(boot, null);
+    request.setContent(new byte[]{'{'});
+    var admitted = new BrowserHttpAdmission("https://vault.example.invalid").admit(request);
+    var response = new MockHttpServletResponse();
+    var reads = new AtomicInteger();
+    assertThat(flow.signInForBootstrap(request, response, admitted.credential().orElseThrow(), () -> {
+      reads.incrementAndGet();
+      try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN)) {
+        return input.credentials();
+      }
+    }).isEmpty()).isTrue();
+    assertThat(reads.get() == 0 && response.getStatus() == 403 && present(boot)).isTrue();
+    assertThat(count("auth_sessions")).isEqualTo(1);
+    noEmission(request, response);
+  }
+
+  @Test
+  void failedCookieDeliveryClosesTheGrantWithoutPretendingCommittedAuthorityRolledBack() throws Exception {
+    var boot = bootstrap();
+    var request = httpLogin(boot, boot.mask);
+    var admitted = new BrowserHttpAdmission("https://vault.example.invalid").admit(request);
+    var grant = flow
+      .signInForBootstrap(request, new MockHttpServletResponse(), admitted.credential().orElseThrow(), () -> {
+        try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN)) {
+          return input.credentials();
+        }
+      }).orElseThrow();
+    var broken = new MockHttpServletResponse() {
+      @Override
+      public void addHeader(String name, String value) {
+        throw new IllegalStateException(UUID.randomUUID().toString());
+      }
+    };
+    assertThat(fixedDelivery(() -> BrowserCookieWriter.session(broken, grant)) && closed(grant)).isTrue();
+    assertThat(!present(boot) && broken.getHeaders("Set-Cookie").isEmpty()).isTrue();
+    assertThat(count("auth_sessions")).isEqualTo(2);
+    assertThat(count("browser_csrf_sessions")).isEqualTo(1);
+  }
+
+  @Test
+  void anAlreadyCommittedResponseCannotLeaveTheIssuedGrantAvailableForReuse() throws Exception {
+    var boot = bootstrap();
+    var request = httpLogin(boot, boot.mask);
+    var admitted = new BrowserHttpAdmission("https://vault.example.invalid").admit(request);
+    var grant = flow
+      .signInForBootstrap(request, new MockHttpServletResponse(), admitted.credential().orElseThrow(), () -> {
+        try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN)) {
+          return input.credentials();
+        }
+      }).orElseThrow();
+    var committed = new MockHttpServletResponse();
+    committed.setCommitted(true);
+    assertThat(fixedDelivery(() -> BrowserCookieWriter.session(committed, grant)) && closed(grant)).isTrue();
+    assertThat(committed.getHeaders("Set-Cookie").isEmpty() && !present(boot)).isTrue();
+    assertThat(count("auth_sessions")).isEqualTo(2);
+  }
+
+  @Test
+  void browserStyleDiscoveryWithoutOriginStillRequiresBoundMaintainedCsrfAndFreshSessionResolution() throws Exception {
+    var boot = bootstrap();
+    var login = httpLogin(boot, boot.mask);
+    var admitted = new BrowserHttpAdmission("https://vault.example.invalid").admit(login);
+    dev.keynest.manager.auth.AuthenticatedSession binding;
+    String raw;
+    try (var grant = flow
+      .signInForBootstrap(login, new MockHttpServletResponse(), admitted.credential().orElseThrow(), () -> {
+        try (var input = BrowserHttpInput.read(login, BrowserHttpInput.Shape.LOGIN)) {
+          return input.credentials();
+        }
+      }).orElseThrow()) {
+      binding = grant.session();
+      raw = grant.useCredential(String::new);
+    }
+    var candidate = new BrowserCredentialParser.Candidate(BrowserCredentialParser.Channel.BROWSER_COOKIE,
+      binding.digest());
+    String mask = csrf
+      .presentation(new MockHttpServletRequest("POST", "/internal-fixture"), new MockHttpServletResponse(), candidate)
+      .orElseThrow();
+    var read = new MockHttpServletRequest("GET", "/api/v1/browser/session");
+    read.addHeader("Cookie", BrowserCredentialParser.SESSION_COOKIE + "=" + raw);
+    read.addHeader("Sec-Fetch-Site", "same-origin");
+    read.addHeader(BrowserCsrfComponents.HEADER, mask);
+    var parsed = new BrowserHttpAdmission("https://vault.example.invalid").admit(read);
+    assertThat(csrf.verify(read, new MockHttpServletResponse(), parsed.credential().orElseThrow())).isTrue();
+    assertThat(resolver.resolve(parsed.credential().orElseThrow().digest(), SessionTransport.BROWSER_COOKIE)
+      .map(value -> value.ownerId().equals(bearer.userId())).orElse(false)).isTrue();
+    read.removeHeader(BrowserCsrfComponents.HEADER);
+    var response = new MockHttpServletResponse();
+    assertThat(!csrf.verify(read, response, parsed.credential().orElseThrow()) && response.getStatus() == 403).isTrue();
+    assertThat(read.getSession(false) == null).isTrue();
+    assertThat(count("auth_sessions")).isEqualTo(2);
+    assertThat(count("browser_csrf_sessions")).isEqualTo(1);
+  }
+
+  private MockHttpServletRequest httpLogin(Bootstrap boot, String mask) throws Exception {
+    var request = request(boot, mask);
+    request.setRequestURI("/api/v1/browser/login");
+    request.setContentType("application/json");
+    request.addHeader("Origin", "https://vault.example.invalid");
+    request.addHeader("Sec-Fetch-Site", "same-origin");
+    byte[] bytes = new com.fasterxml.jackson.databind.ObjectMapper()
+      .writeValueAsBytes(java.util.Map.of("email", email, "password", password));
+    try {
+      request.setContent(bytes.clone());
+    } finally {
+      Arrays.fill(bytes, (byte) 0);
+    }
+    return request;
+  }
+  private static boolean closed(BrowserSessionGrant grant) {
+    try {
+      grant.session();
+      return false;
+    } catch (IllegalStateException failure) {
+      return "Browser session credential unavailable".equals(failure.getMessage());
+    }
+  }
+  private static boolean fixedDelivery(Runnable work) {
+    try {
+      work.run();
+      return false;
+    } catch (IllegalStateException failure) {
+      return "Browser cookie delivery unavailable".equals(failure.getMessage()) && failure.getCause() == null;
+    }
   }
 
   private Bootstrap bootstrap() throws Exception {

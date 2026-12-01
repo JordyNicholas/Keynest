@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add unregistered browser HTTP admission, strict bounded lifecycle bodies and committed-grant cookie delivery components under #370; public authentication remains bearer-only.
+
 - Share account/password admission between bearer sign-in and an internal browser facade, and compose maintained bootstrap CSRF before lazy body/password work. Generate the session nonce only inside admitted issuance; HTTP remains bearer-only. See [sign-in composition boundaries](docs/design/browser-transport/SIGNIN_COMPOSITION.md).
 
 - Add internal atomic browser-session issuance from a consumed bootstrap, fresh verified owner/hash snapshot and managed nonce port, returning a committed single-delivery credential handle. Harden shared CSRF parameter binding against TRACE exposure; current HTTP remains bearer-only. See [transaction and custody boundaries](docs/design/browser-transport/ATOMIC_BROWSER_ISSUANCE.md).
