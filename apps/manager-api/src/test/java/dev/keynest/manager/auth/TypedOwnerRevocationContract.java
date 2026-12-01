@@ -213,7 +213,9 @@ abstract class TypedOwnerRevocationContract {
   void ownerMutationRollsBackSessionAndBindingDeletionTogether() {
     String hash = users.findById(bearer.userId()).orElseThrow().getPasswordHash();
     try {
-      new TransactionTemplate(manager).executeWithoutResult(tx -> {
+      var rollback = new TransactionTemplate(manager);
+      rollback.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+      rollback.executeWithoutResult(tx -> {
         mutations.revokeAuthenticated(browser, hash);
         throw new IllegalStateException("Disposable rollback");
       });
@@ -246,6 +248,23 @@ abstract class TypedOwnerRevocationContract {
       }
       assertThat(denied).isTrue();
     });
+  }
+
+  @Test
+  void finalSessionCheckRefusesARepeatableReadSnapshot() {
+    var repeatable = new TransactionTemplate(manager);
+    repeatable.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    String hash = users.findById(bearer.userId()).orElseThrow().getPasswordHash();
+    repeatable.executeWithoutResult(tx -> {
+      boolean refused = false;
+      try {
+        proof.current(browser, hash);
+      } catch (IllegalStateException failure) {
+        refused = "Owner session proof unavailable".equals(failure.getMessage()) && failure.getCause() == null;
+      }
+      assertThat(refused).isTrue();
+    });
+    assertThat(count("auth_sessions", bearer.userId())).isEqualTo(2);
   }
 
   @Test

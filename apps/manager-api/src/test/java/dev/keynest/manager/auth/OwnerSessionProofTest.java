@@ -76,6 +76,7 @@ class OwnerSessionProofTest {
     var query = mock(PreparedStatement.class);
     var row = mock(ResultSet.class);
     when(source.getConnection()).thenReturn(db);
+    when(db.getTransactionIsolation()).thenReturn(Connection.TRANSACTION_READ_COMMITTED);
     when(db.prepareStatement(anyString())).thenReturn(query);
     when(query.executeQuery()).thenReturn(row);
     when(row.next()).thenReturn(true, false);
@@ -125,6 +126,7 @@ class OwnerSessionProofTest {
     var query = mock(PreparedStatement.class);
     var row = mock(ResultSet.class);
     when(source.getConnection()).thenReturn(db);
+    when(db.getTransactionIsolation()).thenReturn(Connection.TRANSACTION_READ_COMMITTED);
     when(db.prepareStatement(anyString())).thenReturn(query);
     when(query.executeQuery()).thenReturn(row);
     when(row.next()).thenReturn(true, false);

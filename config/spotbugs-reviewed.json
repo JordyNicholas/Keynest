@@ -230,7 +230,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.OwnerSessionProof",
-    "source_sha256": "fc5b1a5762fbccc432b447b48576864b831d0fbe5d5d73bcf32e283c37802d57",
+    "source_sha256": "eba985fca0c2b607b72df2fc65a172ba09f17101f56e984094e68a5f1645bb50",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -268,7 +268,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.SessionRevocationTransactions",
-    "source_sha256": "76163ae0850f4a9662feaa7c5af5039d71df572b4395c06e17429672567a887f",
+    "source_sha256": "523c446f0a638043390443d6eb8182b2aace509311e9c8edad65a2a6e95ad140",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

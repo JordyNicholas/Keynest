@@ -90,6 +90,8 @@ public final class OwnerSessionProof {
         WHERE s.user_id = ? AND s.token_digest = ? AND s.transport_kind = ?
           AND (u.email_verified_at IS NOT NULL OR u.legacy_access_granted = TRUE)
         """)) {
+        if (db.getTransactionIsolation() != java.sql.Connection.TRANSACTION_READ_COMMITTED)
+          throw unavailable();
         DataSourceUtils.applyTimeout(query, source, 5);
         int remaining = query.getQueryTimeout();
         query.setQueryTimeout(remaining > 0 ? Math.min(5, remaining) : 5);

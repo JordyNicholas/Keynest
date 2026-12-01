@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Fresh transaction boundary after password work; shares the parent lock with sign-in issuance. */
@@ -26,7 +27,7 @@ public class SessionRevocationTransactions {
   }
 
   /** Caller verified outside this transaction. Lock/refresh and exact namespace checks repeat before deletion. */
-  @Transactional(timeout = 10)
+  @Transactional(timeout = 10, isolation = Isolation.READ_COMMITTED)
   public void revokeAuthenticated(AuthenticatedSession acting, String verifiedHash) {
     try {
       if (acting == null || verifiedHash == null)
