@@ -70,7 +70,9 @@ abstract class TypedOwnerRevocationContract {
     String digest = SessionTokenDigest.digest(UUID.randomUUID().toString());
     sessions.saveAndFlush(AuthSession.browserCookie(UUID.randomUUID(), bearer.userId(), digest,
       Instant.now().plusSeconds(600), Instant.now()));
-    new TransactionTemplate(manager).executeWithoutResult(
+    var setup = new TransactionTemplate(manager);
+    setup.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+    setup.executeWithoutResult(
       status -> csrf.bindSession(bearer.userId(), digest, UUID.randomUUID().toString().toCharArray()));
     browser = resolver.resolve(digest, SessionTransport.BROWSER_COOKIE).orElseThrow();
   }
