@@ -89,6 +89,7 @@ The inventory is generated here for readability from the committed entries; the 
 | `dev.keynest.manager.auth.LoginAttemptLimiter` | `DMI_RANDOM_USED_ONLY_ONCE`: `constructor` | 1 | `one-time-csprng-process-key` |
 | `dev.keynest.manager.auth.LoginAttemptLimiter$Attempt` | `USO_UNSAFE_OBJECT_SYNCHRONIZATION`: `complete (this$0)` | 1 | `shared-admission-monitor` |
 | `dev.keynest.manager.auth.PasswordChangeService` | `EI_EXPOSE_REP2`: `constructor (transactions)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.auth.OwnerSessionProof` | `EI_EXPOSE_REP2`: `constructor (source)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.PasswordChangeTransactions` | `EI_EXPOSE_REP2`: `constructor (em)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.PasswordChangeTransactions` | `EI_EXPOSE_REP2`: `constructor (sessions)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.SessionRevocationTransactions` | `EI_EXPOSE_REP2`: `constructor (em)` | 1 | `managed-dependency` |
@@ -137,3 +138,7 @@ The two `AccountVerificationTransactions` constructor findings retain the Spring
 ## Verification transport source review (#360)
 
 `AccountVerificationTransactions` still retains the same Spring-managed EntityManager and session repository in its constructor. The new typed transaction methods preserve owner-first locking and refresh the persisted session before each exact transport/expiry check; they add no mutable dependency exposure or caller-owned collection. Those same two exact `EI_EXPOSE_REP2` findings keep their original count and `managed-dependency` rationale. Only the reviewed source digest is updated after formatting. No category suppression, threshold change or new exception is introduced; final-source analyzer output must match the unchanged inventory.
+
+## Typed owner proof source review (#372)
+
+`OwnerSessionProof` retains the exact Spring-managed DataSource in its private final constructor field so fresh reads and final transaction checks use the configured transaction-aware pool. It is never returned, serialized or supplied by an HTTP caller; a defensive copy would not preserve that managed identity. Direct binding and DataSourceUtils connection release preserve reviewed parameter privacy and connection custody. Its one exact `EI_EXPOSE_REP2` constructor/source finding is bound to the formatted source under `managed-dependency`. `SessionRevocationTransactions` retains the same EntityManager/session repository custody; its two original constructor findings are re-reviewed with an updated source digest. The typed methods do not expose those references. Manager inventory is 237 classes / 54 reviewed findings; no detector, severity, threshold or wildcard exclusion is changed. Exact-source execution evidence belongs on the PR.

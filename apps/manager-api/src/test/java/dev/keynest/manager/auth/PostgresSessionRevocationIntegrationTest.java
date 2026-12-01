@@ -51,6 +51,8 @@ class PostgresSessionRevocationIntegrationTest {
   @Autowired
   SessionRevocationTransactions revocationTransactions;
   @Autowired
+  OwnerSessionProof ownerProof;
+  @Autowired
   UserAccountRepository users;
   @Autowired
   AuthSessionRepository sessions;
@@ -154,7 +156,7 @@ class PostgresSessionRevocationIntegrationTest {
   void racingIndependentWorkersCanConsumeTheActingAuthorityOnlyOnce() throws Exception {
     var owner = register();
     var second = auth.login(owner.email(), PASSWORD);
-    var independent = new SessionRevocationService(auth, passwords, revocationTransactions);
+    var independent = new SessionRevocationService(auth, passwords, revocationTransactions, ownerProof);
     var verified = new CountDownLatch(2);
     var release = new CountDownLatch(1);
     holdProof(verified, release);
