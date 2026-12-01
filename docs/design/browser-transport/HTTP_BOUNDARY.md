@@ -1,6 +1,6 @@
-# Browser HTTP boundary components — implementation candidate
+# Browser HTTP boundary components — accepted internal slice
 
-**Scope:** a focused part of #370 after approved #368 / PR #369. These package-private components are not registered as routes, filters, configuration beans or a browser mode. Public authentication/issuance remains bearer-only. The complete #370 lifecycle, typed caller integration, operator selection and Web/HTTPS acceptance remain pending.
+**Scope:** approved #370 / PR #371, merged at `786328e4efa4b26786e0150d1625e75ba2c519b1` with reviewed tree `358892939b2ee9961fb1c5503dd418eb9f89be18`, after approved #368 / PR #369. These package-private components are not registered as routes, filters, configuration beans or a browser mode. Public authentication/issuance remains bearer-only. The complete #370 lifecycle, typed caller integration, operator selection and Web/HTTPS acceptance remain pending.
 
 ## Admission is not authentication
 
@@ -46,3 +46,7 @@ Exact-source Java 21/25, PostgreSQL, coverage/analysis, dependency, consumer, Co
 Next under #370: share fresh password/session policy across typed owner mutations; integrate all authenticated/public callers and verification/restore bindings; then register complete default-disabled operator selection, request/handler/CORS/rate admission, bootstrap/discovery/logout/password lifecycle and bounded maintenance together with exact negative/compatibility evidence. Follow with Web/cross-tab serialization, isolated HTTPS secure-cookie enforcement, delayed/lost responses and switch/restart/restore/rollback evidence. Preserve schema/quota history, keys, envelopes and the accepted provenance-aware rollback constraints. This component-only change needs no migration; removing its unregistered callers/types does not undo already accepted foundations.
 
 H1/T01/T02/M1, #328/#338 and manual, real-email and actual ingress/recovery acceptance remain open. No cookie mode, deployment, external provider, action-code/OIDC capability, publication or release is enabled.
+
+## Approval receipt
+
+The maintainer approved the reviewed candidate in chat. [Candidate CI 46503069516](https://github.com/JordyNicholas/Keynest/actions/runs/46503069516) and [dependency matching 46503069239](https://github.com/JordyNicholas/Keynest/actions/runs/46503069239) passed on attempt 1: 689 Manager cases per JDK without skips, 235 classes / 53 reviewed / zero unreviewed findings, all coverage floors, seven application checks and four browser topology/motion paths. [Post-merge main CI 46543164166](https://github.com/JordyNicholas/Keynest/actions/runs/46543164166) and [dependency matching 46543164184](https://github.com/JordyNicholas/Keynest/actions/runs/46543164184) passed on attempt 1 on the merged source. #370 stays open for complete integration. The #372 [typed owner revocation candidate](TYPED_OWNER_REVOCATION.md) is the next focused dependency.

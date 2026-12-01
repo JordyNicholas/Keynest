@@ -15,11 +15,34 @@ public class SessionRevocationTransactions {
   private final UserAccountRepository users;
   private final AuthSessionRepository sessions;
   private final EntityManager em;
+  private final OwnerSessionProof proof;
 
-  public SessionRevocationTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em) {
+  public SessionRevocationTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
+    OwnerSessionProof proof) {
     this.users = users;
     this.sessions = sessions;
     this.em = em;
+    this.proof = proof;
+  }
+
+  /** Caller verified outside this transaction. Lock/refresh and exact namespace checks repeat before deletion. */
+  @Transactional(timeout = 10)
+  public void revokeAuthenticated(AuthenticatedSession acting, String verifiedHash) {
+    try {
+      if (acting == null || verifiedHash == null)
+        throw denied();
+      var current = users.findForPolicyUpdate(acting.ownerId()).orElseThrow(SessionRevocationTransactions::denied);
+      em.refresh(current, LockModeType.PESSIMISTIC_WRITE);
+      if (!current.isActivationEligible() || !verifiedHash.equals(current.getPasswordHash())
+        || !proof.current(acting, verifiedHash))
+        throw denied();
+      sessions.deleteForOwner(acting.ownerId());
+      em.flush();
+    } catch (ResponseStatusException fixed) {
+      throw fixed;
+    } catch (RuntimeException failure) {
+      throw new IllegalStateException("Session revocation unavailable");
+    }
   }
 
   @Transactional(timeout = 10)
