@@ -131,7 +131,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.BrowserSessionTransactions",
-    "source_sha256": "c35b51a02ee257e75ba2c48aeb07fa889d5b8f3338de38b9336896833129b3f2",
+    "source_sha256": "f07670162f752c1aeab22af3626bc1edb90d8d0e7b02c54604bc4f3ed76e3f67",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -169,6 +169,21 @@
         "priority": 2,
         "method": "<init>",
         "field": "sessions",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.auth.BrowserSignInService",
+    "source_sha256": "1aa6ea5e5b4a6a302cf0aaed2a2a9daaf86843eda65aec966ddc986c6cb66b9a",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "transactions",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -215,8 +230,16 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.PasswordChangeService",
-    "source_sha256": "cbaae16d03cfe245375a73b39c569919a2cd74b284847cdf4262d4152ecdcdd2",
+    "source_sha256": "87d2766de3ec44d691d0a6511ae0d917a8fe6574e1ee77b317091e2b2194ac91",
     "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "browser",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
       {
         "type": "EI_EXPOSE_REP2",
         "priority": 2,

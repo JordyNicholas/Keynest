@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add internal typed browser password replacement with shared admission, atomic session/CSRF rotation and committed grant custody; HTTP wiring remains pending (#374).
+
 - Add internal fresh typed owner-password proof and owner-wide revocation, sharing the bearer operation permit and retaining transport checks; browser HTTP wiring remains pending (#372).
 
 - Add unregistered browser HTTP admission, strict bounded lifecycle bodies and committed-grant cookie delivery components under #370; public authentication remains bearer-only.

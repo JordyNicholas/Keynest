@@ -42,6 +42,8 @@ abstract class BrowserSignInComponentsContract {
   @Autowired
   AuthService auth;
   @Autowired
+  dev.keynest.manager.auth.PasswordChangeService replacements;
+  @Autowired
   dev.keynest.manager.auth.AuthenticatedSessionResolver resolver;
   @Autowired
   TestAccounts accounts;
@@ -107,6 +109,49 @@ abstract class BrowserSignInComponentsContract {
     assertThat(count("auth_sessions")).isEqualTo(2);
     assertThat(count("browser_csrf_sessions")).isEqualTo(1);
     noEmission(request, response);
+  }
+
+  @Test
+  void committedResponseFailureClosesAReplacementGrantWithoutUndoingThePasswordOrSession() throws Exception {
+    var boot = bootstrap();
+    var login = request(boot, boot.mask);
+    dev.keynest.manager.auth.AuthenticatedSession acting;
+    try (var initial = flow.signInForBootstrap(login, new MockHttpServletResponse(), candidate(login),
+      () -> new BrowserSignInComponents.Credentials(email, password)).orElseThrow()) {
+      acting = initial.session();
+    }
+    var binding = new BrowserCredentialParser.Candidate(BrowserCredentialParser.Channel.BROWSER_COOKIE,
+      acting.digest());
+    var request = new MockHttpServletRequest("POST", "/internal-fixture");
+    String mask = csrf.presentation(request, new MockHttpServletResponse(), binding).orElseThrow();
+    request.addHeader(BrowserCsrfComponents.HEADER, mask);
+    assertThat(csrf.verify(request, new MockHttpServletResponse(), binding)).isTrue();
+    String next = UUID.randomUUID() + "Aa1!";
+    try (var grant = replacements.changeBrowser(acting, password.toCharArray(), next.toCharArray(),
+      () -> csrf.sessionNonce(request))) {
+      var committed = grant.session();
+      var response = new MockHttpServletResponse();
+      response.setCommitted(true);
+      boolean fixed = false;
+      try {
+        BrowserCookieWriter.session(response, grant);
+      } catch (RuntimeException failure) {
+        fixed = "Browser cookie delivery unavailable".equals(failure.getMessage()) && failure.getCause() == null;
+      }
+      assertThat(fixed && count("auth_sessions") == 1 && count("browser_csrf_sessions") == 1).isTrue();
+      try (var stored = state.loadSession(committed.digest()).orElseThrow()) {
+        assertThat(stored != null).isTrue();
+      }
+      boolean closed = false;
+      try {
+        grant.useCredential(value -> true);
+      } catch (RuntimeException failure) {
+        closed = true;
+      }
+      assertThat(closed).isTrue();
+    }
+    assertThat(status(() -> auth.requireUser(bearer.token()), 401)).isTrue();
+    assertThat(auth.login(email, next).userId().equals(bearer.userId())).isTrue();
   }
 
   @Test
