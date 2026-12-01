@@ -229,6 +229,21 @@
   },
   {
     "module": "apps/manager-api",
+    "class": "dev.keynest.manager.auth.OwnerSessionProof",
+    "source_sha256": "fc5b1a5762fbccc432b447b48576864b831d0fbe5d5d73bcf32e283c37802d57",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "source",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.PasswordChangeTransactions",
     "source_sha256": "5c0e09181cc32fd5a1be3d47b9d437ab1e7522c53d255c799de9922ecb64f03c",
     "findings": [
@@ -253,7 +268,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.SessionRevocationTransactions",
-    "source_sha256": "91480f1670915b70143792b4a64c931db03187ba1fbdaf7d598ae10f7f1938a1",
+    "source_sha256": "76163ae0850f4a9662feaa7c5af5039d71df572b4395c06e17429672567a887f",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

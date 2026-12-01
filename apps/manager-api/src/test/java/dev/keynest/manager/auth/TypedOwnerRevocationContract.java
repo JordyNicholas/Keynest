@@ -249,6 +249,36 @@ abstract class TypedOwnerRevocationContract {
   }
 
   @Test
+  void jdbcParameterTraceControlSeesItsMarkerButNotTypedProofOrRevocationSecrets() {
+    var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger("org.springframework.jdbc.core");
+    var previous = logger.getLevel();
+    boolean additive = logger.isAdditive();
+    var captured = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+    captured.start();
+    logger.addAppender(captured);
+    logger.setAdditive(false);
+    logger.setLevel(ch.qos.logback.classic.Level.TRACE);
+    try {
+      String marker = UUID.randomUUID().toString();
+      jdbc.queryForObject("SELECT CAST(? AS VARCHAR(128))", String.class, marker);
+      assertThat(captured.list.stream().anyMatch(event -> event.getFormattedMessage().contains(marker))).isTrue();
+      captured.list.clear();
+      String hash = users.findById(bearer.userId()).orElseThrow().getPasswordHash();
+      revocation.revokeAuthenticated(browser, password.toCharArray());
+      boolean leaked = captured.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+        .anyMatch(message -> message.contains(browser.digest()) || message.contains(browser.ownerId().toString())
+          || message.contains(hash) || message.contains(password) || message.contains(bearer.token()));
+      assertThat(leaked).isFalse();
+    } finally {
+      logger.detachAppender(captured);
+      logger.setLevel(previous);
+      logger.setAdditive(additive);
+      captured.list.clear();
+      captured.stop();
+    }
+  }
+
+  @Test
   void independentWorkersCannotBothCommitFromOldOwnerAuthority() throws Exception {
     var ready = new CountDownLatch(2);
     var release = new CountDownLatch(1);

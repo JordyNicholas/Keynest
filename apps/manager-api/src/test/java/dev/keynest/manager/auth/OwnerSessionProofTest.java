@@ -28,6 +28,30 @@ import org.springframework.web.server.ResponseStatusException;
 
 class OwnerSessionProofTest {
   @Test
+  void privateHasherAndCallbackDiagnosticsAreSanitizedAndBuffersCleared() throws Exception {
+    for (boolean callbackFailure : new boolean[]{false, true}) {
+      var source = readableSource();
+      var passwords = mock(PasswordHashingService.class);
+      if (callbackFailure)
+        when(passwords.verifyAndClear(any(), anyString())).thenReturn(true);
+      else
+        when(passwords.verifyAndClear(any(), anyString()))
+          .thenThrow(new IllegalStateException(UUID.randomUUID().toString()));
+      var proof = new OwnerSessionProof(source, passwords, manager(), Clock.systemUTC());
+      char[] candidate = UUID.randomUUID().toString().toCharArray();
+      boolean fixed = false;
+      try {
+        proof.verify(acting(), candidate, hash -> {
+          throw new IllegalStateException(UUID.randomUUID().toString());
+        });
+      } catch (RuntimeException failure) {
+        fixed = "Owner session proof unavailable".equals(failure.getMessage()) && failure.getCause() == null;
+      }
+      assertThat(fixed && cleared(candidate)).isTrue();
+    }
+  }
+
+  @Test
   void connectionDiagnosticsAreRemovedBeforeRollbackAndInputIsCleared() throws Exception {
     var source = mock(DataSource.class);
     when(source.getConnection()).thenThrow(new SQLException(UUID.randomUUID().toString()));
@@ -94,6 +118,19 @@ class OwnerSessionProofTest {
     var manager = mock(PlatformTransactionManager.class);
     when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     return manager;
+  }
+  private static DataSource readableSource() throws SQLException {
+    var source = mock(DataSource.class);
+    var db = mock(Connection.class);
+    var query = mock(PreparedStatement.class);
+    var row = mock(ResultSet.class);
+    when(source.getConnection()).thenReturn(db);
+    when(db.prepareStatement(anyString())).thenReturn(query);
+    when(query.executeQuery()).thenReturn(row);
+    when(row.next()).thenReturn(true, false);
+    when(row.getString("password_hash")).thenReturn("stored-hash");
+    when(row.getObject("expires_at", OffsetDateTime.class)).thenReturn(OffsetDateTime.now().plusMinutes(5));
+    return source;
   }
   private static AuthenticatedSession acting() {
     return new AuthenticatedSession(UUID.randomUUID(), SessionTokenDigest.digest(UUID.randomUUID().toString()),
