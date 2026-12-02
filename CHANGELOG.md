@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Record the December 2 maintainer decisions D1–D10 in the roadmap: wire the cookie transport as one flagged slice and pause new internal-only browser layers, use a one-time setup token for first-owner bootstrap, promote TOTP into M2, self-hosted only, and the policy-intelligence positioning. No behavior changes; each item still needs its own reviewed PR. See [roadmap §7](docs/contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions) (#390).
+
 - Add internal typed native export preview/download, sharing bounded source snapshots, password/container capacity and synchronous output cleanup with the existing bearer endpoints; cookie HTTP wiring remains pending (#380).
 
 - Add internal typed browser owner-verification requests/confirmation with shared password admission and fresh transaction/final-authority checks; HTTP wiring remains pending (#378).
