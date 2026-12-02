@@ -40,6 +40,8 @@ abstract class BrowserSignInComponentsContract {
   @Autowired
   BrowserSignInService signIns;
   @Autowired
+  ClientIpResolver clients;
+  @Autowired
   AuthService auth;
   @Autowired
   dev.keynest.manager.auth.PasswordChangeService replacements;
@@ -69,7 +71,7 @@ abstract class BrowserSignInComponentsContract {
     password = UUID.randomUUID() + "Aa1!";
     bearer = accounts.register(email, password);
     csrf = new BrowserCsrfComponents(state);
-    flow = new BrowserSignInComponents(signIns, csrf);
+    flow = new BrowserSignInComponents(signIns, csrf, clients);
   }
 
   @Test

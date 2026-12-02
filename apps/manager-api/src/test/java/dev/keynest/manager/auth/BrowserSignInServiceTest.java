@@ -125,8 +125,8 @@ class BrowserSignInServiceTest {
     var browser = new BrowserSignInService(shared, transactions);
     try (var grant = grant(UUID.randomUUID())) {
       when(transactions.issue(any(), anyString(), anyString(), any())).thenReturn(Optional.of(grant));
-      when(shared.withVerifiedSignIn(anyString(), anyString(), any())).thenAnswer(call -> {
-        java.util.function.BiFunction<UUID, String, BrowserSessionGrant> issue = call.getArgument(2);
+      when(shared.withVerifiedSignIn(anyString(), anyString(), anyString(), any())).thenAnswer(call -> {
+        java.util.function.BiFunction<UUID, String, BrowserSessionGrant> issue = call.getArgument(3);
         issue.apply(UUID.randomUUID(), "stored-hash");
         throw new IllegalStateException("private completion failure");
       });

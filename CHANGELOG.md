@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stop targeted sign-in lockout from blocking the owner's usual networks: failures now count per account and network as well as per account, and the account-wide cooldown refuses only networks without a previous successful sign-in. The guessing bound for unknown networks is unchanged; a success no longer resets the account-wide count. Adds `KEYNEST_LOGIN_THROTTLE_KNOWN_CLIENT_TTL_SECONDS` (default 30 days, 0 disables) and `KEYNEST_LOGIN_THROTTLE_MAX_KNOWN_CLIENTS` (default 10000); `KEYNEST_LOGIN_THROTTLE_MAX_ENTRIES` now bounds each of two tables. Limits remain process-local. See [sign-in throttling](docs/security/controls/login-throttling.md) (#395).
+
 - Accept ADR-0023 (first-owner setup token and development-only log mail transport). No behavior changes yet; implementation follows in focused PRs. See [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) (#399, #402).
 
 - Propose ADR-0023: create the first owner once per installation with a one-time setup token written to the server log, and a log mail transport limited to local development. No behavior changes yet; ADR-0021's verified-email rule stays in force for every later account. See [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) (#399).
