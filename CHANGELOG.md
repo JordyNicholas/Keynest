@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Record the maintainer's December 2 delegation of merge authority for non-major changes, with the major triggers, non-major types and both merge procedures in [merge classes](docs/contributing/pull-requests.md#merge-classes). Security-sensitive, feature, migration, contract, dependency, release and gate-relaxing changes still need explicit approval of the reviewed change (#387).
+- Record the December 2 maintainer handover to the implementation agent and the merge classes it applies: non-major changes merge after required CI checks; major changes need a recorded maintainer decision, and security-sensitive changes also an independent agent review. See [merge classes](docs/contributing/pull-requests.md#merge-classes) (#387).
 
 - Add internal typed native export preview/download, sharing bounded source snapshots, password/container capacity and synchronous output cleanup with the existing bearer endpoints; cookie HTTP wiring remains pending (#380).
 
