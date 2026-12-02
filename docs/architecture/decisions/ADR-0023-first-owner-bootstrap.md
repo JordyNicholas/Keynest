@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — December 2, 2026 (America/Sao_Paulo), by recorded maintainer decision on the PR that changed this status (#399). Proposed the same day in #400 and reviewed in three rounds by the review agent. Roadmap Phase 7B C1 / M1 closeout / review P1 / maintainer decision D2 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Acceptance authorizes implementation only through focused PRs that bring the evidence listed under "Required evidence"; each is a major change (M-a, M-b, M-c, M-d). It amends [ADR-0021](ADR-0021-verified-email-activation.md) only as listed under "Relationship to ADR-0021 and AGENTS.md". It does not itself change AGENTS.md; the implementation PRs carry the AGENTS.md exceptions named below.
+**Accepted** — December 2, 2026 (America/Sao_Paulo), by recorded maintainer decision on the PR that changed this status (#402, refs #399). Proposed the same day in #400 and reviewed in three rounds by the review agent. Roadmap Phase 7B C1 / M1 closeout / review P1 / maintainer decision D2 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Acceptance authorizes implementation only through focused PRs that bring the evidence listed under "Required evidence before an implementation is accepted"; each is major, with classes per slice (M-a/M-b, plus M-c for the claim-table migration and M-d for new endpoints and properties). It amends [ADR-0021](ADR-0021-verified-email-activation.md) only as listed under "Relationship to ADR-0021 and AGENTS.md". It does not itself change AGENTS.md; the implementation PRs carry the AGENTS.md exceptions named below.
 
 ## Context
 
