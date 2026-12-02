@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Propose ADR-0023: create the first owner with a one-time setup token written to the server log while no account exists, and a log mail transport limited to local development. No behavior changes yet; ADR-0021's verified-email rule stays in force for every later account. See [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) (#399).
+- Propose ADR-0023: create the first owner once per installation with a one-time setup token written to the server log, and a log mail transport limited to local development. No behavior changes yet; ADR-0021's verified-email rule stays in force for every later account. See [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) (#399).
 
 - Add internal typed native export preview/download, sharing bounded source snapshots, password/container capacity and synchronous output cleanup with the existing bearer endpoints; cookie HTTP wiring remains pending (#380).
 

@@ -18,4 +18,4 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 
 [0022 Session transport provenance](decisions/ADR-0022-session-transport-provenance.md) was accepted and merged through #349/#351. It reserves an unusable cookie namespace and constrains bearer authority; cookie issuance/CSRF and the full transport amendment remain separate review and implementation work.
 
-[0023 First-owner bootstrap](decisions/ADR-0023-first-owner-bootstrap.md) is **proposed** (#399): a one-time setup token from the log creates the first owner while no account exists, plus a development-only log mail transport. It authorizes no implementation until accepted.
+[0023 First-owner bootstrap](decisions/ADR-0023-first-owner-bootstrap.md) is **proposed** (#399): a one-time setup token from the log creates the first owner once per installation (recorded in a single-row claim table), plus a development-only log mail transport. It authorizes no implementation until accepted.
