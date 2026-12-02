@@ -6,14 +6,19 @@ Usage: check_osv_findings.py OSV_JSON ACCEPTED_JSON WEB_LOCKFILE [TODAY]
 """
 import datetime
 import json
+import re
 import sys
 
 REQUIRED = ('id', 'ecosystem', 'package', 'major', 'lockfileScope', 'issue', 'expires', 'reason')
 
 
 def findings(report):
+  if not isinstance(report, dict):
+    raise ValueError('malformed scanner report')
   found = set()
   for result in report.get('results') or []:
+    if not isinstance(result, dict):
+      raise ValueError('malformed scanner report')
     for entry in result.get('packages') or []:
       package = entry.get('package') or {}
       for vulnerability in entry.get('vulnerabilities') or []:
@@ -29,6 +34,8 @@ def load_accepted(document, today):
       raise ValueError('accepted entry is missing ' + ', '.join(missing))
     if entry['lockfileScope'] != 'dev':
       raise ValueError(entry['id'] + ': only development-scope acceptances are supported')
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(entry['expires'])):
+      raise ValueError(entry['id'] + ': expires must be YYYY-MM-DD')
     expires = datetime.date.fromisoformat(entry['expires'])
     if today > expires:
       raise ValueError(entry['id'] + ': acceptance expired on ' + entry['expires'])
@@ -39,10 +46,14 @@ def load_accepted(document, today):
   return accepted
 
 
-def non_dev_instances(lockfile, package):
-  suffix = 'node_modules/' + package
-  return sorted(path for path, data in (lockfile.get('packages') or {}).items()
-                if path.endswith(suffix) and not data.get('dev'))
+def instances(lockfile, package):
+  """Lockfile entries for the package, including npm aliases (whose path differs but whose name matches)."""
+  found = []
+  for path, data in (lockfile.get('packages') or {}).items():
+    segment = path.rsplit('node_modules/', 1)[-1] if 'node_modules/' in path else None
+    if segment == package or (path and data.get('name') == package):
+      found.append((path, data))
+  return found
 
 
 def evaluate(report, accepted_document, lockfile, today):
@@ -61,9 +72,13 @@ def evaluate(report, accepted_document, lockfile, today):
   for key, entry in sorted(accepted.items()):
     if key not in used:
       problems.append('stale acceptance (no longer reported): ' + entry['id'])
-    if entry['ecosystem'] == 'npm':
-      for path in non_dev_instances(lockfile, entry['package']):
-        problems.append('{} accepted as dev-only but {} is not dev'.format(entry['id'], path))
+    if entry['ecosystem'] == 'npm' and key in used:
+      found = instances(lockfile, entry['package'])
+      if not found:
+        problems.append('{}: no lockfile instance of {} to confirm development-only scope'.format(entry['id'], entry['package']))
+      for path, data in found:
+        if data.get('dev') is not True:
+          problems.append('{} accepted as dev-only but {} is not dev'.format(entry['id'], path))
   return sorted(set(problems)), sorted(used)
 
 
@@ -80,7 +95,7 @@ def main(argv):
     with open(argv[3], encoding='utf-8') as source:
       lockfile = json.load(source)
     problems, used = evaluate(report, accepted, lockfile, today)
-  except (OSError, ValueError) as failure:
+  except (OSError, ValueError, TypeError, AttributeError, KeyError) as failure:
     print('FAIL: ' + str(failure), file=sys.stderr)
     return 1
   for problem in problems:

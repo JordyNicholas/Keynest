@@ -60,12 +60,41 @@ class AcceptedFindingsTest(unittest.TestCase):
     problems, _ = self.evaluate(lockfile=lockfile)
     self.assertEqual(problems, ['GHSA-aaaa-bbbb-cccc accepted as dev-only but node_modules/other/node_modules/tar is not dev'])
 
+  def test_aliased_runtime_instance_fails(self):
+    lockfile = copy.deepcopy(self.lockfile)
+    lockfile['packages']['node_modules/tar-alias'] = {'name': 'tar', 'version': '7.5.24'}
+    problems, _ = self.evaluate(lockfile=lockfile)
+    self.assertEqual(problems, ['GHSA-aaaa-bbbb-cccc accepted as dev-only but node_modules/tar-alias is not dev'])
+
+  def test_dev_optional_optional_and_missing_flags_are_not_dev(self):
+    for flags in ({'devOptional': True}, {'optional': True}, {'dev': False}, {}):
+      lockfile = {'packages': {'': {}, 'node_modules/tar': dict(flags, version='7.5.24')}}
+      with self.subTest(flags=flags):
+        problems, _ = self.evaluate(lockfile=lockfile)
+        self.assertEqual(problems, ['GHSA-aaaa-bbbb-cccc accepted as dev-only but node_modules/tar is not dev'])
+
+  def test_missing_lockfile_instance_fails(self):
+    for lockfile in ({}, {'packages': {'': {}}}):
+      with self.subTest(lockfile=lockfile):
+        problems, _ = self.evaluate(lockfile=lockfile)
+        self.assertEqual(problems, ['GHSA-aaaa-bbbb-cccc: no lockfile instance of tar to confirm development-only scope'])
+
+  def test_null_vulnerability_lists_and_malformed_reports(self):
+    nulls = {'results': [{'packages': [{'package': {'ecosystem': 'npm', 'name': 'tar', 'version': '7.5.24'},
+                                         'vulnerabilities': None}]}]}
+    problems, _ = self.evaluate(findings=nulls)
+    self.assertEqual(problems, ['stale acceptance (no longer reported): GHSA-aaaa-bbbb-cccc'])
+    for malformed in ([], {'results': ['text']}):
+      with self.subTest(report=malformed), self.assertRaises(ValueError):
+        self.evaluate(findings=malformed)
+
   def test_expired_incomplete_duplicate_or_runtime_acceptances_are_rejected(self):
     cases = {'expired': lambda entries: entries[0].update(expires='2026-12-01'),
              'missing reason': lambda entries: entries[0].pop('reason'),
              'empty issue': lambda entries: entries[0].update(issue=''),
              'duplicate': lambda entries: entries.append(dict(entries[0])),
-             'runtime scope': lambda entries: entries[0].update(lockfileScope='runtime')}
+             'runtime scope': lambda entries: entries[0].update(lockfileScope='runtime'),
+             'compact date': lambda entries: entries[0].update(expires='20270115')}
     for name, change in cases.items():
       accepted = copy.deepcopy(self.accepted)
       change(accepted['accepted'])
