@@ -1,6 +1,6 @@
 # First-owner bootstrap
 
-ADR-0023 / #399, roadmap Phase 7B C1. This page describes how a new, empty installation creates its first owner without mail configuration or database edits. It does not change signup for any later account: [ADR-0021](../../architecture/decisions/ADR-0021-verified-email-activation.md) verified-email activation still applies. The Web setup page and the development-only log mail transport are separate slices.
+ADR-0023 / #399, roadmap Phase 7B C1. This page describes how a new, empty installation creates its first owner without mail configuration or database edits. It does not change signup for any later account: [ADR-0021](../../architecture/decisions/ADR-0021-verified-email-activation.md) verified-email activation still applies. The development-only log mail transport is a separate slice.
 
 ## Behavior
 
@@ -13,6 +13,7 @@ ADR-0023 / #399, roadmap Phase 7B C1. This page describes how a new, empty insta
   - `400 BOOTSTRAP_INVALID_REQUEST`: invalid email or password; the token stays usable.
   - `410 BOOTSTRAP_CLOSED`: setup is closed (after success, after the window, when disabled, or when any user or claim row exists), whether or not the token was ever valid.
 - **One winner.** The owner and the single `installation_bootstrap` row (`id = 1`) are inserted in one transaction. The primary key allows exactly one success on PostgreSQL and H2; a losing concurrent request gets `410`. The row stays when its owner is later deleted (`owner_id` becomes NULL), so setup never reopens. V13 inserts the row for installations that already had users.
+- **Web setup page.** Manager Web serves `/setup`. It asks the API for status; when open it shows a form for the token, email and password (token and password fields are masked and cleared after submission, on page hide and on every outcome). It checks the token shape, email and password locally, submits once, and on `201` signs in through the normal `/auth/login` request and opens the overview. A wrong token keeps the form; `410` shows the closed state; any uncertain outcome is never retried automatically and tells the user to try signing in. When closed, the page explains that restarting an empty installation logs a new token.
 - **Audit.** The security event filter records `AUTH_BOOTSTRAP` with outcome and status only, never the email or token.
 
 ## Configuration
@@ -36,6 +37,7 @@ ADR-0023 / #399, roadmap Phase 7B C1. This page describes how a new, empty insta
 - `BootstrapHttpIntegrationTest`: status, wrong token, creation, sign-in, closure and no-store bodies without token or password.
 - `BootstrapLogAndRateLimitHttpIntegrationTest` (default log announcer): the token is logged exactly once and appears nowhere else in the output; wrong tokens reach 429 per client and do not invalidate the real token.
 - `CentralAuthenticationHttpIntegrationTest` verifies both routes are catalogued as public.
+- `setup.component.spec.ts` (Manager Web): closed state without a form, local validation without requests, single submission followed by the normal sign-in, wrong-token and `410` handling, no automatic retry, and a created owner whose sign-in failed.
 
 Only a uniqueness violation (claim row or email) is treated as a lost race and closes setup; other database errors return a server error and leave setup open until the window ends.
 

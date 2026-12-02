@@ -6,6 +6,7 @@ import { authGuard } from './auth/auth.guard';
 
 export const routes: Routes = [
   { path: 'verify-email', loadComponent: () => import('./pages/account/verify-email.component').then(page => page.VerifyEmailComponent) },
+  { path: 'setup', loadComponent: () => import('./pages/setup/setup.component').then(page => page.SetupComponent) },
   {
     path: '',
     pathMatch: 'full',

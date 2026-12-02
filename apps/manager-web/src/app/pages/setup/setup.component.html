@@ -1,0 +1,41 @@
+<main class="setup-page" aria-labelledby="setup-heading">
+  <a class="brand" routerLink="/">Keynest</a>
+  <section class="panel">
+    <h1 id="setup-heading" tabindex="-1">Set up Keynest</h1>
+    <kn-inline-error [(message)]="error" />
+    @switch (state()) {
+      @case ('checking') { <p role="status">Checking whether this installation can be set up…</p> }
+      @case ('unreachable') { <p role="status">Could not reach Manager. Check API health and reload this page.</p> }
+      @case ('closed') {
+        <p role="status" id="setup-closed">Setup is not available. This installation already has an owner, setup was turned off, or the setup window ended.</p>
+        <p>For a new, empty installation, restarting the API writes a new setup token to its log.</p>
+      }
+      @case ('done') { @if (notice()) { <p role="status">{{ notice() }}</p> } }
+      @case ('open') {
+        <p>Create the first owner of this installation. Copy the setup token from the API log line that starts with <code>KEYNEST SETUP TOKEN:</code>. The token works once and only for a limited time.</p>
+        <form (submit)="submit($event)" [attr.aria-busy]="busy()">
+          <label for="setup-token">Setup token</label>
+          <input #setupToken id="setup-token" type="password" autocomplete="off" spellcheck="false" required maxlength="64" [disabled]="busy()" />
+          <label for="setup-email">Owner email</label>
+          <input #setupEmail id="setup-email" type="email" autocomplete="username" required maxlength="320" [disabled]="busy()" />
+          <label for="setup-password">Keynest password</label>
+          <input #setupPassword id="setup-password" [type]="visible() ? 'text' : 'password'" autocomplete="new-password" required
+            maxlength="32768" aria-describedby="setup-password-help" [disabled]="busy()" />
+          <label for="setup-confirmation">Confirm password</label>
+          <input #setupConfirmation id="setup-confirmation" [type]="visible() ? 'text' : 'password'" autocomplete="new-password" required
+            maxlength="32768" [disabled]="busy()" />
+          <p id="setup-password-help">At least 15 characters. Spaces and Unicode are kept exactly as entered. Your email is not verified yet; you can verify it later from Account settings once mail is configured.</p>
+          <button mat-stroked-button type="button" [disabled]="busy()" [attr.aria-pressed]="visible()"
+            aria-controls="setup-password setup-confirmation" (click)="visible.set(!visible())">{{ visible() ? 'Hide passwords' : 'Show passwords' }}</button>
+          <div class="row">
+            <button mat-flat-button id="setup-submit" type="submit" [disabled]="busy()">{{ busy() ? 'Creating owner…' : 'Create owner' }}</button>
+          </div>
+          @if (busy()) { <p role="status">Setup is being submitted once. Closing this page does not undo a completed request.</p> }
+        </form>
+      }
+    }
+    <div class="row setup-links">
+      <a mat-stroked-button routerLink="/" [queryParams]="{auth: 'signin'}">Sign in</a>
+    </div>
+  </section>
+</main>
