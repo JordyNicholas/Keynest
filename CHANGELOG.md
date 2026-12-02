@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add ArchUnit rules that keep Manager domain packages free of cycles (excluding the HTTP and configuration edge, tracked in #393), stop `ai`, `notification` and `auth` from depending on `vault`, and allow only controllers in feature packages to use `api` types. Test-only; no runtime change. See [architecture gates](docs/contributing/quality/architecture.md) (#392).
+
 - Add internal typed native export preview/download, sharing bounded source snapshots, password/container capacity and synchronous output cleanup with the existing bearer endpoints; cookie HTTP wiring remains pending (#380).
 
 - Add internal typed browser owner-verification requests/confirmation with shared password admission and fresh transaction/final-authority checks; HTTP wiring remains pending (#378).
