@@ -45,18 +45,10 @@ public final class OwnerSessionProof {
         throw new IllegalStateException("Owner password proof requires an independent context");
       if (password == null || password.length == 0 || password.length > 32768 || mutation == null)
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid request");
-      Optional<Snapshot> read;
-      try {
-        read = reads.execute(status -> lookup(acting));
-      } catch (RuntimeException failure) {
-        throw unavailable();
-      }
-      var snapshot = read == null ? null : read.orElse(null);
-      if (snapshot == null || !snapshot.expiry.isAfter(clock.instant()) || !eligible(acting))
-        throw denied();
-      if (!passwords.verifyAndClear(password, snapshot.hash))
+      String hash = readCurrentHash(acting);
+      if (!passwords.verifyAndClear(password, hash))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "password verification failed");
-      return mutation.apply(snapshot.hash);
+      return mutation.apply(hash);
     } catch (ResponseStatusException fixed) {
       throw fixed;
     } catch (RuntimeException failure) {
@@ -64,6 +56,23 @@ public final class OwnerSessionProof {
     } finally {
       if (password != null)
         Arrays.fill(password, '\0');
+    }
+  }
+
+  /** Server-only current credential version for immediate read/proof comparison, never an elevation token or HTTP value. */
+  public String readCurrentHash(AuthenticatedSession acting) {
+    try {
+      if (TransactionSynchronizationManager.isActualTransactionActive())
+        throw new IllegalStateException("Owner session read requires an independent context");
+      Optional<Snapshot> read = reads.execute(status -> lookup(acting));
+      var snapshot = read == null ? null : read.orElse(null);
+      if (snapshot == null || !snapshot.expiry.isAfter(clock.instant()) || !eligible(acting))
+        throw denied();
+      return snapshot.hash;
+    } catch (ResponseStatusException fixed) {
+      throw fixed;
+    } catch (RuntimeException failure) {
+      throw unavailable();
     }
   }
 

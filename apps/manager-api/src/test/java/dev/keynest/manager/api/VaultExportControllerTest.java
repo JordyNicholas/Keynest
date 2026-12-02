@@ -38,7 +38,11 @@ class VaultExportControllerTest {
       return true;
     });
     ObjectNode payload = new ObjectMapper().createObjectNode().put("password", "synthetic transient value");
-    when(snapshots.preparePayloadForVerifiedUser(any(), any(), anyString())).thenReturn(payload);
+    doAnswer(call -> {
+      java.util.function.Consumer<ObjectNode> custody = call.getArgument(3);
+      custody.accept(payload);
+      return null;
+    }).when(snapshots).prepareForExport(any(), any(), anyString(), any());
     byte[] encrypted = new byte[128];
     java.util.Arrays.fill(encrypted, (byte) 42);
     when(backups.encrypt(any(), any())).thenAnswer(call -> {
@@ -69,7 +73,9 @@ class VaultExportControllerTest {
         };
       }
     };
-    var controller = new VaultExportController(auth, passwords, snapshots, admission, backups);
+    var exports = new dev.keynest.manager.vault.VaultExportService(auth, passwords,
+      mock(dev.keynest.manager.auth.OwnerSessionProof.class), snapshots, admission, backups);
+    var controller = new VaultExportController(auth, exports);
     assertThatThrownBy(() -> controller.download(request, response)).isInstanceOf(IOException.class);
     assertThat(encrypted).containsOnly((byte) 0);
     assertThat(account.get()).containsOnly('\0');
