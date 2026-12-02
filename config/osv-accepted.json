@@ -1,0 +1,175 @@
+{
+  "_comment": "Accepted dependency-scan findings. Reviewed by the maintainer; see docs/security/dependency-scanning.md. Every entry must match a current finding exactly and expires on its date.",
+  "accepted": [
+    {
+      "id": "GHSA-25mm-r35j-6hgm",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-3wwj-8j6r-q339",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-4pf9-5fpx-xmr6",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-6wwr-g865-f46r",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-72fp-85cc-g945",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-7c32-79xj-j3jp",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-98v3-7xjr-fg83",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-ffhw-4r4q-5cwv",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-gvrf-jx37-rjv5",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-hqgx-p3r3-2cfg",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-jmj2-9c5q-vw73",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-mhqm-9wj8-w7r4",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-mpg7-vg3p-wc3m",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-p96f-8xj2-g85p",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-qv2w-fc3h-pm27",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-rgjp-p5j7-w36x",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-wpwg-r92p-fjjh",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    }
+  ]
+}
