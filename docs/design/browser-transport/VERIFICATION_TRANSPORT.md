@@ -2,6 +2,8 @@
 
 **Scope:** #360 under H1 #278, following the accepted #352/#353 design and approved #359 adapter. Approved #362 merged at `cdd7ec88161c6ef400cb0ccb093b542a54e194b2`, adding V12 proof provenance and internal typed transactions. Current HTTP verification and authentication remain bearer-only. There is no cookie session issuer/resolver, Origin/mode setting, browser route, public DTO transport field, Web switch or provider/deployment enablement.
 
+The later #378 [typed service composition candidate](TYPED_OWNER_VERIFICATION.md) connects these transactions to browser owner use cases after the approved resolver/issuance/password slices. It still registers no cookie HTTP path. The implementation description below records the original #360 slice.
+
 ## Binding and authority
 
 `SessionTransport` is the internal server-owned BEARER/BROWSER_COOKIE namespace. `VerificationRequest.OwnerBinding` now includes it with owner UUID and session lookup digest; null transport is invalid and string output stays redacted. The retained two-argument constructor selects BEARER explicitly, preserving current callers. Owner-binding equality and claimed delivery identity therefore include transport. Signup still has no owner/session/transport binding.

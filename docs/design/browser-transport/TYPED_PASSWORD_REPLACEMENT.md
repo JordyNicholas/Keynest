@@ -1,6 +1,6 @@
-# Typed browser password replacement — implementation candidate
+# Typed browser password replacement — accepted internal slice
 
-**Scope:** #374 under #370/H1, following approved #372 / PR #373. It also inherits the exact isolated cross-spawn patch from #375 / PR #376, which must merge first. This is an internal cookie-session replacement use case, with no HTTP route, operator mode, Web default, schema, key or envelope change. Public authentication/issuance remains bearer-only.
+**Scope:** approved #374 / PR #377, merged after approved #375 / PR #376 at `7389b76ef002f1148ec53509612c45dadd4015c9`, with reviewed tree `05eb5dd635919cfe03b8453a1646a5781f5e3a3f`, under #370/H1 after #373. This is an internal cookie-session replacement use case, with no HTTP route, operator mode, Web default, schema, key or envelope change. Public authentication/issuance remains bearer-only.
 
 ## Shared password policy and admission
 
@@ -31,3 +31,7 @@ The initial candidate's [CI 46634307961](https://github.com/JordyNicholas/Keynes
 The separate dependency patch changes only the Web dev-only cross-spawn resolution to upstream's patched 7.1.0. Main's matching failure is retained; a dependency version match is not evidence of a demonstrated Keynest exploit path or Windows operator acceptance. No matcher suppression, broad dependency refresh, audit policy or Windows behavior claim is introduced by inheriting that exact fix.
 
 Next under #370: typed verification/export/restore and remaining owner callers, complete default-disabled server lifecycle/operator/handler/CORS/rate/maintenance wiring, then Web/cross-tab and isolated HTTPS/switch/restart/restore/rollback evidence. H1/T01/T02/M1, #328/#338 and deferred manual/real-email/actual installation acceptance remain open. No provider, deployment, publication, release, action-code or OIDC capability is enabled.
+
+## Approval and candidate verification receipt
+
+The maintainer approved #376 and #377 in chat. Final-source [application CI 46652824395](https://github.com/JordyNicholas/Keynest/actions/runs/46652824395) passed all seven checks on attempt 2; [dependency matching 46652824366](https://github.com/JordyNicholas/Keynest/actions/runs/46652824366) passed on attempt 1. Each JDK ran 764 Manager cases without skips; all four retained origin/motion browser journeys passed on the unchanged-source retry. The initial rotation action-not-observed timeout remains under #328; a passing retry does not diagnose or repair its cause. The earlier PostgreSQL isolation fixture failure and source correction are recorded above. Main checks are separate evidence. The next focused candidate is #378 [typed owner verification](TYPED_OWNER_VERIFICATION.md). No cookie mode or route is enabled.
