@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a proposed design for sign-in availability: count failures per account and network, keep today's account-wide limit for unknown networks while still admitting previously successful ones, and reserve password-work capacity for signed-in operations. No behavior changes yet. See [the design](docs/design/login-availability/DESIGN.md) (#395).
+
 - Add ArchUnit rules that keep Manager domain packages free of cycles (excluding the HTTP and configuration edge, tracked in #393), stop `ai`, `notification` and `auth` from depending on `vault`, and allow only controllers in feature packages to use `api` types. Test-only; no runtime change. See [architecture gates](docs/contributing/quality/architecture.md) (#392).
 
 - Adopt the December 2 roadmap proposals (M1 closeout, Track C / Phase 7B, the M2/M3 re-scoping and the capacity split) and record the maintainer decisions D1–D10: wire the cookie transport as one flagged slice and pause new internal-only browser layers, use a one-time setup token for first-owner bootstrap, promote TOTP into M2, self-hosted only, and the policy-intelligence positioning. No application behavior changes; each item still needs its own reviewed PR. See [roadmap §7](docs/contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions) (#390).
