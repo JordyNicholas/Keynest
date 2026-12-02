@@ -59,6 +59,17 @@ class VaultExportServiceTest {
   }
 
   @Test
+  void bearerExportReauthenticationIsOwnerPasswordWork() throws Exception {
+    ready();
+    service.downloadBearer("Bearer synthetic", owner, selection, snapshot, privateInput(), privateInput(), bytes -> {
+    });
+    var work = org.mockito.ArgumentCaptor.forClass(PasswordHashingService.Work.class);
+    verify(passwords).verifyAndClear(work.capture(), any(), anyString());
+    assertThat(work.getValue().kind()).isEqualTo(PasswordHashingService.Kind.OWNER);
+    assertThat(work.getValue().ownerId()).isEqualTo(owner.getId());
+  }
+
+  @Test
   void synchronousOutputFailureClearsBorrowedBytesPlaintextAndCredentialsBeforeReleasingCapacity() throws Exception {
     ready();
     char[] account = privateInput(), phrase = privateInput();

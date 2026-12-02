@@ -32,6 +32,10 @@ class SessionRevocationServiceTest {
     service.revokeAll("Bearer synthetic", password);
     assertThat(Arrays.equals(password, new char[password.length])).isTrue();
     verify(transactions).revoke(owner.getId(), "stored-hash", SessionTokenDigest.digest("synthetic"));
+    var work = org.mockito.ArgumentCaptor.forClass(PasswordHashingService.Work.class);
+    verify(passwords).verifyAndClear(work.capture(), any(), eq("stored-hash"));
+    assertThat(work.getValue().kind()).isEqualTo(PasswordHashingService.Kind.OWNER);
+    assertThat(work.getValue().ownerId()).isEqualTo(owner.getId());
   }
 
   @Test

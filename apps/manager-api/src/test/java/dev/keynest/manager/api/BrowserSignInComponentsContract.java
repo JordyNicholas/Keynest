@@ -301,6 +301,22 @@ abstract class BrowserSignInComponentsContract {
   }
 
   @Test
+  void browserSignInIsAnonymousPasswordWorkFromTheResolvedClient() throws Exception {
+    var boot = bootstrap();
+    var request = request(boot, boot.mask);
+    request.setRemoteAddr("198.51.100.41");
+    org.mockito.Mockito.clearInvocations(passwords);
+    try (var grant = flow.signInForBootstrap(request, new MockHttpServletResponse(), candidate(request),
+      () -> new BrowserSignInComponents.Credentials(email, password)).orElseThrow()) {
+      grant.session();
+    }
+    var work = org.mockito.ArgumentCaptor.forClass(PasswordHashingService.Work.class);
+    org.mockito.Mockito.verify(passwords).verify(work.capture(), anyString(), anyString());
+    assertThat(work.getValue().kind()).isEqualTo(PasswordHashingService.Kind.ANONYMOUS);
+    assertThat(work.getValue().clientBucket()).isEqualTo(clients.resolve(request)).isNotEqualTo("unknown-peer");
+  }
+
+  @Test
   void managedSessionGenerationRefusesOutsideWritableIssuanceAndNeverCreatesServletSession() {
     var request = new MockHttpServletRequest("POST", "/internal-fixture");
     assertThat(fixedGenerationFailure(() -> csrf.sessionNonce(request))).isTrue();

@@ -39,15 +39,20 @@ class OwnerSessionProofTest {
           .thenThrow(new IllegalStateException(UUID.randomUUID().toString()));
       var proof = new OwnerSessionProof(source, passwords, manager(), Clock.systemUTC());
       char[] candidate = UUID.randomUUID().toString().toCharArray();
+      var session = acting();
       boolean fixed = false;
       try {
-        proof.verify(acting(), candidate, hash -> {
+        proof.verify(session, candidate, hash -> {
           throw new IllegalStateException(UUID.randomUUID().toString());
         });
       } catch (RuntimeException failure) {
         fixed = "Owner session proof unavailable".equals(failure.getMessage()) && failure.getCause() == null;
       }
       assertThat(fixed && cleared(candidate)).isTrue();
+      var work = org.mockito.ArgumentCaptor.forClass(PasswordHashingService.Work.class);
+      org.mockito.Mockito.verify(passwords).verifyAndClear(work.capture(), any(), anyString());
+      assertThat(work.getValue().kind()).isEqualTo(PasswordHashingService.Kind.OWNER);
+      assertThat(work.getValue().ownerId()).isEqualTo(session.ownerId());
     }
   }
 
