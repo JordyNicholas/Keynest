@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Record the maintainer's December 2 delegation of merge authority for non-major changes, with the major triggers, non-major types and both merge procedures in [merge classes](docs/contributing/pull-requests.md#merge-classes). Security-sensitive, feature, migration, contract, dependency, release and gate-relaxing changes still need explicit approval of the reviewed change (#387).
+
 - Add internal typed native export preview/download, sharing bounded source snapshots, password/container capacity and synchronous output cleanup with the existing bearer endpoints; cookie HTTP wiring remains pending (#380).
 
 - Add internal typed browser owner-verification requests/confirmation with shared password admission and fresh transaction/final-authority checks; HTTP wiring remains pending (#378).

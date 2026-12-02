@@ -36,11 +36,49 @@ Every task PR should:
 
 ### Merge approvals
 
-Ask for explicit approval in chat for feature changes and security-sensitive changes. Documentation-only PRs can merge after CI passes.
+Ask for explicit approval in chat for **major** changes, which include every feature change and every security-sensitive change. **Non-major** changes, as defined in [merge classes](#merge-classes), can merge after all required CI checks pass on the final head commit; documentation-only PRs are one kind of non-major change. See the [delegated merge authority](../../AGENTS.md#delegated-merge-authority--december-2-2026) record.
 
 Security-sensitive changes require **JordyNicholas's explicit approval of the reviewed change before merge**. This covers crypto/envelopes, key custody, auth/sessions, authorization, reveal/export, AI credential handling/egress, agent permissions/approvals, and infrastructure changes that alter trust boundaries. A green build or general authorization to work on the project does not replace this approval. Do not enable auto-merge or bypass review rules for these changes.
 
 The PR must explain behavior, validation, data/config/API compatibility, and migration or rollback requirements. See the [canonical roadmap](project/roadmap.md) for release gates and the [verified baseline](../archive/engineering-baseline.md) for the starting state.
+
+### Merge classes
+
+Recorded December 2, 2026 (#387). Classify every PR before opening it, write `Merge class: major (M-x[, M-y])` or `Merge class: non-major (N-x)` in the PR body with a one-line reason, and re-check the class before merging.
+
+**Major — needs the maintainer's explicit approval of the reviewed change in chat.** A PR is major if any of these is true:
+
+| # | Trigger | Examples |
+| --- | --- | --- |
+| M-a | New feature or new user-visible behavior | New UI screen, new endpoint, new policy capability, changed default behavior |
+| M-b | Security-sensitive area | Cryptography/envelopes, key custody, authentication, sessions, cookies/CSRF, authorization, reveal/export/restore, login throttling, rate limiting, AI credential handling or egress, agent permissions/approvals, CSP/headers, trust-boundary infrastructure |
+| M-c | Database migration or change to stored data | Any new `V*__*.sql`, data backfill, retention change |
+| M-d | Public contract change | HTTP API shape or status codes, library public API, Seal format, policy schema, `.keynest` backup format, configuration property names or defaults, environment variables |
+| M-e | Runtime dependency change | Adding a runtime dependency, any minor or major upgrade of one, any security advisory remediation |
+| M-f | CI or release change that alters trust or publication | Workflow permissions, secrets, action pins, publication, tags, releases, Maven Central |
+| M-g | Relaxing or removing a quality or security gate | Lower coverage floor, new suppression, disabled test, removed ArchUnit rule |
+| M-h | Governance and direction | Accepting an ADR, changing roadmap scope, sequence or priorities, changing `AGENTS.md` rules beyond recording a maintainer instruction, deleting user-facing documentation |
+
+**Non-major — may merge after all required CI checks pass, then a brief report.** A PR is non-major only if no major trigger applies **and** it is one of these:
+
+| # | Type | Conditions |
+| --- | --- | --- |
+| N-1 | Documentation-only | Corrections, sync with merged code, link fixes, new *proposed* design notes or ADR drafts (status `Proposed`, never `Accepted`) |
+| N-2 | Tests-only | New or stronger tests, fixtures, test utilities; no production code change |
+| N-3 | Behavior-preserving refactor | Outside M-b areas; existing tests pass unchanged; no public contract change |
+| N-4 | Quality-gate tightening | New ArchUnit rules, a higher coverage floor, extra lint or documentation checks that need no new CI permissions |
+| N-5 | Bug fix outside M-b areas | Includes a regression test that fails before and passes after; no contract change |
+| N-6 | Development-only dependency patch bump | Test or build scope only, patch version, no advisory involved |
+| N-7 | Roadmap status reconciliation | Status, PR links or evidence for delivered items; no change to scope, sequence or priority |
+| N-8 | The sanctioned tree-wide formatting PR | Formatter output only, verified by a clean build and full test run |
+
+**Tie-breaker.** If the class is unclear, or a PR mixes major and non-major parts, treat it as major or split it so the non-major part can merge alone.
+
+**ADRs.** An ADR becomes `Accepted` only with explicit maintainer approval. A draft ADR can merge as a non-major documentation PR only if its status is `Proposed` and its text states that it authorizes no implementation.
+
+**Non-major procedure.** Open ready for review with the class line; wait for all required checks on the final head commit; re-read the diff and confirm no major trigger applies; merge with the repository's existing merge style; confirm the linked issue closed and the head branch was deleted; report the merge to the maintainer with the PR link.
+
+**Major procedure.** Open ready for review with the class and reasons; get CI green; ask for approval in chat (not in the PR body); merge only after the maintainer approves that reviewed change. If later commits change behavior, ask again. A green build, general encouragement or approval of a different PR is not approval.
 
 ## Board Status automation
 
