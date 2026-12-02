@@ -78,9 +78,9 @@ Recorded December 2, 2026 (#387). Classify every PR before opening it, write `Me
 
 **Known failing dependency gate.** While the dependency check fails on `main` for a recorded open issue (currently the tar 7.x advisories in #381), a PR may merge with that one check failing only if it changes no dependency manifest, lockfile or override (`pom.xml` files, `package.json`, `package-lock.json`) and every other check passes. The PR body names the issue and states that the scanner input is unchanged. A PR that touches any of those files must pass the dependency check. This is a recorded maintainer decision (M-g), and it ends when #381 closes.
 
-**Non-major procedure.** Open ready for review with the class line; wait for all required checks on the final head commit; re-read the diff and confirm no major trigger applies; merge with the repository's existing merge style; confirm the linked issue closed and delete the head branch.
+**Non-major procedure.** Open ready for review with the class line; get a passing review from the dedicated review agent (it tests and validates the final head); wait for all required checks on the final head commit; re-read the diff and confirm no major trigger applies; merge with the repository's existing merge style; confirm the linked issue closed and delete the head branch.
 
-**Major procedure.** Open ready for review with the class and reasons; get CI green; for M-b changes, record the pre-merge validation (affected threat-model entries, negative and failure-path tests, checks run); record the maintainer decision as a PR comment (what was reviewed, why it is acceptable, residual risk, rollback); then merge. If later commits change behavior, record a new decision. A green build alone is not approval.
+**Major procedure.** Open ready for review with the class and reasons; get a passing review from the dedicated review agent and green CI; for M-b changes, also record the affected threat-model entries and the negative and failure-path tests; record the maintainer decision as a PR comment (what was reviewed, why it is acceptable, residual risk, rollback); then merge. If later commits change behavior, record a new decision. A green build alone is not approval.
 
 ## Board Status automation
 

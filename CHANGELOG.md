@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Record the December 2 maintainer handover to the implementation agent and the merge classes it applies: non-major changes merge after required CI checks; major changes need a recorded maintainer decision, and security-sensitive changes also a recorded pre-merge validation. See [merge classes](docs/contributing/pull-requests.md#merge-classes) (#387).
+- Record the December 2 maintainer handover to the implementation agent and the merge classes it applies: every PR is tested and validated by a dedicated review agent before merge; major changes also need a recorded maintainer decision. See [merge classes](docs/contributing/pull-requests.md#merge-classes) (#387).
 
 - Add internal typed native export preview/download, sharing bounded source snapshots, password/container capacity and synchronous output cleanup with the existing bearer endpoints; cookie HTTP wiring remains pending (#380).
 
