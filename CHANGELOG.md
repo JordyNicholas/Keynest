@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Accept two `tar` 7.x advisories published on December 2 (GHSA-9hmx-4f52-v64x, GHSA-xm6h-2993-3ch9: memory exhaustion while extracting crafted archives) under the same development-only conditions and January 15, 2027 expiry as the first 17. Only tar 8 fixes them, and no Angular CLI dependency uses tar 8 yet. See [accepted findings](docs/security/dependency-scanning.md#accepted-findings) (#381).
+
 - Accept ADR-0023 (first-owner setup token and development-only log mail transport). No behavior changes yet; implementation follows in focused PRs. See [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) (#399, #402).
 
 - Propose ADR-0023: create the first owner once per installation with a one-time setup token written to the server log, and a log mail transport limited to local development. No behavior changes yet; ADR-0021's verified-email rule stays in force for every later account. See [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) (#399).
