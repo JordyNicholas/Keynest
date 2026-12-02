@@ -177,6 +177,15 @@ test('WebSocket driver retains RFC 6455 text transport and close through Faye', 
       catch (error) { reject(error); }
     });
   });
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('WebSocket close compatibility timeout')), 5_000);
+    client.once('close', (event) => {
+      clearTimeout(timeout);
+      try { assert.equal(event.code, 1000); resolve(); }
+      catch (error) { reject(error); }
+    });
+    client.close(1000);
+  });
 });
 
 test('webpack-dev-server retains the proxy v2 context API', async (t) => {
