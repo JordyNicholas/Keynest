@@ -37,9 +37,16 @@ public class AuthService {
     this.missingAccountHash = passwords.hash("keynest missing-account verification");
   }
 
+  /** Sign-in without a resolved client; all such callers share one unknown client bucket. */
   @Transactional
   public AuthResponse login(String email, String password) {
-    return withVerifiedSignIn(email, password, (ownerId, verifiedHash) -> {
+    return login(email, password, LoginAttemptLimiter.UNKNOWN_CLIENT);
+  }
+
+  /** {@code client} is the controller-resolved client address; it only selects a throttling bucket. */
+  @Transactional
+  public AuthResponse login(String email, String password, String client) {
+    return withVerifiedSignIn(email, password, client, (ownerId, verifiedHash) -> {
       UserAccount current = users.findForPolicyUpdate(ownerId)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials"));
       em.refresh(current, LockModeType.PESSIMISTIC_WRITE);
@@ -51,13 +58,18 @@ public class AuthService {
 
   /** Internal synchronous callback only. Callers repeat fresh owner/hash checks before issuing authority. */
   public <T> T withVerifiedSignIn(String email, String password, BiFunction<UUID, String, T> issue) {
+    return withVerifiedSignIn(email, password, LoginAttemptLimiter.UNKNOWN_CLIENT, issue);
+  }
+
+  /** Internal synchronous callback only. Callers repeat fresh owner/hash checks before issuing authority. */
+  public <T> T withVerifiedSignIn(String email, String password, String client, BiFunction<UUID, String, T> issue) {
     if (issue == null)
       throw new IllegalArgumentException("Sign-in callback required");
     String normalized = normalizeEmail(email);
     if (normalized.isEmpty() || normalized.length() > UserAccount.EMAIL_MAX_LENGTH || password == null
       || password.isBlank())
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
-    try (var attempt = loginAttempts.begin(normalized)) {
+    try (var attempt = loginAttempts.begin(normalized, client)) {
       UserAccount user = users.findByEmailIgnoreCase(normalized).orElse(null);
       String verifiedHash = user == null ? missingAccountHash : user.getPasswordHash();
       boolean verified = passwords.verify(password, verifiedHash);

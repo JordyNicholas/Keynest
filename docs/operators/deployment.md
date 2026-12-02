@@ -1,6 +1,6 @@
 # Deploy Manager Web and Manager API
 
-Sign-in uses independent client/route and normalized-email admission limits. Both Compose profiles forward the four `KEYNEST_LOGIN_THROTTLE_*` settings; see [defaults, cooldown/recovery, bounded capacity and restart/replica limits](../security/controls/login-throttling.md). These are process-local controls and do not replace shared ingress protection or database/request deadlines.
+Sign-in uses independent client/route and normalized-email admission limits. Both Compose profiles forward the six `KEYNEST_LOGIN_THROTTLE_*` settings (two known-client settings added in #395); see [defaults, cooldown/recovery, bounded capacity and restart/replica limits](../security/controls/login-throttling.md). These are process-local controls and do not replace shared ingress protection or database/request deadlines.
 
 Manager Web works from a local browser or Vercel. Manager API and PostgreSQL run in Docker in each environment. Set the web build's public `KEYNEST_API_BASE_URL` for its target environment. Vercel Preview and Production use distinct HTTPS API origins, with a separate database volume, database password and vault key for each Compose project.
 

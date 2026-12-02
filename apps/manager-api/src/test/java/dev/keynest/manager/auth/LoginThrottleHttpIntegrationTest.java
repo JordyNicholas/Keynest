@@ -56,15 +56,16 @@ class LoginThrottleHttpIntegrationTest {
   }
 
   @Test
-  void successfulSignInClearsFailureHistoryAndTheClientLimiterStillApplies() throws Exception {
+  void successDoesNotResetTheAccountBudgetForNewNetworksAndTheClientLimiterStillApplies() throws Exception {
     String email = "success-" + UUID.randomUUID() + "@example.invalid";
     accounts.register(email, PASSWORD);
     assertThat(login(email, "wrong synthetic password", "198.51.100.50").statusCode()).isEqualTo(401);
     assertThat(login(email, PASSWORD, "198.51.100.51").statusCode()).isEqualTo(200);
     assertThat(login(email, "wrong synthetic password", "198.51.100.52").statusCode()).isEqualTo(401);
-    assertThat(login(email, PASSWORD, "198.51.100.53").statusCode()).isEqualTo(200);
-    // The same resolved client remains limited independently of account success.
+    // #395: an owner's success clears only its own network's count, so a new network now waits for the cooldown.
     assertThat(login(email, PASSWORD, "198.51.100.53").statusCode()).isEqualTo(429);
+    // The same resolved client remains limited independently of account state.
+    assertThat(login(email, PASSWORD, "198.51.100.51").statusCode()).isEqualTo(429);
   }
 
   private HttpResponse<String> login(String email, String password, String forwarded) throws Exception {

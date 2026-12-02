@@ -1,6 +1,8 @@
 package dev.keynest.manager.auth;
 
 import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.api.ClientIpResolver;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.CacheControl;
@@ -20,9 +22,11 @@ import java.util.Map;
 public class AuthController {
 
   private final AuthService authService;
+  private final ClientIpResolver clients;
 
-  public AuthController(AuthService authService) {
+  public AuthController(AuthService authService, ClientIpResolver clients) {
     this.authService = authService;
+    this.clients = clients;
   }
 
   @PostMapping("/register")
@@ -32,9 +36,10 @@ public class AuthController {
   }
 
   @PostMapping("/login")
-  public ResponseEntity<AuthService.AuthResponse> login(@RequestBody CredentialsRequest request) {
+  public ResponseEntity<AuthService.AuthResponse> login(@RequestBody CredentialsRequest request,
+    HttpServletRequest http) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-      .body(authService.login(request.email(), request.password()));
+      .body(authService.login(request.email(), request.password(), clients.resolve(http)));
   }
 
   @PostMapping("/logout")
