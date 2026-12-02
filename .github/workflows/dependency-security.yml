@@ -34,6 +34,9 @@ jobs:
       - name: Verify inventory rejection cases
         run: python3 -m unittest discover -s scripts/tests -p 'test_dependency_inventory.py'
 
+      - name: Verify accepted-finding rejection cases
+        run: python3 -m unittest discover -s scripts/tests -p 'test_check_osv_findings.py'
+
       - name: Resolve reactor and generate Java inventory including tests
         run: >-
           mvn -B -DskipTests install
@@ -60,12 +63,19 @@ jobs:
         run: python3 scripts/check_osv_failure.py
 
       - name: Check both inventories for known vulnerabilities
-        run: >-
-          target/dependency-security/osv-scanner scan source
-          --sbom=target/dependency-security/java.cdx.json
-          --sbom=target/dependency-security/web.cdx.json
-          --all-packages --no-resolve --format=json
-          --output-file=target/dependency-security/osv.json
+        # Exit 1 means findings; they are judged by the next step. Any other non-zero exit is a scanner error.
+        run: |
+          status=0
+          target/dependency-security/osv-scanner scan source \
+            --sbom=target/dependency-security/java.cdx.json \
+            --sbom=target/dependency-security/web.cdx.json \
+            --all-packages --no-resolve --format=json \
+            --output-file=target/dependency-security/osv.json || status=$?
+          echo "OSV-Scanner exit=$status"
+          if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then exit "$status"; fi
+
+      - name: Fail on findings without an exact, unexpired acceptance
+        run: python3 scripts/check_osv_findings.py target/dependency-security/osv.json config/osv-accepted.json apps/manager-web/package-lock.json
 
       - name: Retain only generated dependency metadata
         if: always()
