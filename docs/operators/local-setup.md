@@ -22,7 +22,7 @@ The database lives in the project-scoped `keynest_pg` volume. For an existing in
 
 ## Create the first owner
 
-On an empty database the API writes `KEYNEST SETUP TOKEN: <token>` once to its log. Within 60 minutes, post it with the first owner's email and a password of at least 15 characters to `POST /api/v1/auth/bootstrap` (see the README quickstart for the commands). The token works once; setup then closes permanently for this database. Restarting the API while the database is still empty logs a new token. Set `KEYNEST_BOOTSTRAP_ENABLED=false` to turn this off. Details, responses and limits: [first-owner bootstrap](../security/controls/first-owner-bootstrap.md).
+On an empty database the API writes `KEYNEST SETUP TOKEN: <token>` once to its log. Within 60 minutes, after starting the web application (next section), open `/setup` in Manager Web (for example `http://localhost:4200/setup`) and enter it with the first owner's email and a password of at least 15 characters, or post the same fields to `POST /api/v1/auth/bootstrap` (see the README quickstart for the commands). The token works once; setup then closes permanently for this database. Restarting the API while the database is still empty logs a new token. Set `KEYNEST_BOOTSTRAP_ENABLED=false` to turn this off. Details, responses and limits: [first-owner bootstrap](../security/controls/first-owner-bootstrap.md).
 
 ## Run the web application
 

@@ -2,7 +2,7 @@
 
 ## Entry and navigation
 
-On the homepage, choose **Start your vault** or **Sign in**. On the unreleased candidate, **Start your vault** asks only for your email. If this instance has mail configured, open the link, choose/confirm your password and submit explicitly; then sign in normally. Links expire after ten minutes and can be replaced. Missing mail keeps signup unavailable. Existing owners retain sign-in/Vault access and can request verification from Account using their current password; open and confirm the link in the same initiating tab/session. Never forward a link or paste it into support. An uncertain activation may have completed: try ordinary sign-in with your chosen password before requesting another link. Requests are limited and never automatically retried. See the [transition guide](../operators/account-activation.md). Published v0.1.1 still uses direct registration with a minimum of 15 Unicode code points. Your Keynest password authenticates you to the instance. The server vault key is configured separately. The shared sign-in and signup dialog clears inputs on cancellation and returns keyboard focus to its trigger.
+On the homepage, choose **Start your vault** or **Sign in**. On the unreleased candidate, **Start your vault** asks only for your email. If this instance has mail configured, open the link, choose/confirm your password and submit explicitly; then sign in normally. Links expire after ten minutes and can be replaced. Missing mail keeps signup unavailable. A new, empty installation instead creates its first owner on the `/setup` page with the one-time token from the API log; see [first-owner bootstrap](../security/controls/first-owner-bootstrap.md). Existing owners retain sign-in/Vault access and can request verification from Account using their current password; open and confirm the link in the same initiating tab/session. Never forward a link or paste it into support. An uncertain activation may have completed: try ordinary sign-in with your chosen password before requesting another link. Requests are limited and never automatically retried. See the [transition guide](../operators/account-activation.md). Published v0.1.1 still uses direct registration with a minimum of 15 Unicode code points. Your Keynest password authenticates you to the instance. The server vault key is configured separately. The shared sign-in and signup dialog clears inputs on cancellation and returns keyboard focus to its trigger.
 
 Successful sign-in opens **Overview** by default. Explicit safe in-app return links can send you to a Vault item or the Account AI setup. A signed-out workspace URL redirects to the homepage. **Account settings** contains profile, security, password rules, optional AI, diagnostics, and help.
 
@@ -10,6 +10,7 @@ Successful sign-in opens **Overview** by default. Explicit safe in-app return li
 | --- | --- |
 | `/`, `/#generator`, `/#check` | Public homepage and local password tools |
 | `/?auth=signin`, `/?auth=signup` | Sign-in and signup dialogs |
+| `/setup` | First-owner setup of an empty installation (setup token from the API log) |
 | `/overview` | Signed-in Vault summary |
 | `/vault` | Find and manage saved items |
 | `/vault/new`, `/vault/edit/:itemId`, `/vault/rotate/:itemId` | Add, edit, or rotate a saved login |
