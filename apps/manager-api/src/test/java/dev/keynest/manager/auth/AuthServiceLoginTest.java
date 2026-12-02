@@ -25,7 +25,7 @@ class AuthServiceLoginTest {
     "known@example.invalid", "stored-hash", Instant.now());
 
   private AuthService auth() {
-    when(passwords.hash(anyString())).thenReturn("dummy-hash");
+    when(passwords.hash(any(), anyString())).thenReturn("dummy-hash");
     when(users.findByEmailIgnoreCase(known.getEmail())).thenReturn(Optional.of(known));
     when(users.findForPolicyUpdate(known.getId())).thenReturn(Optional.of(known));
     return new AuthService(users, sessions, passwords, new LoginAttemptLimiter(new LoginThrottleProperties()),
@@ -35,7 +35,7 @@ class AuthServiceLoginTest {
   @Test
   void eligibilityIsRecheckedUnderTheOwnerLockBeforeIssuingASession() {
     AuthService auth = auth();
-    when(passwords.verify("synthetic candidate", "stored-hash")).thenReturn(true);
+    when(passwords.verify(any(), eq("synthetic candidate"), eq("stored-hash"))).thenReturn(true);
     when(users.findForPolicyUpdate(known.getId()))
       .thenReturn(Optional.of(new UserAccount(known.getId(), known.getEmail(), "stored-hash", Instant.now())));
     refused(() -> auth.login(known.getEmail(), "synthetic candidate"), HttpStatus.UNAUTHORIZED);
@@ -47,9 +47,9 @@ class AuthServiceLoginTest {
     AuthService auth = auth();
     UserAccount ineligible = new UserAccount(known.getId(), known.getEmail(), "stored-hash", Instant.now());
     when(users.findByEmailIgnoreCase(known.getEmail())).thenReturn(Optional.of(ineligible));
-    when(passwords.verify("synthetic candidate", "stored-hash")).thenReturn(true);
+    when(passwords.verify(any(), eq("synthetic candidate"), eq("stored-hash"))).thenReturn(true);
     refused(() -> auth.login(known.getEmail(), "synthetic candidate"), HttpStatus.UNAUTHORIZED);
-    verify(passwords).verify("synthetic candidate", "stored-hash");
+    verify(passwords).verify(any(), eq("synthetic candidate"), eq("stored-hash"));
     verifyNoInteractions(sessions);
     String bearer = "synthetic-ineligible-bearer";
     when(sessions.findByTokenDigest(SessionTokenDigest.digest(bearer)))
@@ -65,8 +65,8 @@ class AuthServiceLoginTest {
     AuthService auth = auth();
     refused(() -> auth.login("missing@example.invalid", "synthetic candidate"), HttpStatus.UNAUTHORIZED);
     refused(() -> auth.login("other@example.invalid", "synthetic candidate"), HttpStatus.UNAUTHORIZED);
-    verify(passwords, times(1)).hash(anyString());
-    verify(passwords, times(2)).verify("synthetic candidate", "dummy-hash");
+    verify(passwords, times(1)).hash(any(), anyString());
+    verify(passwords, times(2)).verify(any(), eq("synthetic candidate"), eq("dummy-hash"));
     verifyNoInteractions(sessions);
     verify(users, never()).save(any());
   }
@@ -74,9 +74,9 @@ class AuthServiceLoginTest {
   @Test
   void aMatchingDummyCanNeverCreateASession() {
     AuthService auth = auth();
-    when(passwords.verify("synthetic candidate", "dummy-hash")).thenReturn(true);
+    when(passwords.verify(any(), eq("synthetic candidate"), eq("dummy-hash"))).thenReturn(true);
     refused(() -> auth.login("missing@example.invalid", "synthetic candidate"), HttpStatus.UNAUTHORIZED);
-    verify(passwords).verify("synthetic candidate", "dummy-hash");
+    verify(passwords).verify(any(), eq("synthetic candidate"), eq("dummy-hash"));
     verifyNoInteractions(sessions);
     verify(users, never()).save(any());
   }
@@ -85,22 +85,22 @@ class AuthServiceLoginTest {
   void aKnownWrongPasswordUsesOnlyTheStoredHashAndTheSameRefusal() {
     AuthService auth = auth();
     refused(() -> auth.login(" KNOWN@example.invalid ", "synthetic candidate"), HttpStatus.UNAUTHORIZED);
-    verify(passwords).verify("synthetic candidate", "stored-hash");
-    verify(passwords, never()).verify(anyString(), eq("dummy-hash"));
+    verify(passwords).verify(any(), eq("synthetic candidate"), eq("stored-hash"));
+    verify(passwords, never()).verify(any(), anyString(), eq("dummy-hash"));
     verifyNoInteractions(sessions);
   }
 
   @Test
   void knownLegacyPasswordsStillIssueADigestOnlySession() {
     AuthService auth = auth();
-    when(passwords.verify("short", "stored-hash")).thenReturn(true);
+    when(passwords.verify(any(), eq("short"), eq("stored-hash"))).thenReturn(true);
     AuthService.AuthResponse result = auth.login(known.getEmail(), "short");
     assertThat(result.userId()).isEqualTo(known.getId());
     var session = org.mockito.ArgumentCaptor.forClass(AuthSession.class);
     verify(sessions).save(session.capture());
     assertThat(session.getValue().getTokenDigest().equals(SessionTokenDigest.digest(result.token()))).isTrue();
-    verify(passwords).verify("short", "stored-hash");
-    verify(passwords, never()).verify(anyString(), eq("dummy-hash"));
+    verify(passwords).verify(any(), eq("short"), eq("stored-hash"));
+    verify(passwords, never()).verify(any(), anyString(), eq("dummy-hash"));
   }
 
   @Test
@@ -114,7 +114,7 @@ class AuthServiceLoginTest {
     refused(() -> auth.login(null, "synthetic candidate"), HttpStatus.UNAUTHORIZED);
     refused(() -> auth.login(" ", "synthetic candidate"), HttpStatus.UNAUTHORIZED);
     verify(users, never()).findByEmailIgnoreCase(anyString());
-    verify(passwords, never()).verify(anyString(), anyString());
+    verify(passwords, never()).verify(any(), anyString(), anyString());
     verifyNoInteractions(sessions);
   }
 
@@ -134,7 +134,8 @@ class AuthServiceLoginTest {
       return "work complete";
     });
     try (var worker = Executors.newSingleThreadExecutor()) {
-      var hashing = worker.submit(() -> shared.hash("synthetic concurrent work"));
+      var hashing = worker.submit(() -> shared.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+        "synthetic concurrent work"));
       try {
         assertThat(occupied.await(5, TimeUnit.SECONDS)).isTrue();
         refused(() -> auth.login(known.getEmail(), "synthetic candidate"), HttpStatus.SERVICE_UNAVAILABLE);
@@ -155,7 +156,7 @@ class AuthServiceLoginTest {
     PasswordHashingService real = new PasswordHashingService(new PasswordHasher(), 1);
     String password = "Synthetic known passphrase!42";
     var account = dev.keynest.manager.testing.TestAccounts.account(UUID.randomUUID(), "native@example.invalid",
-      real.hash(password), Instant.now());
+      real.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), password), Instant.now());
     when(users.findByEmailIgnoreCase(account.getEmail())).thenReturn(Optional.of(account));
     when(users.findForPolicyUpdate(account.getId())).thenReturn(Optional.of(account));
     AuthService auth = new AuthService(users, sessions, real, new LoginAttemptLimiter(new LoginThrottleProperties()),

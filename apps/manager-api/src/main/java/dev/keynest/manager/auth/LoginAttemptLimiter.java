@@ -1,9 +1,7 @@
 package dev.keynest.manager.auth;
 
 import dev.keynest.manager.config.LoginThrottleProperties;
-import java.net.Inet6Address;
-import java.net.InetAddress;
-import java.net.UnknownHostException;
+import dev.keynest.manager.security.ClientBucket;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
@@ -33,7 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public class LoginAttemptLimiter {
   /** Bucket used when the caller has no resolved client; never becomes known. */
-  public static final String UNKNOWN_CLIENT = "unknown-peer";
+  public static final String UNKNOWN_CLIENT = ClientBucket.UNKNOWN;
   static final int MAX_MARKERS_PER_IDENTITY = 8;
   private static final int MAX_IN_FLIGHT_PER_IDENTITY = 2;
 
@@ -245,25 +243,7 @@ public class LoginAttemptLimiter {
 
   /** IPv6 clients are grouped by /64 so one host cannot rotate through its own prefix. */
   static String bucket(String resolvedClient) {
-    if (resolvedClient == null || resolvedClient.isBlank() || UNKNOWN_CLIENT.equals(resolvedClient))
-      return UNKNOWN_CLIENT;
-    if (resolvedClient.indexOf(':') < 0)
-      return resolvedClient;
-    // The JDK parses a literal only when the first character is a hex digit or ':'; anything else would be resolved
-    // by name. Requiring that first character and hex/':'/'.' afterwards keeps getByName literal-only. 45 characters
-    // is the longest IPv6 text form.
-    if (resolvedClient.length() > 45 || !resolvedClient.matches("[0-9A-Fa-f:][0-9A-Fa-f:.]*"))
-      return UNKNOWN_CLIENT;
-    try {
-      InetAddress address = InetAddress.getByName(resolvedClient);
-      if (!(address instanceof Inet6Address))
-        return address.getHostAddress();
-      byte[] bytes = address.getAddress();
-      Arrays.fill(bytes, 8, 16, (byte) 0);
-      return InetAddress.getByAddress(bytes).getHostAddress() + "/64";
-    } catch (UnknownHostException | SecurityException invalid) {
-      return UNKNOWN_CLIENT;
-    }
+    return ClientBucket.of(resolvedClient);
   }
 
   private String key(String value) {

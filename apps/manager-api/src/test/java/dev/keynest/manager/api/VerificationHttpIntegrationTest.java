@@ -239,7 +239,8 @@ class VerificationHttpIntegrationTest {
     UUID id = UUID.randomUUID();
     String email = "legacy-" + id + "@example.invalid";
     jdbc.update("INSERT INTO users (id,email,password_hash,created_at,legacy_access_granted) VALUES (?,?,?,?,TRUE)", id,
-      email, passwords.hash("old"), Instant.now().atOffset(ZoneOffset.UTC));
+      email, passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), "old"),
+      Instant.now().atOffset(ZoneOffset.UTC));
     return auth.login(email, "old");
   }
   private String address() {

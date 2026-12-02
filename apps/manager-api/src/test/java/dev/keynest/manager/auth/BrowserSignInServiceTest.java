@@ -24,9 +24,9 @@ class BrowserSignInServiceTest {
     var f = new Fixture(5);
     var work = new AtomicInteger();
     var bound = new AtomicInteger();
-    when(f.passwords.verify(anyString(), anyString())).thenAnswer(call -> {
+    when(f.passwords.verify(any(), anyString(), anyString())).thenAnswer(call -> {
       work.incrementAndGet();
-      return "stored-hash".equals(call.getArgument(1));
+      return "stored-hash".equals(call.getArgument(2));
     });
     try (var grant = grant(f.owner.getId())) {
       when(f.transactions.issue(any(), anyString(), anyString(), any())).thenAnswer(call -> {
@@ -45,8 +45,8 @@ class BrowserSignInServiceTest {
   void aMatchingDummyStillCannotIssueForAMissingAccount() {
     var f = new Fixture(5);
     var work = new AtomicInteger();
-    when(f.passwords.verify(anyString(), anyString())).thenAnswer(call -> {
-      if ("prepared-dummy".equals(call.getArgument(1)))
+    when(f.passwords.verify(any(), anyString(), anyString())).thenAnswer(call -> {
+      if ("prepared-dummy".equals(call.getArgument(2)))
         work.incrementAndGet();
       return true;
     });
@@ -61,7 +61,7 @@ class BrowserSignInServiceTest {
     for (boolean bearerFirst : new boolean[]{false, true}) {
       var f = new Fixture(1);
       var work = new AtomicInteger();
-      when(f.passwords.verify(anyString(), anyString())).thenAnswer(call -> {
+      when(f.passwords.verify(any(), anyString(), anyString())).thenAnswer(call -> {
         work.incrementAndGet();
         return false;
       });
@@ -77,7 +77,7 @@ class BrowserSignInServiceTest {
   @Test
   void issuanceRefusalDoesNotFallBackToBearerIssuance() {
     var f = new Fixture(5);
-    when(f.passwords.verify(anyString(), anyString())).thenReturn(true);
+    when(f.passwords.verify(any(), anyString(), anyString())).thenReturn(true);
     when(f.transactions.issue(any(), anyString(), anyString(), any())).thenReturn(Optional.empty());
     assertThat(status(() -> f.browser.signIn(f.email, "synthetic candidate", f.digest, () -> new char[0]), 401))
       .isTrue();
@@ -206,7 +206,7 @@ class BrowserSignInServiceTest {
     final AuthService auth;
     final BrowserSignInService browser;
     Fixture(int limit) {
-      when(passwords.hash(anyString())).thenReturn("prepared-dummy");
+      when(passwords.hash(any(), anyString())).thenReturn("prepared-dummy");
       when(users.findByEmailIgnoreCase(email)).thenReturn(Optional.of(owner));
       when(users.findForPolicyUpdate(owner.getId())).thenReturn(Optional.of(owner));
       var settings = new LoginThrottleProperties();

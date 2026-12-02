@@ -32,7 +32,7 @@ public class VerificationController {
   @PostMapping(path = ApiPaths.REGISTRATION_ACTIVATE, produces = "application/json")
   public ResponseEntity<Void> activate(HttpServletRequest request) {
     try (var input = VerificationHttpInput.read(request, VerificationHttpInput.Operation.ACTIVATE)) {
-      accounts.activate(input.token, input.password);
+      accounts.activate(input.token, input.password, clients.resolve(request));
       return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
   }

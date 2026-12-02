@@ -30,15 +30,15 @@ class PasswordChangeServiceTest {
   @Test
   void verifiesLegacyCurrentProofBeforeHashingAndConsumesBothBuffers() {
     when(auth.requireUser("Bearer synthetic")).thenReturn(owner);
-    when(passwords.verifyAndClear(any(), eq("stored-hash"))).thenReturn(true);
-    when(passwords.hashAndClear(any())).thenReturn("new-hash");
+    when(passwords.verifyAndClear(any(), any(), eq("stored-hash"))).thenReturn(true);
+    when(passwords.hashAndClear(any(), any())).thenReturn("new-hash");
     char[] current = "short".toCharArray(), next = NEXT.toCharArray();
     service.change("Bearer synthetic", current, next);
     assertThat(Arrays.equals(current, new char[current.length])).isTrue();
     assertThat(Arrays.equals(next, new char[next.length])).isTrue();
     var order = inOrder(passwords, transactions);
-    order.verify(passwords).verifyAndClear(any(), eq("stored-hash"));
-    order.verify(passwords).hashAndClear(any());
+    order.verify(passwords).verifyAndClear(any(), any(), eq("stored-hash"));
+    order.verify(passwords).hashAndClear(any(), any());
     order.verify(transactions).replace(owner.getId(), "stored-hash", SessionTokenDigest.digest("synthetic"),
       "new-hash");
   }
@@ -62,15 +62,15 @@ class PasswordChangeServiceTest {
     char[] current = "wrong".toCharArray(), next = NEXT.toCharArray();
     status(() -> service.change("Bearer synthetic", current, next), HttpStatus.FORBIDDEN);
     assertThat(Arrays.equals(next, new char[next.length])).isTrue();
-    verify(passwords, never()).hashAndClear(any());
+    verify(passwords, never()).hashAndClear(any(), any());
     verifyNoInteractions(transactions);
   }
 
   @Test
   void hashingFailureClearsBothBuffersAndReleasesAdmission() {
     when(auth.requireUser("Bearer synthetic")).thenReturn(owner);
-    when(passwords.verifyAndClear(any(), anyString())).thenReturn(true);
-    when(passwords.hashAndClear(any())).thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE))
+    when(passwords.verifyAndClear(any(), any(), anyString())).thenReturn(true);
+    when(passwords.hashAndClear(any(), any())).thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE))
       .thenReturn("new-hash");
     char[] current = "legacy".toCharArray(), next = NEXT.toCharArray();
     status(() -> service.change("Bearer synthetic", current, next), HttpStatus.SERVICE_UNAVAILABLE);
@@ -86,12 +86,12 @@ class PasswordChangeServiceTest {
     when(auth.requireUser("Bearer synthetic")).thenReturn(owner);
     var entered = new CountDownLatch(1);
     var release = new CountDownLatch(1);
-    when(passwords.verifyAndClear(any(), anyString())).thenAnswer(call -> {
+    when(passwords.verifyAndClear(any(), any(), anyString())).thenAnswer(call -> {
       entered.countDown();
       assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
       return true;
     });
-    when(passwords.hashAndClear(any())).thenReturn("new-hash");
+    when(passwords.hashAndClear(any(), any())).thenReturn("new-hash");
     try (var pool = Executors.newSingleThreadExecutor()) {
       var first = pool.submit(() -> service.change("Bearer synthetic", "legacy".toCharArray(), NEXT.toCharArray()));
       try {
@@ -105,7 +105,7 @@ class PasswordChangeServiceTest {
       }
       first.get(10, TimeUnit.SECONDS);
     }
-    verify(passwords).verifyAndClear(any(), anyString());
+    verify(passwords).verifyAndClear(any(), any(), anyString());
   }
 
   @Test
@@ -130,7 +130,7 @@ class PasswordChangeServiceTest {
     var acting = new AuthenticatedSession(owner.getId(), SessionTokenDigest.digest(UUID.randomUUID().toString()),
       Instant.now().plusSeconds(60), SessionTransport.BROWSER_COOKIE);
     when(auth.requireUser("Bearer synthetic")).thenReturn(owner);
-    when(passwords.hashAndClear(any())).thenReturn("new-hash");
+    when(passwords.hashAndClear(any(), any())).thenReturn("new-hash");
     for (boolean typedFirst : new boolean[]{false, true}) {
       var entered = new CountDownLatch(1);
       var release = new CountDownLatch(1);
@@ -145,7 +145,7 @@ class PasswordChangeServiceTest {
               throw new IllegalStateException("Coordination timed out");
           }
           return true;
-        }).when(passwords).verifyAndClear(any(), anyString());
+        }).when(passwords).verifyAndClear(any(), any(), anyString());
         doAnswer(call -> {
           if (typedFirst) {
             entered.countDown();
@@ -190,7 +190,7 @@ class PasswordChangeServiceTest {
       Instant.now().plusSeconds(60), SessionTransport.BROWSER_COOKIE);
     try (var grant = BrowserSessionGrant.create(owner.getId(), java.time.Clock.systemUTC())) {
       grant.committed();
-      when(passwords.hashAndClear(any())).thenReturn("new-hash");
+      when(passwords.hashAndClear(any(), any())).thenReturn("new-hash");
       when(browser.replacePassword(any(), anyString(), anyString(), any())).thenReturn(java.util.Optional.of(grant));
       doAnswer(call -> {
         java.util.function.Function<String, Object> callback = call.getArgument(2);
@@ -236,7 +236,9 @@ class PasswordChangeServiceTest {
     var acting = new AuthenticatedSession(owner.getId(), SessionTokenDigest.digest(UUID.randomUUID().toString()),
       Instant.now().plusSeconds(60), SessionTransport.BROWSER_COOKIE);
     try (var pool = Executors.newSingleThreadExecutor()) {
-      var occupied = pool.submit(() -> budget.hashAndClear("synthetic other work".toCharArray()));
+      var occupied = pool
+        .submit(() -> budget.hashAndClear(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+          "synthetic other work".toCharArray()));
       try {
         assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
         char[] old = "legacy".toCharArray(), replacement = NEXT.toCharArray();

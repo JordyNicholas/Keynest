@@ -116,7 +116,7 @@ abstract class BrowserNativeExportContract {
     assertThat(preview.itemCount()).isEqualTo(2);
     verify(vault, never()).openPassword(any());
     verify(backups, never()).encrypt(any(), any());
-    verify(passwords, never()).verifyAndClear(any(), any());
+    verify(passwords, never()).verifyAndClear(any(), any(), any());
     var one = new VaultExportSelection(VaultExportSelection.Scope.SELECTED, List.of(first));
     String expected = vault.reveal(owner, first).password();
     for (var selection : List.of(all, one)) {
@@ -238,7 +238,7 @@ abstract class BrowserNativeExportContract {
         ready.countDown();
         await(release);
         return result;
-      }).when(passwords).verifyAndClear(any(), any());
+      }).when(passwords).verifyAndClear(any(), any(), any());
       String marker = exports.previewBrowser(browser, all).snapshot();
       try (var pool = Executors.newSingleThreadExecutor()) {
         var pending = pool.submit(() -> code(() -> exports.downloadBrowser(browser, all, marker,
@@ -305,12 +305,15 @@ abstract class BrowserNativeExportContract {
   void legacyShortProofAndEqualValuedDistinctPasswordsKeepTheirExistingContracts() throws Exception {
     accountPassword = "old";
     jdbc.update("UPDATE users SET password_hash=?,email_verified_at=NULL,legacy_access_granted=TRUE WHERE id=?",
-      passwords.hash(accountPassword), browser.ownerId());
+      passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), accountPassword),
+      browser.ownerId());
     String marker = exports.previewBrowser(browser, all).snapshot();
     byte[] file = download(browser, all, marker, accountPassword, backupPhrase);
     Arrays.fill(file, (byte) 0);
     accountPassword = UUID.randomUUID() + "Aa1!";
-    jdbc.update("UPDATE users SET password_hash=? WHERE id=?", passwords.hash(accountPassword), browser.ownerId());
+    jdbc.update("UPDATE users SET password_hash=? WHERE id=?",
+      passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), accountPassword),
+      browser.ownerId());
     file = download(browser, all, marker, accountPassword, accountPassword);
     JsonNode opened = null;
     try {
@@ -328,7 +331,7 @@ abstract class BrowserNativeExportContract {
     doAnswer(call -> {
       assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
       return call.callRealMethod();
-    }).when(passwords).verifyAndClear(any(), any());
+    }).when(passwords).verifyAndClear(any(), any(), any());
     doAnswer(call -> {
       assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
       return call.callRealMethod();
@@ -429,7 +432,9 @@ abstract class BrowserNativeExportContract {
     try (var pool = Executors.newFixedThreadPool(4)) {
       var active = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
       for (int index = 0; index < 4; index++)
-        active.add(pool.submit(() -> passwords.verify(UUID.randomUUID().toString(), "synthetic")));
+        active
+          .add(pool.submit(() -> passwords.verify(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+            UUID.randomUUID().toString(), "synthetic")));
       try {
         await(ready);
         String marker = exports.previewBrowser(browser, all).snapshot();
@@ -480,7 +485,8 @@ abstract class BrowserNativeExportContract {
       committed().executeWithoutResult(tx -> {
         var owner = users.findForPolicyUpdate(browser.ownerId()).orElseThrow();
         replacements.replace(owner.getId(), owner.getPasswordHash(), SessionTokenDigest.digest(bearer.token()),
-          passwords.hash(UUID.randomUUID().toString()));
+          passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+            UUID.randomUUID().toString()));
       });
     else
       committed().executeWithoutResult(tx -> {

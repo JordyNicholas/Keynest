@@ -218,7 +218,8 @@ class VaultRestoreHttpIntegrationTest {
     mvc.perform(post(ApiPaths.VAULT_RESTORE_APPLY).header("Authorization", second)
       .contentType(MediaType.APPLICATION_JSON).content(apply(plan).toString())).andExpect(status().isConflict());
     String nextPassword = "Different synthetic account passphrase!42";
-    jdbc.update("update users set password_hash = ? where id = ?", passwords.hash(nextPassword), receiver);
+    jdbc.update("update users set password_hash = ? where id = ?",
+      passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), nextPassword), receiver);
     mvc
       .perform(post(ApiPaths.VAULT_RESTORE_APPLY).header("Authorization", bearer)
         .contentType(MediaType.APPLICATION_JSON).content(apply(plan).put("accountPassword", nextPassword).toString()))
@@ -232,7 +233,7 @@ class VaultRestoreHttpIntegrationTest {
       boolean result = (boolean) call.callRealMethod();
       auth.logout(bearer);
       return result;
-    }).when(passwords).verifyAndClear(any(), anyString());
+    }).when(passwords).verifyAndClear(any(), any(), anyString());
     mvc.perform(post(ApiPaths.VAULT_RESTORE_APPLY).header("Authorization", bearer)
       .contentType(MediaType.APPLICATION_JSON).content(apply(plan).toString())).andExpect(status().isUnauthorized());
     assertThat(items.findByUserIdOrderByUpdatedAtDesc(receiver)).isEmpty();

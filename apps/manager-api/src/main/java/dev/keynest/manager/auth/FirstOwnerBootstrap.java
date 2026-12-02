@@ -86,6 +86,11 @@ public class FirstOwnerBootstrap {
   }
 
   public Outcome create(String token, String email, String password) {
+    return create(token, email, password, null);
+  }
+
+  /** {@code client} is the controller-resolved client address; it only selects a password-work bucket. */
+  public Outcome create(String token, String email, String password, String client) {
     if (!isOpen())
       return Outcome.CLOSED;
     if (token == null || token.length() != TOKEN_LENGTH || !matches(token))
@@ -100,7 +105,7 @@ public class FirstOwnerBootstrap {
       || password.codePointCount(0, password.length()) < AuthService.MIN_MASTER_PASSWORD_LENGTH)
       return Outcome.INVALID_REQUEST;
     // Hash outside the transaction, through the shared password-work admission.
-    String hash = passwords.hashAndClear(password.toCharArray());
+    String hash = passwords.hashAndClear(PasswordHashingService.Work.anonymous(client), password.toCharArray());
     Boolean created;
     try {
       created = transactions.execute(status -> claim(identity, hash));

@@ -84,11 +84,11 @@ class PostgresPasswordChangeIntegrationTest {
     doAnswer(call -> {
       assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
       return call.callRealMethod();
-    }).when(passwords).verifyAndClear(any(), anyString());
+    }).when(passwords).verifyAndClear(any(), any(), anyString());
     doAnswer(call -> {
       assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
       return call.callRealMethod();
-    }).when(passwords).hashAndClear(any());
+    }).when(passwords).hashAndClear(any(), any());
     var replacement = change(first);
     assertThat(!replacement.token().equals(first.token())).isTrue();
     assertThat(status(() -> auth.requireUser(bearer(first)))).isEqualTo(401);
@@ -145,7 +145,8 @@ class PostgresPasswordChangeIntegrationTest {
   @Test
   void changedCredentialAfterProofCannotBeOverwritten() throws Exception {
     var first = register();
-    String changed = passwords.hash("Synthetic competing credential!42");
+    String changed = passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+      "Synthetic competing credential!42");
     var hashed = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     holdHash(hashed, release);
@@ -201,7 +202,7 @@ class PostgresPasswordChangeIntegrationTest {
       verified.countDown();
       await(release);
       return valid;
-    }).when(passwords).verify(eq(CURRENT), anyString());
+    }).when(passwords).verify(any(), eq(CURRENT), anyString());
     try (var pool = Executors.newSingleThreadExecutor()) {
       var login = pool.submit(() -> status(() -> auth.login(first.email(), CURRENT)));
       AuthService.AuthResponse replacement;
@@ -227,7 +228,7 @@ class PostgresPasswordChangeIntegrationTest {
       verified.countDown();
       await(release);
       return valid;
-    }).when(passwords).verifyAndClear(any(), anyString());
+    }).when(passwords).verifyAndClear(any(), any(), anyString());
     try (var pool = Executors.newFixedThreadPool(2)) {
       var changing = pool.submit(() -> status(() -> change(first)));
       var revoking = pool.submit(() -> status(() -> revocations.revokeAll(bearer(second), CURRENT.toCharArray())));
@@ -297,7 +298,7 @@ class PostgresPasswordChangeIntegrationTest {
     var first = register();
     var foreign = register();
     String oldHash = users.findById(first.userId()).orElseThrow().getPasswordHash();
-    String newHash = passwords.hash(NEXT);
+    String newHash = passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), NEXT);
     assertThat(status(
       () -> changeTransactions.replace(first.userId(), oldHash, SessionTokenDigest.digest(foreign.token()), newHash)))
       .isEqualTo(401);
@@ -319,7 +320,7 @@ class PostgresPasswordChangeIntegrationTest {
       hashed.countDown();
       await(release);
       return result;
-    }).when(passwords).hashAndClear(any());
+    }).when(passwords).hashAndClear(any(), any());
   }
   private static void await(CountDownLatch latch) {
     try {

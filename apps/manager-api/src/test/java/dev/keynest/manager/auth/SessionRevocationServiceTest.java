@@ -27,7 +27,7 @@ class SessionRevocationServiceTest {
   @Test
   void validProofUsesOnlyServerIdentityAndAlwaysClearsPassword() {
     when(auth.requireUser("Bearer synthetic")).thenReturn(owner);
-    when(passwords.verifyAndClear(any(), eq("stored-hash"))).thenReturn(true);
+    when(passwords.verifyAndClear(any(), any(), eq("stored-hash"))).thenReturn(true);
     char[] password = "synthetic proof".toCharArray();
     service.revokeAll("Bearer synthetic", password);
     assertThat(Arrays.equals(password, new char[password.length])).isTrue();
@@ -50,7 +50,7 @@ class SessionRevocationServiceTest {
   @Test
   void transactionFailureClearsCredentialsAndReleasesAdmission() {
     when(auth.requireUser("Bearer synthetic")).thenReturn(owner);
-    when(passwords.verifyAndClear(any(), anyString())).thenReturn(true);
+    when(passwords.verifyAndClear(any(), any(), anyString())).thenReturn(true);
     doThrow(new IllegalStateException("synthetic failure")).doNothing().when(transactions).revoke(any(), anyString(),
       anyString());
     char[] first = "synthetic proof".toCharArray();
@@ -65,7 +65,7 @@ class SessionRevocationServiceTest {
     when(auth.requireUser("Bearer synthetic")).thenReturn(owner);
     var entered = new CountDownLatch(1);
     var release = new CountDownLatch(1);
-    when(passwords.verifyAndClear(any(), anyString())).thenAnswer(call -> {
+    when(passwords.verifyAndClear(any(), any(), anyString())).thenAnswer(call -> {
       entered.countDown();
       assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
       return true;
@@ -82,7 +82,7 @@ class SessionRevocationServiceTest {
       }
       first.get(10, TimeUnit.SECONDS);
     }
-    verify(passwords).verifyAndClear(any(), anyString());
+    verify(passwords).verifyAndClear(any(), any(), anyString());
   }
 
   @Test
@@ -100,7 +100,7 @@ class SessionRevocationServiceTest {
             throw new IllegalStateException("Coordination timed out");
         }
         return true;
-      }).when(passwords).verifyAndClear(any(), anyString());
+      }).when(passwords).verifyAndClear(any(), any(), anyString());
       doAnswer(call -> {
         if (typedFirst) {
           entered.countDown();

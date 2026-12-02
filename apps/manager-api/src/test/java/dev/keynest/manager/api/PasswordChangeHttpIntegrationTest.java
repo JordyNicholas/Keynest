@@ -117,7 +117,8 @@ class PasswordChangeHttpIntegrationTest {
   void preservesLegacyProofAndCountsTheNewMinimumByUnicodeCodePoint() throws Exception {
     UUID id = UUID.randomUUID();
     String email = id + "@example.invalid";
-    users.save(dev.keynest.manager.testing.TestAccounts.account(id, email, hashing.hash("short"), Instant.now()));
+    users.save(dev.keynest.manager.testing.TestAccounts.account(id, email,
+      hashing.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), "short"), Instant.now()));
     var session = auth.login(email, "short");
     String next = "🔑".repeat(15);
     http.perform(post(ApiPaths.AUTH_PASSWORD_CHANGE).header("Authorization", bearer(session))

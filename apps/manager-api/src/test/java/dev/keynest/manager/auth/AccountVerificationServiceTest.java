@@ -37,8 +37,8 @@ class AccountVerificationServiceTest {
   private void ready() {
     when(mail.readiness()).thenReturn(VerificationMail.Readiness.READY);
     when(auth.requireUser(anyString())).thenReturn(owner);
-    doReturn(true).when(passwords).verifyAndClear(any(), anyString());
-    doReturn("new-hash").when(passwords).hashAndClear(any());
+    doReturn(true).when(passwords).verifyAndClear(any(), any(), anyString());
+    doReturn("new-hash").when(passwords).hashAndClear(any(), any());
     when(store.canConsume(any(), any(), any())).thenReturn(true);
     when(transactions.requestOwner(any(), any(), any(), any())).thenReturn(VerificationStore.Admission.ACCEPTED);
     doReturn(VerificationStore.Admission.ACCEPTED).when(transactions).requestOwnerForSession(any(), any(), any());
@@ -62,7 +62,7 @@ class AccountVerificationServiceTest {
             await(release);
           }
           return true;
-        }).when(passwords).verifyAndClear(any(), anyString());
+        }).when(passwords).verifyAndClear(any(), any(), anyString());
         doAnswer(call -> {
           if (activeKind == 1) {
             entered.countDown();
@@ -77,7 +77,7 @@ class AccountVerificationServiceTest {
             await(release);
           }
           return "new-hash";
-        }).when(passwords).hashAndClear(any());
+        }).when(passwords).hashAndClear(any(), any());
         try (var pool = Executors.newSingleThreadExecutor()) {
           var first = pool.submit(() -> operation(activeKind, privatePassword(), new char[43]));
           char[] candidate = privatePassword(), token = new char[43];

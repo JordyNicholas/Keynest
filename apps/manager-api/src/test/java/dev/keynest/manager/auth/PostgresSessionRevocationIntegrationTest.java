@@ -82,7 +82,7 @@ class PostgresSessionRevocationIntegrationTest {
     doAnswer(call -> {
       assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
       return call.callRealMethod();
-    }).when(passwords).verifyAndClear(any(), anyString());
+    }).when(passwords).verifyAndClear(any(), any(), anyString());
     revoke(owner);
     assertThat(status(() -> auth.requireUser(bearer(owner)))).isEqualTo(401);
     assertThat(status(() -> auth.requireUser(bearer(second)))).isEqualTo(401);
@@ -134,7 +134,8 @@ class PostgresSessionRevocationIntegrationTest {
   @Test
   void changedCredentialAfterProofCannotRevokeAndDoesNotOverwriteIt() throws Exception {
     var owner = register();
-    String changed = passwords.hash("Synthetic replacement password!42");
+    String changed = passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+      "Synthetic replacement password!42");
     var verified = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     holdProof(verified, release);
@@ -185,7 +186,7 @@ class PostgresSessionRevocationIntegrationTest {
       verified.countDown();
       await(release);
       return valid;
-    }).when(passwords).verify(eq(PASSWORD), anyString());
+    }).when(passwords).verify(any(), eq(PASSWORD), anyString());
     try (var pool = Executors.newSingleThreadExecutor()) {
       var login = pool.submit(() -> auth.login(owner.email(), PASSWORD));
       try {
@@ -203,7 +204,8 @@ class PostgresSessionRevocationIntegrationTest {
   @Test
   void loginRefreshRejectsCredentialChangedWhileItsOldEntityIsManaged() throws Exception {
     var owner = register();
-    String changed = passwords.hash("Synthetic replacement password!42");
+    String changed = passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+      "Synthetic replacement password!42");
     var verified = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     doAnswer(call -> {
@@ -211,7 +213,7 @@ class PostgresSessionRevocationIntegrationTest {
       verified.countDown();
       await(release);
       return valid;
-    }).when(passwords).verify(eq(PASSWORD), anyString());
+    }).when(passwords).verify(any(), eq(PASSWORD), anyString());
     try (var pool = Executors.newSingleThreadExecutor()) {
       var login = pool.submit(() -> status(() -> auth.login(owner.email(), PASSWORD)));
       try {
@@ -287,7 +289,7 @@ class PostgresSessionRevocationIntegrationTest {
       verified.countDown();
       await(release);
       return valid;
-    }).when(passwords).verifyAndClear(any(), anyString());
+    }).when(passwords).verifyAndClear(any(), any(), anyString());
   }
   private static void await(CountDownLatch latch) {
     try {

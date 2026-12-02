@@ -46,7 +46,7 @@ public final class OwnerSessionProof {
       if (password == null || password.length == 0 || password.length > 32768 || mutation == null)
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid request");
       String hash = readCurrentHash(acting);
-      if (!passwords.verifyAndClear(password, hash))
+      if (!passwords.verifyAndClear(PasswordHashingService.Work.owner(acting.ownerId()), password, hash))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "password verification failed");
       return mutation.apply(hash);
     } catch (ResponseStatusException fixed) {

@@ -160,12 +160,12 @@ abstract class BrowserPasswordReplacementContract {
       assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
       verified.incrementAndGet();
       return call.callRealMethod();
-    }).when(passwords).verifyAndClear(any(), anyString());
+    }).when(passwords).verifyAndClear(any(), any(), anyString());
     doAnswer(call -> {
       assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
       hashed.incrementAndGet();
       return call.callRealMethod();
-    }).when(passwords).hashAndClear(any());
+    }).when(passwords).hashAndClear(any(), any());
     try (var grant = changes.changeBrowser(browser, password.toCharArray(), next.toCharArray(),
       nonce(new AtomicReference<>()))) {
       assertThat(
@@ -180,7 +180,7 @@ abstract class BrowserPasswordReplacementContract {
     doAnswer(call -> {
       hashed.incrementAndGet();
       return call.callRealMethod();
-    }).when(passwords).hashAndClear(any());
+    }).when(passwords).hashAndClear(any(), any());
     char[] current = UUID.randomUUID().toString().toCharArray(), replacement = next.toCharArray();
     assertThat(status(() -> changes.changeBrowser(browser, current, replacement, nonce(new AtomicReference<>()))))
       .isEqualTo(403);
@@ -213,22 +213,24 @@ abstract class BrowserPasswordReplacementContract {
       jdbc.update("UPDATE auth_sessions SET expires_at = ? WHERE token_digest = ?",
         OffsetDateTime.now().minusSeconds(1), browser.digest());
       return result;
-    }).when(passwords).hashAndClear(any());
+    }).when(passwords).hashAndClear(any(), any());
     assertThat(status(
       () -> changes.changeBrowser(browser, password.toCharArray(), next.toCharArray(), nonce(new AtomicReference<>()))))
       .isEqualTo(401);
     assertThat(count("auth_sessions")).isEqualTo(2);
-    assertThat(passwords.verify(password, users.findById(bearer.userId()).orElseThrow().getPasswordHash())).isTrue();
+    assertThat(passwords.verify(dev.keynest.manager.security.PasswordHashingService.Work.startup(), password,
+      users.findById(bearer.userId()).orElseThrow().getPasswordHash())).isTrue();
   }
 
   @Test
   void credentialChangedAfterNewHashIsNotOverwritten() {
-    String changed = passwords.hash(UUID.randomUUID() + "Zz3#");
+    String changed = passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+      UUID.randomUUID() + "Zz3#");
     doAnswer(call -> {
       String result = (String) call.callRealMethod();
       jdbc.update("UPDATE users SET password_hash = ? WHERE id = ?", changed, browser.ownerId());
       return result;
-    }).when(passwords).hashAndClear(any());
+    }).when(passwords).hashAndClear(any(), any());
     assertThat(status(
       () -> changes.changeBrowser(browser, password.toCharArray(), next.toCharArray(), nonce(new AtomicReference<>()))))
       .isEqualTo(401);
@@ -298,7 +300,7 @@ abstract class BrowserPasswordReplacementContract {
     password = UUID.randomUUID().toString().substring(0, 6);
     jdbc.update(
       "UPDATE users SET password_hash = ?, email_verified_at = NULL, legacy_access_granted = TRUE WHERE id = ?",
-      passwords.hash(password), bearer.userId());
+      passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), password), bearer.userId());
     next = "🔑".repeat(15);
     try (var grant = changes.changeBrowser(browser, password.toCharArray(), next.toCharArray(),
       nonce(new AtomicReference<>()))) {
@@ -322,7 +324,8 @@ abstract class BrowserPasswordReplacementContract {
       assertThat(refused).isTrue();
     }
     assertThat(count("auth_sessions")).isEqualTo(1);
-    assertThat(passwords.verify(next, users.findById(bearer.userId()).orElseThrow().getPasswordHash())).isTrue();
+    assertThat(passwords.verify(dev.keynest.manager.security.PasswordHashingService.Work.startup(), next,
+      users.findById(bearer.userId()).orElseThrow().getPasswordHash())).isTrue();
     assertThat(status(() -> auth.requireUser(bearer.token()))).isEqualTo(401);
   }
 
@@ -335,7 +338,7 @@ abstract class BrowserPasswordReplacementContract {
       ready.countDown();
       await(release);
       return value;
-    }).when(passwords).hashAndClear(any());
+    }).when(passwords).hashAndClear(any(), any());
     var independent = new PasswordChangeService(auth, passwords, legacy, proof, core);
     try (var pool = Executors.newFixedThreadPool(2)) {
       var first = pool.submit(() -> replace(changes));
@@ -362,7 +365,7 @@ abstract class BrowserPasswordReplacementContract {
       ready.countDown();
       await(release);
       return value;
-    }).when(passwords).verifyAndClear(any(), anyString());
+    }).when(passwords).verifyAndClear(any(), any(), anyString());
     try (var pool = Executors.newFixedThreadPool(2)) {
       var first = pool.submit(() -> replace(changes));
       var second = pool.submit(() -> status(() -> revocations.revokeAuthenticated(browser, password.toCharArray())));
@@ -388,7 +391,7 @@ abstract class BrowserPasswordReplacementContract {
       ready.countDown();
       await(release);
       return value;
-    }).when(passwords).verify(anyString(), anyString());
+    }).when(passwords).verify(any(), anyString(), anyString());
     try (var pool = Executors.newSingleThreadExecutor()) {
       // The retained bearer login uses the normal READ_COMMITTED installation contract.
       // Keep the pool repeatable-read for the typed replacement, whose own transaction must override it.
@@ -430,7 +433,8 @@ abstract class BrowserPasswordReplacementContract {
   }
   private void unchanged() {
     assertThat(count("auth_sessions")).isEqualTo(2);
-    assertThat(passwords.verify(password, users.findById(bearer.userId()).orElseThrow().getPasswordHash())).isTrue();
+    assertThat(passwords.verify(dev.keynest.manager.security.PasswordHashingService.Work.startup(), password,
+      users.findById(bearer.userId()).orElseThrow().getPasswordHash())).isTrue();
     assertThat(resolver.resolve(browser.digest(), SessionTransport.BROWSER_COOKIE).isPresent()).isTrue();
     try (var stored = csrf.loadSession(browser.digest()).orElseThrow()) {
       assertThat(stored != null).isTrue();

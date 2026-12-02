@@ -1,6 +1,8 @@
 package dev.keynest.manager.auth;
 
 import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.api.ClientIpResolver;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -15,9 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class BootstrapController {
   private final FirstOwnerBootstrap bootstrap;
+  private final ClientIpResolver clients;
 
-  public BootstrapController(FirstOwnerBootstrap bootstrap) {
+  public BootstrapController(FirstOwnerBootstrap bootstrap, ClientIpResolver clients) {
     this.bootstrap = bootstrap;
+    this.clients = clients;
   }
 
   @GetMapping(path = ApiPaths.AUTH_BOOTSTRAP, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -26,10 +30,10 @@ public class BootstrapController {
   }
 
   @PostMapping(path = ApiPaths.AUTH_BOOTSTRAP, produces = MediaType.APPLICATION_JSON_VALUE)
-  public ResponseEntity<Map<String, String>> create(@RequestBody BootstrapRequest request) {
+  public ResponseEntity<Map<String, String>> create(@RequestBody BootstrapRequest request, HttpServletRequest http) {
     FirstOwnerBootstrap.Outcome outcome = request == null
       ? FirstOwnerBootstrap.Outcome.INVALID_REQUEST
-      : bootstrap.create(request.token(), request.email(), request.password());
+      : bootstrap.create(request.token(), request.email(), request.password(), clients.resolve(http));
     HttpStatus status = switch (outcome) {
       case CREATED -> HttpStatus.CREATED;
       case CLOSED -> HttpStatus.GONE;

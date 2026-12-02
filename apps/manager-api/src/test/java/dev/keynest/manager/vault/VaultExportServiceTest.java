@@ -45,7 +45,7 @@ class VaultExportServiceTest {
 
   private void ready() {
     when(auth.requireUser(anyString())).thenReturn(owner);
-    when(passwords.verifyAndClear(any(), anyString())).thenReturn(true);
+    when(passwords.verifyAndClear(any(), any(), anyString())).thenReturn(true);
     when(proof.verify(any(), any(), any())).thenReturn("stored-hash");
     when(proof.readCurrentHash(any())).thenReturn("stored-hash");
     when(snapshots.preview(any(UUID.class), any()))

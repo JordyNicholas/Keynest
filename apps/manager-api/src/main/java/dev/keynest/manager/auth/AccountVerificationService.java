@@ -59,7 +59,13 @@ public class AccountVerificationService {
     }
   }
 
+  /** Activation without a resolved client; all such callers share one anonymous client bucket. */
   public void activate(char[] token, char[] newPassword) {
+    activate(token, newPassword, null);
+  }
+
+  /** {@code client} is the controller-resolved client address; it only selects a password-work bucket. */
+  public void activate(char[] token, char[] newPassword, String client) {
     boolean admitted = false;
     try {
       independent();
@@ -73,7 +79,7 @@ public class AccountVerificationService {
         throw busy();
       if (!store.canConsume(token.clone(), Purpose.NEW_ACCOUNT, null))
         throw AccountVerificationTransactions.invalidLink();
-      String hash = passwords.hashAndClear(newPassword);
+      String hash = passwords.hashAndClear(PasswordHashingService.Work.anonymous(client), newPassword);
       transactions.activate(token, hash);
     } catch (ResponseStatusException fixed) {
       throw fixed;
@@ -92,7 +98,7 @@ public class AccountVerificationService {
       UserAccount owner = auth.requireUser(authorization);
       ready();
       String verifiedHash = owner.getPasswordHash();
-      if (!passwords.verifyAndClear(currentPassword, verifiedHash))
+      if (!passwords.verifyAndClear(PasswordHashingService.Work.owner(owner.getId()), currentPassword, verifiedHash))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "password verification failed");
       return transactions.requestOwner(owner.getId(), verifiedHash,
         SessionTokenDigest.digest(AuthService.extractToken(authorization)), trustedClient);

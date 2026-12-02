@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -343,7 +344,7 @@ abstract class BrowserSignInComponentsContract {
     doAnswer(call -> {
       outside.set(!TransactionSynchronizationManager.isActualTransactionActive());
       return call.callRealMethod();
-    }).when(passwords).verify(anyString(), anyString());
+    }).when(passwords).verify(any(), anyString(), anyString());
     var boot = bootstrap();
     var request = request(boot, boot.mask);
     try (var grant = flow.signInForBootstrap(request, new MockHttpServletResponse(), candidate(request),

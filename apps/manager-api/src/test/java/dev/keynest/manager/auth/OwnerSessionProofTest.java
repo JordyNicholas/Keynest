@@ -33,9 +33,9 @@ class OwnerSessionProofTest {
       var source = readableSource();
       var passwords = mock(PasswordHashingService.class);
       if (callbackFailure)
-        when(passwords.verifyAndClear(any(), anyString())).thenReturn(true);
+        when(passwords.verifyAndClear(any(), any(), anyString())).thenReturn(true);
       else
-        when(passwords.verifyAndClear(any(), anyString()))
+        when(passwords.verifyAndClear(any(), any(), anyString()))
           .thenThrow(new IllegalStateException(UUID.randomUUID().toString()));
       var proof = new OwnerSessionProof(source, passwords, manager(), Clock.systemUTC());
       char[] candidate = UUID.randomUUID().toString().toCharArray();
@@ -95,7 +95,8 @@ class OwnerSessionProofTest {
     var proof = new OwnerSessionProof(source, passwords, manager(), Clock.systemUTC());
     try (var worker = Executors.newSingleThreadExecutor()) {
       var occupied = worker
-        .submit(() -> passwords.verifyAndClear("synthetic first proof".toCharArray(), "stored-hash"));
+        .submit(() -> passwords.verifyAndClear(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+          "synthetic first proof".toCharArray(), "stored-hash"));
       try {
         assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
         char[] candidate = UUID.randomUUID().toString().toCharArray();

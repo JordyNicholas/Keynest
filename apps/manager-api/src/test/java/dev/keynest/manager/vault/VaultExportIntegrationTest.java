@@ -228,7 +228,7 @@ class VaultExportIntegrationTest {
       boolean verified = (boolean) call.callRealMethod();
       auth.logout(bearer);
       return verified;
-    }).when(passwords).verifyAndClear(any(char[].class), anyString());
+    }).when(passwords).verifyAndClear(any(), any(char[].class), anyString());
     request.put("accountPassword", ACCOUNT);
     mvc
       .perform(post(ApiPaths.VAULT_EXPORT_DOWNLOAD).header("Authorization", bearer)
@@ -266,7 +266,7 @@ class VaultExportIntegrationTest {
           .contentType(MediaType.APPLICATION_JSON).content(request.toString()))
         .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("EXPORT_BUSY"));
     }
-    verify(passwords, never()).verifyAndClear(any(), anyString());
+    verify(passwords, never()).verifyAndClear(any(), any(), anyString());
     AtomicReference<char[]> phrase = new AtomicReference<>();
     doAnswer(call -> {
       phrase.set(call.getArgument(1));

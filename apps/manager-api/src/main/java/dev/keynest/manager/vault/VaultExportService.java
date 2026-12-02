@@ -84,7 +84,8 @@ public final class VaultExportService {
   public void downloadBearer(String authorization, UserAccount initial, VaultExportSelection selection, String snapshot,
     char[] accountPassword, char[] backupPassphrase, Output output) throws IOException {
     download(selection, snapshot, accountPassword, backupPassphrase, output, () -> {
-      if (!passwords.verifyAndClear(accountPassword, initial.getPasswordHash()))
+      if (!passwords.verifyAndClear(PasswordHashingService.Work.owner(initial.getId()), accountPassword,
+        initial.getPasswordHash()))
         throw new VaultExportFailure(EXPORT_REAUTH_FAILED);
       return initial.getPasswordHash();
     }, hash -> {
