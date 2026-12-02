@@ -106,4 +106,46 @@ describe('First-owner setup page', () => {
     expect(second.component.notice()).toContain('was created');
     expect(TestBed.inject(AuthService).signedIn()).toBeFalse();
   });
+  it('keeps the form usable on definite failures and returns focus to the token field', async () => {
+    const { component, host, http, fixture } = setup();
+    document.body.appendChild(host);
+    for (const [status, code, text] of [[400, 'BOOTSTRAP_INVALID_REQUEST', 'Check the email'], [429, 'RATE_LIMITED', 'Too many'], [503, 'PASSWORD_HASHING_BUSY', 'busy']] as const) {
+      fill(host, TOKEN, 'owner@example.invalid', 'Synthetic owner password!42');
+      component.submit(new Event('submit'));
+      expect(host.querySelector<HTMLInputElement>('#setup-confirmation')!.value).toBe('');
+      http.expectOne(r => r.method === 'POST' && r.url === '/api/v1/auth/bootstrap').flush({ code }, { status, statusText: 'Error' });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(component.state()).toBe('open');
+      expect(component.error()).toContain(text);
+      expect(document.activeElement).toBe(host.querySelector('#setup-token'));
+    }
+    http.expectNone('/api/v1/auth/login');
+    host.remove();
+  });
+
+  it('treats a network failure or an unexplained 403 as uncertain and never signs in', () => {
+    for (const response of [{ body: new ProgressEvent('error'), status: 0 }, { body: { code: 'OTHER' }, status: 403 }]) {
+      const { component, host, http } = setup();
+      fill(host, TOKEN, 'owner@example.invalid', 'Synthetic owner password!42');
+      component.submit(new Event('submit'));
+      const create = http.expectOne(r => r.method === 'POST' && r.url === '/api/v1/auth/bootstrap');
+      if (response.body instanceof ProgressEvent) create.error(response.body);
+      else create.flush(response.body, { status: response.status, statusText: 'Forbidden' });
+      expect(component.state()).toBe('done');
+      expect(component.notice()).toContain('may have completed');
+      http.expectNone('/api/v1/auth/login');
+    }
+  });
+
+  it('reports an unreachable API and clears secrets when the page is hidden', () => {
+    const fixture = TestBed.createComponent(SetupComponent);
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/bootstrap').error(new ProgressEvent('error'));
+    expect(fixture.componentInstance.state()).toBe('unreachable');
+    const { component, host } = setup();
+    fill(host, TOKEN, 'owner@example.invalid', 'Synthetic owner password!42');
+    component.leave();
+    for (const id of ['#setup-token', '#setup-password', '#setup-confirmation'])
+      expect(host.querySelector<HTMLInputElement>(id)!.value).toBe('');
+  });
 });

@@ -1,7 +1,7 @@
 <main class="setup-page" aria-labelledby="setup-heading">
   <a class="brand" routerLink="/">Keynest</a>
   <section class="panel">
-    <h1 id="setup-heading" tabindex="-1">Set up Keynest</h1>
+    <h1 #setupHeading id="setup-heading" tabindex="-1">Set up Keynest</h1>
     <kn-inline-error [(message)]="error" />
     @switch (state()) {
       @case ('checking') { <p role="status">Checking whether this installation can be set up…</p> }
@@ -15,7 +15,7 @@
         <p>Create the first owner of this installation. Copy the setup token from the API log line that starts with <code>KEYNEST SETUP TOKEN:</code>. The token works once and only for a limited time.</p>
         <form (submit)="submit($event)" [attr.aria-busy]="busy()">
           <label for="setup-token">Setup token</label>
-          <input #setupToken id="setup-token" type="password" autocomplete="off" spellcheck="false" required maxlength="64" [disabled]="busy()" />
+          <input #setupToken id="setup-token" type="password" autocomplete="one-time-code" spellcheck="false" required maxlength="64" [disabled]="busy()" />
           <label for="setup-email">Owner email</label>
           <input #setupEmail id="setup-email" type="email" autocomplete="username" required maxlength="320" [disabled]="busy()" />
           <label for="setup-password">Keynest password</label>
