@@ -78,6 +78,18 @@ class FirstOwnerBootstrapTest {
   }
 
   @Test
+  void setupIsAnonymousPasswordWorkFromTheResolvedClient() {
+    PasswordHashingService spied = org.mockito.Mockito.spy(passwords);
+    var service = bootstrap(true, spied);
+    assertThat(service.create(announced.get(0), "owner@example.invalid", PASSWORD, "203.0.113.7"))
+      .isEqualTo(FirstOwnerBootstrap.Outcome.CREATED);
+    var work = org.mockito.ArgumentCaptor.forClass(PasswordHashingService.Work.class);
+    org.mockito.Mockito.verify(spied).hashAndClear(work.capture(), any(char[].class));
+    assertThat(work.getValue().kind()).isEqualTo(PasswordHashingService.Kind.ANONYMOUS);
+    assertThat(work.getValue().clientBucket()).isEqualTo("203.0.113.7");
+  }
+
+  @Test
   void wrongTokensAreRejectedWithoutInvalidatingTheRealOne() {
     var service = bootstrap(true);
     for (String wrong : new String[]{null, "", "short", "A".repeat(43), announced.get(0) + "x"})

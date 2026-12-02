@@ -52,10 +52,10 @@ Refusals keep today's responses: 503 for hashing capacity, 429 with `Retry-After
 | --- | --- | --- |
 | `keynest.login-throttle.known-client-ttl-seconds` (`KEYNEST_LOGIN_THROTTLE_KNOWN_CLIENT_TTL_SECONDS`) | 2592000 (30 days) | 0 (disabled) to 7776000 |
 | `keynest.login-throttle.max-known-clients` (`KEYNEST_LOGIN_THROTTLE_MAX_KNOWN_CLIENTS`) | 10000 | 1–100000 |
-| `keynest.password-hashing.reserved-authenticated` (`KEYNEST_PASSWORD_HASHING_RESERVED_AUTHENTICATED`) | 1 | 0 to `max-concurrent − 1` |
-| `keynest.password-hashing.unauthenticated-per-client` (`KEYNEST_PASSWORD_HASHING_UNAUTHENTICATED_PER_CLIENT`) | 1 | 0 (no cap) to `max-concurrent − reserved-authenticated` |
+| `keynest.password-hashing.reserved-authenticated` (`KEYNEST_PASSWORD_HASHING_RESERVED_AUTHENTICATED`) | 1 | 0 or more; values above `max-concurrent − 1` are clamped to it |
+| `keynest.password-hashing.unauthenticated-per-client` (`KEYNEST_PASSWORD_HASHING_UNAUTHENTICATED_PER_CLIENT`) | 1 | 0 (no cap) or more; values above the anonymous slot count are clamped to it |
 
-Existing properties keep their names, meaning and defaults. Invalid combinations fail startup.
+Existing properties keep their names, meaning and defaults. Negative values fail startup; values above the bounds are clamped, so with `max-concurrent=1` there is no reserved slot.
 
 ## What this does not do
 

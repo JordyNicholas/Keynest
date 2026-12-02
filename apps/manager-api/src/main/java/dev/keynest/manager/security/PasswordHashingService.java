@@ -26,6 +26,7 @@ public final class PasswordHashingService {
   private final int maxConcurrent;
   private final int anonymousLimit;
   private final int perClient;
+  private final Object lock = new Object();
   private final Map<UUID, Integer> owners = new HashMap<>();
   private final Map<String, Integer> clients = new HashMap<>();
   private int used;
@@ -88,46 +89,55 @@ public final class PasswordHashingService {
     }
   }
 
-  private synchronized void acquire(Work work) {
-    if (used >= maxConcurrent)
-      throw busy();
-    if (work.owner != null) {
-      int fromOwner = owners.getOrDefault(work.owner, 0);
-      if (fromOwner >= PER_OWNER)
+  private void acquire(Work work) {
+    synchronized (lock) {
+      if (used >= maxConcurrent)
         throw busy();
-      owners.put(work.owner, fromOwner + 1);
-    } else if (work.client != null) {
-      int fromClient = clients.getOrDefault(work.client, 0);
-      // The shared fallback bucket is not one client, so only the anonymous total bounds it.
-      boolean capped = perClient > 0 && !ClientBucket.UNKNOWN.equals(work.client);
-      if (anonymous >= anonymousLimit || capped && fromClient >= perClient)
-        throw busy();
-      clients.put(work.client, fromClient + 1);
-      anonymous++;
+      if (work.owner != null) {
+        int fromOwner = owners.getOrDefault(work.owner, 0);
+        if (fromOwner >= PER_OWNER)
+          throw busy();
+        owners.put(work.owner, fromOwner + 1);
+      } else if (work.client != null) {
+        int fromClient = clients.getOrDefault(work.client, 0);
+        // The shared fallback bucket is not one client, so only the anonymous total bounds it.
+        boolean capped = perClient > 0 && !ClientBucket.UNKNOWN.equals(work.client);
+        if (anonymous >= anonymousLimit || capped && fromClient >= perClient)
+          throw busy();
+        clients.put(work.client, fromClient + 1);
+        anonymous++;
+      }
+      used++;
     }
-    used++;
   }
 
-  private synchronized void release(Work work) {
-    used--;
-    if (work.owner != null) {
-      int remaining = owners.get(work.owner) - 1;
-      if (remaining == 0)
-        owners.remove(work.owner);
-      else
-        owners.put(work.owner, remaining);
-    } else if (work.client != null) {
-      anonymous--;
-      int remaining = clients.get(work.client) - 1;
-      if (remaining == 0)
-        clients.remove(work.client);
-      else
-        clients.put(work.client, remaining);
+  private void release(Work work) {
+    synchronized (lock) {
+      used--;
+      if (work.owner != null) {
+        int remaining = owners.get(work.owner) - 1;
+        if (remaining == 0)
+          owners.remove(work.owner);
+        else
+          owners.put(work.owner, remaining);
+      } else if (work.client != null) {
+        anonymous--;
+        int remaining = clients.get(work.client) - 1;
+        if (remaining == 0)
+          clients.remove(work.client);
+        else
+          clients.put(work.client, remaining);
+      }
     }
   }
 
   private static ResponseStatusException busy() {
     return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "password operations are busy");
+  }
+
+  /** The budget a piece of password work draws from. */
+  public enum Kind {
+    OWNER, ANONYMOUS, STARTUP
   }
 
   /** Who the password work is for; decides which part of the shared budget it may use. */
@@ -156,9 +166,24 @@ public final class PasswordHashingService {
       return STARTUP;
     }
 
+    /** Which part of the shared budget this work draws from. */
+    public Kind kind() {
+      return owner != null ? Kind.OWNER : client != null ? Kind.ANONYMOUS : Kind.STARTUP;
+    }
+
+    /** The resolved session owner for {@link Kind#OWNER} work; otherwise {@code null}. */
+    public UUID ownerId() {
+      return owner;
+    }
+
+    /** The client bucket for {@link Kind#ANONYMOUS} work; otherwise {@code null}. */
+    public String clientBucket() {
+      return client;
+    }
+
     @Override
     public String toString() {
-      return owner != null ? "Work[owner]" : client != null ? "Work[anonymous]" : "Work[startup]";
+      return "Work[" + kind().name().toLowerCase(java.util.Locale.ROOT) + "]";
     }
   }
 }

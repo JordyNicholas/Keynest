@@ -133,6 +133,21 @@ class AccountVerificationServiceTest {
     verifyNoInteractions(passwords, auth, proof, store, mail);
   }
 
+  @Test
+  void activationIsAnonymousWorkFromTheResolvedClientAndOwnerRequestsAreOwnerWork() {
+    ready();
+    service.activate("t".repeat(43).toCharArray(), privatePassword(), "203.0.113.9");
+    var anonymous = org.mockito.ArgumentCaptor.forClass(PasswordHashingService.Work.class);
+    verify(passwords).hashAndClear(anonymous.capture(), any());
+    assertThat(anonymous.getValue().kind()).isEqualTo(PasswordHashingService.Kind.ANONYMOUS);
+    assertThat(anonymous.getValue().clientBucket()).isEqualTo("203.0.113.9");
+    service.requestOwner("Bearer synthetic", privatePassword(), "synthetic-client");
+    var owned = org.mockito.ArgumentCaptor.forClass(PasswordHashingService.Work.class);
+    verify(passwords).verifyAndClear(owned.capture(), any(), anyString());
+    assertThat(owned.getValue().kind()).isEqualTo(PasswordHashingService.Kind.OWNER);
+    assertThat(owned.getValue().ownerId()).isEqualTo(owner.getId());
+  }
+
   private void operation(int kind, char[] password, char[] token) {
     if (kind == 0)
       service.requestOwner("Bearer synthetic", password, "synthetic-client");
