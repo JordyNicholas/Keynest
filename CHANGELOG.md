@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Record the December 2 maintainer decisions D1–D10 in the roadmap: wire the cookie transport as one flagged slice and pause new internal-only browser layers, use a one-time setup token for first-owner bootstrap, promote TOTP into M2, self-hosted only, and the policy-intelligence positioning. No behavior changes; each item still needs its own reviewed PR. See [roadmap §7](docs/contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions) (#390).
+- Adopt the December 2 roadmap proposals (M1 closeout, Track C / Phase 7B, the M2/M3 re-scoping and the capacity split) and record the maintainer decisions D1–D10: wire the cookie transport as one flagged slice and pause new internal-only browser layers, use a one-time setup token for first-owner bootstrap, promote TOTP into M2, self-hosted only, and the policy-intelligence positioning. No application behavior changes; each item still needs its own reviewed PR. See [roadmap §7](docs/contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions) (#390).
 
 - Add internal typed native export preview/download, sharing bounded source snapshots, password/container capacity and synchronous output cleanup with the existing bearer endpoints; cookie HTTP wiring remains pending (#380).
 
