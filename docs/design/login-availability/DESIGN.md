@@ -1,6 +1,6 @@
 # Sign-in availability: targeted lockout and password-work admission
 
-**Status:** Proposed — December 2, 2026 (America/Sao_Paulo). Roadmap M1 closeout (2) / review E2 and E7 / #395. This document describes the intended change to sign-in throttling and shared password-work capacity. It does not change code, configuration or behavior; implementation is a separate, security-sensitive PR.
+**Status:** Proposed — December 2, 2026 (America/Sao_Paulo). Roadmap M1 closeout (2) / review E2 and E7 / #395. Sections 1–3 (sign-in admission) are implemented by the #395 limiter PR; section 4 (hashing capacity) is a separate PR. Implemented behavior is documented in [sign-in throttling](../../security/controls/login-throttling.md).
 
 ## Problem
 
@@ -28,7 +28,7 @@ A known client's failures count toward both its own pair budget and the identity
 
 **Resulting bound per identity and cooldown cycle:** at most `failure-limit` verified failures from all unknown clients together (5 by default, the same as today), plus at most `failure-limit` from each known client bucket the attacker can use (for example by sharing the owner's NAT). Today's limiter allows 5 in total; the difference is the known-bucket term, which requires network position at a place where the owner has signed in successfully.
 
-Pair entries, identity entries and in-flight state share the existing `max-entries` bound. When it is full, new unknown clients are refused as today; known clients are still admitted through their marker, so a flood of rotating addresses (for example IPv6 /64s from one /48) can deny new networks but not the owner's known ones.
+Pair entries and identity entries are each bounded by the existing `max-entries` (implementation note: one shared bound would have halved today's identity capacity). When a table is full, new unknown clients are refused as today; known clients are still admitted through their marker, so a flood of rotating addresses (for example IPv6 /64s from one /48) can deny new networks but not the owner's known ones.
 
 ### 3. In-flight permits
 

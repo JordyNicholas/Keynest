@@ -12,9 +12,11 @@ import java.util.function.Supplier;
 final class BrowserSignInComponents {
   private final BrowserSignInService signIns;
   private final BrowserCsrfComponents csrf;
-  BrowserSignInComponents(BrowserSignInService signIns, BrowserCsrfComponents csrf) {
+  private final ClientIpResolver clients;
+  BrowserSignInComponents(BrowserSignInService signIns, BrowserCsrfComponents csrf, ClientIpResolver clients) {
     this.signIns = signIns;
     this.csrf = csrf;
+    this.clients = clients;
   }
   Optional<BrowserSessionGrant> signInForBootstrap(HttpServletRequest request, HttpServletResponse response,
     BrowserCredentialParser.Candidate bootstrap, Supplier<Credentials> boundedBody) throws IOException {
@@ -34,8 +36,8 @@ final class BrowserSignInComponents {
       response.getWriter().write("{\"error\":\"invalid_credentials_request\"}");
       return Optional.empty();
     }
-    return Optional
-      .of(signIns.signIn(body.email(), body.password(), bootstrap.digest(), () -> csrf.sessionNonce(request)));
+    return Optional.of(signIns.signIn(body.email(), body.password(), clients.resolve(request), bootstrap.digest(),
+      () -> csrf.sessionNonce(request)));
   }
   record Credentials(String email, String password) {
     @Override
