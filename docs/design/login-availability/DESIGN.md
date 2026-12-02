@@ -10,7 +10,7 @@
 - **One in-flight attempt per email.** A second concurrent attempt for the same email gets 429, so an attacker who keeps one slow attempt in flight blocks the owner too.
 - **Shared hashing budget (E7).** [`PasswordHashingService`](../../security/controls/availability.md) has one non-queued semaphore (default 4 slots) per process. Unauthenticated work (login, signup activation, public password tools) and authenticated work (password change, export and restore re-authentication, owner proofs) compete for it. Distributed unauthenticated traffic can make every signed-in password operation return 503.
 
-The guessing bound must stay at least as strong as today. The change only narrows *who* is denied when an attack happens.
+The guessing bound for unknown clients stays exactly as today. The change narrows *who* is denied during an attack; the extra guesses available from networks where the owner has signed in are an accepted residual risk (see the bound below).
 
 ## Design
 
@@ -22,7 +22,7 @@ Count verified failures under a key derived from the identity and the client: `H
 
 Distributed guessing must stay bounded at today's level. Each identity also keeps one failure count across **all** clients, known and unknown, using the existing `failure-limit`, window and cooldown (5 / 60 s / 30 s by default). When it reaches the limit, the identity enters a cooldown that applies to **unknown clients only**. No new threshold property is added.
 
-A client is *known* for an identity after a successful sign-in from that client bucket. The limiter keeps an HMAC-keyed marker for it with a time-to-live (proposed 30 days), at most 8 markers per identity (the oldest is replaced) and a global table bound. A full marker table stops adding markers; it never refuses a sign-in. The `unknown-peer` bucket that `ClientIpResolver` returns for an unparseable address never becomes known. Markers are process-local like the rest of the limiter, so a restart makes every client unknown again; that removes only the exception, never the bound.
+A client is *known* for an identity after a successful sign-in from that client bucket. The limiter keeps an HMAC-keyed marker for it with a time-to-live (proposed 30 days), at most 8 markers per identity (the oldest is replaced) and a global table bound. A full marker table stops adding markers; it never refuses a sign-in. Accounts an attacker registers can fill it, after which no new markers are added until entries expire (up to the TTL); this is accepted residual risk. The `unknown-peer` bucket that `ClientIpResolver` returns for an unparseable address never becomes known. Markers are process-local like the rest of the limiter, so a restart makes every client unknown again; that removes only the exception, never the bound.
 
 A known client's failures count toward both its own pair budget and the identity count. A successful sign-in clears only that pair's count and refreshes its marker; it does **not** reset the identity count, so the owner signing in does not hand an attacker a fresh budget.
 
@@ -38,7 +38,7 @@ Replace "one attempt in flight per identity" with "one in flight per (identity, 
 
 Split the existing slots by caller class without adding threads or queues:
 
-- **Authenticated work** (callers that already hold a resolved owner session: password change, session revocation, owner verification requests and proofs, export and restore re-authentication) may use every slot, but at most **one slot per owner at a time**, so a self-registered attacker account cannot hold the reserve.
+- **Authenticated work** (callers that already hold a resolved owner session: password change, session revocation, owner verification requests and proofs, export and restore re-authentication) may use every slot, but at most **one slot per owner at a time**, so a single account cannot hold the reserve. An attacker with several verified accounts could take several slots; that is accepted residual risk, bounded by signup verification and per-client limits.
 - **Unauthenticated work** (login, signup activation, public password tools) may use at most `max-concurrent − reserved-authenticated` slots (proposed default reserved 1 of 4).
 - **At most `unauthenticated-per-client` unauthenticated slots per client bucket** (proposed default 1; 0 disables the cap). Behind a reverse proxy with no `trusted-proxies` configured, every request appears to come from the proxy, so a cap of 1 would shrink the whole instance to one unauthenticated slot. Operators in that situation must configure trusted proxies (already required for correct rate limiting) or set the cap to 0.
 
@@ -53,7 +53,7 @@ Refusals keep today's responses: 503 for hashing capacity, 429 with `Retry-After
 | `keynest.login-throttle.known-client-ttl-seconds` (`KEYNEST_LOGIN_THROTTLE_KNOWN_CLIENT_TTL_SECONDS`) | 2592000 (30 days) | 0 (disabled) to 7776000 |
 | `keynest.login-throttle.max-known-clients` (`KEYNEST_LOGIN_THROTTLE_MAX_KNOWN_CLIENTS`) | 10000 | 1–100000 |
 | `keynest.password-hashing.reserved-authenticated` (`KEYNEST_PASSWORD_HASHING_RESERVED_AUTHENTICATED`) | 1 | 0 to `max-concurrent − 1` |
-| `keynest.password-hashing.unauthenticated-per-client` (`KEYNEST_PASSWORD_HASHING_UNAUTHENTICATED_PER_CLIENT`) | 1 | 0 (no cap) to `max-concurrent` |
+| `keynest.password-hashing.unauthenticated-per-client` (`KEYNEST_PASSWORD_HASHING_UNAUTHENTICATED_PER_CLIENT`) | 1 | 0 (no cap) to `max-concurrent − reserved-authenticated` |
 
 Existing properties keep their names, meaning and defaults. Invalid combinations fail startup.
 
