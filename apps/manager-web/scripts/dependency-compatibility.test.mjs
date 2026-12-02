@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
@@ -209,4 +211,33 @@ test('webpack-dev-server retains the proxy v2 context API', async (t) => {
   const refused = await fetch(`${base}/outside`, { signal: AbortSignal.timeout(5_000) });
   assert.equal(refused.status, 404);
   await refused.arrayBuffer();
+});
+
+
+test('patched tar v7 retains pacote pack/file extraction and node-gyp stream extraction', async (t) => {
+  const directory = await fixture(t);
+  const source = join(directory, 'source');
+  const restored = join(directory, 'restored');
+  const headers = join(directory, 'headers');
+  await Promise.all([source, restored, headers].map((path) => mkdir(path)));
+  const manifest = { name: 'synthetic-keynest-archive', version: '1.0.0', files: ['fixture.h'] };
+  await writeFile(join(source, 'package.json'), JSON.stringify(manifest));
+  await writeFile(join(source, 'fixture.h'), 'synthetic header content');
+  const pacote = require('pacote');
+  const options = { ignoreScripts: true, cache: join(directory, 'cache') };
+  // Pacote requires an explicit package tree; this synthetic package has no dependency edges.
+  const archive = await pacote.tarball(source, {
+    ...options, tree: { path: source, package: manifest, isProjectRoot: true, edgesOut: new Map() },
+  });
+  const file = join(directory, 'fixture.tgz');
+  await writeFile(file, archive);
+  await pacote.extract(file, restored, options);
+  assert.equal(await readFile(join(restored, 'fixture.h'), 'utf8'), 'synthetic header content');
+  const gypRequire = createRequire(require.resolve('node-gyp'));
+  const tar = gypRequire('tar');
+  await pipeline(Readable.from([archive]), tar.extract({
+    cwd: headers, strip: 1, filter: (path) => path.endsWith('.h'),
+  }));
+  assert.equal(await readFile(join(headers, 'fixture.h'), 'utf8'), 'synthetic header content');
+  await assert.rejects(readFile(join(headers, 'package.json')), { code: 'ENOENT' });
 });

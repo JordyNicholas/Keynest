@@ -32,7 +32,7 @@ Rollback removes this workflow, validator/tests and guide. It changes no applica
 
 ## Primary references
 
-Main `7ecb8f645bf2a78ac2301a8302c62374aa72788c` passes application CI but has a real affected-version scan failure under #381. The [December 2 remediation record](dependency-remediation-2026-12-02.md) separates #382's compatible proxy/minifier/WebSocket fixes from the incompatible tar major migration. Keep the full development graph and normal failure behavior; a partial patch is not a clean dependency gate or release approval.
+Main `7ecb8f645bf2a78ac2301a8302c62374aa72788c` passes application CI but has a real affected-version scan failure under #381. The [December 2 remediation record](dependency-remediation-2026-12-02.md) separates #382's compatible proxy/minifier/WebSocket fixes and tar 7.x point patch from the incompatible tar major migration. Keep the full development graph and normal failure behavior; a partial patch is not a clean dependency gate or release approval.
 
 - [CycloneDX Maven plugin and aggregate goal](https://cyclonedx.github.io/cyclonedx-maven-plugin/)
 - [npm 10 SBOM command](https://docs.npmjs.com/cli/v10/commands/npm-sbom/)
