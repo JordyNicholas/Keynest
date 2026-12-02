@@ -107,3 +107,97 @@ test('SockJS retains its CommonJS UUID v4 transport and opens a real local sessi
   assert.equal(validate(connection.id), true);
   assert.equal(version(connection.id), 4);
 });
+
+test('HTTP proxy v3 preserves path filtering, rewriting and forwarding', async (t) => {
+  const { createProxyMiddleware } = require('http-proxy-middleware');
+  const upstream = createServer((request, response) => response.end(request.url));
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const proxy = createProxyMiddleware({
+    target: `http://127.0.0.1:${upstream.address().port}`,
+    pathFilter: '/api', pathRewrite: { '^/api': '' }, changeOrigin: true,
+  });
+  const gateway = createServer((request, response) => proxy(request, response, () => {
+    response.writeHead(404); response.end();
+  }));
+  await new Promise((resolve) => gateway.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    for (const server of [gateway, upstream]) {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+  const base = `http://127.0.0.1:${gateway.address().port}`;
+  const forwarded = await fetch(`${base}/api/fixture?mode=synthetic`, { signal: AbortSignal.timeout(5_000) });
+  assert.equal(forwarded.status, 200);
+  assert.equal(await forwarded.text(), '/fixture?mode=synthetic');
+  const refused = await fetch(`${base}/outside`, { signal: AbortSignal.timeout(5_000) });
+  assert.equal(refused.status, 404);
+  await refused.arrayBuffer();
+});
+
+test('Terser honors omission of original sources from an input source map', async () => {
+  const { minify } = require('terser');
+  const marker = 'synthetic-original-source-marker';
+  const result = await minify('console.log(1);', {
+    sourceMap: {
+      content: { version: 3, sources: ['original.js'], names: [], mappings: 'AAAA', sourcesContent: [marker] },
+      includeSources: false, asObject: true,
+    },
+  });
+  assert.equal(JSON.stringify(result.map).includes(marker), false);
+  assert.equal(Object.hasOwn(result.map, 'sourcesContent'), false);
+});
+
+test('WebSocket driver retains RFC 6455 text transport and close through Faye', async (t) => {
+  const WebSocket = require('faye-websocket');
+  const sockets = new Set();
+  const server = createServer();
+  server.on('upgrade', (request, socket, head) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+    const peer = new WebSocket(request, socket, head, ['fixture']);
+    peer.on('message', (event) => peer.send(event.data));
+    peer.on('error', () => {});
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const client = new WebSocket.Client(`ws://127.0.0.1:${server.address().port}`, ['fixture']);
+  t.after(() => {
+    client.close();
+    for (const socket of sockets) socket.destroy();
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('WebSocket compatibility timeout')), 5_000);
+    client.on('error', () => { clearTimeout(timeout); reject(new Error('WebSocket compatibility error')); });
+    client.on('open', () => client.send('synthetic RFC 6455 frame'));
+    client.on('message', (event) => {
+      clearTimeout(timeout);
+      try { assert.equal(event.data, 'synthetic RFC 6455 frame'); resolve(); }
+      catch (error) { reject(error); }
+    });
+  });
+});
+
+test('webpack-dev-server retains the proxy v2 context API', async (t) => {
+  const webpackRequire = createRequire(require.resolve('webpack-dev-server'));
+  const { createProxyMiddleware } = webpackRequire('http-proxy-middleware');
+  const upstream = createServer((request, response) => response.end('synthetic upstream'));
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const proxy = createProxyMiddleware('/api', { target: `http://127.0.0.1:${upstream.address().port}` });
+  const gateway = createServer((request, response) => proxy(request, response, () => {
+    response.writeHead(404); response.end();
+  }));
+  await new Promise((resolve) => gateway.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    for (const server of [gateway, upstream]) {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+  const base = `http://127.0.0.1:${gateway.address().port}`;
+  assert.equal(await (await fetch(`${base}/api/fixture`, { signal: AbortSignal.timeout(5_000) })).text(), 'synthetic upstream');
+  const refused = await fetch(`${base}/outside`, { signal: AbortSignal.timeout(5_000) });
+  assert.equal(refused.status, 404);
+  await refused.arrayBuffer();
+});
