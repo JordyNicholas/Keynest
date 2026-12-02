@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Accept ADR-0023 (first-owner setup token and development-only log mail transport). No behavior changes yet; implementation follows in focused PRs. See [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) (#399).
+
 - Propose ADR-0023: create the first owner once per installation with a one-time setup token written to the server log, and a log mail transport limited to local development. No behavior changes yet; ADR-0021's verified-email rule stays in force for every later account. See [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) (#399).
 
 - Add a proposed design for sign-in availability: count failures per account and network, keep today's account-wide limit for unknown networks while still admitting previously successful ones, and reserve password-work capacity for signed-in operations. No behavior changes yet. See [the design](docs/design/login-availability/DESIGN.md) (#395).
