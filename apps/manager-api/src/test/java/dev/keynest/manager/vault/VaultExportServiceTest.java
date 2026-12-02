@@ -45,7 +45,7 @@ class VaultExportServiceTest {
 
   private void ready() {
     when(auth.requireUser(anyString())).thenReturn(owner);
-    when(passwords.verifyAndClear(any(), anyString())).thenReturn(true);
+    when(passwords.verifyAndClear(any(), any(), anyString())).thenReturn(true);
     when(proof.verify(any(), any(), any())).thenReturn("stored-hash");
     when(proof.readCurrentHash(any())).thenReturn("stored-hash");
     when(snapshots.preview(any(UUID.class), any()))
@@ -56,6 +56,17 @@ class VaultExportServiceTest {
       return null;
     }).when(snapshots).prepareForExport(any(), any(), anyString(), any());
     when(backups.encrypt(any(), any())).thenReturn(file);
+  }
+
+  @Test
+  void bearerExportReauthenticationIsOwnerPasswordWork() throws Exception {
+    ready();
+    service.downloadBearer("Bearer synthetic", owner, selection, snapshot, privateInput(), privateInput(), bytes -> {
+    });
+    var work = org.mockito.ArgumentCaptor.forClass(PasswordHashingService.Work.class);
+    verify(passwords).verifyAndClear(work.capture(), any(), anyString());
+    assertThat(work.getValue().kind()).isEqualTo(PasswordHashingService.Kind.OWNER);
+    assertThat(work.getValue().ownerId()).isEqualTo(owner.getId());
   }
 
   @Test

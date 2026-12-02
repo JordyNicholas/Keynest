@@ -33,21 +33,26 @@ class OwnerSessionProofTest {
       var source = readableSource();
       var passwords = mock(PasswordHashingService.class);
       if (callbackFailure)
-        when(passwords.verifyAndClear(any(), anyString())).thenReturn(true);
+        when(passwords.verifyAndClear(any(), any(), anyString())).thenReturn(true);
       else
-        when(passwords.verifyAndClear(any(), anyString()))
+        when(passwords.verifyAndClear(any(), any(), anyString()))
           .thenThrow(new IllegalStateException(UUID.randomUUID().toString()));
       var proof = new OwnerSessionProof(source, passwords, manager(), Clock.systemUTC());
       char[] candidate = UUID.randomUUID().toString().toCharArray();
+      var session = acting();
       boolean fixed = false;
       try {
-        proof.verify(acting(), candidate, hash -> {
+        proof.verify(session, candidate, hash -> {
           throw new IllegalStateException(UUID.randomUUID().toString());
         });
       } catch (RuntimeException failure) {
         fixed = "Owner session proof unavailable".equals(failure.getMessage()) && failure.getCause() == null;
       }
       assertThat(fixed && cleared(candidate)).isTrue();
+      var work = org.mockito.ArgumentCaptor.forClass(PasswordHashingService.Work.class);
+      org.mockito.Mockito.verify(passwords).verifyAndClear(work.capture(), any(), anyString());
+      assertThat(work.getValue().kind()).isEqualTo(PasswordHashingService.Kind.OWNER);
+      assertThat(work.getValue().ownerId()).isEqualTo(session.ownerId());
     }
   }
 
@@ -95,7 +100,8 @@ class OwnerSessionProofTest {
     var proof = new OwnerSessionProof(source, passwords, manager(), Clock.systemUTC());
     try (var worker = Executors.newSingleThreadExecutor()) {
       var occupied = worker
-        .submit(() -> passwords.verifyAndClear("synthetic first proof".toCharArray(), "stored-hash"));
+        .submit(() -> passwords.verifyAndClear(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+          "synthetic first proof".toCharArray(), "stored-hash"));
       try {
         assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
         char[] candidate = UUID.randomUUID().toString().toCharArray();

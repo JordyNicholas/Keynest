@@ -204,7 +204,8 @@ abstract class TypedOwnerRevocationContract {
 
   @Test
   void changedHashAfterProofRefusesAndPreservesTheReplacementCredential() {
-    String changed = passwords.hash(UUID.randomUUID() + "Aa1!");
+    String changed = passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+      UUID.randomUUID() + "Aa1!");
     afterProof(() -> jdbc.update("UPDATE users SET password_hash = ? WHERE id = ?", changed, bearer.userId()));
     assertThat(status(() -> revocation.revokeAuthenticated(browser, password.toCharArray()))).isEqualTo(401);
     assertThat(users.findById(bearer.userId()).orElseThrow().getPasswordHash().equals(changed)).isTrue();
@@ -308,7 +309,7 @@ abstract class TypedOwnerRevocationContract {
       ready.countDown();
       await(release);
       return accepted;
-    }).when(passwords).verifyAndClear(any(), anyString());
+    }).when(passwords).verifyAndClear(any(), any(), anyString());
     var independent = new SessionRevocationService(auth, passwords, mutations, proof);
     var actingBearer = resolver.resolve(SessionTokenDigest.digest(bearer.token()), SessionTransport.BEARER)
       .orElseThrow();
@@ -335,16 +336,16 @@ abstract class TypedOwnerRevocationContract {
       assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
       work.incrementAndGet();
       return call.callRealMethod();
-    }).when(passwords).verifyAndClear(any(), anyString());
+    }).when(passwords).verifyAndClear(any(), any(), anyString());
     return work;
   }
   private void afterProof(Runnable mutation) {
-    doCallRealMethod().when(passwords).verifyAndClear(any(), anyString());
+    doCallRealMethod().when(passwords).verifyAndClear(any(), any(), anyString());
     doAnswer(call -> {
       boolean accepted = (boolean) call.callRealMethod();
       mutation.run();
       return accepted;
-    }).when(passwords).verifyAndClear(any(), anyString());
+    }).when(passwords).verifyAndClear(any(), any(), anyString());
   }
   private long count(String table, UUID owner) {
     return jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE user_id = ?", Long.class, owner);

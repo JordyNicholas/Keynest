@@ -103,7 +103,7 @@ abstract class BrowserOwnerVerificationContract {
     doAnswer(call -> {
       assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
       return call.callRealMethod();
-    }).when(passwords).verifyAndClear(any(), any());
+    }).when(passwords).verifyAndClear(any(), any(), any());
     char[] current = password.toCharArray();
     assertThat(app.requestOwnerBrowser(browser, current, "client-owner"))
       .isEqualTo(VerificationStore.Admission.ACCEPTED);
@@ -164,7 +164,7 @@ abstract class BrowserOwnerVerificationContract {
       assertThat(status(() -> app.confirmOwnerBrowser(acting, token))).isEqualTo(401);
       assertThat(cleared(current) && cleared(token)).isTrue();
     }
-    verify(passwords, never()).verifyAndClear(any(), any());
+    verify(passwords, never()).verifyAndClear(any(), any(), any());
     assertThat(count("verification_challenges")).isZero();
   }
 
@@ -178,7 +178,7 @@ abstract class BrowserOwnerVerificationContract {
       assertThat(cleared(current)).isTrue();
       restoreAuthority();
     }
-    verify(passwords, never()).verifyAndClear(any(), any());
+    verify(passwords, never()).verifyAndClear(any(), any(), any());
   }
 
   @Test
@@ -191,7 +191,7 @@ abstract class BrowserOwnerVerificationContract {
         ready.countDown();
         await(release);
         return result;
-      }).when(passwords).verifyAndClear(any(), any());
+      }).when(passwords).verifyAndClear(any(), any(), any());
       try (var worker = Executors.newSingleThreadExecutor()) {
         char[] current = password.toCharArray();
         var pending = worker.submit(() -> status(() -> app.requestOwnerBrowser(browser, current, "client-owner")));
@@ -204,8 +204,8 @@ abstract class BrowserOwnerVerificationContract {
             revocations.revoke(bearer.userId(), hash, SessionTokenDigest.digest(bearer.token()));
           } else {
             String hash = users.findById(browser.ownerId()).orElseThrow().getPasswordHash();
-            replacements.replace(bearer.userId(), hash, SessionTokenDigest.digest(bearer.token()),
-              passwords.hash(UUID.randomUUID().toString()));
+            replacements.replace(bearer.userId(), hash, SessionTokenDigest.digest(bearer.token()), passwords
+              .hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), UUID.randomUUID().toString()));
           }
         } finally {
           release.countDown();
@@ -428,7 +428,9 @@ abstract class BrowserOwnerVerificationContract {
     try (var pool = Executors.newFixedThreadPool(4)) {
       var occupied = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
       for (int index = 0; index < 4; index++)
-        occupied.add(pool.submit(() -> passwords.verify(UUID.randomUUID().toString(), "synthetic-hash")));
+        occupied
+          .add(pool.submit(() -> passwords.verify(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+            UUID.randomUUID().toString(), "synthetic-hash")));
       char[] current = password.toCharArray();
       try {
         await(entered);
@@ -505,7 +507,8 @@ abstract class BrowserOwnerVerificationContract {
   AuthService.AuthResponse legacy(String email) {
     UUID id = UUID.randomUUID();
     jdbc.update("INSERT INTO users (id,email,password_hash,created_at,legacy_access_granted) VALUES (?,?,?,?,TRUE)", id,
-      email, passwords.hash(password), clock.instant().atOffset(ZoneOffset.UTC));
+      email, passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), password),
+      clock.instant().atOffset(ZoneOffset.UTC));
     return committed().execute(tx -> auth.login(email, password));
   }
   TransactionTemplate committed() {

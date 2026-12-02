@@ -28,7 +28,7 @@ public class SessionRevocationService {
     admitted(password, () -> {
       UserAccount owner = auth.requireUser(authorization);
       String verifiedHash = owner.getPasswordHash();
-      if (!passwords.verifyAndClear(password, verifiedHash)) {
+      if (!passwords.verifyAndClear(PasswordHashingService.Work.owner(owner.getId()), password, verifiedHash)) {
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "password verification failed");
       }
       // Same normalization as AuthService; requireUser has already validated this bearer.

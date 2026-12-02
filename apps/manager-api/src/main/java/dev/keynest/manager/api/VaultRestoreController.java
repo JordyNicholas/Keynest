@@ -24,12 +24,17 @@ public class VaultRestoreController {
   private final PasswordHashingService passwords;
   private final VaultRestoreService restore;
   private final VaultRestorePlans plans;
-  public VaultRestoreController(AuthService auth, PasswordHashingService passwords, VaultRestoreService restore, VaultRestorePlans plans) {
-    this.auth = auth;this.passwords = passwords;this.restore = restore;this.plans = plans;
+  public VaultRestoreController(AuthService auth, PasswordHashingService passwords, VaultRestoreService restore,
+    VaultRestorePlans plans) {
+    this.auth = auth;
+    this.passwords = passwords;
+    this.restore = restore;
+    this.plans = plans;
   }
   @PostMapping(ApiPaths.VAULT_RESTORE_PREVIEW)
   public VaultRestorePlans.Ticket preview(HttpServletRequest request) {
-    String authorization = authorization(request);UserAccount initial = auth.requireUser(authorization);
+    String authorization = authorization(request);
+    UserAccount initial = auth.requireUser(authorization);
     try (var body = VaultRestoreRequest.read(request, false)) {
       var preview = restore.preview(initial.getId(), body.file, body.passphrase, body.decisions);
       return plans.issue(VaultRestorePlans.binding(authorization, requireCurrent(authorization, initial)), preview);
@@ -37,30 +42,44 @@ public class VaultRestoreController {
   }
   @PostMapping(ApiPaths.VAULT_RESTORE_APPLY)
   public VaultRestoreService.Result apply(HttpServletRequest request) {
-    String authorization = authorization(request);UserAccount initial = auth.requireUser(authorization);
+    String authorization = authorization(request);
+    UserAccount initial = auth.requireUser(authorization);
     try (var body = VaultRestoreRequest.read(request, true)) {
-      if (!passwords.verifyAndClear(body.accountPassword, initial.getPasswordHash())) throw new VaultRestoreFailure(RESTORE_REAUTH_FAILED);
+      if (!passwords.verifyAndClear(PasswordHashingService.Work.owner(initial.getId()), body.accountPassword,
+        initial.getPasswordHash()))
+        throw new VaultRestoreFailure(RESTORE_REAUTH_FAILED);
       UserAccount current = requireCurrent(authorization, initial);
       var plan = plans.consume(body.planId, VaultRestorePlans.binding(authorization, current));
-      if (!body.confirmUpdates && plan.decisions().stream().anyMatch(decision -> decision.action() == dev.keynest.manager.vault.VaultRestoreDecision.Action.UPDATE)) throw new VaultRestoreFailure(RESTORE_SELECTION_INVALID);
-      return restore.restore(current.getId(), body.file, body.passphrase, plan.snapshot(), plan.decisions(), () -> requireCurrent(authorization, initial));
+      if (!body.confirmUpdates && plan.decisions().stream()
+        .anyMatch(decision -> decision.action() == dev.keynest.manager.vault.VaultRestoreDecision.Action.UPDATE))
+        throw new VaultRestoreFailure(RESTORE_SELECTION_INVALID);
+      return restore.restore(current.getId(), body.file, body.passphrase, plan.snapshot(), plan.decisions(),
+        () -> requireCurrent(authorization, initial));
     }
   }
   private UserAccount requireCurrent(String authorization, UserAccount initial) {
     UserAccount current;
-    try { current = auth.requireUser(authorization); }
-    catch (ResponseStatusException ignored) { throw new VaultRestoreFailure(RESTORE_SESSION_REQUIRED); }
-    if (!current.getId().equals(initial.getId())) throw new VaultRestoreFailure(RESTORE_SESSION_REQUIRED);
-    if (!current.getPasswordHash().equals(initial.getPasswordHash())) throw new VaultRestoreFailure(RESTORE_REAUTH_FAILED);
+    try {
+      current = auth.requireUser(authorization);
+    } catch (ResponseStatusException ignored) {
+      throw new VaultRestoreFailure(RESTORE_SESSION_REQUIRED);
+    }
+    if (!current.getId().equals(initial.getId()))
+      throw new VaultRestoreFailure(RESTORE_SESSION_REQUIRED);
+    if (!current.getPasswordHash().equals(initial.getPasswordHash()))
+      throw new VaultRestoreFailure(RESTORE_REAUTH_FAILED);
     return current;
   }
   private static String authorization(HttpServletRequest request) {
     var headers = Collections.list(request.getHeaders(HttpHeaders.AUTHORIZATION));
-    if (headers.size() != 1) throw new VaultRestoreFailure(RESTORE_SESSION_REQUIRED);return headers.getFirst();
+    if (headers.size() != 1)
+      throw new VaultRestoreFailure(RESTORE_SESSION_REQUIRED);
+    return headers.getFirst();
   }
   @ExceptionHandler(ResponseStatusException.class)
   ResponseEntity<Map<String, String>> session(ResponseStatusException failure) {
-    return ResponseEntity.status(failure.getStatusCode()).cacheControl(CacheControl.noStore()).body(Map.of("code", failure.getStatusCode().value() == 503 ? "RESTORE_BUSY" : "RESTORE_SESSION_REQUIRED"));
+    return ResponseEntity.status(failure.getStatusCode()).cacheControl(CacheControl.noStore())
+      .body(Map.of("code", failure.getStatusCode().value() == 503 ? "RESTORE_BUSY" : "RESTORE_SESSION_REQUIRED"));
   }
   @ExceptionHandler(VaultRestoreFailure.class)
   ResponseEntity<Map<String, String>> failure(VaultRestoreFailure failure) {
@@ -74,6 +93,7 @@ public class VaultRestoreController {
       case RESTORE_BUSY, RESTORE_FAILED -> 503;
       default -> 400;
     };
-    return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(Map.of("code", failure.code().name()));
+    return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
+      .body(Map.of("code", failure.code().name()));
   }
 }

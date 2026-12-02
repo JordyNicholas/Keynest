@@ -88,7 +88,7 @@ abstract class AccountVerificationContract {
       doAnswer(call -> {
         assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
         return call.callRealMethod();
-      }).when(passwords).hashAndClear(any());
+      }).when(passwords).hashAndClear(any(), any());
       app.activate(token, chosen);
       assertThat(zero(token) && zero(chosen)).isTrue();
       assertThat(users.count()).isEqualTo(1);
@@ -117,7 +117,7 @@ abstract class AccountVerificationContract {
         assertThatThrownBy(() -> app.activate(proof, invalid)).isInstanceOf(ResponseStatusException.class);
         assertThat(zero(proof) && zero(invalid)).isTrue();
       }
-      verify(passwords, never()).hashAndClear(any());
+      verify(passwords, never()).hashAndClear(any(), any());
       assertThat(store.canConsume(link.copy(), VerificationRequest.Purpose.NEW_ACCOUNT, null)).isTrue();
       assertThat(users.count()).isZero();
     }
@@ -130,8 +130,10 @@ abstract class AccountVerificationContract {
     try (Link link = signup(address)) {
       app.activate(link.copy(), chosen.toCharArray());
       UserAccount owner = users.findAll().getFirst();
-      assertThat(passwords.verify(chosen, owner.getPasswordHash())).isTrue();
-      assertThat(passwords.verify(chosen.trim(), owner.getPasswordHash())).isFalse();
+      assertThat(passwords.verify(dev.keynest.manager.security.PasswordHashingService.Work.startup(), chosen,
+        owner.getPasswordHash())).isTrue();
+      assertThat(passwords.verify(dev.keynest.manager.security.PasswordHashingService.Work.startup(), chosen.trim(),
+        owner.getPasswordHash())).isFalse();
       assertThat(auth.login(address, chosen).userId()).isEqualTo(owner.getId());
     }
   }
@@ -145,7 +147,7 @@ abstract class AccountVerificationContract {
       now.set(start.plusSeconds(600));
       assertThatThrownBy(() -> app.activate(expired.copy(), password().toCharArray()))
         .isInstanceOf(ResponseStatusException.class);
-      verify(passwords, never()).hashAndClear(any());
+      verify(passwords, never()).hashAndClear(any(), any());
     }
     now.set(start.plusSeconds(601));
     try (Link during = signup(signupAddress())) {
@@ -153,7 +155,7 @@ abstract class AccountVerificationContract {
         Object hash = call.callRealMethod();
         now.set(now.get().plusSeconds(600));
         return hash;
-      }).when(passwords).hashAndClear(any());
+      }).when(passwords).hashAndClear(any(), any());
       assertThatThrownBy(() -> app.activate(during.copy(), password().toCharArray()))
         .isInstanceOf(ResponseStatusException.class);
       assertThat(users.count()).isZero();
@@ -209,7 +211,8 @@ abstract class AccountVerificationContract {
       assertThat(users.count()).isEqualTo(1);
       assertThat(sessions.count()).isZero();
       String hash = users.findAll().getFirst().getPasswordHash();
-      assertThat(passwords.verify(first, hash) ^ passwords.verify(second, hash)).isTrue();
+      assertThat(passwords.verify(dev.keynest.manager.security.PasswordHashingService.Work.startup(), first, hash)
+        ^ passwords.verify(dev.keynest.manager.security.PasswordHashingService.Work.startup(), second, hash)).isTrue();
     }
   }
 
@@ -218,7 +221,7 @@ abstract class AccountVerificationContract {
     org.springframework.boot.test.system.CapturedOutput output) {
     String address = signupAddress();
     try (Link link = signup(address)) {
-      doThrow(new IllegalStateException("Private password work detail")).when(passwords).hashAndClear(any());
+      doThrow(new IllegalStateException("Private password work detail")).when(passwords).hashAndClear(any(), any());
       char[] proof = link.copy(), chosen = password().toCharArray();
       assertThatThrownBy(() -> app.activate(proof, chosen)).isInstanceOfSatisfying(ResponseStatusException.class, e -> {
         assertThat(e.getReason()).isEqualTo("verification unavailable");
@@ -231,7 +234,7 @@ abstract class AccountVerificationContract {
         Object hash = call.callRealMethod();
         generatedHash.set((String) hash);
         return hash;
-      }).when(passwords).hashAndClear(any());
+      }).when(passwords).hashAndClear(any(), any());
       // Stored canonical identity is lowercase; fail all new verified writes in this isolated database.
       jdbc.execute("ALTER TABLE users ADD CONSTRAINT synthetic_verified_failure CHECK (email_verified_at IS NULL)");
       try {
@@ -338,7 +341,8 @@ abstract class AccountVerificationContract {
       var release = new CountDownLatch(1);
       holdHash(hashed, release);
       var activation = executor.submit(() -> outcome(() -> app.activate(link.copy(), password().toCharArray())));
-      String retainedHash = passwords.hash(password());
+      String retainedHash = passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
+        password());
       UUID existing = UUID.randomUUID();
       try {
         await(hashed);
@@ -414,7 +418,7 @@ abstract class AccountVerificationContract {
         verified.countDown();
         await(release);
         return result;
-      }).when(passwords).verifyAndClear(any(), any());
+      }).when(passwords).verifyAndClear(any(), any(), any());
       try (var executor = Executors.newSingleThreadExecutor()) {
         var request = executor
           .submit(() -> outcome(() -> app.requestOwner(owner.token(), "old".toCharArray(), "client-owner")));
@@ -426,7 +430,7 @@ abstract class AccountVerificationContract {
             revocation.revoke(owner.userId(), current.getPasswordHash(), SessionTokenDigest.digest(owner.token()));
           else if (writer == 2)
             passwordChange.replace(owner.userId(), current.getPasswordHash(), SessionTokenDigest.digest(owner.token()),
-              passwords.hash(password()));
+              passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), password()));
           else
             new TransactionTemplate(manager).executeWithoutResult(status -> {
               users.findForPolicyUpdate(owner.userId()).orElseThrow();
@@ -486,7 +490,7 @@ abstract class AccountVerificationContract {
         return null;
       })).isInstanceOf(ResponseStatusException.class);
       assertThat(zero(token) && zero(chosen)).isTrue();
-      verify(passwords, never()).hashAndClear(any());
+      verify(passwords, never()).hashAndClear(any(), any());
       assertThat(store.canConsume(link.copy(), VerificationRequest.Purpose.NEW_ACCOUNT, null)).isTrue();
     }
   }
@@ -663,7 +667,8 @@ abstract class AccountVerificationContract {
     UUID id = UUID.randomUUID();
     String email = address == null ? "legacy-" + id + "@example.invalid" : address;
     jdbc.update("INSERT INTO users (id,email,password_hash,created_at,legacy_access_granted) VALUES (?,?,?,?,TRUE)", id,
-      email, passwords.hash("old"), Instant.now().atOffset(ZoneOffset.UTC));
+      email, passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), "old"),
+      Instant.now().atOffset(ZoneOffset.UTC));
     return auth.login(email, "old");
   }
   private Link signup(String address) {
@@ -685,7 +690,7 @@ abstract class AccountVerificationContract {
       hashed.countDown();
       await(release);
       return result;
-    }).when(passwords).hashAndClear(any());
+    }).when(passwords).hashAndClear(any(), any());
   }
   private static void await(CountDownLatch latch) {
     try {

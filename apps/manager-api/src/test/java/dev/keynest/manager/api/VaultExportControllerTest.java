@@ -33,8 +33,8 @@ class VaultExportControllerTest {
       "synthetic hash", Instant.now());
     when(auth.requireUser(anyString())).thenReturn(owner);
     AtomicReference<char[]> account = new AtomicReference<>(), phrase = new AtomicReference<>();
-    when(passwords.verifyAndClear(any(), anyString())).thenAnswer(call -> {
-      account.set(call.getArgument(0));
+    when(passwords.verifyAndClear(any(), any(), anyString())).thenAnswer(call -> {
+      account.set(call.getArgument(1));
       return true;
     });
     ObjectNode payload = new ObjectMapper().createObjectNode().put("password", "synthetic transient value");

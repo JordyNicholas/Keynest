@@ -93,7 +93,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.AuthService",
-    "source_sha256": "a681167e658058d9417504d4053249472760ee3d2ded3c58258ccbc460ff11f3",
+    "source_sha256": "21b83c595ae7e0d83f257091d7c1b52b29b7c21a65b5c9a5c4f39b795dd57c9c",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -192,7 +192,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.LoginAttemptLimiter",
-    "source_sha256": "ca056208444a09eca0b3910badf74e49cd4d18a031e9c276f8bb54f776489206",
+    "source_sha256": "64a81ae5b72ac412b729dbb921f46b8a785f66f4b1e7ed767b39191d79e3567a",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",
@@ -215,7 +215,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.LoginAttemptLimiter$Attempt",
-    "source_sha256": "ca056208444a09eca0b3910badf74e49cd4d18a031e9c276f8bb54f776489206",
+    "source_sha256": "64a81ae5b72ac412b729dbb921f46b8a785f66f4b1e7ed767b39191d79e3567a",
     "findings": [
       {
         "type": "USO_UNSAFE_OBJECT_SYNCHRONIZATION",
@@ -230,7 +230,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.PasswordChangeService",
-    "source_sha256": "87d2766de3ec44d691d0a6511ae0d917a8fe6574e1ee77b317091e2b2194ac91",
+    "source_sha256": "a9446d0644214c60ee9624894e3fcce1089a5b488bfc4cd19c7f26309312b074",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -253,7 +253,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.OwnerSessionProof",
-    "source_sha256": "5ef794f98df87cd4487f1697a04f9ba26367087945a41fb99095d58add77f451",
+    "source_sha256": "ed99112ece6580718c9800575bd95e5ea3cff77412c48e4568dc3505e82139b2",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -397,23 +397,8 @@
   },
   {
     "module": "apps/manager-api",
-    "class": "dev.keynest.manager.security.PasswordHashingService",
-    "source_sha256": "7d687b6e122eb022d5b212a444b0a256e8fe3fd55a58eaa661db85cee5b6f17e",
-    "findings": [
-      {
-        "type": "CT_CONSTRUCTOR_THROW",
-        "priority": 2,
-        "method": "<init>",
-        "field": "",
-        "count": 1,
-        "reason": "startup-validation"
-      }
-    ]
-  },
-  {
-    "module": "apps/manager-api",
     "class": "dev.keynest.manager.tools.ToolsController",
-    "source_sha256": "6709c66721f7ec04fc5b89a89ac69fdeca0398a0da4d161d892df714d24178d7",
+    "source_sha256": "3a4d256214cb3834354705640ec1174b2120bc7d369dedc7977375cf076275e1",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",

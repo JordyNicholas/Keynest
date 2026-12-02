@@ -32,10 +32,10 @@ public class PasswordChangeService {
     return admitted(currentPassword, newPassword, () -> {
       UserAccount owner = auth.requireUser(authorization);
       String verifiedHash = owner.getPasswordHash();
-      if (!passwords.verifyAndClear(currentPassword, verifiedHash)) {
+      if (!passwords.verifyAndClear(PasswordHashingService.Work.owner(owner.getId()), currentPassword, verifiedHash)) {
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "password verification failed");
       }
-      String newHash = passwords.hashAndClear(newPassword);
+      String newHash = passwords.hashAndClear(PasswordHashingService.Work.owner(owner.getId()), newPassword);
       String token = authorization.trim();
       if (token.regionMatches(true, 0, "Bearer ", 0, 7))
         token = token.substring(7).trim();
@@ -55,7 +55,7 @@ public class PasswordChangeService {
         if (generateNonce == null)
           throw new IllegalArgumentException("Managed nonce generator required");
         return proof.verify(acting, currentPassword, hash -> {
-          String newHash = passwords.hashAndClear(newPassword);
+          String newHash = passwords.hashAndClear(PasswordHashingService.Work.owner(acting.ownerId()), newPassword);
           var issued = browser.replacePassword(acting, hash, newHash, generateNonce)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "session unavailable"));
           pending.set(issued);

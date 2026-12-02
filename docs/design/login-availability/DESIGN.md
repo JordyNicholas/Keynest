@@ -1,6 +1,6 @@
 # Sign-in availability: targeted lockout and password-work admission
 
-**Status:** Partly implemented — December 2, 2026 (America/Sao_Paulo); §4 remains proposed. Roadmap M1 closeout (2) / review E2 and E7 / #395. Sections 1–3 (sign-in admission) are implemented by the #395 limiter PR; section 4 (hashing capacity) is a separate PR. Implemented behavior is documented in [sign-in throttling](../../security/controls/login-throttling.md).
+**Status:** Implemented — December 2, 2026 (America/Sao_Paulo). §1–3 by #401, §4 by the #395 hashing-admission PR (implementation note: at most two slots per owner, so one owner's own racing requests proceed; the `unknown-peer` fallback is bounded only by the anonymous total). Roadmap M1 closeout (2) / review E2 and E7 / #395. Implemented behavior is documented in [sign-in throttling](../../security/controls/login-throttling.md) and [availability](../../security/controls/availability.md).
 
 ## Problem
 
@@ -52,10 +52,10 @@ Refusals keep today's responses: 503 for hashing capacity, 429 with `Retry-After
 | --- | --- | --- |
 | `keynest.login-throttle.known-client-ttl-seconds` (`KEYNEST_LOGIN_THROTTLE_KNOWN_CLIENT_TTL_SECONDS`) | 2592000 (30 days) | 0 (disabled) to 7776000 |
 | `keynest.login-throttle.max-known-clients` (`KEYNEST_LOGIN_THROTTLE_MAX_KNOWN_CLIENTS`) | 10000 | 1–100000 |
-| `keynest.password-hashing.reserved-authenticated` (`KEYNEST_PASSWORD_HASHING_RESERVED_AUTHENTICATED`) | 1 | 0 to `max-concurrent − 1` |
-| `keynest.password-hashing.unauthenticated-per-client` (`KEYNEST_PASSWORD_HASHING_UNAUTHENTICATED_PER_CLIENT`) | 1 | 0 (no cap) to `max-concurrent − reserved-authenticated` |
+| `keynest.password-hashing.reserved-authenticated` (`KEYNEST_PASSWORD_HASHING_RESERVED_AUTHENTICATED`) | 1 | 0 or more; values above `max-concurrent − 1` are clamped to it |
+| `keynest.password-hashing.unauthenticated-per-client` (`KEYNEST_PASSWORD_HASHING_UNAUTHENTICATED_PER_CLIENT`) | 1 | 0 (no cap) or more; values above the anonymous slot count are clamped to it |
 
-Existing properties keep their names, meaning and defaults. Invalid combinations fail startup.
+Existing properties keep their names, meaning and defaults. Negative values fail startup; values above the bounds are clamped, so with `max-concurrent=1` there is no reserved slot.
 
 ## What this does not do
 

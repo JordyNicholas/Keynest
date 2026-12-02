@@ -105,7 +105,8 @@ class LiveVerificationJourneyTest {
     UUID id = UUID.randomUUID();
     String legacy = "legacy-" + id + "@example.invalid";
     jdbc.update("INSERT INTO users (id,email,password_hash,created_at,legacy_access_granted) VALUES (?,?,?,?,TRUE)", id,
-      legacy, passwords.hash("old"), Instant.now().atOffset(ZoneOffset.UTC));
+      legacy, passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), "old"),
+      Instant.now().atOffset(ZoneOffset.UTC));
     var owner = auth.login(legacy, "old");
     mvc
       .perform(post(ApiPaths.OWNER_VERIFICATION_REQUEST).header("Authorization", owner.token())

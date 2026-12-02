@@ -103,7 +103,6 @@ The inventory is generated here for readability from the committed entries; the 
 | `dev.keynest.manager.policy.AccountPasswordPolicyService$Rules` | `EI_EXPOSE_REP`: `bannedSubstrings (bannedSubstrings)` | 1 | `request-policy-transport` |
 | `dev.keynest.manager.policy.AccountPasswordPolicyService$Rules` | `EI_EXPOSE_REP2`: `constructor (bannedRegexes)` | 1 | `request-policy-transport` |
 | `dev.keynest.manager.policy.AccountPasswordPolicyService$Rules` | `EI_EXPOSE_REP2`: `constructor (bannedSubstrings)` | 1 | `request-policy-transport` |
-| `dev.keynest.manager.security.PasswordHashingService` | `CT_CONSTRUCTOR_THROW`: `constructor` | 1 | `startup-validation` |
 | `dev.keynest.manager.tools.ToolsController` | `CT_CONSTRUCTOR_THROW`: `constructor` | 1 | `startup-validation` |
 | `dev.keynest.manager.tools.ToolsController` | `EI_EXPOSE_REP2`: `constructor (demoProperties)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.vault.VaultController` | `EI_EXPOSE_REP2`: `constructor (vaultService)` | 1 | `managed-dependency` |
@@ -156,3 +155,5 @@ The two `AccountVerificationTransactions` constructor findings retain the Spring
 ## Typed native export source review (#380)
 
 `OwnerSessionProof` keeps its single private final managed DataSource reference; extracting the existing fresh read for immediate credential-version comparisons does not expose the pool or connection. `VaultExportSnapshots` retains the same managed EntityManager and VaultService constructor references; UUID readers and synchronous payload custody do not return those dependencies. Their same exact constructor findings retain the original counts and `managed-dependency` rationale. `AccountPasswordPolicyService$Rules` retains the same four request-policy transport list findings: the new UUID inspection overload changes no record field, getter or ownership. The three formatted source digests are refreshed after reviewing these changes. The real analyzer reports 239 Manager classes / 56 source-reviewed findings / zero unreviewed findings, with no new exception, detector/severity/threshold change or wildcard exclusion.
+
+`PasswordHashingService` (#395) is now `final` and no longer reports `CT_CONSTRUCTOR_THROW`; its reviewed entry was removed rather than widened when a second constructor was added.

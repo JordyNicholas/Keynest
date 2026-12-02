@@ -76,11 +76,17 @@ class VaultRestoreHttpIntegrationTest {
     String plan = preview(bearer);
     assertThat(items.findByUserIdOrderByUpdatedAtDesc(receiver)).isEmpty();
     var request = apply(plan);
+    org.mockito.Mockito.clearInvocations(passwords);
     mvc
       .perform(post(ApiPaths.VAULT_RESTORE_APPLY).header("Authorization", bearer)
         .contentType(MediaType.APPLICATION_JSON).content(request.toString()))
       .andExpect(status().isOk()).andExpect(jsonPath("$.restoredCount").value(1))
       .andExpect(header().string("Cache-Control", "no-store"));
+    var work = org.mockito.ArgumentCaptor.forClass(PasswordHashingService.Work.class);
+    org.mockito.Mockito.verify(passwords).verifyAndClear(work.capture(), org.mockito.ArgumentMatchers.any(),
+      org.mockito.ArgumentMatchers.anyString());
+    assertThat(work.getValue().kind()).isEqualTo(PasswordHashingService.Kind.OWNER);
+    assertThat(work.getValue().ownerId()).isEqualTo(receiver);
     assertThat(items.findByUserIdOrderByUpdatedAtDesc(receiver)).hasSize(1);
     mvc
       .perform(post(ApiPaths.VAULT_RESTORE_APPLY).header("Authorization", bearer)
@@ -218,7 +224,8 @@ class VaultRestoreHttpIntegrationTest {
     mvc.perform(post(ApiPaths.VAULT_RESTORE_APPLY).header("Authorization", second)
       .contentType(MediaType.APPLICATION_JSON).content(apply(plan).toString())).andExpect(status().isConflict());
     String nextPassword = "Different synthetic account passphrase!42";
-    jdbc.update("update users set password_hash = ? where id = ?", passwords.hash(nextPassword), receiver);
+    jdbc.update("update users set password_hash = ? where id = ?",
+      passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), nextPassword), receiver);
     mvc
       .perform(post(ApiPaths.VAULT_RESTORE_APPLY).header("Authorization", bearer)
         .contentType(MediaType.APPLICATION_JSON).content(apply(plan).put("accountPassword", nextPassword).toString()))
@@ -232,7 +239,7 @@ class VaultRestoreHttpIntegrationTest {
       boolean result = (boolean) call.callRealMethod();
       auth.logout(bearer);
       return result;
-    }).when(passwords).verifyAndClear(any(), anyString());
+    }).when(passwords).verifyAndClear(any(), any(), anyString());
     mvc.perform(post(ApiPaths.VAULT_RESTORE_APPLY).header("Authorization", bearer)
       .contentType(MediaType.APPLICATION_JSON).content(apply(plan).toString())).andExpect(status().isUnauthorized());
     assertThat(items.findByUserIdOrderByUpdatedAtDesc(receiver)).isEmpty();

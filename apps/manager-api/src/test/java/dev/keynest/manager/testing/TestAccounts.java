@@ -24,7 +24,8 @@ public class TestAccounts {
 
   public AuthService.AuthResponse register(String email, String password) {
     String normalized = email.trim().toLowerCase(Locale.ROOT);
-    users.saveAndFlush(account(UUID.randomUUID(), normalized, passwords.hash(password), Instant.now()));
+    users.saveAndFlush(account(UUID.randomUUID(), normalized,
+      passwords.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), password), Instant.now()));
     return auth.login(normalized, password);
   }
 

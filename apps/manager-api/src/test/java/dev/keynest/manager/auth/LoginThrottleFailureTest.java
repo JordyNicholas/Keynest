@@ -20,7 +20,7 @@ class LoginThrottleFailureTest {
   private AuthService auth(int failures) {
     var settings = new LoginThrottleProperties();
     settings.setFailureLimit(failures);
-    when(passwords.hash(anyString())).thenReturn("dummy-hash");
+    when(passwords.hash(any(), anyString())).thenReturn("dummy-hash");
     return new AuthService(users, sessions, passwords, new LoginAttemptLimiter(settings),
       mock(jakarta.persistence.EntityManager.class));
   }
@@ -28,12 +28,12 @@ class LoginThrottleFailureTest {
   @Test
   void busyVerifierReleasesAdmissionAndDoesNotCountAsABadPassword() {
     var auth = auth(1);
-    when(passwords.verify(anyString(), anyString()))
+    when(passwords.verify(any(), anyString(), anyString()))
       .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE)).thenReturn(false);
     status(() -> auth.login("missing@example.invalid", "synthetic candidate"), HttpStatus.SERVICE_UNAVAILABLE);
     status(() -> auth.login("missing@example.invalid", "synthetic candidate"), HttpStatus.UNAUTHORIZED);
     status(() -> auth.login("missing@example.invalid", "synthetic candidate"), HttpStatus.TOO_MANY_REQUESTS);
-    verify(passwords, times(2)).verify(anyString(), anyString());
+    verify(passwords, times(2)).verify(any(), anyString(), anyString());
     verifyNoInteractions(sessions);
   }
 
@@ -46,7 +46,7 @@ class LoginThrottleFailureTest {
       .isInstanceOf(IllegalStateException.class);
     status(() -> auth.login("missing@example.invalid", "synthetic candidate"), HttpStatus.UNAUTHORIZED);
     status(() -> auth.login("missing@example.invalid", "synthetic candidate"), HttpStatus.TOO_MANY_REQUESTS);
-    verify(passwords).verify(anyString(), anyString());
+    verify(passwords).verify(any(), anyString(), anyString());
     verifyNoInteractions(sessions);
   }
 
@@ -57,7 +57,7 @@ class LoginThrottleFailureTest {
       "stored-hash", Instant.now());
     when(users.findByEmailIgnoreCase(account.getEmail())).thenReturn(Optional.of(account));
     when(users.findForPolicyUpdate(account.getId())).thenReturn(Optional.of(account));
-    when(passwords.verify("correct synthetic candidate", "stored-hash")).thenReturn(true);
+    when(passwords.verify(any(), eq("correct synthetic candidate"), eq("stored-hash"))).thenReturn(true);
     status(() -> auth.login(account.getEmail(), "wrong"), HttpStatus.UNAUTHORIZED);
     when(sessions.save(any())).thenThrow(new IllegalStateException("synthetic session failure"));
     assertThatThrownBy(() -> auth.login(account.getEmail(), "correct synthetic candidate"))

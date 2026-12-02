@@ -34,7 +34,8 @@ public class AuthService {
     this.em = em;
     // Non-account work target, prepared once before serving requests. Its
     // input is not a credential; a missing account can never issue a session.
-    this.missingAccountHash = passwords.hash("keynest missing-account verification");
+    this.missingAccountHash = passwords.hash(PasswordHashingService.Work.startup(),
+      "keynest missing-account verification");
   }
 
   /** Sign-in without a resolved client; all such callers share one unknown client bucket. */
@@ -72,7 +73,7 @@ public class AuthService {
     try (var attempt = loginAttempts.begin(normalized, client)) {
       UserAccount user = users.findByEmailIgnoreCase(normalized).orElse(null);
       String verifiedHash = user == null ? missingAccountHash : user.getPasswordHash();
-      boolean verified = passwords.verify(password, verifiedHash);
+      boolean verified = passwords.verify(PasswordHashingService.Work.anonymous(client), password, verifiedHash);
       if (user == null || !verified || !user.isActivationEligible()) {
         attempt.failed();
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
