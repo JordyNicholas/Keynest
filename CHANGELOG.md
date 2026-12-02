@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Let a fresh installation create its first owner without mail or database edits: while no account exists, the API writes a one-time setup token to its log, and `POST /api/v1/auth/bootstrap` with that token creates the owner once (V13 `installation_bootstrap` claim row). The owner starts with an unverified email; every later account still needs verified activation. `KEYNEST_BOOTSTRAP_ENABLED=false` turns it off. The Web setup page follows separately. See [first-owner bootstrap](docs/security/controls/first-owner-bootstrap.md) (#399).
+
 - Accept two `tar` 7.x advisories published on December 2 (GHSA-9hmx-4f52-v64x / CVE-2026-140231, GHSA-xm6h-2993-3ch9 / CVE-2026-140230: memory exhaustion while extracting crafted archives) under the same development-only conditions and January 15, 2027 expiry as the first 17. Only tar 8 fixes them, and no Angular CLI dependency uses tar 8 yet. See [accepted findings](docs/security/dependency-scanning.md#accepted-findings) (#381).
 
 - Stop targeted sign-in lockout from blocking the owner's usual networks: failures now count per account and network as well as per account, and the account-wide cooldown refuses only networks without a previous successful sign-in. The guessing bound for unknown networks is unchanged; a success no longer resets the account-wide count. Adds `KEYNEST_LOGIN_THROTTLE_KNOWN_CLIENT_TTL_SECONDS` (default 30 days, 0 disables) and `KEYNEST_LOGIN_THROTTLE_MAX_KNOWN_CLIENTS` (default 10000); `KEYNEST_LOGIN_THROTTLE_MAX_ENTRIES` now bounds each of two tables. Limits remain process-local. See [sign-in throttling](docs/security/controls/login-throttling.md) (#395).

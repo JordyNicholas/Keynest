@@ -2,6 +2,7 @@ package dev.keynest.manager.api;
 
 import dev.keynest.manager.ai.AiExplanationController;
 import dev.keynest.manager.auth.AuthController;
+import dev.keynest.manager.auth.BootstrapController;
 import dev.keynest.manager.policy.AccountPasswordPolicyController;
 import dev.keynest.manager.tools.ToolsController;
 import dev.keynest.manager.vault.VaultController;
@@ -39,6 +40,8 @@ public class RouteAccessCatalog {
 
   private static final List<Route> ROUTES = List.of(
     new Route("POST", ApiPaths.AUTH_REGISTER, AuthController.class, "register", Access.PUBLIC),
+    new Route("GET", ApiPaths.AUTH_BOOTSTRAP, BootstrapController.class, "status", Access.PUBLIC),
+    new Route("POST", ApiPaths.AUTH_BOOTSTRAP, BootstrapController.class, "create", Access.PUBLIC),
     new Route("POST", ApiPaths.REGISTRATION_REQUEST, VerificationController.class, "requestSignup", Access.PUBLIC),
     new Route("POST", ApiPaths.REGISTRATION_ACTIVATE, VerificationController.class, "activate", Access.PUBLIC),
     new Route("POST", ApiPaths.OWNER_VERIFICATION_REQUEST, VerificationController.class, "requestOwner",
