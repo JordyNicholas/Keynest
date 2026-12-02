@@ -10,4 +10,4 @@
 
 - [Detailed browser cookie/CSRF runtime contract](browser-transport/COOKIE_RUNTIME_CONTRACT.md) is the proposed #352 continuation after accepted provenance #349/#351. It specifies bounded state, explicit issuance/transport handling and the HTTPS/switch/rollback evidence needed before enabling the feature.
 
-- [Sign-in availability](login-availability/DESIGN.md) proposes pair-keyed sign-in failure budgets with a known-client exception and reserved authenticated password-work capacity (#395, review E2/E7). Proposed only; implementation is a separate security-sensitive PR.
+- [Sign-in availability](login-availability/DESIGN.md) proposes pair-keyed sign-in failure budgets that keep today's account-wide limit for unknown networks, with a known-client exception, and reserved authenticated password-work capacity (#395, review E2/E7). Proposed only; implementation is a separate security-sensitive PR.
