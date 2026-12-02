@@ -80,7 +80,7 @@ Recorded December 2, 2026 (#387). Classify every PR before opening it, write `Me
 
 **Non-major procedure.** Open ready for review with the class line; wait for all required checks on the final head commit; re-read the diff and confirm no major trigger applies; merge with the repository's existing merge style; confirm the linked issue closed and delete the head branch.
 
-**Major procedure.** Open ready for review with the class and reasons; get CI green; for M-b changes, run an independent review by a separate review agent and resolve its findings; record the maintainer decision as a PR comment (what was reviewed, why it is acceptable, residual risk, rollback); then merge. If later commits change behavior, record a new decision. A green build alone is not approval.
+**Major procedure.** Open ready for review with the class and reasons; get CI green; for M-b changes, record the pre-merge validation (affected threat-model entries, negative and failure-path tests, checks run); record the maintainer decision as a PR comment (what was reviewed, why it is acceptable, residual risk, rollback); then merge. If later commits change behavior, record a new decision. A green build alone is not approval.
 
 ## Board Status automation
 

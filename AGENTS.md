@@ -54,7 +54,7 @@ Where these instructions, the roadmap or an ADR say "maintainer approval", the m
 - Classify every PR before opening it with the [merge classes](docs/contributing/pull-requests.md#merge-classes), and re-check the class before merging. When unsure, treat it as major.
 - **Non-major** PRs merge after every required CI check passes on the final head commit.
 - **Major** PRs merge only after a written maintainer decision in a PR comment: what was reviewed, why it is acceptable, residual risk and rollback.
-- **Security-sensitive (M-b)** changes also need an independent review pass by a separate review agent that did not write the change, with findings fixed or explicitly accepted in the decision comment. This replaces the second human reviewer the December 2 review asked for; it is weaker than independent human review.
+- **Security-sensitive (M-b)** changes also need the maintainer's own pre-merge validation recorded in the decision comment: the threat-model entries affected, negative and failure-path tests added, and the checks run (locally where possible, otherwise CI on the final head). No separate review agent is required; the owner decided this on December 2, 2026. This is weaker than independent human review.
 - Decisions on *proposed* roadmap items and the §7 maintainer decisions are recorded in the roadmap through a PR before work depends on them. Nothing is approved by inference.
 
 This handover does not change the security rules above, does not allow relaxing a quality or security gate without a recorded major decision, and does not authorize publication, tags or releases with credentials the maintainer does not hold.
