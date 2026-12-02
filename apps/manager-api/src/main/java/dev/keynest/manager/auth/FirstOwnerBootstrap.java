@@ -18,7 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -104,8 +104,9 @@ public class FirstOwnerBootstrap {
     Boolean created;
     try {
       created = transactions.execute(status -> claim(identity, hash));
-    } catch (DataAccessException lost) {
-      // A concurrent bootstrap inserted the claim row or the same email first.
+    } catch (DataIntegrityViolationException lost) {
+      // A concurrent bootstrap inserted the claim row or the same email first. Other database errors propagate and
+      // leave setup open, so a transient outage does not close it for the life of the process.
       created = Boolean.FALSE;
     }
     synchronized (this) {

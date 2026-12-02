@@ -31,7 +31,13 @@ ADR-0023 / #399, roadmap Phase 7B C1. This page describes how a new, empty insta
 
 ## Evidence
 
-`FirstOwnerBootstrapTest` (migrated H2): single announcement, unverified legacy owner and claim row, closure after success, wrong tokens not invalidating, invalid input keeping the token usable, 60-minute window, disabled and populated installations, owner deletion and restart staying closed, owners created by another path closing creation, two concurrent creations yielding one owner, and V13 closing existing installations. `BootstrapHttpIntegrationTest`: status, wrong token, creation, sign-in, closure and no-store bodies without token or password. `CentralAuthenticationHttpIntegrationTest` verifies both routes are catalogued as public.
+- `FirstOwnerBootstrapTest` (migrated H2): single announcement, unverified legacy owner and claim row, closure after success, wrong tokens not invalidating, invalid input keeping the token usable, 60-minute window, disabled and populated installations, owner deletion and restart staying closed, owners created by another path closing creation, two concurrent creations yielding one owner, and V13 closing existing installations.
+- `PostgresFirstOwnerBootstrapTest` (PostgreSQL 16, Testcontainers; runs in CI): two concurrent creations yield one owner, and bootstrap stays closed after a restart and after the owner is deleted.
+- `BootstrapHttpIntegrationTest`: status, wrong token, creation, sign-in, closure and no-store bodies without token or password.
+- `BootstrapLogAndRateLimitHttpIntegrationTest` (default log announcer): the token is logged exactly once and appears nowhere else in the output; wrong tokens reach 429 per client and do not invalidate the real token.
+- `CentralAuthenticationHttpIntegrationTest` verifies both routes are catalogued as public.
+
+Only a uniqueness violation (claim row or email) is treated as a lost race and closes setup; other database errors return a server error and leave setup open until the window ends.
 
 ## Rollback
 
