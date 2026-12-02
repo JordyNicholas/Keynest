@@ -31,7 +31,8 @@ public class AccountPasswordPolicyService {
 
   @Transactional
   public PasswordPolicy effective(UserAccount user) {
-    if (user == null) return registry.runtime(PasswordPolicy.DEFAULT_POLICY_ID);
+    if (user == null)
+      return registry.runtime(PasswordPolicy.DEFAULT_POLICY_ID);
     UserAccount current = requireLocked(user);
     return decode(current);
   }
@@ -39,13 +40,19 @@ public class AccountPasswordPolicyService {
   /** Metadata inspection does not acquire the policy mutation lock. */
   @Transactional(readOnly = true)
   public View inspect(UserAccount user) {
-    UserAccount current = users.findById(user.getId())
+    return inspect(user.getId());
+  }
+
+  @Transactional(readOnly = true)
+  public View inspect(UUID ownerId) {
+    UserAccount current = users.findById(ownerId)
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid session"));
     return view(decode(current));
   }
 
   private PasswordPolicy decode(UserAccount current) {
-    if (current.getPasswordPolicy() == null) return registry.runtime(PasswordPolicy.DEFAULT_POLICY_ID);
+    if (current.getPasswordPolicy() == null)
+      return registry.runtime(PasswordPolicy.DEFAULT_POLICY_ID);
     try {
       Stored stored = json.readValue(current.getPasswordPolicy(), Stored.class);
       return stored.rules().runtime(stored.id());
@@ -63,8 +70,8 @@ public class AccountPasswordPolicyService {
       Rules rules = settings.rules();
       rules.runtime("custom-check");
       try {
-        current.setPasswordPolicy(json.writeValueAsString(
-          new Stored("keynest.account." + user.getId() + "." + UUID.randomUUID(), rules)));
+        current.setPasswordPolicy(
+          json.writeValueAsString(new Stored("keynest.account." + user.getId() + "." + UUID.randomUUID(), rules)));
       } catch (JsonProcessingException failure) {
         throw new IllegalStateException("Account policy could not be saved");
       }
@@ -84,26 +91,25 @@ public class AccountPasswordPolicyService {
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid session"));
   }
 
-  public record View(String id, Rules rules) {}
-  public record Stored(String id, Rules rules) {}
-  public record Settings(@NotNull String mode, @jakarta.validation.Valid Rules rules) {}
-  public record Rules(
-    @Min(8) @Max(128) int minLength,
-    @Min(8) @Max(128) int maxLength,
-    boolean requireUpper, boolean requireLower, boolean requireDigit, boolean requireSymbol,
-    @Min(0) @Max(4) int minCategories,
+  public record View(String id, Rules rules) {
+  }
+  public record Stored(String id, Rules rules) {
+  }
+  public record Settings(@NotNull String mode, @jakarta.validation.Valid Rules rules) {
+  }
+  public record Rules(@Min(8) @Max(128) int minLength, @Min(8) @Max(128) int maxLength, boolean requireUpper,
+    boolean requireLower, boolean requireDigit, boolean requireSymbol, @Min(0) @Max(4) int minCategories,
     boolean excludeAmbiguous, boolean forbidWhitespace, boolean forbidUsernameSubstring,
     @NotNull @Size(max = 20) List<@NotNull @Size(min = 1, max = 64) String> bannedSubstrings,
     @NotNull @Size(max = 1) List<@NotNull @Size(max = 32) String> bannedRegexes,
-    @Min(1) @Max(36500) Integer maxAgeDays
-  ) {
+    @Min(1) @Max(36500) Integer maxAgeDays) {
     PasswordPolicy runtime(String id) {
       if (minLength > maxLength || bannedRegexes.stream().anyMatch(regex -> !"(.)\\1{3,}".equals(regex))) {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid password policy settings");
       }
-      return PasswordPolicy.builder().id(id).minLength(minLength).maxLength(maxLength)
-        .requireUpper(requireUpper).requireLower(requireLower).requireDigit(requireDigit).requireSymbol(requireSymbol)
-        .minCategories(minCategories).excludeAmbiguous(excludeAmbiguous).forbidWhitespace(forbidWhitespace)
+      return PasswordPolicy.builder().id(id).minLength(minLength).maxLength(maxLength).requireUpper(requireUpper)
+        .requireLower(requireLower).requireDigit(requireDigit).requireSymbol(requireSymbol).minCategories(minCategories)
+        .excludeAmbiguous(excludeAmbiguous).forbidWhitespace(forbidWhitespace)
         .forbidUsernameSubstring(forbidUsernameSubstring).bannedSubstrings(bannedSubstrings)
         .bannedRegexes(bannedRegexes).maxAgeDays(maxAgeDays).build();
     }
@@ -111,7 +117,8 @@ public class AccountPasswordPolicyService {
     static Rules from(PasswordPolicy policy) {
       return new Rules(policy.minLength(), policy.maxLength(), policy.requireUpper(), policy.requireLower(),
         policy.requireDigit(), policy.requireSymbol(), policy.minCategories(), policy.excludeAmbiguous(),
-        policy.forbidWhitespace(), policy.forbidUsernameSubstring(), policy.bannedSubstrings(), policy.bannedRegexes(), policy.maxAgeDays());
+        policy.forbidWhitespace(), policy.forbidUsernameSubstring(), policy.bannedSubstrings(), policy.bannedRegexes(),
+        policy.maxAgeDays());
     }
   }
 }

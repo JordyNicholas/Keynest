@@ -1,17 +1,13 @@
 package dev.keynest.manager.api;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.auth.UserAccount;
-import dev.keynest.manager.security.PasswordHashingService;
-import dev.keynest.manager.vault.VaultExportAdmission;
 import dev.keynest.manager.vault.VaultExportFailure;
 import dev.keynest.manager.vault.VaultExportSnapshots;
-import dev.keynest.manager.vault.export.EncryptedVaultBackup;
+import dev.keynest.manager.vault.VaultExportService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
 import org.springframework.http.CacheControl;
@@ -27,61 +23,41 @@ import static dev.keynest.manager.vault.VaultExportFailure.Code.*;
 @RestController
 public class VaultExportController {
   private final AuthService auth;
-  private final PasswordHashingService passwords;
-  private final VaultExportSnapshots snapshots;
-  private final VaultExportAdmission admission;
-  private final EncryptedVaultBackup backups;
+  private final VaultExportService exports;
 
-  public VaultExportController(AuthService auth, PasswordHashingService passwords, VaultExportSnapshots snapshots,
-      VaultExportAdmission admission, EncryptedVaultBackup backups) {
-    this.auth = auth;this.passwords = passwords;this.snapshots = snapshots;this.admission = admission;this.backups = backups;
+  public VaultExportController(AuthService auth, VaultExportService exports) {
+    this.auth = auth;
+    this.exports = exports;
   }
 
   @PostMapping(path = ApiPaths.VAULT_EXPORT_PREVIEW, produces = MediaType.APPLICATION_JSON_VALUE)
   public VaultExportSnapshots.Preview preview(HttpServletRequest request) {
-    String authorization = authorization(request);UserAccount owner = auth.requireUser(authorization);
-    try (var body = VaultExportRequest.read(request, false);var work = admission.acquire()) {
-      var result = snapshots.preview(owner, body.selection);requireCurrent(authorization, owner);return result;
+    String authorization = authorization(request);
+    UserAccount owner = auth.requireUser(authorization);
+    try (var body = VaultExportRequest.read(request, false)) {
+      return exports.previewBearer(authorization, owner, body.selection);
     }
   }
 
   @PostMapping(ApiPaths.VAULT_EXPORT_DOWNLOAD)
   public void download(HttpServletRequest request, HttpServletResponse response) throws IOException {
-    String authorization = authorization(request);UserAccount initial = auth.requireUser(authorization);
-    byte[] file = null;ObjectNode payload = null;
-    try (var body = VaultExportRequest.read(request, true);var work = admission.acquire()) {
-      try {
-        if (!passwords.verifyAndClear(body.accountPassword, initial.getPasswordHash())) throw new VaultExportFailure(EXPORT_REAUTH_FAILED);
-        UserAccount current = requireCurrent(authorization, initial);
-        payload = snapshots.preparePayloadForVerifiedUser(current, body.selection, body.snapshot);
-        try { file = backups.encrypt(payload, body.backupPassphrase); }
-        catch (IllegalStateException ignored) { throw new VaultExportFailure(EXPORT_BUSY); }
-        catch (IllegalArgumentException ignored) { throw new VaultExportFailure(EXPORT_DATA_UNAVAILABLE); }
-        payload.removeAll();payload = null;
-        requireCurrent(authorization, initial);
-        response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
-        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"keynest-vault.keynest\"");
-        response.setContentLengthLong(file.length);
-        response.getOutputStream().write(file);
-      } finally {
-        // Cleanup finishes before returning the bulk-work permit, also on disconnect/rejection.
-        if (payload != null) payload.removeAll();
-        if (file != null) Arrays.fill(file, (byte) 0);
-        body.close();
-      }
+    String authorization = authorization(request);
+    UserAccount initial = auth.requireUser(authorization);
+    try (var body = VaultExportRequest.read(request, true)) {
+      exports.downloadBearer(authorization, initial, body.selection, body.snapshot, body.accountPassword,
+        body.backupPassphrase, file -> {
+          response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+          response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"keynest-vault.keynest\"");
+          response.setContentLengthLong(file.length);
+          response.getOutputStream().write(file);
+        });
     }
-  }
-
-  private UserAccount requireCurrent(String authorization, UserAccount verified) {
-    UserAccount current = auth.requireUser(authorization);
-    if (!current.getId().equals(verified.getId())) throw new VaultExportFailure(EXPORT_SESSION_REQUIRED);
-    if (!current.getPasswordHash().equals(verified.getPasswordHash())) throw new VaultExportFailure(EXPORT_REAUTH_FAILED);
-    return current;
   }
 
   private static String authorization(HttpServletRequest request) {
     var headers = Collections.list(request.getHeaders(HttpHeaders.AUTHORIZATION));
-    if (headers.size() != 1) throw new VaultExportFailure(EXPORT_SESSION_REQUIRED);
+    if (headers.size() != 1)
+      throw new VaultExportFailure(EXPORT_SESSION_REQUIRED);
     return headers.getFirst();
   }
 
@@ -103,6 +79,7 @@ public class VaultExportController {
       case EXPORT_BUSY, EXPORT_DATA_UNAVAILABLE -> 503;
       default -> 400;
     };
-    return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(Map.of("code", failure.code().name()));
+    return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
+      .body(Map.of("code", failure.code().name()));
   }
 }
