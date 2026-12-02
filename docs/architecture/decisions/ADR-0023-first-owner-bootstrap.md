@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed** — December 2, 2026 (America/Sao_Paulo). Roadmap Phase 7B C1 / M1 closeout / review P1 / maintainer decision D2 (recorded in #391) / #399. This ADR authorizes no implementation. It amends [ADR-0021](ADR-0021-verified-email-activation.md) only as listed under "Relationship to ADR-0021", and only once accepted by a recorded maintainer decision. It does not itself change AGENTS.md; the implementation PRs carry the AGENTS.md changes named below.
+**Proposed** — December 2, 2026 (America/Sao_Paulo). Roadmap Phase 7B C1 / M1 closeout / review P1 / maintainer decision D2 (proposed in PR #391) / #399. This ADR authorizes no implementation. It amends [ADR-0021](ADR-0021-verified-email-activation.md) only as listed under "Relationship to ADR-0021", and only once accepted by a recorded maintainer decision. It does not itself change AGENTS.md; the implementation PRs carry the AGENTS.md changes named below.
 
 ## Context
 
@@ -16,9 +16,9 @@ Existing owners already have a supported state without verified email: `legacy_a
 
 A new table records that bootstrap happened:
 
-`installation_bootstrap(id SMALLINT PRIMARY KEY CHECK (id = 1), owner_id UUID NOT NULL REFERENCES users(id), completed_at TIMESTAMP WITH TIME ZONE NOT NULL)`
+`installation_bootstrap(id SMALLINT PRIMARY KEY CHECK (id = 1), owner_id UUID REFERENCES users(id) ON DELETE SET NULL, completed_at TIMESTAMP WITH TIME ZONE NOT NULL)`
 
-Creating the first owner inserts the owner and this row in one transaction at the normal isolation level. The primary key allows exactly one successful insert on PostgreSQL and H2; a losing concurrent attempt rolls back and gets the closed response, never a 500. Bootstrap is **open** only while this table has no row **and** `users` has no row. Once the row exists, bootstrap never reopens, even if users are later deleted. The row also records which owner was bootstrapped, so that owner can be told apart from owners preserved by the V8 migration. This needs a migration (M-c in the implementation PR).
+Creating the first owner inserts the owner and this row in one transaction at the normal isolation level. The primary key allows exactly one successful insert on PostgreSQL and H2; a losing concurrent attempt rolls back and gets the closed response, never a 500. Bootstrap is **open** only while this table has no row **and** `users` has no row. Once the row exists, bootstrap never reopens, even if users are later deleted. The row also records which owner was bootstrapped, so that owner can be told apart from owners preserved by the V8 migration. If the bootstrapped owner is later deleted, the row stays with `owner_id` NULL and bootstrap stays closed. The migration that creates the table also inserts the row (with `owner_id` NULL) when `users` already has rows, so installations whose owners predate this feature are closed too. This needs a migration (merge class M-c in the implementation PR).
 
 ### 2. One-time setup token per process
 
@@ -30,14 +30,14 @@ Creating the first owner inserts the owner and this row in one transaction at th
 
 ### 3. Bootstrap endpoints
 
-- `GET /api/v1/auth/bootstrap` (public) returns only `{"open": true|false}` from a cached flag that flips once to closed, so it does not query the database on every call. Before setup this reveals that the installation is empty, which the setup page needs.
+- `GET /api/v1/auth/bootstrap` (public) returns only `{"open": true|false}`. It is `true` only while the feature is enabled, no claim row and no user exist, and this process's token window is still running. The value comes from a cached flag that flips once to closed (on success or when the window ends), so it does not query the database on every call. Before setup this reveals that the installation is empty, which the setup page needs.
 - `POST /api/v1/auth/bootstrap` (public) takes `token`, `email` and `password`. The email uses ADR-0021's trimmed, lowercase identity and new-signup address syntax; `delivery_email` stays NULL. The password must satisfy the account password policy, and hashing uses the existing password-work admission. Success creates the owner with `legacy_access_granted = TRUE` and `email_verified_at` NULL, inserts the claim row and records a security event without the email address or token.
 - After success, and for any request while closed, the response is 410 with code `BOOTSTRAP_CLOSED`, whether or not the presented token was ever valid.
 - Both routes get `ApiPaths` constants and are registered in `RouteAccessCatalog` as public, with route-inventory tests.
 
 ### 4. Web setup page
 
-The Web app shows a setup form at `/setup` when the status endpoint reports `open`, asking for the token from the log, an email and a password. After success it signs in through the normal login path. When closed, `/setup` redirects to sign-in.
+The Web app shows a setup form at `/setup` when the status endpoint reports `open`, asking for the token from the log, an email and a password. After success it signs in through the normal login path. When closed, `/setup` explains that setup is not available and, for a new installation, that restarting the API logs a new token; it links to sign-in.
 
 ### 5. Development-only log mail transport (separate slice)
 
@@ -65,7 +65,7 @@ The Web app shows a setup form at `/setup` when the status endpoint reports `ope
 
 ## Required evidence before an implementation is accepted
 
-- Tests: closed after first owner and after restart on PostgreSQL; closed after users are deleted; two concurrent bootstrap requests yield exactly one owner on both PostgreSQL and H2; wrong tokens do not invalidate the real one and are rate-limited; expired token; password policy enforced; disabled flag generates no token; the token appears in no response, URL or later log line; route inventory; the log transport refuses every non-`dev` or non-local combination and logs its banner.
+- Tests: closed after first owner and after restart on PostgreSQL; closed after users are deleted, including the bootstrapped owner (`owner_id` becomes NULL); the migration closes installations that already have users; the status turns closed when the token window ends; two concurrent bootstrap requests yield exactly one owner on both PostgreSQL and H2; wrong tokens do not invalidate the real one and are rate-limited; expired token; password policy enforced; disabled flag generates no token; the token appears in no response, URL or later log line; route inventory; the log transport refuses every non-`dev` or non-local combination and logs its banner.
 - Docs: README quickstart, `docs/operators/local-setup.md`, `docs/operators/verification-mail.md`, a new security control page, threat model entry, AGENTS.md exceptions, CHANGELOG.
 - The M1 exit walkthrough from a clean checkout, timed, without editing the database.
 
