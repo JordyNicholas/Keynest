@@ -1,6 +1,6 @@
 # Sign-in availability: targeted lockout and password-work admission
 
-**Status:** Proposed — December 2, 2026 (America/Sao_Paulo). Roadmap M1 closeout (2) / review E2 and E7 / #395. Sections 1–3 (sign-in admission) are implemented by the #395 limiter PR; section 4 (hashing capacity) is a separate PR. Implemented behavior is documented in [sign-in throttling](../../security/controls/login-throttling.md).
+**Status:** Partly implemented — December 2, 2026 (America/Sao_Paulo); §4 remains proposed. Roadmap M1 closeout (2) / review E2 and E7 / #395. Sections 1–3 (sign-in admission) are implemented by the #395 limiter PR; section 4 (hashing capacity) is a separate PR. Implemented behavior is documented in [sign-in throttling](../../security/controls/login-throttling.md).
 
 ## Problem
 

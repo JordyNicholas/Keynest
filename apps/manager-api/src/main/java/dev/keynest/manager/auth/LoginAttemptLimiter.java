@@ -51,6 +51,8 @@ public class LoginAttemptLimiter {
   private final LongSupplier clock;
   private long lastPrune;
   private boolean pruned;
+  private long lastKnownPrune;
+  private boolean knownPruned;
 
   @Autowired
   public LoginAttemptLimiter(LoginThrottleProperties properties) {
@@ -140,7 +142,17 @@ public class LoginAttemptLimiter {
       table.remove(key);
       return null;
     }
+    if (entry != null)
+      endElapsedCooldown(entry, now);
     return entry;
+  }
+
+  /** A cooldown whose time is up ends even while an attempt is still in flight on the entry. */
+  private void endElapsedCooldown(Entry entry, long now) {
+    if (entry.cooling && elapsed(now, entry.blockedAt) >= cooldownNanos) {
+      entry.cooling = false;
+      entry.failures = 0;
+    }
   }
 
   private boolean isKnown(String identity, String pair, String bucket, long now) {
@@ -166,18 +178,21 @@ public class LoginAttemptLimiter {
       markers.put(pair, Boolean.TRUE);
       return;
     }
-    if (known.size() >= maxKnownClients)
-      pruneKnown(now);
-    if (known.size() >= maxKnownClients)
-      return; // A full marker table stops adding markers; it never refuses a sign-in.
-    if (markers == null) {
-      markers = new LinkedHashMap<>();
-      markersByIdentity.put(identity, markers);
-    }
-    if (markers.size() >= MAX_MARKERS_PER_IDENTITY) {
+    if (markers != null && markers.size() >= MAX_MARKERS_PER_IDENTITY) {
+      // Size-neutral replacement of this identity's oldest marker is always allowed.
       Iterator<String> oldest = markers.keySet().iterator();
       known.remove(oldest.next());
       oldest.remove();
+    } else {
+      if (known.size() >= maxKnownClients)
+        pruneKnown(now);
+      if (known.size() >= maxKnownClients)
+        return; // A full marker table stops adding markers; it never refuses a sign-in.
+      markers = markersByIdentity.get(identity); // Pruning may have removed this identity's list.
+    }
+    if (markers == null) {
+      markers = new LinkedHashMap<>();
+      markersByIdentity.put(identity, markers);
     }
     markers.put(pair, Boolean.TRUE);
     known.put(pair, now);
@@ -194,6 +209,11 @@ public class LoginAttemptLimiter {
   }
 
   private void pruneKnown(long now) {
+    // Like prune(): a full marker table must not cause a complete scan on every new-network success.
+    if (knownPruned && elapsed(now, lastKnownPrune) < TimeUnit.SECONDS.toNanos(1))
+      return;
+    lastKnownPrune = now;
+    knownPruned = true;
     markersByIdentity.entrySet().removeIf(byIdentity -> {
       byIdentity.getValue().keySet().removeIf(pair -> {
         boolean stale = elapsed(now, known.get(pair)) >= knownTtlNanos;
@@ -229,8 +249,10 @@ public class LoginAttemptLimiter {
       return UNKNOWN_CLIENT;
     if (resolvedClient.indexOf(':') < 0)
       return resolvedClient;
+    // Only hexadecimal IPv6 literals reach the parser, so getByName never falls back to a name lookup.
+    if (resolvedClient.length() > 45 || !resolvedClient.matches("[0-9A-Fa-f:.]+"))
+      return UNKNOWN_CLIENT;
     try {
-      // The value contains ':' and comes from ClientIpResolver's literal normalization, so no name lookup occurs.
       InetAddress address = InetAddress.getByName(resolvedClient);
       if (!(address instanceof Inet6Address))
         return address.getHostAddress();
@@ -343,6 +365,7 @@ public class LoginAttemptLimiter {
     }
 
     private void recordFailure(Entry entry, long now) {
+      endElapsedCooldown(entry, now);
       if (entry.cooling)
         return;
       if (entry.failures == 0 || elapsed(now, entry.windowStarted) >= windowNanos) {

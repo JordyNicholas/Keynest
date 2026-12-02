@@ -309,6 +309,42 @@ class LoginAttemptLimiterTest {
   }
 
   @Test
+  void nonLiteralClientValuesNeverReachNameResolution() {
+    for (String value : new String[]{"localhost:80", "zz:example.com", "fe80::1%eth0", "foo:bar",
+      "1:2:3:4:5:6:7:8:9:10:11:12:13:14:15:16:17:18:19"})
+      assertThat(LoginAttemptLimiter.bucket(value)).isEqualTo(LoginAttemptLimiter.UNKNOWN_CLIENT);
+    assertThat(LoginAttemptLimiter.bucket("::ffff:198.51.100.7")).isEqualTo("198.51.100.7");
+  }
+
+  @Test
+  void anElapsedCooldownEndsEvenWhileAKnownAttemptIsInFlight() {
+    var limiter = limiter(1, 10);
+    succeed(limiter, "target", "192.0.2.10");
+    fail(limiter, "target", "198.51.100.1");
+    rejected(limiter, "target", "198.51.100.2");
+    try (var known = limiter.begin("target", "192.0.2.10")) {
+      now.addAndGet(TimeUnit.SECONDS.toNanos(30));
+      fail(limiter, "target", "198.51.100.2");
+      rejected(limiter, "target", "198.51.100.3");
+      known.succeeded();
+    }
+  }
+
+  @Test
+  void aFullMarkerTableStillReplacesAnIdentitysOldestMarker() {
+    var settings = new LoginThrottleProperties();
+    settings.setFailureLimit(1);
+    settings.setMaxKnownClients(LoginAttemptLimiter.MAX_MARKERS_PER_IDENTITY);
+    var limiter = new LoginAttemptLimiter(settings, now::get);
+    for (int i = 0; i < LoginAttemptLimiter.MAX_MARKERS_PER_IDENTITY; i++)
+      succeed(limiter, "target", "192.0.2." + i);
+    succeed(limiter, "target", "192.0.2.100");
+    fail(limiter, "target", "198.51.100.1");
+    succeed(limiter, "target", "192.0.2.100");
+    rejected(limiter, "target", "192.0.2.0");
+  }
+
+  @Test
   void fullTablesRefuseNewUnknownClientsButAdmitKnownOnes() {
     var limiter = limiter(2, 1);
     succeed(limiter, "target", "192.0.2.10");
