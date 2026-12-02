@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Let a fresh installation create its first owner without mail or database edits: while no account exists, the API writes a one-time setup token to its log, and `POST /api/v1/auth/bootstrap` with that token creates the owner once (V13 `installation_bootstrap` claim row). The owner starts with an unverified email; every later account still needs verified activation. `KEYNEST_BOOTSTRAP_ENABLED=false` turns it off. The Web setup page follows separately. See [first-owner bootstrap](docs/security/controls/first-owner-bootstrap.md) (#399).
+
 - Accept ADR-0023 (first-owner setup token and development-only log mail transport). No behavior changes yet; implementation follows in focused PRs. See [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) (#399, #402).
 
 - Propose ADR-0023: create the first owner once per installation with a one-time setup token written to the server log, and a log mail transport limited to local development. No behavior changes yet; ADR-0021's verified-email rule stays in force for every later account. See [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) (#399).

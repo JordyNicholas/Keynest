@@ -44,7 +44,19 @@ npm ci
 npm start
 ```
 
-Open [http://localhost:4200](http://localhost:4200). Use **Generate a password** or **Check a password** without an account, or sign in as an existing owner and choose **Vault → Add Vault item**. On unreleased `main`, new signup needs complete installation [SMTP settings and explicit verified activation](docs/operators/account-activation.md); without mail, fresh instances cannot onboard owners. The default API allows the `http://localhost:4200` browser origin.
+Open [http://localhost:4200](http://localhost:4200). Use **Generate a password** or **Check a password** without an account, or sign in as an owner and choose **Vault → Add Vault item**.
+
+### Create the first owner
+
+A fresh installation writes a one-time setup token to the API log. Read it and create the first owner (replace the email and choose a password of at least 15 characters):
+
+```sh
+docker compose -p keynest-local -f deploy/docker-compose.yml logs api | grep "KEYNEST SETUP TOKEN"
+curl -X POST http://localhost:8080/api/v1/auth/bootstrap -H "Content-Type: application/json" \
+  -d '{"token":"<token from the log>","email":"you@example.com","password":"<your password>"}'
+```
+
+A `201` response means the owner exists; sign in with it. The token works once, for 60 minutes after the API started. See [first-owner bootstrap](docs/security/controls/first-owner-bootstrap.md). Later accounts need installation [SMTP settings and verified activation](docs/operators/account-activation.md). The default API allows the `http://localhost:4200` browser origin.
 
 To stop API and PostgreSQL while retaining the database volume, run this from the repository root:
 

@@ -7,6 +7,7 @@ Paths below use the `/api/v1` base. Start the API using [local setup](../operato
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/auth/register` | Retired on unreleased `main`: fixed HTTP 410 `REGISTRATION_REQUIRES_VERIFICATION`, no account or session |
+| GET, POST | `/auth/bootstrap` | [First-owner setup](../security/controls/first-owner-bootstrap.md) of an empty installation with the one-time token from the API log; `{"open":…}` status, then 201/403/400/410 codes; no session |
 | POST | `/auth/registrations/request`, `/auth/registrations/activate` | Email-only intent and explicit [verified activation](account-verification.md); no session on activation |
 | POST | `/account/email-verification/request`, `/account/email-verification/confirm` | Fresh-password request and same-session owner confirmation |
 | POST | `/auth/login` | Verify the account password and issue a session |

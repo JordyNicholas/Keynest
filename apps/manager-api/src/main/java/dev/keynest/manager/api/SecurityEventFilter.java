@@ -74,6 +74,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.OWNER_VERIFICATION_CONFIRM;
       if (ApiPaths.AUTH_REGISTER.equals(path))
         return Action.AUTH_REGISTER;
+      if (ApiPaths.AUTH_BOOTSTRAP.equals(path))
+        return Action.AUTH_BOOTSTRAP;
       if (ApiPaths.AUTH_LOGIN.equals(path))
         return Action.AUTH_LOGIN;
       if (ApiPaths.AUTH_PASSWORD_CHANGE.equals(path))

@@ -20,6 +20,10 @@ The first build downloads Maven dependencies and images. PostgreSQL must pass `p
 
 The database lives in the project-scoped `keynest_pg` volume. For an existing installation, follow the [migration and backup runbook](database-migrations.md) before rebuilding against a new revision. Keep the exact vault key with any database you expect to open later.
 
+## Create the first owner
+
+On an empty database the API writes `KEYNEST SETUP TOKEN: <token>` once to its log. Within 60 minutes, post it with the first owner's email and a password of at least 15 characters to `POST /api/v1/auth/bootstrap` (see the README quickstart for the commands). The token works once; setup then closes permanently for this database. Restarting the API while the database is still empty logs a new token. Set `KEYNEST_BOOTSTRAP_ENABLED=false` to turn this off. Details, responses and limits: [first-owner bootstrap](../security/controls/first-owner-bootstrap.md).
+
 ## Run the web application
 
 ```bash

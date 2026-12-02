@@ -23,7 +23,7 @@ These instructions apply to the repository. Read them before planning, editing, 
 ## Security rules
 
 - Do not invent cryptographic primitives or change the Seal envelope, AAD, key hierarchy, or golden vectors without an ADR, migration strategy, and negative/compatibility tests.
-- Do not commit credentials, fixed production keys, decrypted secrets, sensitive request bodies, or raw tokens to logs, telemetry, fixtures, prompts, model outputs, PR comments, or docs.
+- Do not commit credentials, fixed production keys, decrypted secrets, sensitive request bodies, or raw tokens to logs, telemetry, fixtures, prompts, model outputs, PR comments, or docs. One named exception: the first-owner setup token from [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) is written once to the API log while an empty installation is open for setup ([control](docs/security/controls/first-owner-bootstrap.md)).
 - Authorization and policy enforcement are deterministic server-side decisions. Model output is untrusted and never grants permissions.
 - AI provider keys are user-supplied credentials distinct from encryption keys; use explicit credential custody, deletion, redaction, and egress controls.
 - Agent tools start read-only and least-privileged. Never expose raw vault secrets or provider keys to model context. Mutations require a separately approved, bound, expiring plan.
