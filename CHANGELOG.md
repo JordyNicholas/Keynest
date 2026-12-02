@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Judge dependency-scan findings against an exact, expiring list of accepted advisories instead of failing on every finding. The 17 development-only `tar` 7.x advisories (#381) are accepted until January 15, 2027; any other finding, a runtime-scope instance, a version outside major 7, an expired or stale entry, or a scanner error still fails the check. The scanner report is unchanged. See [accepted findings](docs/security/dependency-scanning.md#accepted-findings) (#397).
+
 - Add internal typed native export preview/download, sharing bounded source snapshots, password/container capacity and synchronous output cleanup with the existing bearer endpoints; cookie HTTP wiring remains pending (#380).
 
 - Add internal typed browser owner-verification requests/confirmation with shared password admission and fresh transaction/final-authority checks; HTTP wiring remains pending (#378).
