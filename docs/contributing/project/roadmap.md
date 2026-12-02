@@ -387,7 +387,7 @@ Current main / issues / accepted ADRs
 
 **Proposed decisions from the December 2 review (§4A, Phase 7B):** positioning (policy intelligence plus developer secrets, with agent access as a standards-aligned supporting feature); hosted versus self-hosted-only scope; wire-or-park for cookie transport; first-owner bootstrap design; promotion of Manager TOTP/recovery codes into M2; amending ADR-0020 to allow a scoped-token CLI before MCP/OAuth; unseal-at-boot as a custody option; Maven Central publication and compatibility policy; a second human reviewer for cryptography and authentication changes.
 
-**Maintainer decisions — December 2, 2026 (#390).** Recorded by the maintainer (the implementation agent, after the owner's handover the same day). Each decision sets direction only. Every implementation still needs its own issue, design or ADR where marked, merge class and CI evidence; security-sensitive items also need an independent agent review.
+**Maintainer decisions — December 2, 2026 (#390).** Recorded by the maintainer (the implementation agent, after the owner's handover the same day). Each decision sets direction only. Every implementation still needs its own issue, design or ADR where marked, merge class and CI evidence; security-sensitive items also need a recorded pre-merge validation.
 
 | # | Decision | Effect |
 | --- | --- | --- |
@@ -399,7 +399,7 @@ Current main / issues / accepted ADRs
 | D6 | **Write the library compatibility policy now; publish to Maven Central only after the Seal v2 header decision.** | Publication needs signing credentials the owner holds; it is not done without them. |
 | D7 | **Self-hosted only.** No hosted instance is in scope. | Shared state (E3) stays M2 for correctness of quotas and audit, not for a hosted service. |
 | D8 | **Positioning: policy intelligence plus developer secrets**, with agent access as a standards-aligned supporting feature. | README and product copy change through their own documentation PRs. |
-| D9 | **No second human reviewer is available.** Security-sensitive changes get an independent review by a separate review agent before merge. | Recorded residual risk: agent review is weaker than independent human review; an independent human security review stays required before any agent capability is enabled by default (M3). |
+| D9 | **No second human reviewer is available.** Security-sensitive changes get a recorded pre-merge validation by the maintainer (affected threat-model entries, negative tests, checks run); the owner decided on December 2 that no separate review agent is needed. | Recorded residual risk: self-validation is weaker than independent human review; an independent human security review stays required before any agent capability is enabled by default (M3). |
 | D10 | **No live BYOK provider smoke test.** | Stays deferred; no provider credentials are held. |
 
 ## 8. Document hierarchy and upkeep
