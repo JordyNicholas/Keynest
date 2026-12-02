@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add ArchUnit rules that keep Manager domain packages free of cycles (excluding the HTTP and configuration edge, tracked in #393), stop `ai`, `notification` and `auth` from depending on `vault`, and allow only controllers in feature packages to use `api` types. Test-only; no runtime change. See [architecture gates](docs/contributing/quality/architecture.md) (#392).
+
 - Adopt the December 2 roadmap proposals (M1 closeout, Track C / Phase 7B, the M2/M3 re-scoping and the capacity split) and record the maintainer decisions D1–D10: wire the cookie transport as one flagged slice and pause new internal-only browser layers, use a one-time setup token for first-owner bootstrap, promote TOTP into M2, self-hosted only, and the policy-intelligence positioning. No application behavior changes; each item still needs its own reviewed PR. See [roadmap §7](docs/contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions) (#390).
 
 - Record the December 2 maintainer handover to the implementation agent and the merge classes it applies: every PR is tested and validated by a dedicated review agent before merge; major changes also need a recorded maintainer decision. See [merge classes](docs/contributing/pull-requests.md#merge-classes) (#387).
