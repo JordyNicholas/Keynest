@@ -17,6 +17,12 @@ public final class BrowserSignInService {
     this.transactions = transactions;
   }
   public BrowserSessionGrant signIn(String email, String password, String bootstrapDigest, Supplier<char[]> nonce) {
+    return signIn(email, password, LoginAttemptLimiter.UNKNOWN_CLIENT, bootstrapDigest, nonce);
+  }
+
+  /** {@code client} is the controller-resolved client address; it only selects a throttling bucket. */
+  public BrowserSessionGrant signIn(String email, String password, String client, String bootstrapDigest,
+    Supplier<char[]> nonce) {
     if (bootstrapDigest == null || !bootstrapDigest.matches("[0-9a-f]{64}") || nonce == null)
       throw new IllegalArgumentException("Invalid browser sign-in context");
     if (TransactionSynchronizationManager.isActualTransactionActive())
@@ -24,7 +30,7 @@ public final class BrowserSignInService {
     var pending = new AtomicReference<BrowserSessionGrant>();
     boolean handedOff = false;
     try {
-      var grant = signIns.withVerifiedSignIn(email, password, (owner, hash) -> {
+      var grant = signIns.withVerifiedSignIn(email, password, client, (owner, hash) -> {
         var issued = transactions.issue(owner, hash, bootstrapDigest, nonce)
           .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials"));
         pending.set(issued);
