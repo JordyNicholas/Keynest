@@ -399,7 +399,7 @@ Current main / issues / accepted ADRs
 | D6 | **Write the library compatibility policy now; publish to Maven Central only after the Seal v2 header decision.** | Publication needs signing credentials the owner holds; it is not done without them. |
 | D7 | **Self-hosted only.** No hosted instance is in scope. | Shared state (E3) stays M2 for correctness of quotas and audit, not for a hosted service. |
 | D8 | **Positioning: policy intelligence plus developer secrets**, with agent access as a standards-aligned supporting feature. | README and product copy change through their own documentation PRs. |
-| D9 | **No second human reviewer is available.** Every PR is tested and validated by a dedicated review agent before merge, and security-sensitive decision comments record the affected threat-model entries and negative tests (owner's workflow, December 2). | Recorded residual risk: agent review is weaker than independent human review; an independent human security review stays required before any agent capability is enabled by default (M3). |
+| D9 | **No second human reviewer is available.** Every PR is tested and validated by a dedicated review agent before merge, and security-sensitive decision comments record the affected threat-model entries and the negative and failure-path tests (owner's workflow, December 2). | Recorded residual risk: agent review is weaker than independent human review; an independent human security review stays required before any agent capability is enabled by default (M3). |
 | D10 | **No live BYOK provider smoke test.** | Stays deferred; no provider credentials are held. |
 
 ## 8. Document hierarchy and upkeep
