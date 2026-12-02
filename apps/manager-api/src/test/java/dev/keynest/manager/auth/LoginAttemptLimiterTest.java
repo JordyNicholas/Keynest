@@ -310,7 +310,7 @@ class LoginAttemptLimiterTest {
 
   @Test
   void nonLiteralClientValuesNeverReachNameResolution() {
-    for (String value : new String[]{"localhost:80", "zz:example.com", "fe80::1%eth0", "foo:bar",
+    for (String value : new String[]{"localhost:80", "zz:example.com", "fe80::1%eth0", "foo:bar", ".:1", "..::", ".:",
       "1:2:3:4:5:6:7:8:9:10:11:12:13:14:15:16:17:18:19"})
       assertThat(LoginAttemptLimiter.bucket(value)).isEqualTo(LoginAttemptLimiter.UNKNOWN_CLIENT);
     assertThat(LoginAttemptLimiter.bucket("::ffff:198.51.100.7")).isEqualTo("198.51.100.7");

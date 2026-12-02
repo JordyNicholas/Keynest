@@ -249,8 +249,10 @@ public class LoginAttemptLimiter {
       return UNKNOWN_CLIENT;
     if (resolvedClient.indexOf(':') < 0)
       return resolvedClient;
-    // Only hexadecimal IPv6 literals reach the parser, so getByName never falls back to a name lookup.
-    if (resolvedClient.length() > 45 || !resolvedClient.matches("[0-9A-Fa-f:.]+"))
+    // The JDK parses a literal only when the first character is a hex digit or ':'; anything else would be resolved
+    // by name. Requiring that first character and hex/':'/'.' afterwards keeps getByName literal-only. 45 characters
+    // is the longest IPv6 text form.
+    if (resolvedClient.length() > 45 || !resolvedClient.matches("[0-9A-Fa-f:][0-9A-Fa-f:.]*"))
       return UNKNOWN_CLIENT;
     try {
       InetAddress address = InetAddress.getByName(resolvedClient);
