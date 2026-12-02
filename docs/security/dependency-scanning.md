@@ -16,7 +16,7 @@ These inventories exclude OS/container base packages, generator/scanner toolchai
 
 OSV-Scanner 2.7.1 is downloaded from Google's official GitHub release and checked against the pinned Linux amd64 asset SHA-256 `fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8`. Only the two validated SBOM files are passed as scan inputs, with transitive re-resolution disabled. The scanner does not run its remediation commands or modify dependencies.
 
-OSV's documented exit 0 means packages were scanned without matching known findings; 1 means findings; 127 is a general error and 128 means no packages found. Other error codes also fail the step. Before the real scan, a bounded rehearsal uses the validated Web inventory with a process-local unreachable proxy; it must return a scanner-error code rather than 0 or a findings code. Its temporary output and diagnostics are not uploaded. This verifies the selected tool's actual failure behavior without changing the real scan's environment. No `continue-on-error`, result suppression or automatic fix is configured. An API outage, parsing failure, absent report or empty scan must be investigated as incomplete verification, not converted to a clean bill of health. Inspect the workflow step outcome as well as the JSON report: an uploaded artifact alone does not prove a completed scan.
+OSV's documented exit 0 means packages were scanned without matching known findings; 1 means findings; 127 is a general error and 128 means no packages found. Other error codes also fail the step. Before the real scan, a bounded rehearsal uses the validated Web inventory with a process-local unreachable proxy; it must return a scanner-error code rather than 0 or a findings code. Its temporary output and diagnostics are not uploaded. This verifies the selected tool's actual failure behavior without changing the real scan's environment. No `continue-on-error`, scanner-side suppression or automatic fix is configured. The scan step treats exit 1 as "findings to judge" and fails on every other non-zero code; the next step judges the findings (see [Accepted findings](#accepted-findings)). An API outage, parsing failure, absent report or empty scan must be investigated as incomplete verification, not converted to a clean bill of health. Inspect the workflow step outcome as well as the JSON report: an uploaded artifact alone does not prove a completed scan.
 
 The scanner sends public package names/versions/ecosystems (and supported file hashes) to OSV's advisory service; its documented supplementary sources include deps.dev and package registries. No Vault, account, backup, key, token or runtime database is an input. Run this workflow on the public source checkout; future private dependencies require reviewing metadata egress first.
 
@@ -24,15 +24,30 @@ The seven-day artifact includes only `java.cdx.json`, `web.cdx.json`, `manifest.
 
 ## Review and triage
 
-Record the source SHA, workflow URL, successful inventory/scan steps, package/advisory identities and any matching-service failure. A finding is a triage input: confirm affected version/range, dependency path, build/runtime scope and applicability before choosing a patch. Keep development/test dependencies visible. Any proposed suppression needs a separate reviewed reason and expiry; this initial workflow defines none. Fixes use focused PRs and relevant regression/build checks, not unreviewed mass upgrades. A future release must generate inventories on its own exact revision; these artifacts are not retroactively attached to `v0.1.0`.
+Record the source SHA, workflow URL, successful inventory/scan steps, package/advisory identities and any matching-service failure. A finding is a triage input: confirm affected version/range, dependency path, build/runtime scope and applicability before choosing a patch. Keep development/test dependencies visible. An acceptance needs a reviewed reason and an expiry, recorded as described below. Fixes use focused PRs and relevant regression/build checks, not unreviewed mass upgrades. A future release must generate inventories on its own exact revision; these artifacts are not retroactively attached to `v0.1.0`.
 
 Local generation requires Java 21+/Maven 3.9+, Node 22/npm, and the same commands shown in `.github/workflows/dependency-security.yml`. From a clean committed checkout, run the Maven goal, create the output directory, generate/copy both inventories and run `python3 scripts/dependency_inventory.py`. The validator refuses tracked source changes to keep its commit attribution honest. Temporary untracked files are not scan inputs; only the explicit SBOMs are scanned. Use the pinned scanner on Linux amd64 or obtain and independently verify the official asset for your own platform.
 
 Rollback removes this workflow, validator/tests and guide. It changes no application data, runtime dependencies or published tag.
 
+## Accepted findings
+
+`scripts/check_osv_findings.py` reads the complete `osv.json`, [`config/osv-accepted.json`](../../config/osv-accepted.json) and the Web lockfile. The step fails when:
+
+- a reported finding is not listed by exact advisory ID, ecosystem and package;
+- a listed finding is reported for a version outside its accepted major version;
+- a listed entry has expired (it stays valid through its `expires` date, UTC), is incomplete or duplicated, or is no longer reported (stale entries must be removed);
+- a listed npm package has any lockfile instance that is not development-only. Only `lockfileScope: dev` is supported; a runtime dependency cannot be accepted this way.
+
+The scanner report is never filtered, so accepted findings stay visible in the uploaded artifact. The evaluator's rejection cases run as unit tests in the same workflow.
+
+**Current acceptance (December 2, 2026, #397, umbrella #381):** 17 advisories in `tar` 7.5.24, accepted until **January 15, 2027**.
+
+Acceptances apply only to this gate. `scripts/source_release.py` still refuses any scan report that contains vulnerabilities, so no source release can be published while an acceptance is in use. Every lockfile instance of `tar` is development-only, reached only through `@angular/cli` → `pacote` and `pacote` → `@npmcli/run-script` → `node-gyp`. The latest releases checked on that date (`pacote` 22.0.1, `node-gyp` 13.1.0) still require tar 7, and the fixes need tar 8. The shipped Web output is static files and the API image contains no Node packages, so neither contains tar. The remaining exposure is the Angular CLI extracting package tarballs on a developer or CI machine, which already trusts the npm registry for those packages. This is an accepted risk with an end date, not a fix: before the expiry, either move to a tar 8 parent or record a new decision.
+
 ## Primary references
 
-Main `7ecb8f645bf2a78ac2301a8302c62374aa72788c` passes application CI but has a real affected-version scan failure under #381. The [December 2 remediation record](dependency-remediation-2026-12-02.md) separates #382's compatible proxy/minifier/WebSocket fixes and tar 7.x point patch from the incompatible tar major migration. Keep the full development graph and normal failure behavior; a partial patch is not a clean dependency gate or release approval.
+Main `7ecb8f645bf2a78ac2301a8302c62374aa72788c` passes application CI but has a real affected-version scan failure under #381. The [December 2 remediation record](dependency-remediation-2026-12-02.md) separates #382's compatible proxy/minifier/WebSocket fixes and tar 7.x point patch from the incompatible tar major migration. Keep the full development graph in every scan. The remaining tar 7.x findings are accepted with an expiry under [Accepted findings](#accepted-findings) (#397); that acceptance and a partial patch are neither a fix nor a release approval.
 
 - [CycloneDX Maven plugin and aggregate goal](https://cyclonedx.github.io/cyclonedx-maven-plugin/)
 - [npm 10 SBOM command](https://docs.npmjs.com/cli/v10/commands/npm-sbom/)
@@ -42,6 +57,6 @@ Main `7ecb8f645bf2a78ac2301a8302c62374aa72788c` passes application CI but has a 
 
 ## Ongoing checks
 
-In addition to PR, main-push and manual runs, the workflow checks the default branch every Monday at 12:17 UTC (09:17 America/Sao_Paulo). GitHub scheduled execution may be delayed; inspect the actual run date/source manifest rather than treating the schedule as a monitoring SLA. Findings or scanner/service errors fail the run and use ordinary repository Actions notifications; no external messaging, issue creation, advisory suppression, automatic dependency update or publication is configured. Workflow artifact retention remains seven days.
+In addition to PR, main-push and manual runs, the workflow checks the default branch every Monday at 12:17 UTC (09:17 America/Sao_Paulo). GitHub scheduled execution may be delayed; inspect the actual run date/source manifest rather than treating the schedule as a monitoring SLA. Findings without an exact, unexpired [acceptance](#accepted-findings), and scanner/service errors, fail the run and use ordinary repository Actions notifications; no external messaging, issue creation, scanner-side suppression, automatic dependency update or publication is configured; accepted findings are judged after the scan as described above. Workflow artifact retention remains seven days.
 
 Application and interoperability action references are pinned to verified official v4 commits, and checkouts do not persist repository credentials. Pinning limits mutable-ref exposure; it does not audit upstream action code, sign the release or scan OS/container images. Future action updates require reviewed SHA changes and the affected gates. Existing explicitly invoked GHCR publication permissions and behavior remain unchanged.

@@ -4,6 +4,16 @@
 
 - Propose ADR-0023: create the first owner once per installation with a one-time setup token written to the server log, and a log mail transport limited to local development. No behavior changes yet; ADR-0021's verified-email rule stays in force for every later account. See [ADR-0023](docs/architecture/decisions/ADR-0023-first-owner-bootstrap.md) (#399).
 
+- Add a proposed design for sign-in availability: count failures per account and network, keep today's account-wide limit for unknown networks while still admitting previously successful ones, and reserve password-work capacity for signed-in operations. No behavior changes yet. See [the design](docs/design/login-availability/DESIGN.md) (#395).
+
+- Add ArchUnit rules that keep Manager domain packages free of cycles (excluding the HTTP and configuration edge, tracked in #393), stop `ai`, `notification` and `auth` from depending on `vault`, and allow only controllers in feature packages to use `api` types. Test-only; no runtime change. See [architecture gates](docs/contributing/quality/architecture.md) (#392).
+
+- Adopt the December 2 roadmap proposals (M1 closeout, Track C / Phase 7B, the M2/M3 re-scoping and the capacity split) and record the maintainer decisions D1–D10: wire the cookie transport as one flagged slice and pause new internal-only browser layers, use a one-time setup token for first-owner bootstrap, promote TOTP into M2, self-hosted only, and the policy-intelligence positioning. No application behavior changes; each item still needs its own reviewed PR. See [roadmap §7](docs/contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions) (#390).
+
+- Record the December 2 maintainer handover to the implementation agent and the merge classes it applies: every PR is tested and validated by a dedicated review agent before merge; major changes also need a recorded maintainer decision. See [merge classes](docs/contributing/pull-requests.md#merge-classes) (#387).
+
+- Judge dependency-scan findings against an exact, expiring list of accepted advisories instead of failing on every finding. The 17 development-only `tar` 7.x advisories (#381) are accepted until January 15, 2027; any other finding, a runtime-scope instance, a version outside major 7, an expired or stale entry, or a scanner error still fails the check. The scanner report is unchanged. See [accepted findings](docs/security/dependency-scanning.md#accepted-findings) (#397).
+
 - Add internal typed native export preview/download, sharing bounded source snapshots, password/container capacity and synchronous output cleanup with the existing bearer endpoints; cookie HTTP wiring remains pending (#380).
 
 - Add internal typed browser owner-verification requests/confirmation with shared password admission and fresh transaction/final-authority checks; HTTP wiring remains pending (#378).

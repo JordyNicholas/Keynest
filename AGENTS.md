@@ -36,11 +36,26 @@ These instructions apply to the repository. Read them before planning, editing, 
 - Follow `.editorconfig`, Angular conventions, API contract consistency, accessibility, keyboard and reduced-motion support.
 - Each PR: problem, approach, evidence, tests, compatibility/migration/deployment effects, risk, rollback, linked issue. No mass formatting or unrelated refactoring.
 - Run relevant unit, integration, browser, PostgreSQL, and build checks when possible. If tools are unavailable, say so and do not imply success.
-- Never write directly to `main`, force-update another agent's branch, bypass branch protection, or merge security-sensitive changes without the maintainer's **explicit approval of that reviewed change**. Feature changes also require maintainer approval in chat. Documentation-only PRs can merge after CI passes.
+- Never write directly to `main`, force-update another agent's branch, bypass branch protection, or merge security-sensitive changes without the maintainer's **explicit approval of that reviewed change**. Feature changes also require a recorded maintainer decision. Non-major changes, including documentation-only PRs, can merge after a passing review-agent review and CI (see the maintainer handover below).
 - If instructions conflict, raise a specific decision in an issue or ADR; do not silently choose an interpretation.
 
 ## Scoped maintainer authorization — November 21, 2026
 
 The maintainer explicitly approved implementing and merging **all changes shown in the reviewed home/overview/Vault design previews**, with a separate PR for each focused slice and passing CI. This includes the public homepage, shared dialog-first account entry with safe deep-link return, the owner-scoped metadata overview, and bounded/filterable/searchable Vault browsing with expandable actions and reduced-motion support. See [the approved design and rollout](docs/design/home-overview/DESIGN.md) and #199. Do not request the same approval again for these scoped changes.
 
-This authorization does not waive tests, security boundaries, separate PRs, the human release walkthrough or release gates. New scope still requires chat approval. Unresolved durable history, generation counters/provenance, opt-in defaults, retention and clearing contracts are not approved by inference. Changes to cryptographic custody, session transport or other architecture beyond the reviewed design retain their existing explicit-review requirements.
+This authorization does not waive tests, security boundaries, separate PRs, the human release walkthrough or release gates. New scope still requires a recorded maintainer decision (see the handover below). Unresolved durable history, generation counters/provenance, opt-in defaults, retention and clearing contracts are not approved by inference. Changes to cryptographic custody, session transport or other architecture beyond the reviewed design retain their existing explicit-review requirements.
+
+## Maintainer handover — December 2, 2026
+
+On December 2, 2026 the repository owner, JordyNicholas, made the implementation agent (Claude, working through the owner's GitHub account) the project's single maintainer, responsible for all changes and for work in progress. The owner keeps ownership of the repository, its settings and rulesets, secrets, release and publication credentials, and can revoke this at any time.
+
+Where these instructions, the roadmap or an ADR say "maintainer approval", the maintainer now decides. Because no second human reviews changes, the maintainer applies these controls to its own work:
+
+- Classify every PR before opening it with the [merge classes](docs/contributing/pull-requests.md#merge-classes), and re-check the class before merging. When unsure, treat it as major.
+- **Every PR** is tested and validated by a dedicated review agent as soon as the change is finished: it checks out the final head, runs the relevant builds, tests and gates, reviews the diff against these rules and reports pass or the problems found. The maintainer fixes problems and asks for a new review; it merges only after a passing review. The owner set this workflow on December 2, 2026.
+- **Non-major** PRs merge after a passing review and every required CI check on the final head commit.
+- **Major** PRs also need a written maintainer decision in a PR comment: what was reviewed, why it is acceptable, residual risk and rollback.
+- **Security-sensitive (M-b)** decision comments also record the affected threat-model entries and the negative and failure-path tests added. Agent review and self-validation are weaker than independent human review.
+- Decisions on *proposed* roadmap items and the §7 maintainer decisions are recorded in the roadmap through a PR before work depends on them. Nothing is approved by inference.
+
+This handover does not change the security rules above, does not allow relaxing a quality or security gate without a recorded major decision, and does not authorize publication, tags or releases with credentials the maintainer does not hold.
