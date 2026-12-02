@@ -1,0 +1,8 @@
+.setup-page { max-width: 38rem; margin: 0 auto; padding: 2rem 1rem; }
+.brand { display: inline-block; font-family: var(--kn-font-display); font-size: 1.6rem; margin-bottom: 1.5rem; color: var(--kn-color-ink); }
+h1 { font-family: var(--kn-font-display); line-height: 1.2; }
+form { display: grid; gap: .65rem; }
+input { width: 100%; box-sizing: border-box; }
+.row { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
+p { line-height: 1.6; }
+.setup-links { margin-top: 1.5rem; }

@@ -48,7 +48,7 @@ Open [http://localhost:4200](http://localhost:4200). Use **Generate a password**
 
 ### Create the first owner
 
-A fresh installation writes a one-time setup token to the API log. Read it and create the first owner (replace the email and choose a password of at least 15 characters):
+A fresh installation writes a one-time setup token to the API log. Read it, open [http://localhost:4200/setup](http://localhost:4200/setup), paste the token and choose the owner email and a password of at least 15 characters; the page signs you in. To do the same without the Web app:
 
 ```sh
 docker compose -p keynest-local -f deploy/docker-compose.yml logs manager-api | grep "KEYNEST SETUP TOKEN"
