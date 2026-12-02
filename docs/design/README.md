@@ -9,3 +9,5 @@
 - [Browser transport reassessment](browser-transport/ADR_0007_REASSESSMENT.md) proposes an opt-in same-origin cookie/CSRF migration; the [H1 evidence matrix](browser-transport/H1_HEADERS.md) separates delivered headers from remaining gates. ADR-0007 remains unchanged.
 
 - [Detailed browser cookie/CSRF runtime contract](browser-transport/COOKIE_RUNTIME_CONTRACT.md) is the proposed #352 continuation after accepted provenance #349/#351. It specifies bounded state, explicit issuance/transport handling and the HTTPS/switch/rollback evidence needed before enabling the feature.
+
+- [Sign-in availability](login-availability/DESIGN.md) proposes pair-keyed sign-in failure budgets with a known-client exception and reserved authenticated password-work capacity (#395, review E2/E7). Proposed only; implementation is a separate security-sensitive PR.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a proposed design for sign-in availability: count failures per account and network, keep an account-wide ceiling that still admits previously successful networks, and reserve password-work capacity for signed-in operations. No behavior changes yet. See [the design](docs/design/login-availability/DESIGN.md) (#395).
+
 - Add internal typed native export preview/download, sharing bounded source snapshots, password/container capacity and synchronous output cleanup with the existing bearer endpoints; cookie HTTP wiring remains pending (#380).
 
 - Add internal typed browser owner-verification requests/confirmation with shared password admission and fresh transaction/final-authority checks; HTTP wiring remains pending (#378).
