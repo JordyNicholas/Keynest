@@ -36,9 +36,9 @@ Every task PR should:
 
 ### Merge approvals
 
-Get the maintainer's explicit approval for **major** changes, which include every feature change and every security-sensitive change. **Non-major** changes, as defined in [merge classes](#merge-classes), can merge after all required CI checks pass on the final head commit; documentation-only PRs are one kind of non-major change. Since December 2, 2026 the maintainer is the implementation agent; see the [maintainer handover](../../AGENTS.md#maintainer-handover--december-2-2026) for how it approves its own major changes.
+Get the maintainer's explicit approval for **major** changes, which include every feature change and every security-sensitive change. **Non-major** changes, as defined in [merge classes](#merge-classes), can merge after a passing review by the dedicated review agent and all required CI checks on the final head commit; documentation-only PRs are one kind of non-major change. Since December 2, 2026 the maintainer is the implementation agent; see the [maintainer handover](../../AGENTS.md#maintainer-handover--december-2-2026) for how it approves its own major changes.
 
-Security-sensitive changes require **JordyNicholas's explicit approval of the reviewed change before merge**. This covers crypto/envelopes, key custody, auth/sessions, authorization, reveal/export, AI credential handling/egress, agent permissions/approvals, and infrastructure changes that alter trust boundaries. A green build or general authorization to work on the project does not replace this approval. Do not enable auto-merge or bypass review rules for these changes.
+Security-sensitive changes require **the maintainer's explicit approval of the reviewed change before merge**, recorded as a decision comment on the PR (see the [maintainer handover](../../AGENTS.md#maintainer-handover--december-2-2026)). This covers crypto/envelopes, key custody, auth/sessions, authorization, reveal/export, AI credential handling/egress, agent permissions/approvals, and infrastructure changes that alter trust boundaries. A green build alone does not replace this decision. Do not enable auto-merge or bypass review rules for these changes.
 
 The PR must explain behavior, validation, data/config/API compatibility, and migration or rollback requirements. See the [canonical roadmap](project/roadmap.md) for release gates and the [verified baseline](../archive/engineering-baseline.md) for the starting state.
 
@@ -59,7 +59,7 @@ Recorded December 2, 2026 (#387). Classify every PR before opening it, write `Me
 | M-g | Relaxing or removing a quality or security gate | Lower coverage floor, new suppression, disabled test, removed ArchUnit rule |
 | M-h | Governance and direction | Accepting an ADR, changing roadmap scope, sequence or priorities, changing `AGENTS.md` rules beyond recording a maintainer instruction, deleting user-facing documentation |
 
-**Non-major — may merge after all required CI checks pass.** A PR is non-major only if no major trigger applies **and** it is one of these:
+**Non-major — may merge after a passing review-agent review and all required CI checks.** A PR is non-major only if no major trigger applies **and** it is one of these:
 
 | # | Type | Conditions |
 | --- | --- | --- |
@@ -76,7 +76,9 @@ Recorded December 2, 2026 (#387). Classify every PR before opening it, write `Me
 
 **ADRs.** An ADR becomes `Accepted` only with explicit maintainer approval. A draft ADR can merge as a non-major documentation PR only if its status is `Proposed` and its text states that it authorizes no implementation.
 
-**Known failing dependency gate.** While the dependency check fails on `main` for a recorded open issue (currently the tar 7.x advisories in #381), a PR may merge with that one check failing only if it changes no dependency manifest, lockfile or override (`pom.xml` files, `package.json`, `package-lock.json`) and every other check passes. The PR body names the issue and states that the scanner input is unchanged. A PR that touches any of those files must pass the dependency check. This is a recorded maintainer decision (M-g), and it ends when #381 closes.
+**Required checks.** The `main` ruleset requires a pull request but no specific status checks. Until the owner adds required checks to the ruleset, "required CI checks" means every check that runs on the PR's final head commit, except the dependency gate when the rule below applies. A check that fails for a recorded flaky cause (#328) may be re-run once, with the run link recorded on #328.
+
+**Known failing dependency gate.** While the dependency check fails on `main` for a recorded open issue (currently the tar 7.x advisories in #381), a PR may merge with that one check failing only if it changes no dependency manifest, lockfile or override (`pom.xml` files, `package.json`, `package-lock.json`) and none of the scanner's own workflow, scripts or acceptance list (`.github/workflows/dependency-security.yml`, `scripts/dependency_inventory.py`, `scripts/check_osv*.py`, `config/osv-accepted.json`) and every other check passes. The PR body names the issue and states that the scanner input is unchanged. A PR that touches any of those files must pass the dependency check. This is a recorded maintainer decision (M-g), and it ends when #381 closes.
 
 **Non-major procedure.** Open ready for review with the class line; get a passing review from the dedicated review agent (it tests and validates the final head); wait for all required checks on the final head commit; re-read the diff and confirm no major trigger applies; merge with the repository's existing merge style; confirm the linked issue closed and delete the head branch.
 
