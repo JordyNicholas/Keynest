@@ -36,12 +36,16 @@ assert.ok(args[0] === '--disposable' && (args.length === 1 || (args.length === 2
 assert.match(process.env.COMPOSE_PROJECT_NAME ?? '', /^keynest-ci-[0-9]+-[0-9]+$/, 'requires a disposable CI project');
 
 let stage = 'START';
+/** Open pages, so a failure can report where each one was (path only). */
+const pages = [];
 /** Every value the fixture must never find in a body, storage or log; kept in memory only. */
 const secrets = new Set();
 const remember = value => { if (typeof value === 'string' && value.length >= 16) secrets.add(value); return value; };
 
 function fail(category, detail) {
-  console.error('KEYNEST_BROWSER_SESSION_FAIL_' + stage + category + (detail ? ': ' + detail : ''));
+  // Paths only: the fixture's routes carry no identifiers or values in their query or path.
+  const where = pages.map(page => { try { return new URL(page.url()).pathname; } catch { return '?'; } }).join(',');
+  console.error('KEYNEST_BROWSER_SESSION_FAIL_' + stage + category + (detail ? ': ' + detail : '') + ' [' + where + ']');
   process.exit(1);
 }
 
@@ -192,6 +196,7 @@ async function main() {
     });
     const a = await browser.newPage();
     a.setDefaultTimeout(20000);
+    pages.push(a);
     const requests = [];
     a.on('request', request => {
       const url = new URL(request.url());
@@ -292,13 +297,16 @@ async function main() {
     assert.equal(clearLive, 409);
     assert.ok((await cookies()).some(entry => entry.name === SESSION), 'clear never signs out');
 
-    stage = 'CROSS_TAB_SIGN_OUT';
+    stage = 'CROSS_TAB_DISCOVER';
     const b = await browser.newPage();
     b.setDefaultTimeout(20000);
+    pages.push(b);
     await b.goto(ORIGIN + '/vault', { waitUntil: 'networkidle0' });
     await b.waitForSelector('.shell.authenticated', { visible: true });
+    stage = 'CROSS_TAB_SIGN_OUT';
     await a.locator('.session-controls button').click();
     await a.waitForSelector('#home-heading', { visible: true });
+    stage = 'CROSS_TAB_OTHER_TAB';
     await b.waitForSelector('#home-heading', { visible: true });
     assert.ok(!(await cookies()).some(entry => entry.name === SESSION), 'session cookie expired');
     const revoked = await call('POST', '/api/v1/browser/bootstrap', { tls: true, body: '{}', headers: { Origin: ORIGIN,
