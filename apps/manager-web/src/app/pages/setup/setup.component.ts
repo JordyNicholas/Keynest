@@ -2,8 +2,9 @@ import { Component, DestroyRef, ElementRef, HostListener, Injector, afterNextRen
 import { HttpClient } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
-import { Subscription, switchMap, timeout } from 'rxjs';
+import { from, map, Observable, Subscription, switchMap, timeout } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
+import { BrowserSessionService } from '../../auth/browser-session.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { InlineErrorComponent } from '../inline-error.component';
 
@@ -18,6 +19,7 @@ interface AuthResponse { token: string; email: string }
 })
 export class SetupComponent {
   readonly auth = inject(AuthService);
+  private readonly browserSessions = inject(BrowserSessionService);
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
   private readonly router = inject(Router);
@@ -72,14 +74,15 @@ export class SetupComponent {
       timeout(20000),
       switchMap(() => {
         created = true;
-        return this.http.post<AuthResponse>(`${this.api}/auth/login`, { email, password }).pipe(timeout(20000));
+        return this.signIn(email, password);
       }),
     ).subscribe({
-      next: (body) => {
+      next: (signedIn) => {
         this.busy.set(false);
         this.state.set('done');
-        this.auth.setSession(body.token, body.email);
-        void this.router.navigateByUrl('/overview');
+        if (signedIn) { void this.router.navigateByUrl('/overview');return; }
+        this.notice.set('Your owner account was created. Sign in with the email and password you chose.');
+        this.focusAfterRender('heading');
       },
       error: ({ status, error }) => {
         this.busy.set(false);
@@ -107,6 +110,16 @@ export class SetupComponent {
         this.focusAfterRender(this.state() === 'open' ? 'token' : 'heading');
       },
     });
+  }
+
+  /** Bearer builds sign in through /auth/login; browser-cookie builds use the cookie session once, without retry. */
+  private signIn(email: string, password: string): Observable<boolean> {
+    if (this.browserSessions.enabled)
+      return from(this.browserSessions.signIn(email, password)).pipe(map(result => result.outcome === 'signed-in'));
+    return this.http.post<AuthResponse>(`${this.api}/auth/login`, { email, password }).pipe(timeout(20000), map(body => {
+      this.auth.setSession(body.token, body.email);
+      return true;
+    }));
   }
 
   @HostListener('window:pagehide') leave(): void { this.clearSecrets(); }

@@ -12,11 +12,15 @@ const build = fileURLToPath(new URL('./build.mjs', import.meta.url));
 const output = new URL('../dist/manager-web/browser/', import.meta.url);
 const exampleApi = 'https://api.example.invalid/keynest/api/v1';
 
-function compile(destination, outputPath) {
+function compile(destination, outputPath, transport) {
   const env = { ...process.env };
   delete env.KEYNEST_API_BASE_URL;
+  delete env.KEYNEST_SESSION_TRANSPORT;
   if (destination !== undefined) {
     env.KEYNEST_API_BASE_URL = destination;
+  }
+  if (transport !== undefined) {
+    env.KEYNEST_SESSION_TRANSPORT = transport;
   }
   const result = spawnSync(process.execPath, [build, ...(outputPath ? ['--output-path', outputPath] : [])], { cwd: root, env, stdio: 'inherit' });
   assert.equal(result.status, 0, 'production build must succeed');
@@ -37,10 +41,17 @@ const split = compile('http://localhost:8080/api/v1', 'dist/manager-web-split');
 assert.ok(split.includes('http://localhost:8080/api/v1'), 'split-origin API must be compiled into its own output');
 await verifyCspBuild('http://localhost:8080/api/v1', { splitOrigin: true });
 
+// #413: browser-cookie sessions are opt-in at build time; every other build keeps the bearer transport.
+const cookie = compile(undefined, 'dist/manager-web-browser-cookie', 'browser-cookie');
+assert.ok(cookie.includes('sessionTransport:"browser-cookie"'), 'browser-cookie build must select the cookie transport');
+assert.ok(custom.includes('sessionTransport:"bearer"') && split.includes('sessionTransport:"bearer"'),
+  'builds without KEYNEST_SESSION_TRANSPORT must keep the bearer transport');
+
 // Leave the same-origin production artifact as the final output.
 const sameOrigin = compile(undefined);
 assert.ok(sameOrigin.includes('/api/v1'), 'same-origin API path must be present');
 assert.ok(!sameOrigin.includes(exampleApi), 'custom destination must not persist between builds');
+assert.ok(sameOrigin.includes('sessionTransport:"bearer"'), 'the default production build must keep the bearer transport');
 assert.ok(!sameOrigin.includes('REPLACE-WITH-RAILWAY'), 'old placeholder must be absent');
 await verifyCspBuild(undefined);
 const prepared = spawnSync(process.execPath, [fileURLToPath(new URL('../../../scripts/prepare-vercel-output.js', import.meta.url))], { stdio: 'inherit' });

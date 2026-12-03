@@ -4,7 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 
 import { routes } from './app.routes';
 import { environment } from '../environments/dev';
-import { API_BASE_URL } from './injectionTokens';
+import { API_BASE_URL, SESSION_TRANSPORT } from './injectionTokens';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -12,5 +12,6 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes, withInMemoryScrolling({ anchorScrolling: 'enabled' })),
     provideHttpClient(),
     { provide: API_BASE_URL, useValue: environment.apiBaseUrl },
+    { provide: SESSION_TRANSPORT, useValue: environment.sessionTransport === 'browser-cookie' ? 'browser-cookie' : 'bearer' },
   ],
 };

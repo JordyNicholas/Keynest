@@ -6,6 +6,7 @@ import { Subscription, timeout } from 'rxjs';
 import { API_BASE_URL } from '../injectionTokens';
 import { InlineErrorComponent } from '../pages/inline-error.component';
 import { AuthService } from './auth.service';
+import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BrowserSessionService } from './browser-session.service';
 
 export type AuthMode = 'signin' | 'signup';
 type AuthResponse = { userId: string; email: string; token: string; expiresAt: string };
@@ -20,6 +21,12 @@ export class AuthFormComponent {
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
   private readonly auth = inject(AuthService);
+  private readonly browserSessions = inject(BrowserSessionService);
+  /** Browser-cookie builds (#413): sign-in uses the cookie session; signup is not available there yet. */
+  readonly browserCookie = this.browserSessions.enabled;
+  readonly browserUnsupported = this.browserCookie && !this.browserSessions.supported();
+  readonly unsupportedMessage = BROWSER_SESSION_UNSUPPORTED;
+  readonly unavailableMessage = BROWSER_SESSION_UNAVAILABLE;
   private request?: Subscription;
   private attempt = 0;
   private requestToken = '';
@@ -38,7 +45,8 @@ export class AuthFormComponent {
     });
     effect(() => {
       const token = this.auth.token();
-      if (this.pending() && token !== this.requestToken) untracked(() => this.cancel());
+      // A browser-cookie sign-in sets the session itself; its attempt counter drops late answers instead.
+      if (!this.browserCookie && this.pending() && token !== this.requestToken) untracked(() => this.cancel());
     });
     inject(DestroyRef).onDestroy(() => this.cancel());
   }
@@ -50,8 +58,12 @@ export class AuthFormComponent {
     if (!email || email.length > 320 || email.lastIndexOf('@') < 1 || email.endsWith('@') || /[\r\n\0]/.test(email)) {
       this.error.set('Enter a valid email address, such as name@example.com.');return;
     }
-    if (this.mode() === 'signup') { this.requestSignup(email);return; }
+    if (this.mode() === 'signup') {
+      if (this.browserCookie) { this.error.set(BROWSER_SESSION_UNAVAILABLE);return; }
+      this.requestSignup(email);return;
+    }
     if (!this.password()) { this.error.set('Enter your Keynest password.');return; }
+    if (this.browserCookie) { this.browserSignIn(email);return; }
     const attempt = ++this.attempt;
     this.requestToken = this.auth.token();
     this.pending.set(true);
@@ -67,12 +79,27 @@ export class AuthFormComponent {
       error: ({ status }) => {
         if (attempt !== this.attempt || this.auth.token() !== this.requestToken) return;
         this.pending.set(false);
-        this.error.set(status === 401 ? 'The email address or Keynest password is incorrect.'
-          : status === 400 ? 'Check the email address and Keynest password requirements.'
-          : status === 429 ? 'Too many attempts. Wait a minute and try again.'
-          : status === 503 ? 'Password operations are busy. Wait a moment and try again.'
-          : 'Could not connect to Manager. Check API health and try again.');
+        this.error.set(signInError(status));
       },
+    });
+  }
+
+  private browserSignIn(email: string): void {
+    if (this.browserUnsupported) { this.password.set('');this.error.set(BROWSER_SESSION_UNSUPPORTED);return; }
+    const attempt = ++this.attempt;
+    const password = this.password();
+    this.password.set('');
+    this.pending.set(true);
+    void this.browserSessions.signIn(email, password).then(result => {
+      if (attempt !== this.attempt) return;
+      this.pending.set(false);
+      if (result.outcome === 'signed-in') { this.error.set('');this.authenticated.emit();return; }
+      this.error.set(result.outcome === 'unsupported' ? BROWSER_SESSION_UNSUPPORTED
+        : result.outcome === 'unknown'
+          ? 'Manager did not answer, so the sign-in result is unknown. It will not be retried automatically. Reload this page to check whether you are signed in.'
+          : result.status === 403 ? 'Manager refused this browser request. Reload this page and sign in again from the configured Keynest address.'
+          : result.status === 409 ? 'This browser is already signed in from another tab. Reload this page.'
+          : signInError(result.status));
     });
   }
 
@@ -109,4 +136,12 @@ export class AuthFormComponent {
     ++this.attempt;this.request?.unsubscribe();this.request = undefined;
     this.pending.set(false);this.password.set('');this.error.set('');this.notice.set('');
   }
+}
+
+function signInError(status: number): string {
+  return status === 401 ? 'The email address or Keynest password is incorrect.'
+    : status === 400 ? 'Check the email address and Keynest password requirements.'
+    : status === 429 ? 'Too many attempts. Wait a minute and try again.'
+    : status === 503 ? 'Password operations are busy. Wait a moment and try again.'
+    : 'Could not connect to Manager. Check API health and try again.';
 }

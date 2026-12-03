@@ -15,7 +15,9 @@
   } @else {
     <button mat-stroked-button type="button" class="reveal-action" [disabled]="pending() || revealing()" [attr.aria-label]="'Reveal password for ' + revealSeconds() + ' seconds for ' + details.label" (click)="reveal.emit()"><span class="action-label"><kn-icon name="eye" />{{ revealing() ? 'Revealing…' : 'Reveal' }}</span></button>
   }
+  @if (editable()) {
   <a mat-stroked-button [routerLink]="['/vault', 'edit', details.id]" [attr.aria-label]="'Edit details for ' + details.label"><span class="action-label"><kn-icon name="edit" />Edit details</span></a>
   <a mat-stroked-button class="rotate-action" [routerLink]="['/vault', 'rotate', details.id]" [attr.aria-label]="'Rotate password for ' + details.label"><span class="action-label"><kn-icon name="rotate" />Rotate</span></a>
   <button mat-stroked-button type="button" class="delete-button" [disabled]="pending()" [attr.aria-label]="'Delete item ' + details.label" (click)="remove.emit()"><span class="action-label"><kn-icon name="delete" />Delete</span></button>
+  }
 </div>

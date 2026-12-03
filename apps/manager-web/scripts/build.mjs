@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { apiBaseUrl } from './api-base-url.mjs';
+import { sessionTransport } from './session-transport.mjs';
 import { readFile } from 'node:fs/promises';
 import { installPolicy, productionOutput } from './web-security.mjs';
 
@@ -14,8 +15,10 @@ if (ensurePolicy.status) {
 }
 
 let destination;
+let transport;
 try {
   destination = apiBaseUrl(process.env.KEYNEST_API_BASE_URL);
+  transport = sessionTransport(process.env.KEYNEST_SESSION_TRANSPORT, destination);
 } catch (error) {
   // Do not echo a rejected value, which could contain a mistakenly supplied credential.
   console.error(error.message);
@@ -26,6 +29,7 @@ const cli = fileURLToPath(new URL('../node_modules/@angular/cli/bin/ng.js', impo
 const result = spawnSync(process.execPath, [
   cli, 'build', ...process.argv.slice(2),
   '--define', `KEYNEST_API_BASE_URL=${JSON.stringify(destination)}`,
+  '--define', `KEYNEST_SESSION_TRANSPORT=${JSON.stringify(transport)}`,
 ], { stdio: 'inherit', cwd: fileURLToPath(new URL('..', import.meta.url)) });
 if (result.error) {
   console.error('Unable to launch the Angular build');

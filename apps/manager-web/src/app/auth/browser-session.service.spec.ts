@@ -1,0 +1,196 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { API_BASE_URL, SESSION_TRANSPORT } from '../injectionTokens';
+import { AuthService, BROWSER_CSRF_HEADER } from './auth.service';
+import { BROWSER_SESSION_CHANNEL, BrowserSessionService } from './browser-session.service';
+
+const BOOTSTRAP = '/api/v1/browser/bootstrap';
+const LOGIN = '/api/v1/browser/login';
+const LOGOUT = '/api/v1/browser/logout';
+const PASSWORD = 'Synthetic browser passphrase!42';
+
+describe('BrowserSessionService (#413 slice 4)', () => {
+  let http: HttpTestingController;
+  let auth: AuthService;
+  let sessions: BrowserSessionService;
+
+  function configure(transport: 'bearer' | 'browser-cookie' = 'browser-cookie') {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: transport }] });
+    http = TestBed.inject(HttpTestingController);
+    auth = TestBed.inject(AuthService);
+    sessions = TestBed.inject(BrowserSessionService);
+  }
+
+  /** Lifecycle requests start after the Web Lock is granted, so wait for them rather than expecting them at once. */
+  async function next(url: string): Promise<TestRequest> {
+    for (let i = 0; i < 200; i++) {
+      const found = http.match(url);
+      if (found.length > 1) fail(`more than one ${url} request`);
+      if (found.length === 1) return found[0];
+      await new Promise(resolve => setTimeout(resolve, 2));
+    }
+    throw new Error(`no ${url} request`);
+  }
+
+  function control(request: TestRequest, csrf: string | null) {
+    expect(request.request.method).toBe('POST');
+    expect(request.request.headers.get('X-Keynest-Browser')).toBe('1');
+    expect(request.request.headers.has('Authorization')).toBeFalse();
+    expect(request.request.headers.get(BROWSER_CSRF_HEADER)).toBe(csrf);
+    expect(request.request.withCredentials).toBeFalse();
+  }
+
+  beforeEach(() => { sessionStorage.clear();localStorage.clear(); });
+  afterEach(() => { http.verify();auth.clearSession(); });
+
+  it('is inert in bearer builds', async () => {
+    configure('bearer');
+    expect(sessions.enabled).toBeFalse();
+    expect(await sessions.discover()).toBeFalse();
+    expect(await sessions.signIn('owner@example.invalid', PASSWORD)).toEqual({ outcome: 'unsupported' });
+    await sessions.signOut();
+    http.expectNone(() => true);
+  });
+
+  it('discovers a live session once for concurrent callers and keeps CSRF in memory only', async () => {
+    configure();
+    const first = sessions.discover(), second = sessions.discover();
+    const request = await next(BOOTSTRAP);
+    control(request, null);
+    expect(request.request.body).toEqual({});
+    request.flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'presented-csrf' });
+    expect(await first).toBeTrue();
+    expect(await second).toBeTrue();
+    expect(auth.signedIn()).toBeTrue();
+    expect(auth.email()).toBe('owner@example.invalid');
+    expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('presented-csrf');
+    expect(sessionStorage.length + localStorage.length).toBe(0);
+    expect(await sessions.discover()).toBeTrue();
+  });
+
+  it('reports no session for an anonymous presentation or a failed discovery', async () => {
+    configure();
+    let result = sessions.discover();
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    expect(await result).toBeFalse();
+    result = sessions.discover();
+    (await next(BOOTSTRAP)).flush({}, { status: 503, statusText: 'Unavailable' });
+    expect(await result).toBeFalse();
+    expect(auth.signedIn()).toBeFalse();
+  });
+
+  it('signs in with the bootstrap CSRF and announces the change to other tabs', async () => {
+    configure();
+    const other = new BroadcastChannel(BROWSER_SESSION_CHANNEL);
+    const heard: unknown[] = [];
+    other.onmessage = ({ data }) => heard.push(data);
+    const result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    const login = await next(LOGIN);
+    control(login, 'bootstrap-csrf');
+    expect(login.request.body).toEqual({ email: 'owner@example.invalid', password: PASSWORD });
+    login.flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'session-csrf', expiresAt: '2026-12-10T00:00:00Z' });
+    expect(await result).toEqual({ outcome: 'signed-in' });
+    expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(heard).toEqual(['signed-in']);
+    expect(JSON.stringify(heard)).not.toContain('csrf');
+    other.close();
+  });
+
+  it('adopts a session another tab already opened instead of signing in twice', async () => {
+    configure();
+    const result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'live-csrf' });
+    expect(await result).toEqual({ outcome: 'signed-in' });
+    http.expectNone(LOGIN);
+  });
+
+  it('returns refusals with their status and keeps the tab signed out', async () => {
+    configure();
+    const result = sessions.signIn('owner@example.invalid', 'wrong synthetic password');
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    (await next(LOGIN)).flush({ error: 'browser_session_required' }, { status: 401, statusText: 'Unauthorized' });
+    expect(await result).toEqual({ outcome: 'refused', status: 401 });
+    expect(auth.signedIn()).toBeFalse();
+  });
+
+  it('treats a lost answer as unknown, clears local state and does not retry', async () => {
+    configure();
+    // Any local view of a session is uncertain after a lost answer and is discarded.
+    auth.setBrowserSession('owner@example.invalid', 'stale-csrf');
+    const result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    (await next(LOGIN)).error(new ProgressEvent('error'), { status: 0, statusText: 'Offline' });
+    expect(await result).toEqual({ outcome: 'unknown' });
+    expect(auth.signedIn()).toBeFalse();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    http.expectNone(LOGIN);
+  });
+
+  it('serializes lifecycle requests: a sign-out waits for a sign-in in progress', async () => {
+    configure();
+    auth.setBrowserSession('owner@example.invalid', 'old-csrf');
+    const signIn = sessions.signIn('owner@example.invalid', PASSWORD);
+    const bootstrap = await next(BOOTSTRAP);
+    const signOut = sessions.signOut();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    http.expectNone(LOGOUT);
+    bootstrap.flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'live-csrf' });
+    await signIn;
+    (await next(LOGOUT)).flush(null, { status: 204, statusText: 'No Content' });
+    await signOut;
+  });
+
+  it('signs out with the session CSRF, clears the tab and announces it, whatever the answer', async () => {
+    configure();
+    const other = new BroadcastChannel(BROWSER_SESSION_CHANNEL);
+    const heard: unknown[] = [];
+    other.onmessage = ({ data }) => heard.push(data);
+    for (const answer of [204, 401, 0]) {
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+      const done = sessions.signOut();
+      const request = await next(LOGOUT);
+      control(request, 'session-csrf');
+      expect(request.request.body).toEqual({});
+      if (answer) request.flush(null, { status: answer, statusText: 'Answer' });
+      else request.error(new ProgressEvent('error'), { status: 0, statusText: 'Offline' });
+      await done;
+      expect(auth.signedIn()).withContext(`answer ${answer}`).toBeFalse();
+    }
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(heard).toEqual(['signed-out', 'signed-out', 'signed-out']);
+    other.close();
+  });
+
+  it('drops this tab\'s session when another tab announces a change, ignoring anything else', async () => {
+    configure();
+    auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+    const other = new BroadcastChannel(BROWSER_SESSION_CHANNEL);
+    other.postMessage({ csrf: 'forged' });
+    other.postMessage('signed-in-but-not-fixed');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(auth.signedIn()).toBeTrue();
+    other.postMessage('signed-out');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(auth.signedIn()).toBeFalse();
+    other.close();
+  });
+
+  it('refuses sign-in and discovery without Web Locks', async () => {
+    configure();
+    const locks = Object.getOwnPropertyDescriptor(Navigator.prototype, 'locks');
+    Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true });
+    try {
+      expect(sessions.supported()).toBeFalse();
+      expect(await sessions.signIn('owner@example.invalid', PASSWORD)).toEqual({ outcome: 'unsupported' });
+      expect(await sessions.discover()).toBeFalse();
+      http.expectNone(BOOTSTRAP);
+    } finally {
+      delete (navigator as unknown as Record<string, unknown>)['locks'];
+      if (locks) expect(typeof navigator.locks.request).toBe('function');
+    }
+  });
+});

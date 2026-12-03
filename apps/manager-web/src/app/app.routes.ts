@@ -2,7 +2,7 @@ import { inject } from '@angular/core';
 import { AuthService } from './auth/auth.service';
 import { Router, Routes } from '@angular/router';
 import { ShellComponent } from './layout/shell/shell.component';
-import { authGuard } from './auth/auth.guard';
+import { authGuard, bearerOnlyGuard } from './auth/auth.guard';
 
 export const routes: Routes = [
   { path: 'verify-email', loadComponent: () => import('./pages/account/verify-email.component').then(page => page.VerifyEmailComponent) },
@@ -21,9 +21,9 @@ export const routes: Routes = [
     children: [
       { path: 'overview', loadComponent: () => import('./pages/overview/overview.component').then(page => page.OverviewPageComponent), data: { wide: true } },
       { path: 'tools', loadComponent: () => import('./pages/tools/tools.component').then(page => page.ToolsPageComponent) },
-      { path: 'vault/new', loadComponent: () => import('./pages/vault/vault-create.component').then(page => page.VaultCreatePageComponent) },
-      { path: 'vault/edit/:itemId', loadComponent: () => import('./pages/vault/vault-update.component').then(page => page.VaultUpdatePageComponent) },
-      { path: 'vault/rotate/:itemId', loadComponent: () => import('./pages/vault/vault-update.component').then(page => page.VaultUpdatePageComponent), data: { rotate: true } },
+      { path: 'vault/new', canActivate: [bearerOnlyGuard], loadComponent: () => import('./pages/vault/vault-create.component').then(page => page.VaultCreatePageComponent) },
+      { path: 'vault/edit/:itemId', canActivate: [bearerOnlyGuard], loadComponent: () => import('./pages/vault/vault-update.component').then(page => page.VaultUpdatePageComponent) },
+      { path: 'vault/rotate/:itemId', canActivate: [bearerOnlyGuard], loadComponent: () => import('./pages/vault/vault-update.component').then(page => page.VaultUpdatePageComponent), data: { rotate: true } },
       {
         path: 'vault',
         data: { wide: true },

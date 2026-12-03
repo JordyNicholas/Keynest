@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { Subscription, timeout } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
+import { BROWSER_SESSION_UNAVAILABLE } from '../../auth/browser-session.service';
 import { onVerificationLink, takeVerificationLink } from '../../auth/verification-fragment';
 import { API_BASE_URL } from '../../injectionTokens';
 import { InlineErrorComponent } from '../inline-error.component';
@@ -48,7 +49,10 @@ export class VerifyEmailComponent {
     const link = takeVerificationLink();
     if (link) {
       this.purpose.set(link.purpose);
-      if (link.purpose === 'EXISTING_OWNER' && !this.session) {
+      if (this.auth.browserCookie) {
+        // Activation and owner confirmation still need the bearer API routes (#413); the link is dropped, not kept.
+        this.notice.set(`Email verification links: ${BROWSER_SESSION_UNAVAILABLE}`);
+      } else if (link.purpose === 'EXISTING_OWNER' && !this.session) {
         this.notice.set('Return to the same tab and session that requested this link. If that session is gone, sign in and request a new link from Account settings.');
       } else {
         this.token = link.token;this.available.set(true);this.notice.set('');

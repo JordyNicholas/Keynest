@@ -1,6 +1,6 @@
 <div class="overview-heading">
   <div><p class="eyebrow">A clearer picture</p><h1>Your vault, at a glance.</h1><p class="lede">A calm place to see what needs your attention.</p></div>
-  <div class="heading-actions"><a mat-flat-button routerLink="/vault/new">Add Vault item</a><button mat-stroked-button type="button" [disabled]="loading()" (click)="refresh()">Refresh</button></div>
+  <div class="heading-actions">@if (!auth.browserCookie) { <a mat-flat-button routerLink="/vault/new">Add Vault item</a> }<button mat-stroked-button type="button" [disabled]="loading()" (click)="refresh()">Refresh</button></div>
 </div>
 <section [attr.aria-busy]="loading()" aria-label="Account overview">
   @if (loading()) {
@@ -10,7 +10,7 @@
   } @else if (overview(); as data) {
     <p class="snapshot">Snapshot from {{ data.asOf | date:'medium' }}. Refresh after changes.</p>
     @if (data.counts.total === 0) {
-      <div class="view-state empty"><p class="eyebrow">Your first step</p><h2>Make a place for your first password.</h2><p>Your Vault is empty. Add an account to bring its password, details and expiry together.</p><div class="heading-actions"><a mat-flat-button routerLink="/vault/new">Add your first item</a><a mat-stroked-button routerLink="/account" fragment="password-policy-heading">Review your password rules</a></div></div>
+      <div class="view-state empty"><p class="eyebrow">Your first step</p><h2>Make a place for your first password.</h2><p>Your Vault is empty. Add an account to bring its password, details and expiry together.</p><div class="heading-actions">@if (!auth.browserCookie) { <a mat-flat-button routerLink="/vault/new">Add your first item</a><a mat-stroked-button routerLink="/account" fragment="password-policy-heading">Review your password rules</a> }</div></div>
     } @else {
       <kn-overview-metrics [overview]="data" />
       <div class="overview-grid">
@@ -41,7 +41,7 @@
             @if (data.policy.rules.excludeAmbiguous) { <li>Ambiguous characters excluded</li> }
           </ul>
           <p class="panel-description">Your selected rules guide generation, checking and saved passwords. Existing items are not automatically reassessed when rules change.</p>
-          <div class="heading-actions"><a mat-stroked-button routerLink="/account" fragment="password-policy-heading">Review rules</a><a mat-button routerLink="/tools" [queryParams]="{ tool: 'check' }" fragment="check">Check a sample</a></div>
+          <div class="heading-actions">@if (!auth.browserCookie) { <a mat-stroked-button routerLink="/account" fragment="password-policy-heading">Review rules</a> }<a mat-button routerLink="/tools" [queryParams]="{ tool: 'check' }" fragment="check">Check a sample</a></div>
         </section>
         <section class="overview-panel" aria-labelledby="recent-heading">
           <h2 id="recent-heading">Recent item changes</h2><p class="panel-description">The latest change to each item currently in your Vault.</p>

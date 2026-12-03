@@ -17,6 +17,7 @@ import { PasswordPolicySettingsComponent } from './password-policy-settings.comp
 import { ApiHealthPageComponent } from '../tools/api-health.component';
 
 import { logoutSession } from '../../auth/logout-session';
+import { BROWSER_SESSION_UNAVAILABLE, BrowserSessionService } from '../../auth/browser-session.service';
 
 @Component({
   selector: 'kn-account-page',
@@ -31,8 +32,12 @@ export class AccountPageComponent {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   readonly auth = inject(AuthService);
+  private readonly browserSessions = inject(BrowserSessionService);
 
   private readonly route = inject(ActivatedRoute);
+  /** Browser-cookie builds (#413): owner operations whose API routes still need a bearer are not offered. */
+  readonly browserCookie = this.auth.browserCookie;
+  readonly unavailableMessage = BROWSER_SESSION_UNAVAILABLE;
   readonly policyOpen = signal(false);
   readonly healthOpen = signal(false);
   readonly error = signal('');
@@ -48,7 +53,8 @@ export class AccountPageComponent {
       if (fragment === 'diagnostics-heading') this.healthOpen.set(true);
     });
     const token = this.auth.token();
-    if (!token) return;
+    // /auth routes refuse browser cookies; the cookie session already supplied the identity shown here.
+    if (!token || this.browserCookie) return;
     this.http.post<{ email: string; emailVerified?: boolean }>(`${this.apiBaseUrl}/auth/me`, {}, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -71,6 +77,7 @@ export class AccountPageComponent {
   }
 
   changePassword(): void {
+    if (this.browserCookie) return;
     if (!this.auth.signedIn() || this.loggingOut() || this.dialogs.getDialogById('change-password')) return;
     this.dialogs.open(ChangePasswordDialogComponent, {
       id: 'change-password', width: 'min(36rem, 94vw)', maxWidth: '94vw',
@@ -79,6 +86,7 @@ export class AccountPageComponent {
   }
 
   signOutDevices(): void {
+    if (this.browserCookie) return;
     if (!this.auth.signedIn() || this.loggingOut() || this.dialogs.getDialogById('sign-out-devices')) return;
     this.dialogs.open(SignOutDevicesDialogComponent, {
       id: 'sign-out-devices', width: 'min(36rem, 94vw)', maxWidth: '94vw',
@@ -87,6 +95,7 @@ export class AccountPageComponent {
   }
 
   requestVerification(): void {
+    if (this.browserCookie) return;
     if (this.loggingOut() || !this.verificationPending() || this.dialogs.getDialogById('request-email-verification')) return;
     this.dialogs.open(RequestVerificationDialogComponent, {
       id: 'request-email-verification', width: '32rem', maxWidth: 'calc(100vw - 2rem)', ariaLabel: 'Verify your email', autoFocus: 'first-tabbable', restoreFocus: true,
@@ -96,7 +105,7 @@ export class AccountPageComponent {
   logout(): void {
     if (this.loggingOut()) return;
     this.loggingOut.set(true);
-    logoutSession(this.http, this.apiBaseUrl, this.auth).subscribe(() => {
+    logoutSession(this.http, this.apiBaseUrl, this.auth, this.browserSessions).subscribe(() => {
       if (this.destroyRef.destroyed) return;
       this.loggingOut.set(false);
       if (!this.auth.signedIn()) {

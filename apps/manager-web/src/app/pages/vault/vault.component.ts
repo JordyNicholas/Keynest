@@ -12,6 +12,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { finalize, Subscription } from 'rxjs';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
+import { BROWSER_SESSION_UNAVAILABLE } from '../../auth/browser-session.service';
 import { InlineErrorComponent } from '../inline-error.component';
 import { httpErrorMessage } from '../http-error-message';
 import { confirmVaultChange } from '../confirm-vault-change';
@@ -39,6 +40,7 @@ export class VaultPageComponent implements OnDestroy {
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
   readonly auth = inject(AuthService);
+  readonly unavailableMessage = BROWSER_SESSION_UNAVAILABLE;
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private pageRequest?: Subscription;
@@ -102,6 +104,7 @@ export class VaultPageComponent implements OnDestroy {
   }
 
   selectForExport(id: string, checked: boolean): void {
+    if (this.auth.browserCookie) return;
     if (!this.auth.signedIn() || !this.items().some(item => item.id === id)) return;
     const ids = new Set(this.exportIds());this.selectionError.set('');
     if (checked && ids.size >= 500 && !ids.has(id)) { this.selectionError.set('Select at most 500 items per export.');return; }
@@ -112,6 +115,7 @@ export class VaultPageComponent implements OnDestroy {
   clearExportSelection(): void { this.exportIds.set(new Set());this.selectionError.set(''); }
 
   openExport(): void {
+    if (this.auth.browserCookie) return;
     if (!this.auth.signedIn() || this.exportDialog || this.restoreDialog) return;
     this.concealAll();
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -125,6 +129,7 @@ export class VaultPageComponent implements OnDestroy {
   }
 
   openRestore(): void {
+    if (this.auth.browserCookie) return;
     if (!this.auth.signedIn() || this.restoreDialog || this.exportDialog || this.pending()) return;
     this.concealAll();this.restoreStatus.set('');const token = this.auth.token();
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -255,6 +260,7 @@ export class VaultPageComponent implements OnDestroy {
   }
 
   remove(id: string): void {
+    if (this.auth.browserCookie) return;
     if (this.pending() || !confirmVaultChange('delete')) return;
     const token = this.auth.token();if (!token) return;
     this.pending.set(true);this.error.set('');this.conceal(id);

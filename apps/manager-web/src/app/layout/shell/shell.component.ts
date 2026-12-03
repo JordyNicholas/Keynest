@@ -7,6 +7,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { logoutSession } from '../../auth/logout-session';
+import { BrowserSessionService } from '../../auth/browser-session.service';
 
 @Component({
   selector: 'kn-shell',
@@ -16,6 +17,7 @@ import { logoutSession } from '../../auth/logout-session';
 })
 export class ShellComponent {
   readonly auth = inject(AuthService);
+  private readonly browserSessions = inject(BrowserSessionService);
   readonly signedIn = this.auth.signedIn;
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
@@ -62,7 +64,7 @@ export class ShellComponent {
     if (this.loggingOut()) return;
     this.loggingOut.set(true);
     // Revocation can finish after leaving the view; the helper only clears its captured session.
-    logoutSession(this.http, this.api, this.auth).subscribe(() => {
+    logoutSession(this.http, this.api, this.auth, this.browserSessions).subscribe(() => {
       if (this.destroyRef.destroyed) return;
       this.loggingOut.set(false);
       if (!this.auth.signedIn()) void this.router.navigateByUrl('/');
