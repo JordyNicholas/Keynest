@@ -15,6 +15,7 @@ Paths below use the `/api/v1` base. Start the API using [local setup](../operato
 | POST | `/auth/logout` | End the current session |
 | POST | `/auth/logout-all` | Verify the current password and revoke all account sessions on unreleased `main` |
 | POST | `/auth/password` | Change the account password and replace its sessions on unreleased `main` |
+| POST, GET | `/browser/bootstrap`, `/browser/login`, `/browser/session`, `/browser/logout` | Opt-in same-origin [browser cookie sessions](../operators/browser-sessions.md); off by default and absent unless enabled (#413) |
 | GET, PUT | `/account/password-policy` | Read or update [account password rules](account-password-policy.md) |
 
 See the [session transport decision](../architecture/decisions/ADR-0007-session-token-storage-and-browser-transport.md) and the separate contracts for [owner-wide sign-out](../architecture/decisions/ADR-0017-owner-wide-session-revocation.md) and [password change](../architecture/decisions/ADR-0018-account-password-change.md).

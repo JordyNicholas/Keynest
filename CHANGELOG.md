@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in browser cookie session routes behind `KEYNEST_BROWSER_SESSION_ENABLED` (default `false`) and a validated canonical HTTPS `KEYNEST_BROWSER_ORIGIN`: `/api/v1/browser/bootstrap`, `/login`, `/session` and `/logout`. They use `__Host-` cookies and need a CSRF header on every use, and responses never carry a credential. While the flag is off these paths stay unknown routes and bearer behaviour is unchanged. Cookie authority on Vault routes and the Web cookie mode are later slices; no shipped configuration enables this (#413).
+
 - Remove the HTTP-edge package cycle in Manager. `ApiPaths`, `ClientIpResolver` and `BoundedJsonBody` move to a new leaf package `http`. The edge wiring configuration (central authentication, response headers, CORS) moves from `config` into `api`. ArchUnit now requires every Manager package to be cycle-free with no exclusions, keeps feature types away from `api`, and keeps `config` a leaf. No route, status or authentication behavior changes (#393).
 
 - Exercise first-owner setup in the packaged and hosted Compose smoke on PostgreSQL. The smoke reads the logged setup token, creates the owner, signs in and stores a first Vault item without editing the database, and reports the elapsed time since the smoke started (#399).
