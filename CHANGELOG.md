@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The PR lifecycle workflow no longer appends `Closes #<n>` when the PR explicitly says `Refs #<n>` (or `Ref`, `Part of`, `Relates to`), so slice PRs no longer close their multi-PR issues on merge (#418).
+
 - Add opt-in browser cookie session routes behind `KEYNEST_BROWSER_SESSION_ENABLED` (default `false`, exactly `true` or `false`) and a validated canonical HTTPS `KEYNEST_BROWSER_ORIGIN`: `/api/v1/browser/bootstrap`, `/login`, `/session` and `/logout`. They use `__Host-` cookies, and every use of a bootstrap or session cookie needs its CSRF header; only the first bootstrap is exempt. Responses never carry a credential. When enabled, ambiguous credentials (a browser cookie with `Authorization`, or on `/api/v1/auth` routes) are refused with `400`, the browser routes get no cross-origin grant, and sign-in and sign-out are recorded as security events. While the flag is off these paths stay unknown routes and bearer behaviour is unchanged. Cookie authority on Vault routes and the Web cookie mode are later slices; no shipped configuration enables this (#413).
 
 - Make the authenticated CSP browser fixture wait, before clicking, until a hit-test at the element's centre reaches it. This applies to the rotation "Generate replacement" button, the rotate link and the reveal actions. Disclosures open with a clipped height transition, so a click at a stable but still-covered centre could miss (#328 `ROTATION_GENERATE_VALUE_ACTION_NOT_OBSERVED`; restore reveal suspected). A Chrome check in `test:build-config` reproduces the miss and proves the wait avoids it. The click diagnostics add a `COVERED` category. This changes test fixtures only.

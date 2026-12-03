@@ -49,6 +49,9 @@ jobs:
       - name: Verify coverage gate rejection cases
         run: python3 -m unittest discover -s scripts/tests -p 'test_java_coverage.py'
 
+      - name: Verify PR lifecycle closing-keyword rules
+        run: python3 -m unittest discover -s scripts/tests -p 'test_pr_lifecycle.py'
+
       - name: Test with coverage (bytecode release 21)
         run: mvn -B -Pcoverage,static-analysis clean test spotbugs:spotbugs
 
