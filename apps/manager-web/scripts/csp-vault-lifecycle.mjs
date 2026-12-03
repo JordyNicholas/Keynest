@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startRotationDiagnostics, rotationDiagnosticOutcome, stopRotationDiagnostics } from './rotation-diagnostics.mjs';
+import { waitHitTestable, coveredAtCentre } from './hit-test.mjs';
 
 // Synthetic disposable records only. The caller suppresses errors and removes the
 // entire private browser profile (including downloads) after closing Chrome.
@@ -42,6 +43,7 @@ export async function vaultLifecycle(page, browser, profile, accountPassword, st
     if (prefix) { page.on('request', onRequest);page.on('requestfailed', onFailed);page.on('response', onResponse); }
     try {
       if (prefix) stage(prefix + '_CLICK');
+      await waitHitTestable(page, `${card} .reveal-action`);
       await page.locator(`${card} .reveal-action`).click();
       if (prefix) stage(prefix + '_VALUE');
       try {
@@ -112,6 +114,7 @@ export async function vaultLifecycle(page, browser, profile, accountPassword, st
   await metadata();
 
   stage('ROTATION_NAVIGATION');
+  await waitHitTestable(page, `${card} a.rotate-action`);
   await page.locator(`${card} a.rotate-action`).click();
   stage('ROTATION_OPTIONS');
   await page.locator('details.rotation-generator summary').click();
@@ -119,6 +122,7 @@ export async function vaultLifecycle(page, browser, profile, accountPassword, st
   await startRotationDiagnostics(page);
   try {
     try {
+      await waitHitTestable(page, 'details.rotation-generator .row button');
       await page.locator(button('Generate replacement')).click();
     } catch (error) {
       // Fixed geometry flags only: never return DOM, generated values or errors.
@@ -135,8 +139,9 @@ export async function vaultLifecycle(page, browser, profile, accountPassword, st
             onscreen: !!bounds && bounds.top >= 0 && bounds.bottom <= innerHeight && bounds.left >= 0 && bounds.right <= innerWidth,
           };
         });
+        state.covered = state.action && state.onscreen && await coveredAtCentre(page, 'details.rotation-generator .row button');
         stage('ROTATION_GENERATE_CLICK_' + (!state.open ? 'CLOSED' : !state.action ? 'MISSING_ACTION'
-          : state.disabled ? 'DISABLED' : state.onscreen ? 'ONSCREEN' : state.clipped ? 'OFFSCREEN_CLIPPED' : 'OFFSCREEN'));
+          : state.disabled ? 'DISABLED' : state.covered ? 'COVERED' : state.onscreen ? 'ONSCREEN' : state.clipped ? 'OFFSCREEN_CLIPPED' : 'OFFSCREEN'));
       } catch { stage('ROTATION_GENERATE_CLICK_STATE_UNAVAILABLE'); }
       throw error;
     }

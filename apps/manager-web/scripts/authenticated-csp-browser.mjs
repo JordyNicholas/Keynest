@@ -6,6 +6,7 @@ import { vaultLifecycle } from './csp-vault-lifecycle.mjs';
 import { sessionLifecycle } from './csp-session-lifecycle.mjs';
 import { signupLifecycle, ownerVerificationLifecycle } from './csp-verification-lifecycle.mjs';
 import { passwordLifecycle } from './csp-password-lifecycle.mjs';
+import { waitHitTestable } from './hit-test.mjs';
 
 /** Real-time, isolated automation; never return DOM, response bodies or credentials. */
 export async function authenticatedBrowser(url, profile, reducedMotion, apiBase = '/api/v1') {
@@ -70,7 +71,7 @@ export async function authenticatedBrowser(url, profile, reducedMotion, apiBase 
     stage = 'SAVE';await page.locator('form button[type="submit"]').click();
     await page.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
     await page.locator('.vault-card mat-expansion-panel-header').click();
-    stage = 'REVEAL';await page.waitForSelector('.reveal-action', { visible: true });await page.locator('.reveal-action').click();
+    stage = 'REVEAL';await waitHitTestable(page, '.reveal-action');await page.locator('.reveal-action').click();
     await page.waitForFunction(secret => document.querySelector('output.secret')?.textContent === secret, {}, secret);
     stage = 'CONCEAL';await page.locator('.reveal-action').click();await page.waitForSelector('output.secret', { hidden: true });
     await vaultLifecycle(page, browser, profile, password, value => { stage = value; });
