@@ -42,15 +42,20 @@ class EnsureClosingKeywordTest(unittest.TestCase):
             gh.write_text(FAKE_GH, encoding="utf-8")
             gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
             edited = Path(tmp) / "edited"
+            output = Path(tmp) / "github_output"
+            output.write_text("", encoding="utf-8")
             env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}", FAKE_TITLE=title, FAKE_BODY=body,
-                       EDITED=str(edited), ISSUE=issue, PR="1", REPO="owner/repo", GH_TOKEN="unused")
+                       EDITED=str(edited), ISSUE=issue, PR="1", REPO="owner/repo", GH_TOKEN="unused",
+                       GITHUB_OUTPUT=str(output))
             result = subprocess.run(["bash", "-c", step_script()], env=env, capture_output=True, text=True,
                                     check=True)
+            self.last_output = output.read_text(encoding="utf-8")
             return (edited.read_text(encoding="utf-8") if edited.exists() else None), result.stdout
 
     def test_appends_when_no_reference(self):
         edited, _ = self.run_step("Add a slice", "Body text.")
         self.assertEqual(edited, "Body text.\n\nCloses #413")
+        self.assertNotIn("opted_out", self.last_output)
 
     def test_existing_closing_keyword_is_kept(self):
         edited, out = self.run_step("Add a slice", "Fixes #413")
@@ -63,8 +68,19 @@ class EnsureClosingKeywordTest(unittest.TestCase):
                 edited, out = self.run_step("Slice", body)
                 self.assertIsNone(edited)
                 self.assertIn("without closing it", out)
+                self.assertIn("opted_out=true", self.last_output)
         edited, _ = self.run_step("Slice (Refs #413)", "No reference here.")
         self.assertIsNone(edited)
+
+    def test_longer_number_does_not_count_as_closing(self):
+        edited, _ = self.run_step("Slice", "Fixes #4130")
+        self.assertEqual(edited, "Fixes #4130\n\nCloses #413")
+
+    def test_board_sync_skips_an_opted_out_issue(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("opted_out: ${{ steps.ensure.outputs.opted_out }}", text)
+        self.assertIn("OPTED_OUT: ${{ needs.link-issue-from-branch.outputs.opted_out }}", text)
+        self.assertIn('if [[ -n "${PARSED_ISSUE:-}" && "${OPTED_OUT:-}" != "true" ]]; then', text)
 
     def test_other_issue_or_longer_number_does_not_opt_out(self):
         for body in ("Refs #4130", "Refs #41", "Refs #370", "prefers #413", "xrefs #413"):
