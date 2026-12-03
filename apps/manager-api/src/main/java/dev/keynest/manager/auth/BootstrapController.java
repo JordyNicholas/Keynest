@@ -1,6 +1,7 @@
 package dev.keynest.manager.auth;
 
 import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.api.BoundedJsonBody;
 import dev.keynest.manager.api.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
@@ -10,12 +11,14 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /** First-owner bootstrap endpoints (ADR-0023). Both are public; bodies carry fixed codes only. */
 @RestController
 public class BootstrapController {
+  /** Largest accepted setup body (#405); the password may hold 32768 characters, some of them escaped. */
+  static final int MAX_BYTES = 400 * 1024;
+  private static final Map<String, Integer> FIELDS = Map.of("token", 4096, "email", 4096, "password", 32768);
   private final FirstOwnerBootstrap bootstrap;
   private final ClientIpResolver clients;
 
@@ -30,10 +33,23 @@ public class BootstrapController {
   }
 
   @PostMapping(path = ApiPaths.AUTH_BOOTSTRAP, produces = MediaType.APPLICATION_JSON_VALUE)
-  public ResponseEntity<Map<String, String>> create(@RequestBody BootstrapRequest request, HttpServletRequest http) {
-    FirstOwnerBootstrap.Outcome outcome = request == null
+  public ResponseEntity<Map<String, String>> create(HttpServletRequest http) {
+    // ADR-0023 §3: any request while closed is 410, before the body is read. create() re-checks for races.
+    if (!bootstrap.isOpen())
+      return ResponseEntity.status(HttpStatus.GONE).cacheControl(CacheControl.noStore())
+        .body(Map.of("code", "BOOTSTRAP_CLOSED"));
+    Map<String, String> body;
+    try {
+      body = BoundedJsonBody.read(http, MAX_BYTES, FIELDS);
+    } catch (BoundedJsonBody.Rejected rejected) {
+      if (rejected.rejection() == BoundedJsonBody.Rejection.TOO_LARGE)
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).cacheControl(CacheControl.noStore())
+          .body(Map.of("code", "REQUEST_TOO_LARGE"));
+      body = null;
+    }
+    FirstOwnerBootstrap.Outcome outcome = body == null
       ? FirstOwnerBootstrap.Outcome.INVALID_REQUEST
-      : bootstrap.create(request.token(), request.email(), request.password(), clients.resolve(http));
+      : bootstrap.create(body.get("token"), body.get("email"), body.get("password"), clients.resolve(http));
     HttpStatus status = switch (outcome) {
       case CREATED -> HttpStatus.CREATED;
       case CLOSED -> HttpStatus.GONE;
@@ -47,12 +63,5 @@ public class BootstrapController {
       case INVALID_REQUEST -> "BOOTSTRAP_INVALID_REQUEST";
     };
     return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(Map.of("code", code));
-  }
-
-  public record BootstrapRequest(String token, String email, String password) {
-    @Override
-    public String toString() {
-      return "BootstrapRequest[redacted]";
-    }
   }
 }

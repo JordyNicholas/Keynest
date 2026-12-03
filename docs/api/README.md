@@ -7,10 +7,10 @@ Paths below use the `/api/v1` base. Start the API using [local setup](../operato
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/auth/register` | Retired on unreleased `main`: fixed HTTP 410 `REGISTRATION_REQUIRES_VERIFICATION`, no account or session |
-| GET, POST | `/auth/bootstrap` | [First-owner setup](../security/controls/first-owner-bootstrap.md) of an empty installation with the one-time token from the API log; `{"open":…}` status, then 201/403/400/410 codes; no session |
+| GET, POST | `/auth/bootstrap` | [First-owner setup](../security/controls/first-owner-bootstrap.md) of an empty installation with the one-time token from the API log; `{"open":…}` status, then 201/403/400/410 codes (a body above 400 KiB is `413 REQUEST_TOO_LARGE`); no session |
 | POST | `/auth/registrations/request`, `/auth/registrations/activate` | Email-only intent and explicit [verified activation](account-verification.md); no session on activation |
 | POST | `/account/email-verification/request`, `/account/email-verification/confirm` | Fresh-password request and same-session owner confirmation |
-| POST | `/auth/login` | Verify the account password and issue a session |
+| POST | `/auth/login` | Verify the account password and issue a session. The body is a JSON object with only `email` and `password` strings, at most 400 KiB (`413 REQUEST_TOO_LARGE`); anything else is `400 LOGIN_INVALID_REQUEST`. Absent, null or wrong credentials keep the generic `401` |
 | POST | `/auth/me` | Check session/identity; unreleased `main` adds owner-only `emailVerified` |
 | POST | `/auth/logout` | End the current session |
 | POST | `/auth/logout-all` | Verify the current password and revoke all account sessions on unreleased `main` |
