@@ -26,7 +26,8 @@ import org.springframework.web.server.ResponseStatusException;
  * the operator enables browser sessions. Every request passes the accepted admission (exact path/method, Origin,
  * Fetch Metadata, framing, strict credential parsing) before CSRF comparison, bounded body reading and use-case work.
  * Responses never contain a cookie credential; identity responses are no-store and carry only a masked CSRF value.
- * Logout-all and password replacement are not part of this slice and refuse with 404.
+ * Logout-all and password replacement are not part of this slice and refuse with 404. In clear-only mode (issuance
+ * disabled, rollback origin still configured) the filter is registered for {@code /clear} alone.
  */
 final class BrowserLifecycleFilter extends OncePerRequestFilter {
   static final String PREFIX = "/api/v1/browser/";
@@ -72,6 +73,7 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
         case LOGIN -> login(request, response, admitted.credential().orElseThrow());
         case SESSION -> session(request, response, admitted.credential().orElseThrow());
         case LOGOUT -> logout(request, response, admitted.credential().orElseThrow());
+        case CLEAR -> clear(request, response, admitted.credential());
         default -> refuse(response, 404);
       }
     } catch (ResponseStatusException refused) {
@@ -202,6 +204,28 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
       return;
     readEmpty(request);
     accounts.logoutBrowser(live.orElseThrow());
+    BrowserCookieWriter.expire(response);
+    response.setStatus(204);
+  }
+
+  /**
+   * Clear-only cleanup (#413 slice 5): revokes a presented bootstrap and expires both exact cookie tuples. It never
+   * allocates state or grants identity, and it refuses a live session (409), which must use CSRF-protected logout.
+   */
+  private void clear(HttpServletRequest request, HttpServletResponse response,
+    Optional<BrowserCredentialParser.Candidate> credential) throws IOException {
+    readEmpty(request);
+    if (credential.isPresent()) {
+      var candidate = credential.orElseThrow();
+      if (candidate.channel() == BrowserCredentialParser.Channel.BROWSER_COOKIE) {
+        if (BrowserSessionResolver.resolve(candidate, sessions).isPresent()) {
+          refuse(response, 409);
+          return;
+        }
+      } else {
+        csrf.removeBootstrap(candidate.digest());
+      }
+    }
     BrowserCookieWriter.expire(response);
     response.setStatus(204);
   }

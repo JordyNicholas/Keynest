@@ -85,6 +85,21 @@ describe('AuthService', () => {
       expect(auth.authHeaders().keys()).toEqual([]);
     });
 
+    it('keeps the marker when the server re-presents the same session and only replaces CSRF', () => {
+      const auth = service('browser-cookie');
+      auth.setBrowserSession('user@example.com', 'first');
+      const marker = auth.token();
+      auth.refreshBrowserSession('user@example.com', 'second');
+      expect(auth.token()).toBe(marker);
+      expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('second');
+      auth.refreshBrowserSession('other@example.com', 'third');
+      expect(auth.token()).not.toBe(marker);
+      expect(auth.email()).toBe('other@example.com');
+      auth.clearSession();
+      auth.refreshBrowserSession('user@example.com', 'fourth');
+      expect(auth.signedIn()).toBeTrue();
+    });
+
     it('gives every new view of the session a new marker, so stale answers are dropped', () => {
       const auth = service('browser-cookie');
       auth.setBrowserSession('user@example.com', 'first');

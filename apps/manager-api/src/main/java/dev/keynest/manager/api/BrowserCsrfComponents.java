@@ -61,6 +61,11 @@ final class BrowserCsrfComponents {
   }
 
   /** Lazy managed generation inside admitted issuance. The state port consumes/clears the result. */
+  /** Clear-only flow: revoke a presented bootstrap; never touches an account session. */
+  void removeBootstrap(String digest) {
+    state.removeBootstrap(digest);
+  }
+
   char[] sessionNonce(HttpServletRequest request) {
     if (!TransactionSynchronizationManager.isActualTransactionActive()
       || TransactionSynchronizationManager.isCurrentTransactionReadOnly())

@@ -14,7 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 final class BrowserHttpAdmission {
   enum Operation {
     BOOTSTRAP("POST", "bootstrap"), LOGIN("POST", "login"), SESSION("GET", "session"), LOGOUT("POST",
-      "logout"), LOGOUT_ALL("POST", "logout-all"), PASSWORD("POST", "password");
+      "logout"), LOGOUT_ALL("POST", "logout-all"), PASSWORD("POST", "password"), CLEAR("POST", "clear");
     final String method;
     final String path;
     Operation(String method, String suffix) {
@@ -75,7 +75,8 @@ final class BrowserHttpAdmission {
       || (dest != null && !"empty".equals(dest)) || single(request, "Sec-Fetch-User", 8, false) != null)
       throw refused(403);
     String browser = single(request, "X-Keynest-Browser", 8, false);
-    if ((selected == Operation.BOOTSTRAP && browser == null) || (browser != null && !"1".equals(browser)))
+    boolean anonymousEntry = selected == Operation.BOOTSTRAP || selected == Operation.CLEAR;
+    if ((anonymousEntry && browser == null) || (browser != null && !"1".equals(browser)))
       throw refused(403);
     single(request, BrowserCsrfComponents.HEADER, 512, false);
     if (single(request, "Content-Encoding", 32, false) != null)
@@ -107,9 +108,9 @@ final class BrowserHttpAdmission {
     }
     if (credential.isPresent() && credential.orElseThrow().channel() == BrowserCredentialParser.Channel.BEARER)
       throw refused(400);
-    if (selected != Operation.BOOTSTRAP && credential.isEmpty())
+    if (!anonymousEntry && credential.isEmpty())
       throw refused(401);
-    if (selected != Operation.BOOTSTRAP && selected != Operation.LOGIN
+    if (!anonymousEntry && selected != Operation.LOGIN
       && credential.orElseThrow().channel() != BrowserCredentialParser.Channel.BROWSER_COOKIE)
       throw refused(401);
     return new Admitted(selected, credential);

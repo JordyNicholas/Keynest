@@ -37,12 +37,30 @@ export class SetupComponent {
   readonly notice = signal('');
 
   constructor() {
+    this.check();
+    inject(DestroyRef).onDestroy(() => this.discard());
+  }
+
+  private check(): void {
+    this.request?.unsubscribe();
     this.request = this.http.get<{ open: boolean }>(`${this.api}/auth/bootstrap`).pipe(timeout(20000)).subscribe({
       next: (body) => this.state.set(body?.open === true ? 'open' : 'closed'),
-      // Browser-cookie builds: /auth routes refuse a browser cookie still held from a recent sign-in attempt (400).
+      // Browser-cookie builds: /auth routes refuse any Keynest browser cookie (400 ambiguous_credentials).
       error: ({ status, error }) => this.state.set(this.refusedCookie(status, error) ? 'browser-cookie' : 'unreachable'),
     });
-    inject(DestroyRef).onDestroy(() => this.discard());
+  }
+
+  /** Browser-cookie builds: expire this browser's Keynest cookies, then check setup again. Never signs anyone out. */
+  clearCookies(): void {
+    if (this.busy()) return;
+    this.busy.set(true);this.error.set('');
+    void this.browserSessions.clearCookies().then(status => {
+      this.busy.set(false);
+      if (status === 204) { this.state.set('checking');this.check();return; }
+      this.error.set(status === 409
+        ? 'This browser is signed in to Keynest, so this installation already has an owner. Sign out instead.'
+        : 'Could not clear the sign-in cookies. Reload this page and try again.');
+    });
   }
 
   submit(event: Event): void {

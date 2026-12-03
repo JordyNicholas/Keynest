@@ -244,10 +244,19 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     expect(auth.signedIn()).toBeTrue();
     // A late notice after this tab already holds the live session keeps it, with the server's current CSRF value.
     other.postMessage('signed-in');
+    const marker = auth.token();
     (await next(BOOTSTRAP)).flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'current-csrf' });
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(auth.signedIn()).toBeTrue();
     expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('current-csrf');
+    // The same session is not a session change for the pages: the marker is kept.
+    expect(auth.token()).toBe(marker);
+    // A different account presented by the server is a change.
+    other.postMessage('signed-in');
+    (await next(BOOTSTRAP)).flush({ authenticated: true, email: 'other@example.invalid', csrf: 'other-csrf' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(auth.email()).toBe('other@example.invalid');
+    expect(auth.token()).not.toBe(marker);
     other.postMessage('signed-out');
     (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
     await new Promise(resolve => setTimeout(resolve, 20));
@@ -257,6 +266,21 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     await new Promise(resolve => setTimeout(resolve, 20));
     http.expectNone(BOOTSTRAP);
     other.close();
+  });
+
+  it('clears cookies with the browser header only and reports the status, without signing out', async () => {
+    configure();
+    auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+    for (const [answer, expected] of [[204, 204], [409, 409], [0, 0]]) {
+      const done = sessions.clearCookies();
+      const request = http.expectOne('/api/v1/browser/clear');
+      control(request, null);
+      expect(request.request.body).toEqual({});
+      if (answer) request.flush(null, { status: answer, statusText: 'Answer' });
+      else request.error(new ProgressEvent('error'), { status: 0, statusText: 'Offline' });
+      expect(await done).toBe(expected);
+    }
+    expect(auth.signedIn()).toBeTrue();
   });
 
   it('refuses sign-in and discovery without Web Locks', async () => {

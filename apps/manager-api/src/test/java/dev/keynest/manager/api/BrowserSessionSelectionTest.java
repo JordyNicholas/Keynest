@@ -28,7 +28,9 @@ class BrowserSessionSelectionTest {
     assertThat(context.getBeansOfType(BrowserSessionConfiguration.class)).isEmpty();
     var unknown = http.perform(post(ApiPaths.API_V1 + "/not-a-route").header("Origin", "https://keynest.example")
       .header("X-Keynest-Browser", "1").contentType("application/json").content("{}")).andReturn().getResponse();
-    for (String path : List.of(ApiPaths.BROWSER_BOOTSTRAP, ApiPaths.BROWSER_LOGIN, ApiPaths.BROWSER_LOGOUT)) {
+    assertThat(context.getBeansOfType(BrowserClearOnlyConfiguration.class)).isEmpty();
+    for (String path : List.of(ApiPaths.BROWSER_BOOTSTRAP, ApiPaths.BROWSER_LOGIN, ApiPaths.BROWSER_LOGOUT,
+      ApiPaths.BROWSER_CLEAR)) {
       var response = http.perform(post(path).header("Origin", "https://keynest.example")
         .header("X-Keynest-Browser", "1").contentType("application/json").content("{}")).andReturn().getResponse();
       assertThat(response.getStatus()).as(path).isEqualTo(unknown.getStatus());
