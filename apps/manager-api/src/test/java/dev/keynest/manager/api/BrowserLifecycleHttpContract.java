@@ -165,6 +165,21 @@ abstract class BrowserLifecycleHttpContract {
       send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token()).header("Cookie", "unrelated=1"))
         .getStatus())
       .as("unrelated cookies are ignored").isEqualTo(200);
+    // Refused before identity: no bearer, or an invalid one, still gets the fixed 400 rather than 401.
+    assertThat(
+      send(get(ApiPaths.VAULT_ITEMS).header("Cookie", BrowserCredentialParser.SESSION_COOKIE + "=short")).getStatus())
+      .as("malformed cookie without bearer").isEqualTo(400);
+    assertThat(
+      send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer not-a-session").header("Cookie", session.cookie()))
+        .getStatus())
+      .as("mixed with an invalid bearer").isEqualTo(400);
+    // Encoded and path-parameter variants route to the same handlers, so they must be refused the same way.
+    for (String variant : List.of("/api/v1/%61uth/login", "/api/v1/auth;x=1/login", "/api/v1/auth/login;x=1"))
+      assertThat(
+        send(post(java.net.URI.create(variant)).contentType("application/json").header("Cookie", session.cookie())
+          .content(JSON.createObjectNode().put("email", owner.email()).put("password", PASSWORD).toString()))
+          .getStatus())
+        .as(variant).isEqualTo(400);
     assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token())).getStatus())
       .as("bearer alone unchanged").isEqualTo(200);
   }
