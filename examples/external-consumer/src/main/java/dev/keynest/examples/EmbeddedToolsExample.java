@@ -40,14 +40,16 @@ public final class EmbeddedToolsExample {
       requireRejected(() -> seal.open(stored, firstKey, "wrong-context".getBytes(StandardCharsets.UTF_8)));
     } finally {
       for (byte[] buffer : new byte[][]{firstKey, secondKey, plaintext, opened, rotatedPlaintext}) {
-        if (buffer != null) Arrays.fill(buffer, (byte) 0);
+        if (buffer != null)
+          Arrays.fill(buffer, (byte) 0);
       }
     }
     System.out.println("PASS: standalone generation, policy validation, seal/open, rewrap and context rejection");
   }
 
   private static void require(boolean condition, String message) {
-    if (!condition) throw new IllegalStateException(message);
+    if (!condition)
+      throw new IllegalStateException(message);
   }
 
   private static void requireRejected(Supplier<byte[]> operation) {

@@ -10,7 +10,8 @@ import java.util.UUID;
 /** The existing 256-bit opaque token and seven-day lifetime, shared by account flows. */
 final class AuthSessionIssuer {
   private static final SecureRandom RANDOM = new SecureRandom();
-  private AuthSessionIssuer() {}
+  private AuthSessionIssuer() {
+  }
 
   static AuthService.AuthResponse issue(UserAccount user, AuthSessionRepository sessions) {
     byte[] raw = new byte[32];
@@ -18,7 +19,9 @@ final class AuthSessionIssuer {
     try {
       RANDOM.nextBytes(raw);
       token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
-    } finally { Arrays.fill(raw, (byte) 0); }
+    } finally {
+      Arrays.fill(raw, (byte) 0);
+    }
     Instant now = Instant.now();
     var session = new AuthSession(UUID.randomUUID(), user.getId(), SessionTokenDigest.digest(token),
       now.plus(7, ChronoUnit.DAYS), now);

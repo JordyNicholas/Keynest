@@ -15,7 +15,8 @@ import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProc
 class SessionCleanupSchedulerTest {
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties(SessionCleanupProperties.class)
-  static class PropertiesConfiguration {}
+  static class PropertiesConfiguration {
+  }
 
   private final ApplicationContextRunner context = new ApplicationContextRunner()
     .withUserConfiguration(PropertiesConfiguration.class, SessionCleanupScheduler.class)
@@ -38,8 +39,7 @@ class SessionCleanupSchedulerTest {
   @ParameterizedTest
   @ValueSource(strings = {"batch-size=0", "batch-size=5001", "delay-seconds=9", "delay-seconds=86401"})
   void rejectsOutOfBoundsConfiguration(String setting) {
-    context.withPropertyValues("keynest.session-cleanup." + setting)
-      .run(result -> assertThat(result).hasFailed());
+    context.withPropertyValues("keynest.session-cleanup." + setting).run(result -> assertThat(result).hasFailed());
   }
 
   @Test

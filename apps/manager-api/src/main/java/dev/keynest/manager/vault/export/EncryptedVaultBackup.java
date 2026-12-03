@@ -57,11 +57,12 @@ public final class EncryptedVaultBackup {
     try {
       requirePassphrase(passphrase);
       acquired = SLOT.tryAcquire();
-      if (!acquired) throw new Busy();
+      if (!acquired)
+        throw new Busy();
       plaintext = PortableVaultFormat.encode(document);
       random.nextBytes(salt);
-      header = ByteBuffer.allocate(HEADER_BYTES).put(MAGIC).put(CONTAINER_VERSION).put(KDF_PROFILE)
-        .put(salt).putInt(plaintext.length + ENVELOPE_OVERHEAD).array();
+      header = ByteBuffer.allocate(HEADER_BYTES).put(MAGIC).put(CONTAINER_VERSION).put(KDF_PROFILE).put(salt)
+        .putInt(plaintext.length + ENVELOPE_OVERHEAD).array();
       key = keys.derive(passphrase, salt);
       requireKey(key);
       envelope = seal.seal(plaintext, key, KEY_ID, header).toBytes();
@@ -72,8 +73,10 @@ public final class EncryptedVaultBackup {
       throw invalid();
     } finally {
       clear(plaintext, key, salt, header, envelope);
-      if (passphrase != null) Arrays.fill(passphrase, '\0');
-      if (acquired) SLOT.release();
+      if (passphrase != null)
+        Arrays.fill(passphrase, '\0');
+      if (acquired)
+        SLOT.release();
     }
   }
 
@@ -89,7 +92,8 @@ public final class EncryptedVaultBackup {
       // Size, fixed profile, exact framing and static Seal fields are checked before KDF/allocation.
       checkFraming(file);
       acquired = SLOT.tryAcquire();
-      if (!acquired) throw new Busy();
+      if (!acquired)
+        throw new Busy();
       header = Arrays.copyOf(file, HEADER_BYTES);
       salt = Arrays.copyOfRange(file, SALT_OFFSET, LENGTH_OFFSET);
       envelope = Arrays.copyOfRange(file, HEADER_BYTES, file.length);
@@ -105,8 +109,10 @@ public final class EncryptedVaultBackup {
       throw invalid();
     } finally {
       clear(header, envelope, salt, key, plaintext);
-      if (passphrase != null) Arrays.fill(passphrase, '\0');
-      if (acquired) SLOT.release();
+      if (passphrase != null)
+        Arrays.fill(passphrase, '\0');
+      if (acquired)
+        SLOT.release();
     }
   }
 
@@ -114,44 +120,57 @@ public final class EncryptedVaultBackup {
     if (file == null || file.length <= HEADER_BYTES + ENVELOPE_OVERHEAD || file.length > MAX_FILE_BYTES) {
       throw invalid();
     }
-    for (int i = 0; i < MAGIC.length; i++) if (file[i] != MAGIC[i]) throw invalid();
+    for (int i = 0; i < MAGIC.length; i++)
+      if (file[i] != MAGIC[i])
+        throw invalid();
     if (file[8] != CONTAINER_VERSION || file[9] != KDF_PROFILE
-      || ByteBuffer.wrap(file, LENGTH_OFFSET, 4).getInt() != file.length - HEADER_BYTES) throw invalid();
+      || ByteBuffer.wrap(file, LENGTH_OFFSET, 4).getInt() != file.length - HEADER_BYTES)
+      throw invalid();
     int offset = HEADER_BYTES;
     if (file[offset] != SealEnvelope.VERSION_V1 || file[offset + 1] != SealEnvelope.ALG_AES_256_GCM
-      || file[offset + 2] != 0 || Byte.toUnsignedInt(file[offset + 3]) != KEY_ID_BYTES.length) throw invalid();
+      || file[offset + 2] != 0 || Byte.toUnsignedInt(file[offset + 3]) != KEY_ID_BYTES.length)
+      throw invalid();
     for (int i = 0; i < KEY_ID_BYTES.length; i++) {
-      if (file[offset + 4 + i] != KEY_ID_BYTES[i]) throw invalid();
+      if (file[offset + 4 + i] != KEY_ID_BYTES[i])
+        throw invalid();
     }
   }
 
   private static void requirePassphrase(char[] passphrase) {
     // UTF-8 with no trimming or Unicode normalization. Reject malformed surrogate sequences.
     if (passphrase == null || passphrase.length > 1024
-      || Character.codePointCount(passphrase, 0, passphrase.length) < 15) throw invalid();
+      || Character.codePointCount(passphrase, 0, passphrase.length) < 15)
+      throw invalid();
     boolean visible = false;
     for (int i = 0; i < passphrase.length; i++) {
       char value = passphrase[i];
-      if (!Character.isWhitespace(value)) visible = true;
+      if (!Character.isWhitespace(value))
+        visible = true;
       if (Character.isHighSurrogate(value)) {
-        if (++i >= passphrase.length || !Character.isLowSurrogate(passphrase[i])) throw invalid();
-      } else if (Character.isLowSurrogate(value)) throw invalid();
+        if (++i >= passphrase.length || !Character.isLowSurrogate(passphrase[i]))
+          throw invalid();
+      } else if (Character.isLowSurrogate(value))
+        throw invalid();
     }
-    if (!visible) throw invalid();
+    if (!visible)
+      throw invalid();
   }
 
   private static void requireKey(byte[] key) {
-    if (key == null || key.length != 32) throw invalid();
+    if (key == null || key.length != 32)
+      throw invalid();
   }
 
   static byte[] deriveKey(char[] passphrase, byte[] salt) {
     // RFC 9106's second recommended profile: Argon2id v1.3, 64 MiB, t=3, p=4, 256-bit key.
-    return Argon2Factory.createAdvanced(Argon2Factory.Argon2Types.ARGON2id, SALT_BYTES, 32)
-      .rawHash(3, 65536, 4, passphrase, StandardCharsets.UTF_8, salt);
+    return Argon2Factory.createAdvanced(Argon2Factory.Argon2Types.ARGON2id, SALT_BYTES, 32).rawHash(3, 65536, 4,
+      passphrase, StandardCharsets.UTF_8, salt);
   }
 
   private static void clear(byte[]... buffers) {
-    for (byte[] buffer : buffers) if (buffer != null) Arrays.fill(buffer, (byte) 0);
+    for (byte[] buffer : buffers)
+      if (buffer != null)
+        Arrays.fill(buffer, (byte) 0);
   }
 
   private static IllegalArgumentException invalid() {
@@ -159,7 +178,9 @@ public final class EncryptedVaultBackup {
   }
 
   static final class Busy extends IllegalStateException {
-    Busy() { super("A backup operation is already running. Try again shortly."); }
+    Busy() {
+      super("A backup operation is already running. Try again shortly.");
+    }
   }
 
   @FunctionalInterface

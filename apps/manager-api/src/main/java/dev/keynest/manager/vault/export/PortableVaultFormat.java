@@ -28,17 +28,19 @@ public final class PortableVaultFormat {
   public static final int MAX_ITEMS = 500;
   private static final String SCHEMA = "/schemas/vault-export-v1.schema.json";
   private static final ObjectMapper JSON = new ObjectMapper(JsonFactory.builder()
-    .streamReadConstraints(StreamReadConstraints.builder()
-      .maxNestingDepth(12).maxStringLength(8192).maxNumberLength(10).build())
+    .streamReadConstraints(
+      StreamReadConstraints.builder().maxNestingDepth(12).maxStringLength(8192).maxNumberLength(10).build())
     .build()).enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
     .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   private static final JsonSchema VALIDATOR = loadSchema();
 
-  private PortableVaultFormat() {}
+  private PortableVaultFormat() {
+  }
 
   /** Reads a plaintext v1 payload, not an encrypted backup and not an import operation. */
   public static JsonNode decode(byte[] bytes) {
-    if (bytes == null || bytes.length == 0 || bytes.length > MAX_BYTES) throw invalid();
+    if (bytes == null || bytes.length == 0 || bytes.length > MAX_BYTES)
+      throw invalid();
     try {
       JsonNode document = JSON.readTree(bytes);
       validate(document);
@@ -133,25 +135,31 @@ public final class PortableVaultFormat {
     // Quote fields and escape embedded quotes. Do not add apostrophes to formula-like values:
     // that would change a credential. Migration files must not be opened in spreadsheets.
     output.append('"');
-    if (!value.isNull()) output.append(value.textValue().replace("\"", "\"\""));
+    if (!value.isNull())
+      output.append(value.textValue().replace("\"", "\"\""));
     output.append('"');
   }
 
   private static void validate(JsonNode document) {
     try {
-      if (document == null || !VALIDATOR.validate(document).isEmpty()) throw invalid();
+      if (document == null || !VALIDATOR.validate(document).isEmpty())
+        throw invalid();
       checkStringLengths(document);
       checkInstant(document.get("exportedAt"));
       JsonNode rules = document.path("accountPolicy").path("rules");
-      if (rules.get("minLength").intValue() > rules.get("maxLength").intValue()) throw invalid();
+      if (rules.get("minLength").intValue() > rules.get("maxLength").intValue())
+        throw invalid();
       Set<UUID> ids = new HashSet<>();
       for (JsonNode item : document.get("items")) {
         String id = item.get("id").textValue();
         UUID parsed = UUID.fromString(id);
-        if (!parsed.toString().equals(id) || !ids.add(parsed)) throw invalid();
-        if (item.get("label").textValue().isBlank()) throw invalid();
+        if (!parsed.toString().equals(id) || !ids.add(parsed))
+          throw invalid();
+        if (item.get("label").textValue().isBlank())
+          throw invalid();
         for (String field : new String[]{"expiresAt", "lastRotatedAt", "createdAt", "updatedAt"}) {
-          if (!item.get(field).isNull()) checkInstant(item.get(field));
+          if (!item.get(field).isNull())
+            checkInstant(item.get(field));
         }
       }
     } catch (Exception ignored) {
@@ -162,19 +170,23 @@ public final class PortableVaultFormat {
   private static void checkStringLengths(JsonNode node) {
     // Jackson's parser limit counts UTF-16 units, whereas JSON Schema counts code points.
     // Apply both limits on writes so our decoder can read every native payload we encode.
-    if (node.isTextual() && node.textValue().length() > 8192) throw invalid();
-    if (node.isContainerNode()) node.forEach(PortableVaultFormat::checkStringLengths);
+    if (node.isTextual() && node.textValue().length() > 8192)
+      throw invalid();
+    if (node.isContainerNode())
+      node.forEach(PortableVaultFormat::checkStringLengths);
   }
 
   private static void checkInstant(JsonNode node) {
     String value = node.textValue();
-    if (value.length() > 40 || !value.endsWith("Z")) throw invalid();
+    if (value.length() > 40 || !value.endsWith("Z"))
+      throw invalid();
     Instant.parse(value);
   }
 
   private static JsonSchema loadSchema() {
     try (InputStream input = PortableVaultFormat.class.getResourceAsStream(SCHEMA)) {
-      if (input == null) throw new IllegalStateException();
+      if (input == null)
+        throw new IllegalStateException();
       return JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012).getSchema(JSON.readTree(input));
     } catch (Exception ignored) {
       throw new IllegalStateException("Portable Vault schema unavailable");

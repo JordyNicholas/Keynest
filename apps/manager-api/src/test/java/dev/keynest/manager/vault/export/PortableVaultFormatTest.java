@@ -140,8 +140,8 @@ class PortableVaultFormatTest {
 
   @Test
   void rejectsDuplicateKeysTrailingDocumentsMalformedInputAndExcessiveNesting() {
-    for (String raw : new String[]{"{\"password\":\"sensitive-sentinel\",\"password\":\"duplicate\"}",
-      "{} {}", "sensitive-sentinel", "[".repeat(20) + "0" + "]".repeat(20)}) {
+    for (String raw : new String[]{"{\"password\":\"sensitive-sentinel\",\"password\":\"duplicate\"}", "{} {}",
+      "sensitive-sentinel", "[".repeat(20) + "0" + "]".repeat(20)}) {
       IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
         () -> PortableVaultFormat.decode(raw.getBytes(StandardCharsets.UTF_8)));
       assertEquals("Invalid or unsupported portable Vault payload", failure.getMessage());
@@ -172,7 +172,8 @@ class PortableVaultFormatTest {
       document.withArray("items").add(first.deepCopy().put("id", new java.util.UUID(0, i).toString()));
     }
     assertEquals(500, PortableVaultFormat.decode(PortableVaultFormat.encode(document)).path("items").size());
-    for (JsonNode item : document.path("items")) ((ObjectNode) item).put("password", "雪".repeat(8192));
+    for (JsonNode item : document.path("items"))
+      ((ObjectNode) item).put("password", "雪".repeat(8192));
     assertThrows(IllegalArgumentException.class, () -> PortableVaultFormat.encode(document));
     assertThrows(IllegalArgumentException.class, () -> PortableVaultFormat.browserCsv(document));
     assertThrows(IllegalArgumentException.class, () -> PortableVaultFormat.bitwardenJson(document));

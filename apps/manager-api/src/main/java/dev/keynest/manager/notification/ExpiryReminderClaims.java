@@ -64,7 +64,10 @@ class ExpiryReminderClaims {
     return instant.atOffset(ZoneOffset.UTC);
   }
 
-  record Key(UUID itemId, Instant expiresAt) {}
+  record Key(UUID itemId, Instant expiresAt) {
+  }
 
-  enum Result { SENT, FAILED, CANCELLED }
+  enum Result {
+    SENT, FAILED, CANCELLED
+  }
 }

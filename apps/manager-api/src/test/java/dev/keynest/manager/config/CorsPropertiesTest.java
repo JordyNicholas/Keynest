@@ -8,17 +8,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
 
 @SpringBootTest
-@TestPropertySource(
-        properties = {
-            "keynest.cors.allowed-origins=https://app.example.com,http://localhost:4200"
-        })
+@TestPropertySource(properties = {"keynest.cors.allowed-origins=https://app.example.com,http://localhost:4200"})
 class CorsPropertiesTest {
 
-    @Autowired private CorsProperties corsProperties;
+  @Autowired
+  private CorsProperties corsProperties;
 
-    @Test
-    void bindsCommaSeparatedOrigins() {
-        assertThat(corsProperties.getAllowedOrigins())
-                .containsExactly("https://app.example.com", "http://localhost:4200");
-    }
+  @Test
+  void bindsCommaSeparatedOrigins() {
+    assertThat(corsProperties.getAllowedOrigins()).containsExactly("https://app.example.com", "http://localhost:4200");
+  }
 }

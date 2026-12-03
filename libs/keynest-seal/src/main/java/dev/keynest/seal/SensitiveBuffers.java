@@ -7,28 +7,28 @@ import java.util.Arrays;
  */
 final class SensitiveBuffers {
 
-    private SensitiveBuffers() {
-    }
+  private SensitiveBuffers() {
+  }
 
-    static void clear(byte[]... buffers) {
-        if (buffers == null) {
-            return;
-        }
-        for (byte[] buffer : buffers) {
-            if (buffer != null) {
-                Arrays.fill(buffer, (byte) 0);
-            }
-        }
+  static void clear(byte[]... buffers) {
+    if (buffers == null) {
+      return;
     }
+    for (byte[] buffer : buffers) {
+      if (buffer != null) {
+        Arrays.fill(buffer, (byte) 0);
+      }
+    }
+  }
 
-    static void clear(char[]... buffers) {
-        if (buffers == null) {
-            return;
-        }
-        for (char[] buffer : buffers) {
-            if (buffer != null) {
-                Arrays.fill(buffer, '\0');
-            }
-        }
+  static void clear(char[]... buffers) {
+    if (buffers == null) {
+      return;
     }
+    for (char[] buffer : buffers) {
+      if (buffer != null) {
+        Arrays.fill(buffer, '\0');
+      }
+    }
+  }
 }

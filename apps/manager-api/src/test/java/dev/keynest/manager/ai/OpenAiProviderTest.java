@@ -35,7 +35,9 @@ class OpenAiProviderTest {
   private Handler handler;
 
   @FunctionalInterface
-  interface Handler { void handle(HttpExchange exchange) throws Exception; }
+  interface Handler {
+    void handle(HttpExchange exchange) throws Exception;
+  }
 
   @BeforeEach
   void start() throws Exception {
@@ -46,16 +48,26 @@ class OpenAiProviderTest {
       calls.incrementAndGet();
       authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
       requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-      try { handler.handle(exchange); } catch (Exception ignored) { exchange.close(); }
+      try {
+        handler.handle(exchange);
+      } catch (Exception ignored) {
+        exchange.close();
+      }
     });
     server.start();
   }
 
   @AfterEach
-  void stop() { server.stop(0); }
+  void stop() {
+    server.stop(0);
+  }
 
-  private OpenAiProvider provider(Duration timeout) { return new OpenAiProvider(endpoint, timeout, "test-model"); }
-  private PolicyFacts facts() { return PolicyFacts.from(PasswordPolicy.defaultPolicy()); }
+  private OpenAiProvider provider(Duration timeout) {
+    return new OpenAiProvider(endpoint, timeout, "test-model");
+  }
+  private PolicyFacts facts() {
+    return PolicyFacts.from(PasswordPolicy.defaultPolicy());
+  }
 
   @Test
   void sendsOnlyProjectionAndExplicitTransportControlsWithoutCredentialReuse() throws Exception {
@@ -69,7 +81,8 @@ class OpenAiProviderTest {
       assertThat(body.get("tools").isEmpty()).isTrue();
       assertThat(body.at("/text/format/strict").booleanValue()).isTrue();
       assertThat(AiJson.MAPPER.readTree(body.get("input").textValue())).isEqualTo(AiJson.MAPPER.valueToTree(facts()));
-      assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY, "description", "bannedRegexes", "previous_response_id", "conversation");
+      assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY, "description", "bannedRegexes",
+        "previous_response_id", "conversation");
       try (var next = new ProviderCredential("different-synthetic-credential")) {
         provider.explain(facts(), next);
         assertThat(authorization.get()).isEqualTo("Bearer different-synthetic-credential");
@@ -79,11 +92,13 @@ class OpenAiProviderTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"401,AI_PROVIDER_AUTH_FAILED", "403,AI_PROVIDER_AUTH_FAILED", "429,AI_UNAVAILABLE", "500,AI_UNAVAILABLE", "302,AI_UNAVAILABLE"})
+  @CsvSource({"401,AI_PROVIDER_AUTH_FAILED", "403,AI_PROVIDER_AUTH_FAILED", "429,AI_UNAVAILABLE", "500,AI_UNAVAILABLE",
+    "302,AI_UNAVAILABLE"})
   void sanitizesUpstreamErrorsWithoutRetry(int status, String code) {
     handler = exchange -> respond(exchange, status, AiCoreTest.KEY);
     try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
-      assertThatThrownBy(() -> provider.explain(facts(), credential)).isInstanceOf(AiFailure.class).hasMessage(code).hasNoCause();
+      assertThatThrownBy(() -> provider.explain(facts(), credential)).isInstanceOf(AiFailure.class).hasMessage(code)
+        .hasNoCause();
       assertThat(calls.get()).isEqualTo(1);
     }
   }
@@ -91,7 +106,10 @@ class OpenAiProviderTest {
   @Test
   void neverFollowsRedirects() {
     var redirected = new AtomicInteger();
-    server.createContext("/leak", exchange -> { redirected.incrementAndGet(); exchange.close(); });
+    server.createContext("/leak", exchange -> {
+      redirected.incrementAndGet();
+      exchange.close();
+    });
     handler = exchange -> {
       exchange.getResponseHeaders().add("Location", endpoint.resolve("/leak").toString());
       respond(exchange, 302, "");
@@ -107,8 +125,14 @@ class OpenAiProviderTest {
     var selected = new AtomicInteger();
     ProxySelector original = ProxySelector.getDefault();
     ProxySelector.setDefault(new ProxySelector() {
-      @Override public List<Proxy> select(URI uri) { selected.incrementAndGet(); return List.of(Proxy.NO_PROXY); }
-      @Override public void connectFailed(URI uri, SocketAddress address, IOException failure) {}
+      @Override
+      public List<Proxy> select(URI uri) {
+        selected.incrementAndGet();
+        return List.of(Proxy.NO_PROXY);
+      }
+      @Override
+      public void connectFailed(URI uri, SocketAddress address, IOException failure) {
+      }
     });
     try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
       provider.explain(facts(), credential);
@@ -120,8 +144,8 @@ class OpenAiProviderTest {
 
   @Test
   void boundsBodiesAndRejectsMalformedExtraToolAndReflectedContent() throws Exception {
-    for (byte[] invalid : List.of(new byte[32769], "not-json".getBytes(StandardCharsets.UTF_8),
-      valid("x".repeat(4001)), valid(AiCoreTest.KEY),
+    for (byte[] invalid : List.of(new byte[32769], "not-json".getBytes(StandardCharsets.UTF_8), valid("x".repeat(4001)),
+      valid(AiCoreTest.KEY),
       "{\"status\":\"completed\",\"output\":[{\"type\":\"function_call\"}]}".getBytes(StandardCharsets.UTF_8),
       response("{\"explanation\":\"Text\",\"apply\":true}"),
       response("{\"explanation\":\"first\",\"explanation\":\"second\"}"))) {
@@ -193,13 +217,16 @@ class OpenAiProviderTest {
       try {
         assertThatThrownBy(() -> provider.explain(facts(), credential)).hasMessage("AI_UNAVAILABLE");
         assertThat(Thread.currentThread().isInterrupted()).isTrue();
-      } finally { Thread.interrupted(); }
+      } finally {
+        Thread.interrupted();
+      }
     }
   }
 
   @Test
   void testSeamCannotPointAtArbitraryDestinations() {
-    assertThatThrownBy(() -> new OpenAiProvider(URI.create("http://169.254.169.254/v1/responses"), Duration.ofSeconds(2), "test"))
+    assertThatThrownBy(
+      () -> new OpenAiProvider(URI.create("http://169.254.169.254/v1/responses"), Duration.ofSeconds(2), "test"))
       .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new OpenAiProvider(endpoint, Duration.ofSeconds(16), "test"))
       .isInstanceOf(IllegalArgumentException.class);
@@ -210,8 +237,8 @@ class OpenAiProviderTest {
   }
 
   private static byte[] response(String text) throws Exception {
-    return AiJson.MAPPER.writeValueAsBytes(Map.of("status", "completed", "output", List.of(Map.of(
-      "type", "message", "role", "assistant", "content", List.of(Map.of("type", "output_text", "text", text))))));
+    return AiJson.MAPPER.writeValueAsBytes(Map.of("status", "completed", "output", List.of(Map.of("type", "message",
+      "role", "assistant", "content", List.of(Map.of("type", "output_text", "text", text))))));
   }
 
   private static void respond(HttpExchange exchange, int status, String body) throws IOException {
@@ -221,7 +248,8 @@ class OpenAiProviderTest {
   private static void respond(HttpExchange exchange, int status, byte[] bytes) throws IOException {
     exchange.getResponseHeaders().add("Content-Type", "application/json");
     exchange.sendResponseHeaders(status, bytes.length == 0 ? -1 : bytes.length);
-    if (bytes.length > 0) exchange.getResponseBody().write(bytes);
+    if (bytes.length > 0)
+      exchange.getResponseBody().write(bytes);
     exchange.close();
   }
 }

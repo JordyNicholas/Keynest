@@ -22,12 +22,10 @@ class VaultItemAadTest {
     byte[] aad = VaultItemAad.itemV1(USER, ITEM, POLICY);
 
     assertArrayEquals(aad, VaultItemAad.itemV1(USER, ITEM, POLICY));
-    assertFalse(java.util.Arrays.equals(aad, VaultItemAad.itemV1(
-            UUID.fromString("50000000-0000-0000-0000-000000000002"), ITEM, POLICY
-    )));
-    assertFalse(java.util.Arrays.equals(aad, VaultItemAad.itemV1(
-            USER, UUID.fromString("60000000-0000-0000-0000-000000000002"), POLICY
-    )));
+    assertFalse(java.util.Arrays.equals(aad,
+      VaultItemAad.itemV1(UUID.fromString("50000000-0000-0000-0000-000000000002"), ITEM, POLICY)));
+    assertFalse(java.util.Arrays.equals(aad,
+      VaultItemAad.itemV1(USER, UUID.fromString("60000000-0000-0000-0000-000000000002"), POLICY)));
     assertFalse(java.util.Arrays.equals(aad, VaultItemAad.itemV1(USER, ITEM, "other-policy")));
   }
 
@@ -40,9 +38,7 @@ class VaultItemAadTest {
     SealEnvelope envelope = seal.seal(plaintext, key, "test-key", aad);
 
     assertArrayEquals(plaintext, seal.open(envelope, key, aad));
-    byte[] otherItemAad = VaultItemAad.itemV1(
-            USER, UUID.fromString("60000000-0000-0000-0000-000000000002"), POLICY
-    );
+    byte[] otherItemAad = VaultItemAad.itemV1(USER, UUID.fromString("60000000-0000-0000-0000-000000000002"), POLICY);
     assertThrows(IllegalArgumentException.class, () -> seal.open(envelope, key, otherItemAad));
   }
 }

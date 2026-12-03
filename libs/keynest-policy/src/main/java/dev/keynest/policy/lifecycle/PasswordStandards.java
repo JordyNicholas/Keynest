@@ -16,62 +16,58 @@ import java.util.Objects;
  */
 public final class PasswordStandards {
 
-    private final PolicyRegistry registry;
+  private final PolicyRegistry registry;
 
-    public PasswordStandards(PolicyRegistry registry) {
-        this.registry = Objects.requireNonNull(registry, "registry");
-    }
+  public PasswordStandards(PolicyRegistry registry) {
+    this.registry = Objects.requireNonNull(registry, "registry");
+  }
 
-    public static PasswordStandards withDefaults() {
-        return new PasswordStandards(PolicyRegistry.withDefaults());
-    }
+  public static PasswordStandards withDefaults() {
+    return new PasswordStandards(PolicyRegistry.withDefaults());
+  }
 
-    public PolicyRegistry registry() {
-        return registry;
-    }
+  public PolicyRegistry registry() {
+    return registry;
+  }
 
-    public PasswordPolicyDocument policyFor(String policyId, PolicyOperation operation) {
-        return registry.requireFor(policyId, operation);
-    }
+  public PasswordPolicyDocument policyFor(String policyId, PolicyOperation operation) {
+    return registry.requireFor(policyId, operation);
+  }
 
-    public ValidationResult validateForCreate(String policyId, String password, String usernameOrEmail) {
-        return validate(policyId, PolicyOperation.CREATE, password, usernameOrEmail);
-    }
+  public ValidationResult validateForCreate(String policyId, String password, String usernameOrEmail) {
+    return validate(policyId, PolicyOperation.CREATE, password, usernameOrEmail);
+  }
 
-    public ValidationResult validateForUpdate(String policyId, String password, String usernameOrEmail) {
-        return validate(policyId, PolicyOperation.UPDATE, password, usernameOrEmail);
-    }
+  public ValidationResult validateForUpdate(String policyId, String password, String usernameOrEmail) {
+    return validate(policyId, PolicyOperation.UPDATE, password, usernameOrEmail);
+  }
 
-    public ValidationResult validateForRotate(String policyId, String password, String usernameOrEmail) {
-        return validate(policyId, PolicyOperation.ROTATE, password, usernameOrEmail);
-    }
+  public ValidationResult validateForRotate(String policyId, String password, String usernameOrEmail) {
+    return validate(policyId, PolicyOperation.ROTATE, password, usernameOrEmail);
+  }
 
-    public ValidationResult validateForGenerateCheck(String policyId, String password) {
-        return validate(policyId, PolicyOperation.GENERATE, password, null);
-    }
+  public ValidationResult validateForGenerateCheck(String policyId, String password) {
+    return validate(policyId, PolicyOperation.GENERATE, password, null);
+  }
 
-    public PasswordPolicy runtimePolicy(String policyId, PolicyOperation operation) {
-        return policyFor(policyId, operation).toRuntimePolicy();
-    }
+  public PasswordPolicy runtimePolicy(String policyId, PolicyOperation operation) {
+    return policyFor(policyId, operation).toRuntimePolicy();
+  }
 
-    /**
-     * Skeleton hook for Manager update flows: ensure candidate is allowed under the item's policy.
-     * Full rotate/notify orchestration stays in Manager.
-     */
-    public void assertValidForUpdate(String policyId, String password, String usernameOrEmail) {
-        ValidationResult result = validateForUpdate(policyId, password, usernameOrEmail);
-        if (!result.valid()) {
-            throw new PolicySchemaException("password failed update policy " + policyId + ": " + result.violations());
-        }
+  /**
+   * Skeleton hook for Manager update flows: ensure candidate is allowed under the item's policy.
+   * Full rotate/notify orchestration stays in Manager.
+   */
+  public void assertValidForUpdate(String policyId, String password, String usernameOrEmail) {
+    ValidationResult result = validateForUpdate(policyId, password, usernameOrEmail);
+    if (!result.valid()) {
+      throw new PolicySchemaException("password failed update policy " + policyId + ": " + result.violations());
     }
+  }
 
-    private ValidationResult validate(
-            String policyId,
-            PolicyOperation operation,
-            String password,
-            String usernameOrEmail
-    ) {
-        PasswordPolicy policy = runtimePolicy(policyId, operation);
-        return PasswordValidator.validate(password, policy, usernameOrEmail);
-    }
+  private ValidationResult validate(String policyId, PolicyOperation operation, String password,
+    String usernameOrEmail) {
+    PasswordPolicy policy = runtimePolicy(policyId, operation);
+    return PasswordValidator.validate(password, policy, usernameOrEmail);
+  }
 }

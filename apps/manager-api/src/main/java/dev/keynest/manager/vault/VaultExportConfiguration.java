@@ -6,5 +6,8 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 class VaultExportConfiguration {
-  @Bean EncryptedVaultBackup encryptedVaultBackup() { return new EncryptedVaultBackup(); }
+  @Bean
+  EncryptedVaultBackup encryptedVaultBackup() {
+    return new EncryptedVaultBackup();
+  }
 }

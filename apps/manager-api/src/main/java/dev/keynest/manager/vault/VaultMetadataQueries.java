@@ -19,7 +19,9 @@ import java.util.UUID;
 public class VaultMetadataQueries {
   private final EntityManager em;
 
-  public VaultMetadataQueries(EntityManager em) { this.em = em; }
+  public VaultMetadataQueries(EntityManager em) {
+    this.em = em;
+  }
 
   VaultMetadata.Counts counts(UUID owner, Instant asOf) {
     var cb = em.getCriteriaBuilder();
@@ -57,7 +59,8 @@ public class VaultMetadataQueries {
       order.add(cb.asc(cb.<Integer>selectCase().when(cb.isNull(item.get("expiresAt")), 1).otherwise(0)));
       order.add(cb.asc(item.get("expiresAt")));
     }
-    order.add(cb.asc(cb.lower(item.get("label"))));order.add(cb.asc(item.get("id")));
+    order.add(cb.asc(cb.lower(item.get("label"))));
+    order.add(cb.asc(item.get("id")));
     query.orderBy(order);
     return em.createQuery(query).setFirstResult(page * search.size()).setMaxResults(search.size()).getResultList();
   }
@@ -68,11 +71,15 @@ public class VaultMetadataQueries {
     var item = query.from(VaultItem.class);
     query.select(cb.construct(VaultMetadata.Summary.class, item.get("id"), item.get("label"), item.get("url"),
       item.get("expiresAt"), item.get("createdAt"), item.get("updatedAt")));
-    var predicates = new ArrayList<Predicate>();predicates.add(cb.equal(item.get("userId"), owner));
-    if ("attention".equals(kind)) predicates.add(expiry(cb, item, VaultSearch.Expiry.ATTENTION, asOf));
-    if ("next".equals(kind)) predicates.add(cb.greaterThan(item.get("expiresAt"), asOf));
+    var predicates = new ArrayList<Predicate>();
+    predicates.add(cb.equal(item.get("userId"), owner));
+    if ("attention".equals(kind))
+      predicates.add(expiry(cb, item, VaultSearch.Expiry.ATTENTION, asOf));
+    if ("next".equals(kind))
+      predicates.add(cb.greaterThan(item.get("expiresAt"), asOf));
     query.where(predicates.toArray(Predicate[]::new));
-    query.orderBy("recent".equals(kind) ? cb.desc(item.get("updatedAt")) : cb.asc(item.get("expiresAt")), cb.asc(item.get("id")));
+    query.orderBy("recent".equals(kind) ? cb.desc(item.get("updatedAt")) : cb.asc(item.get("expiresAt")),
+      cb.asc(item.get("id")));
     return em.createQuery(query).setMaxResults("next".equals(kind) ? 1 : 5).getResultList();
   }
 
@@ -80,12 +87,15 @@ public class VaultMetadataQueries {
     var predicates = new ArrayList<Predicate>();
     predicates.add(cb.equal(item.get("userId"), owner));
     predicates.add(expiry(cb, item, search.expiry(), asOf));
-    if (search.itemId() != null) predicates.add(cb.equal(item.get("id"), search.itemId()));
+    if (search.itemId() != null)
+      predicates.add(cb.equal(item.get("id"), search.itemId()));
     if (!search.query().isEmpty()) {
       String literal = "%" + search.query().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
-      List<String> fields = search.field() == VaultSearch.Field.ALL ? List.of("label", "url", "username")
+      List<String> fields = search.field() == VaultSearch.Field.ALL
+        ? List.of("label", "url", "username")
         : List.of(search.field().name().toLowerCase(java.util.Locale.ROOT));
-      predicates.add(cb.or(fields.stream().map(field -> cb.like(cb.lower(item.get(field)), literal, '!')).toArray(Predicate[]::new)));
+      predicates.add(cb
+        .or(fields.stream().map(field -> cb.like(cb.lower(item.get(field)), literal, '!')).toArray(Predicate[]::new)));
     }
     return predicates.toArray(Predicate[]::new);
   }

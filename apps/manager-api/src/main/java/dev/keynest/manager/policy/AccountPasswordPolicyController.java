@@ -18,7 +18,8 @@ public class AccountPasswordPolicyController {
   }
 
   @GetMapping
-  public ResponseEntity<AccountPasswordPolicyService.View> read(@RequestHeader(value = "Authorization", required = false) String bearer) {
+  public ResponseEntity<AccountPasswordPolicyService.View> read(
+    @RequestHeader(value = "Authorization", required = false) String bearer) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
       .body(policies.view(policies.effective(auth.requireUser(bearer))));
   }
@@ -26,8 +27,7 @@ public class AccountPasswordPolicyController {
   @PutMapping
   public ResponseEntity<AccountPasswordPolicyService.View> update(
     @RequestHeader(value = "Authorization", required = false) String bearer,
-    @Valid @RequestBody AccountPasswordPolicyService.Settings settings
-  ) {
+    @Valid @RequestBody AccountPasswordPolicyService.Settings settings) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
       .body(policies.update(auth.requireUser(bearer), settings));
   }
