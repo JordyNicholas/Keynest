@@ -134,16 +134,16 @@ The Packaged Compose smoke job runs `apps/manager-web/scripts/verify-browser-ses
 
 - the public home page sets no cookie;
 - sign-in through the Web sets exactly one `__Host-keynest-session` cookie: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, host-only, no `Max-Age`; the bootstrap cookie is consumed; scripts cannot read either;
-- lifecycle and reveal responses are `no-store`; no cookie value appears in JSON, and neither the cookie nor the CSRF value is in browser storage;
+- lifecycle and reveal responses are `no-store`; no cookie value issued during the run appears in any API body returned through the front, and no cookie or CSRF value is in either tab's browser storage after both sign-ins;
 - every Vault request from the Web carries the CSRF header and no `Authorization`;
-- hostile, `null`, sibling-port and `http` Origins get `403` on reveal and logout; form content types get `415`; a real cross-site form POST leaves the session live;
+- hostile, `null`, sibling-port and `http` Origins get `403` on reveal and logout (mostly from CORS); an Origin that passes the general CORS allow-list is refused on reveal by Keynest's own browser Origin check; form content types get `415`; a real cross-site form POST reaches the front without the session cookie (`SameSite=Lax`), and the session stays live;
 - `/browser/clear` with a live session gets `409` and keeps the session; after sign-out it returns `204` and leaves no Keynest cookie;
 - signing out in one tab returns the other tab to the home page, and the old cookie is refused by the server;
-- with a sign-in answer held back for three seconds after the API committed it, a second tab's discovery waits for it and then adopts the newer session;
+- with a sign-in answer held back for three seconds after the API committed it, a second tab opened while it is held sends no discovery until that answer is delivered, then adopts the newer session;
 - 250 expired bootstrap rows are removed by maintenance in batches of at most 200;
 - the API log contains no cookie, CSRF, bearer or Vault secret value from the run.
 
-The bearer browser paths (same-origin and split-origin, with and without reduced motion) then run again with the mode on. Finally the API restarts with the flag `false` and the origin kept: the fixture checks that only `/clear` is served (it expires both cookies; the other browser routes behave like unknown routes; a foreign Origin gets `403`), and the bearer paths run a third time.
+The bearer browser paths (same-origin and split-origin, with and without reduced motion) then run again with the mode on. Finally the API restarts with the flag `false` and the origin kept: the fixture checks that only `/clear` is served (it expires both cookies; without an Origin the other browser routes answer exactly like an unknown route, and with the browser Origin they get no lifecycle answer; a foreign Origin gets `403`), and the bearer paths run a third time.
 
 The fixture does not prove a real ingress, a real certificate, other browsers, or the switch and rollback procedure for a real installation.
 

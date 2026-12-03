@@ -85,6 +85,28 @@ class BrowserClearOnlyHttpIntegrationTest {
         }))
       .andReturn().getResponse();
     assertThat(foreign.getHeader("Access-Control-Allow-Origin")).isNull();
+    // POST only, and only the two headers the clear call needs.
+    for (String[] request : new String[][]{{"DELETE", "content-type"}, {"GET", "content-type"},
+      {"POST", "x-keynest-csrf"}, {"POST", "authorization"}}) {
+      var refused = http
+        .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options(ApiPaths.BROWSER_CLEAR)
+          .header("Origin", "https://keynest.example").header("Access-Control-Request-Method", request[0])
+          .header("Access-Control-Request-Headers", request[1]).with(served -> {
+            served.setServerName("api.internal");
+            return served;
+          }))
+        .andReturn().getResponse();
+      assertThat(refused.getHeader("Access-Control-Allow-Origin")).as(String.join(" ", request)).isNull();
+    }
+    var allowed = http
+      .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options(ApiPaths.BROWSER_CLEAR)
+        .header("Origin", "https://keynest.example").header("Access-Control-Request-Method", "POST")
+        .header("Access-Control-Request-Headers", "content-type,x-keynest-browser").with(served -> {
+          served.setServerName("api.internal");
+          return served;
+        }))
+      .andReturn().getResponse();
+    assertThat(allowed.getHeader("Access-Control-Allow-Origin")).isEqualTo("https://keynest.example");
   }
 
   @Test

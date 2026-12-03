@@ -40,7 +40,16 @@ let stage = 'START';
 const pages = [];
 /** Every value the fixture must never find in a body, storage or log; kept in memory only. */
 const secrets = new Set();
-const remember = value => { if (typeof value === 'string' && value.length >= 16) secrets.add(value); return value; };
+const remember = value => {
+  // A credential too short to search for safely must fail the run, never pass unnoticed.
+  assert.ok(typeof value === 'string' && value.length >= 16, 'remembered value long enough to search for');
+  secrets.add(value);
+  return value;
+};
+/** Cookie values issued through the TLS front during the run, and every API body it returned. */
+const issuedCookies = new Set();
+const proxiedBodies = [];
+let shortSeen = false;
 
 function fail(category, detail) {
   // Paths only: the fixture's routes carry no identifiers or values in their query or path.
@@ -102,6 +111,15 @@ async function rollback() {
     assert.ok(!/csrf|authenticated/.test(refused.text), 'no lifecycle answer in rollback mode');
     assert.equal(refused.headers['set-cookie'], undefined, path);
   }
+  // Without an Origin (no CORS involved) the issuance routes must answer exactly like an unknown route.
+  stage = 'ROLLBACK_LIKE_UNKNOWN';
+  const plain = { 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' };
+  const unknown = await call('POST', '/api/v1/not-a-route', { headers: plain, body: '{}' });
+  for (const path of ['bootstrap', 'login', 'logout']) {
+    const answer = await call('POST', '/api/v1/browser/' + path, { headers: plain, body: '{}' });
+    assert.ok(answer.status === unknown.status && answer.text === unknown.text, 'issuance route behaves like an unknown route');
+    assert.equal(answer.headers['set-cookie'], undefined, path);
+  }
   stage = 'ROLLBACK_FOREIGN_ORIGIN';
   assert.equal((await call('POST', '/api/v1/browser/clear', { headers: { ...browser, Origin: 'https://evil.example' },
     body: '{}' })).status, 403);
@@ -132,7 +150,8 @@ async function main() {
         if (path.startsWith('/api/v1/')) {
           const headers = {};
           for (const name of FORWARDED) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
-          const entry = { path, arrived: Date.now(), done: 0 };
+          const entry = { path, method: req.method, arrived: Date.now(), done: 0,
+            sessionCookieSent: (req.headers.cookie ?? '').includes(SESSION + '=') };
           timeline.push(entry);
           const delay = path === '/api/v1/browser/login' ? delayLogin : 0;
           if (delay) delayLogin = 0;
@@ -141,6 +160,15 @@ async function main() {
             reply.on('data', chunk => chunks.push(chunk));
             reply.on('end', () => setTimeout(() => {
               entry.done = Date.now();
+              for (const header of [reply.headers['set-cookie'] ?? []].flat()) {
+                const value = /^__Host-keynest-[a-z]+=([^;]*)/.exec(header)?.[1];
+                if (value) { issuedCookies.add(value);secrets.add(value); }
+              }
+              const body = Buffer.concat(chunks).toString();
+              proxiedBodies.push(body);
+              if (path.startsWith('/api/v1/browser/') && body.startsWith('{')) {
+                try { const csrf = JSON.parse(body).csrf;if (csrf) { secrets.add(csrf);if (csrf.length < 16) shortSeen = true; } } catch { /* not JSON */ }
+              }
               res.writeHead(reply.statusCode, reply.headers);res.end(Buffer.concat(chunks));
             }, delay));
           });
@@ -231,6 +259,7 @@ async function main() {
     const jar = await cookies();
     const session = jar.find(cookie => cookie.name === SESSION);
     assert.ok(session, 'session cookie set');
+    assert.equal(jar.filter(cookie => cookie.name === SESSION).length, 1, 'exactly one session cookie');
     remember(session.value);
     assert.ok(session.secure, 'session cookie Secure');
     assert.ok(session.httpOnly, 'session cookie HttpOnly');
@@ -270,14 +299,22 @@ async function main() {
     stage = 'HOSTILE_ORIGIN';
     const cookie = `${SESSION}=${session.value}`;
     const item = JSON.parse(created.text).id;
-    for (const origin of ['https://evil.example', 'null', 'https://localhost:9443', 'http://localhost:8443']) {
+    // Most hostile Origins are already refused by CORS. http://localhost:4200 is in the fixture's general CORS
+    // allow-list, so it passes CORS and must be refused by Keynest's own browser Origin check.
+    const appRefusal = '{"error":"browser_request_forbidden"}';
+    for (const origin of ['https://evil.example', 'null', 'https://localhost:9443', 'http://localhost:8443',
+      'http://localhost:4200']) {
       const refused = await call('POST', `/api/v1/vault/items/${item}/reveal`, { tls: true,
         headers: { Origin: origin, Cookie: cookie, 'X-Keynest-CSRF': csrf } });
-      assert.equal(refused.status, 403, origin);
-      noSecretIn(refused.text, 'refusal body');
       const logout = await call('POST', '/api/v1/browser/logout', { tls: true, body: '{}', headers: { Origin: origin,
         Cookie: cookie, 'X-Keynest-CSRF': csrf, 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' } });
-      assert.equal(logout.status, 403, origin);
+      for (const answer of [refused, logout]) {
+        assert.equal(answer.status, 403, 'hostile Origin refused');
+        // Lifecycle routes have their own CORS entry (configured origin only), so only reveal reaches the app check.
+        if (origin === 'http://localhost:4200' && answer === refused)
+          assert.equal(answer.text, appRefusal, 'refused by the browser Origin check');
+        else assert.ok(answer.text === appRefusal || answer.text === 'Invalid CORS request', 'fixed refusal body');
+      }
     }
     stage = 'FORM_REFUSAL';
     for (const type of ['application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'text/plain']) {
@@ -285,10 +322,14 @@ async function main() {
         Cookie: cookie, 'X-Keynest-CSRF': csrf, 'Content-Type': type } });
       assert.equal(form.status, 415, type);
     }
-    // A real cross-site form POST from another site: Lax keeps the cookie home, and the session survives.
+    // A real cross-site form POST from another site: it must reach the front without the Lax session cookie.
+    const formsBefore = timeline.filter(entry => entry.path === '/api/v1/browser/logout').length;
     const attacker = await browser.newPage();
     await attacker.goto(`http://127.0.0.1:${hostile.address().port}/`, { waitUntil: 'networkidle0' }).catch(() => {});
     await attacker.close();
+    const forms = timeline.filter(entry => entry.path === '/api/v1/browser/logout').slice(formsBefore);
+    assert.equal(forms.length, 1, 'the cross-site form POST reached the front');
+    assert.ok(forms[0].method === 'POST' && !forms[0].sessionCookieSent, 'SameSite=Lax kept the session cookie home');
     const stillLive = await call('POST', '/api/v1/browser/bootstrap', { tls: true, body: '{}', headers: { Origin: ORIGIN,
       Cookie: cookie, 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' } });
     assert.equal(stillLive.status, 200);
@@ -332,12 +373,16 @@ async function main() {
     await a.waitForSelector('#auth-email', { visible: true });
     await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
     await a.locator('[role="dialog"] button[type="submit"]').click();
-    await new Promise(done => setTimeout(done, 500));
+    // Start tab B only once A's sign-in is held at the front, so B's discovery is necessarily concurrent with it.
+    for (const started = Date.now(); !timeline.some(entry => entry.path === '/api/v1/browser/login');)
+      { assert.ok(Date.now() - started < 15000, 'sign-in reached the front');await new Promise(done => setTimeout(done, 20)); }
     await b.goto(ORIGIN + '/vault', { waitUntil: 'domcontentloaded' });
     await a.waitForSelector('.shell.authenticated', { visible: true });
     await b.waitForSelector('.shell.authenticated', { visible: true });
     const signIn = timeline.find(entry => entry.path === '/api/v1/browser/login');
-    const lateDiscovery = timeline.filter(entry => entry.path === '/api/v1/browser/bootstrap' && entry.arrived > signIn.arrived);
+    const bootstraps = timeline.filter(entry => entry.path === '/api/v1/browser/bootstrap');
+    assert.equal(bootstraps.filter(entry => entry.arrived < signIn.arrived).length, 1, 'only A bootstrapped before its sign-in');
+    const lateDiscovery = bootstraps.filter(entry => entry.arrived >= signIn.arrived);
     assert.ok(signIn.done > 0 && lateDiscovery.length >= 1, 'tab B discovered after the delayed sign-in');
     assert.ok(lateDiscovery.every(entry => entry.arrived >= signIn.done), 'discovery waited for the delayed answer');
     for (const page of [a, b]) {
@@ -346,6 +391,12 @@ async function main() {
       await page.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
     }
     for (const entry of await cookies()) remember(entry.value);
+    stage = 'STORAGE_BOTH_TABS';
+    for (const page of [a, b]) {
+      const both = await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+      noSecretIn(both, 'no credential or CSRF value in either tab');
+      assert.ok(!both.includes('keynest.token'), 'no bearer storage in either tab');
+    }
 
     stage = 'CLEAR_AFTER_SIGN_OUT';
     await a.bringToFront();
@@ -376,6 +427,11 @@ async function main() {
       'at most 200 rows per maintenance batch');
     assert.ok(seen.length >= 3, 'more than one bounded batch was needed for 250 rows');
 
+    stage = 'JSON';
+    assert.ok(!shortSeen, 'every CSRF value long enough to search for');
+    assert.ok(issuedCookies.size >= 3, 'cookies were observed at the front');
+    for (const body of proxiedBodies) noSecretIn(body, 'no cookie credential in any API body', issuedCookies);
+
     stage = 'LOGS';
     noSecretIn(apiLogs(), 'no credential, CSRF value or secret in API logs');
     return 'KEYNEST_BROWSER_SESSION_PASS';
@@ -393,7 +449,8 @@ try {
 } catch (error) {
   // Assertion messages are fixed strings, but other errors can carry values: report only categories.
   // Only a fixed message written in this file is printed; generated assertion messages can contain values.
-  const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(error.message)
-    ? error.message : '';
+  const first = String(error?.message ?? '').split('\n')[0];
+  const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(first)
+    ? first : '';
   fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER', fixed);
 }
