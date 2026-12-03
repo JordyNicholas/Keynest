@@ -24,6 +24,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @SpringBootTest(properties = {"keynest.rate-limit.enabled=false", "keynest.browser-session.enabled=true",
   "keynest.browser-session.origin=https://keynest.example"})
 @AutoConfigureMockMvc
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 abstract class BrowserLifecycleHttpContract {
   private static final String ORIGIN = "https://keynest.example";
   private static final String PASSWORD = "Synthetic browser passphrase!42";
@@ -218,7 +219,8 @@ abstract class BrowserLifecycleHttpContract {
   }
 
   @Test
-  void signInDiscoveryAndSignOutWithExactCookiesAndCsrfOnEveryUse() throws Exception {
+  void signInDiscoveryAndSignOutWithExactCookiesAndCsrfOnEveryUse(
+    org.springframework.boot.test.system.CapturedOutput output) throws Exception {
     var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
 
     var boot = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}"));
@@ -297,6 +299,10 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(logout.getStatus()).isEqualTo(204);
     assertThat(expires(logout, BrowserCredentialParser.SESSION_COOKIE)).isTrue();
     assertThat(expires(logout, BrowserCredentialParser.BOOTSTRAP_COOKIE)).isTrue();
+    assertThat(output.getAll()).contains("action=BROWSER_BOOTSTRAP outcome=SUCCESS http_status=200")
+      .contains("action=BROWSER_LOGIN outcome=SUCCESS http_status=200")
+      .contains("action=BROWSER_LOGIN outcome=REJECTED http_status=403")
+      .contains("action=BROWSER_LOGOUT outcome=SUCCESS http_status=204");
 
     assertThat(send(
       get(ApiPaths.BROWSER + "/session").header("Cookie", sessionCookie).header(BrowserCsrfComponents.HEADER, csrf))

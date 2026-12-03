@@ -6,7 +6,7 @@
 
 | Variable | Property | Default | Meaning |
 | --- | --- | --- | --- |
-| `KEYNEST_BROWSER_SESSION_ENABLED` | `keynest.browser-session.enabled` | `false` (must be exactly `true` or `false`; any other value fails startup) | Registers the browser lifecycle routes below. While it is `false`, those paths do not exist and behave like any unknown route (they stay in the edge rate-limited set, so a flood can still get `429`). |
+| `KEYNEST_BROWSER_SESSION_ENABLED` | `keynest.browser-session.enabled` | `false` (must be exactly `true` or `false`; any other value, including an empty one, fails startup) | Registers the browser lifecycle routes below. While it is `false`, those paths do not exist and behave like any unknown route (they stay in the edge rate-limited set, so a flood can still get `429`). |
 | `KEYNEST_BROWSER_ORIGIN` | `keynest.browser-session.origin` | empty | The single external origin of Manager Web, for example `https://keynest.example`. |
 
 The origin rules apply when the flag is enabled; if any is broken, the API refuses to start:
@@ -55,7 +55,7 @@ Cookies use `Secure; HttpOnly; Path=/; SameSite=Lax` with no `Domain`. The sessi
 - **Other routes:** cookie authority is not accepted anywhere else. When enabled, an ambiguous credential on another `/api/v1` route gets a fixed `400`, before authentication or any handler. Ambiguous means:
   - a duplicate or malformed recognized cookie;
   - a recognized cookie together with an `Authorization` header;
-  - a recognized cookie on any `/api/v1/auth` route, so bearer sign-in, setup, signup and session routes never see browser credentials.
+  - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
   Bearer-only requests behave exactly as before. A lone browser cookie on a Vault, policy or account route is no credential, so it gets `401`.
 - **Web client:** there is no Web support. Manager Web keeps using bearer sessions.

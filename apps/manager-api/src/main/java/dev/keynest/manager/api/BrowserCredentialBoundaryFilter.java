@@ -8,7 +8,11 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import org.springframework.http.server.PathContainer;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.ServletRequestPathUtils;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 /**
  * With browser sessions enabled, requests outside the browser lifecycle routes must not carry ambiguous credentials
@@ -18,10 +22,15 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * is still accepted nowhere outside {@code /api/v1/browser}; a lone cookie elsewhere is simply not a credential.
  */
 final class BrowserCredentialBoundaryFilter extends OncePerRequestFilter {
+  // Matched like routing does (decoded, path parameters ignored), so encoded or ";x" variants cannot slip past.
+  private static final PathPattern API = PathPatternParser.defaultInstance.parse(ApiPaths.API_V1 + "/**");
+  private static final PathPattern BROWSER = PathPatternParser.defaultInstance.parse(ApiPaths.BROWSER + "/**");
+  private static final PathPattern AUTH = PathPatternParser.defaultInstance.parse(ApiPaths.AUTH + "/**");
+
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {
-    String path = path(request);
-    return !path.startsWith(ApiPaths.API_V1 + "/") || path.startsWith(BrowserLifecycleFilter.PREFIX);
+    PathContainer path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication();
+    return !API.matches(path) || BROWSER.matches(path);
   }
 
   @Override
@@ -41,18 +50,12 @@ final class BrowserCredentialBoundaryFilter extends OncePerRequestFilter {
       refuse(response);
       return;
     }
-    String path = path(request);
-    if (recognized && (request.getHeaders("Authorization").hasMoreElements() || path.equals(ApiPaths.AUTH)
-      || path.startsWith(ApiPaths.AUTH + "/"))) {
+    PathContainer path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication();
+    if (recognized && (request.getHeaders("Authorization").hasMoreElements() || AUTH.matches(path))) {
       refuse(response);
       return;
     }
     chain.doFilter(request, response);
-  }
-
-  private static String path(HttpServletRequest request) {
-    String uri = request.getRequestURI(), context = request.getContextPath();
-    return uri == null || context == null || !uri.startsWith(context) ? "" : uri.substring(context.length());
   }
 
   private static void refuse(HttpServletResponse response) throws IOException {
