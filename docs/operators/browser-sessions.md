@@ -1,6 +1,6 @@
 # Browser cookie sessions (opt-in, partial)
 
-**Status:** off by default. These are slices 1 to 3 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. The Web cookie mode, the HTTPS browser fixture and the switch and rollback evidence are later #413 slices. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
+**Status:** off by default. These are slices 1 to 4 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. The HTTPS browser fixture and the switch and rollback evidence are the remaining #413 slice. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
 
 ## Settings
 
@@ -71,6 +71,35 @@ Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` head
 
 Ownership and responses are the same as with a bearer; reveal stays `no-store`. Bearer requests to these routes behave exactly as before.
 
+## Manager Web in browser-session mode
+
+Manager Web uses browser sessions only when it is built for them:
+
+```sh
+KEYNEST_SESSION_TRANSPORT=browser-cookie npm run build
+```
+
+- `KEYNEST_SESSION_TRANSPORT` accepts `bearer` (the default when unset or empty) or `browser-cookie`. Any other value fails the build.
+- `browser-cookie` needs a same-origin API path (the default `/api/v1` or a prefixed path such as `/keynest/api/v1`). The build refuses an absolute `KEYNEST_API_BASE_URL`, because the `__Host-` cookies and Origin checks never cross origins.
+- Serve the Web and the API from the origin set in `KEYNEST_BROWSER_ORIGIN`, with `KEYNEST_BROWSER_SESSION_ENABLED=true` on the API. A bearer build keeps working against an API that has browser sessions enabled.
+
+What the browser-session build does:
+- On first load it removes any bearer an earlier build left in `sessionStorage` or `localStorage`, and it never stores a credential. The session cookie is HttpOnly; the tab keeps the email and the masked CSRF value in memory only.
+- Opening a workspace page asks `POST /browser/bootstrap` whether this browser already has a session. The public home page does not, so an anonymous visit allocates no browser state.
+- Sign-in, discovery and sign-out hold one exclusive [Web Lock](https://developer.mozilla.org/docs/Web/API/Web_Locks_API), so tabs never interleave them. A browser without Web Locks cannot sign in and is told why.
+- After sign-in or a confirmed sign-out, the tab posts a fixed `signed-in` or `signed-out` notice on a `BroadcastChannel`. Other signed-in tabs then ask the server again under the lock and keep or drop the session accordingly; the notice carries no identity or CSRF value.
+- A sign-in that gets no answer is reported as unknown, the tab's state is dropped, and nothing is retried automatically; reloading the page reconciles. If a session cookie was revoked elsewhere, sign-in renews the bootstrap once.
+- Sign-out clears the tab only when the API confirms it (`204`, or `401` when the session is already gone). Otherwise the HttpOnly cookie may still be live, so the tab stays signed in and says "Sign-out could not be confirmed, so this browser may still be signed in. Choose Sign out again." It is not retried automatically. After a `403` (a stale CSRF value), the tab refreshes its presentation so the next explicit sign-out can work.
+
+Until the matching API routes accept browser sessions, the Web hides these features and shows "Not available in browser-session mode yet.":
+- account creation, email verification and activation links (a link opened in this mode is discarded);
+- adding, editing, rotating and deleting Vault items, export and restore;
+- password change, signing out all devices, password policy settings and AI settings.
+
+Password tools use the built-in policy in this mode, because `/tools` resolves an account policy from a bearer only; the pages say so. The home page offers sign-in instead of account creation.
+
+First-owner setup still works: after the owner is created, the page signs in through the browser session. `/api/v1/auth` routes refuse browser cookies, so setup cannot run while the browser holds a bootstrap cookie. One is set for five minutes by a sign-in attempt or by opening a workspace page while signed out. The page then says so; wait five minutes or use a private window.
+
 ## What these slices do not do
 
 - **Other routes:** cookie authority is not accepted anywhere else. When enabled, an ambiguous credential on another `/api/v1` route gets a fixed `400`, before authentication or any handler. Ambiguous means:
@@ -79,6 +108,6 @@ Ownership and responses are the same as with a bearer; reveal stays `no-store`. 
   - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
   Bearer-only requests behave exactly as before. A lone browser cookie on any other Vault, policy or account route, including create, update, delete, export and restore, is no credential, so it gets `401`.
-- **Web client:** there is no Web support. Manager Web keeps using bearer sessions.
+- **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it is read-only for the Vault (see above). Every other build keeps bearer sessions.
 - **Maintenance:** there is no scheduled maintenance yet. Expired state is pruned during admission, and expiry at use time is authoritative.
 - **Rollback:** there is no `/browser/clear` rollback route or installation switch procedure.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an opt-in Manager Web browser-session mode, selected at build time with `KEYNEST_SESSION_TRANSPORT=browser-cookie` (default `bearer`; it needs the same-origin API path). The Web then signs in through the API's browser session routes, keeps no credential in storage (any bearer left by an earlier build is removed), holds the CSRF value in memory, serializes sign-in, discovery and sign-out across tabs with Web Locks and announces changes with fixed BroadcastChannel notices. Uncertain results are never retried automatically. Features whose API routes do not accept browser sessions yet are hidden with "Not available in browser-session mode yet." Bearer builds are unchanged (#413).
+
 - With browser sessions enabled, Vault reads and reveal (`GET /vault/items`, `GET /vault/items/{id}`, `POST /vault/items/{id}/reveal`, `GET /vault/overview`, `POST /vault/items/search`) also accept the session cookie. Every use needs the session's CSRF header and must come from the configured origin, with same-origin Fetch Metadata when the browser sends it (`403` otherwise), and central authentication resolves the session fresh on each request. Every other owner route still needs a bearer, so a cookie there gets `401`. Bearer behaviour is unchanged, and nothing changes while the flag is off (#413).
 
 - Project board sync no longer marks an umbrella issue Done when a slice PR that says `Refs #<n>` merges (#420).

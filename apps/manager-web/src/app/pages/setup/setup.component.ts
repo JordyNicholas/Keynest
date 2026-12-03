@@ -2,8 +2,9 @@ import { Component, DestroyRef, ElementRef, HostListener, Injector, afterNextRen
 import { HttpClient } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
-import { Subscription, switchMap, timeout } from 'rxjs';
+import { from, map, Observable, Subscription, switchMap, timeout } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
+import { BrowserSessionService } from '../../auth/browser-session.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { InlineErrorComponent } from '../inline-error.component';
 
@@ -18,6 +19,7 @@ interface AuthResponse { token: string; email: string }
 })
 export class SetupComponent {
   readonly auth = inject(AuthService);
+  private readonly browserSessions = inject(BrowserSessionService);
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
   private readonly router = inject(Router);
@@ -28,7 +30,7 @@ export class SetupComponent {
   private readonly passwordField = viewChild<ElementRef<HTMLInputElement>>('setupPassword');
   private readonly confirmationField = viewChild<ElementRef<HTMLInputElement>>('setupConfirmation');
   private request?: Subscription;
-  readonly state = signal<'checking' | 'open' | 'closed' | 'unreachable' | 'done'>('checking');
+  readonly state = signal<'checking' | 'open' | 'closed' | 'unreachable' | 'browser-cookie' | 'done'>('checking');
   readonly busy = signal(false);
   readonly visible = signal(false);
   readonly error = signal('');
@@ -37,7 +39,8 @@ export class SetupComponent {
   constructor() {
     this.request = this.http.get<{ open: boolean }>(`${this.api}/auth/bootstrap`).pipe(timeout(20000)).subscribe({
       next: (body) => this.state.set(body?.open === true ? 'open' : 'closed'),
-      error: () => this.state.set('unreachable'),
+      // Browser-cookie builds: /auth routes refuse a browser cookie still held from a recent sign-in attempt (400).
+      error: ({ status, error }) => this.state.set(this.refusedCookie(status, error) ? 'browser-cookie' : 'unreachable'),
     });
     inject(DestroyRef).onDestroy(() => this.discard());
   }
@@ -72,14 +75,15 @@ export class SetupComponent {
       timeout(20000),
       switchMap(() => {
         created = true;
-        return this.http.post<AuthResponse>(`${this.api}/auth/login`, { email, password }).pipe(timeout(20000));
+        return this.signIn(email, password);
       }),
     ).subscribe({
-      next: (body) => {
+      next: (signedIn) => {
         this.busy.set(false);
         this.state.set('done');
-        this.auth.setSession(body.token, body.email);
-        void this.router.navigateByUrl('/overview');
+        if (signedIn) { void this.router.navigateByUrl('/overview');return; }
+        this.notice.set('Your owner account was created. Sign in with the email and password you chose.');
+        this.focusAfterRender('heading');
       },
       error: ({ status, error }) => {
         this.busy.set(false);
@@ -92,6 +96,8 @@ export class SetupComponent {
         const code = error?.code;
         if (status === 403 && code === 'BOOTSTRAP_TOKEN_INVALID') {
           this.error.set('That setup token is not valid. Copy it again from the API log; it works only on the API process that logged it.');
+        } else if (this.refusedCookie(status, error)) {
+          this.state.set('browser-cookie');
         } else if (status === 400) {
           this.error.set('Check the email address and password requirements.');
         } else if (status === 410) {
@@ -107,6 +113,20 @@ export class SetupComponent {
         this.focusAfterRender(this.state() === 'open' ? 'token' : 'heading');
       },
     });
+  }
+
+  private refusedCookie(status: number, error: { error?: unknown } | null): boolean {
+    return this.browserSessions.enabled && status === 400 && error?.error === 'ambiguous_credentials';
+  }
+
+  /** Bearer builds sign in through /auth/login; browser-cookie builds use the cookie session once, without retry. */
+  private signIn(email: string, password: string): Observable<boolean> {
+    if (this.browserSessions.enabled)
+      return from(this.browserSessions.signIn(email, password)).pipe(map(result => result.outcome === 'signed-in'));
+    return this.http.post<AuthResponse>(`${this.api}/auth/login`, { email, password }).pipe(timeout(20000), map(body => {
+      this.auth.setSession(body.token, body.email);
+      return true;
+    }));
   }
 
   @HostListener('window:pagehide') leave(): void { this.clearSecrets(); }

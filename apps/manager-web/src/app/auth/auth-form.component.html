@@ -1,5 +1,6 @@
 <kn-inline-error [(message)]="error" />
 @if (notice()) { <p role="status" id="signup-notice">{{ notice() }}</p> }
+@if (browserUnsupported) { <p role="status" id="browser-session-unsupported">{{ unsupportedMessage }}</p> }
 <form (ngSubmit)="submit()" [attr.aria-busy]="pending()">
   <label for="auth-email">Email</label>
   <input id="auth-email" type="text" inputmode="email" maxlength="320" name="email" autocomplete="username" required
@@ -11,6 +12,8 @@
          aria-describedby="keynest-password-help"
          [disabled]="pending()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
   <p id="keynest-password-help">Use your account password to sign in to this Keynest instance.</p>
+  } @else if (browserCookie) {
+    <p id="signup-unavailable">Account creation: {{ unavailableMessage }}</p>
   } @else {
     <p>We will email a verification link. Choose your password only after opening it; then sign in normally. Use one ASCII mailbox, without a display name or address list.</p>
   }
@@ -18,7 +21,9 @@
     <p role="status">{{ mode() === 'signup' ? 'Requesting a verification link…' : 'Signing in…' }}</p>
   }
   <div class="auth-actions">
-    <button mat-flat-button type="submit" [disabled]="pending()">{{ mode() === 'signup' ? 'Email verification link' : 'Sign in' }}</button>
-    <button mat-stroked-button type="button" (click)="switchMode()" [disabled]="pending()">{{ mode() === 'signup' ? 'Sign in instead' : 'Create an account' }}</button>
+    <button mat-flat-button type="submit" [disabled]="pending() || browserUnsupported || (browserCookie && mode() === 'signup')">{{ mode() === 'signup' ? 'Email verification link' : 'Sign in' }}</button>
+    @if (!browserCookie || mode() === 'signup') {
+      <button mat-stroked-button type="button" (click)="switchMode()" [disabled]="pending()">{{ mode() === 'signup' ? 'Sign in instead' : 'Create an account' }}</button>
+    }
   </div>
 </form>

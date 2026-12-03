@@ -1,4 +1,11 @@
-import { AuthService } from './auth.service';
+import { TestBed } from '@angular/core/testing';
+import { SESSION_TRANSPORT } from '../injectionTokens';
+import { AuthService, BROWSER_CSRF_HEADER } from './auth.service';
+
+function service(transport: 'bearer' | 'browser-cookie' = 'bearer'): AuthService {
+  TestBed.configureTestingModule({ providers: [{ provide: SESSION_TRANSPORT, useValue: transport }] });
+  return TestBed.inject(AuthService);
+}
 
 describe('AuthService', () => {
   beforeEach(() => {
@@ -7,9 +14,9 @@ describe('AuthService', () => {
   });
 
   it('stores the bearer only for the browser tab session', () => {
-    const service = new AuthService();
+    const auth = service();
 
-    service.setSession('opaque-token', 'user@example.com');
+    auth.setSession('opaque-token', 'user@example.com');
 
     expect(sessionStorage.getItem('keynest.token')).toBe('opaque-token');
     expect(localStorage.getItem('keynest.token')).toBeNull();
@@ -18,21 +25,72 @@ describe('AuthService', () => {
   it('deletes a legacy localStorage token instead of restoring it', () => {
     localStorage.setItem('keynest.token', 'legacy-token');
 
-    const service = new AuthService();
+    const auth = service();
 
-    expect(service.token()).toBe('');
+    expect(auth.token()).toBe('');
     expect(localStorage.getItem('keynest.token')).toBeNull();
   });
 
   it('clears session and legacy storage on logout', () => {
-    const service = new AuthService();
-    service.setSession('opaque-token', 'user@example.com');
+    const auth = service();
+    auth.setSession('opaque-token', 'user@example.com');
     localStorage.setItem('keynest.token', 'legacy-token');
 
-    service.clearSession();
+    auth.clearSession();
 
-    expect(service.token()).toBe('');
+    expect(auth.token()).toBe('');
     expect(sessionStorage.getItem('keynest.token')).toBeNull();
     expect(localStorage.getItem('keynest.token')).toBeNull();
+  });
+
+  it('keeps the bearer transport by default and never sends a CSRF header there', () => {
+    const auth = TestBed.inject(AuthService);
+    expect(auth.browserCookie).toBeFalse();
+    auth.setSession('opaque-token', 'user@example.com');
+    expect(auth.authHeaders().get('Authorization')).toBe('Bearer opaque-token');
+    expect(auth.authHeaders().has(BROWSER_CSRF_HEADER)).toBeFalse();
+    expect(() => auth.setBrowserSession('user@example.com', 'synthetic-csrf')).toThrowError(/not enabled/);
+  });
+
+  describe('in browser-cookie mode (#413)', () => {
+    it('discards both bearer storages at switch and never restores a bearer', () => {
+      sessionStorage.setItem('keynest.token', 'old-bearer');
+      localStorage.setItem('keynest.token', 'legacy-bearer');
+
+      const auth = service('browser-cookie');
+
+      expect(auth.signedIn()).toBeFalse();
+      expect(sessionStorage.getItem('keynest.token')).toBeNull();
+      expect(localStorage.getItem('keynest.token')).toBeNull();
+      expect(() => auth.setSession('bearer', 'user@example.com')).toThrowError(/not used/);
+    });
+
+    it('keeps identity and CSRF in memory only and sends CSRF instead of Authorization', () => {
+      const auth = service('browser-cookie');
+      expect(auth.authHeaders().keys()).toEqual([]);
+
+      auth.setBrowserSession('user@example.com', 'synthetic-csrf');
+
+      expect(auth.signedIn()).toBeTrue();
+      expect(auth.email()).toBe('user@example.com');
+      expect(auth.token()).toMatch(/^browser-session:[0-9a-f-]{36}$/);
+      expect(auth.token()).not.toContain('synthetic-csrf');
+      expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('synthetic-csrf');
+      expect(auth.authHeaders().has('Authorization')).toBeFalse();
+      expect(sessionStorage.length).toBe(0);
+      expect(localStorage.length).toBe(0);
+
+      auth.clearSession();
+      expect(auth.signedIn()).toBeFalse();
+      expect(auth.authHeaders().keys()).toEqual([]);
+    });
+
+    it('gives every new view of the session a new marker, so stale answers are dropped', () => {
+      const auth = service('browser-cookie');
+      auth.setBrowserSession('user@example.com', 'first');
+      const first = auth.token();
+      auth.setBrowserSession('user@example.com', 'second');
+      expect(auth.token()).not.toBe(first);
+    });
   });
 });

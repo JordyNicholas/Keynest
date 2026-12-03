@@ -6,6 +6,7 @@
     @switch (state()) {
       @case ('checking') { <p role="status">Checking whether this installation can be set up…</p> }
       @case ('unreachable') { <p role="status">Could not reach Manager. Check API health and reload this page.</p> }
+      @case ('browser-cookie') { <p role="status" id="setup-browser-cookie">This browser still holds a Keynest sign-in cookie from the last five minutes, which setup cannot use. Wait five minutes or use a private window, then reload this page.</p> }
       @case ('closed') {
         <p role="status" id="setup-closed">Setup is not available. This installation already has an owner, setup was turned off, or the setup window ended.</p>
         <p>For a new, empty installation, restarting the API writes a new setup token to its log.</p>

@@ -39,6 +39,8 @@ The Angular app reads `environment.apiBaseUrl`, provided as the `API_BASE_URL` i
 | Production, same origin | `npm run build` with no override | `/api/v1`; reverse proxy routes `/api/**` to Manager API |
 | Production, separate API origin | `KEYNEST_API_BASE_URL=https://api.example.com/api/v1 npm run build` | Validated HTTPS URL compiled into the bundle |
 
+Opt-in browser cookie sessions (#413) are selected with `KEYNEST_SESSION_TRANSPORT=browser-cookie` and need the same-origin API path; see [browser sessions](browser-sessions.md#manager-web-in-browser-session-mode). Every other build uses bearer sessions.
+
 `ng serve` → development build → `dev.ts`.\
 `npm run build` / Vercel → production build → `prod.ts`.
 

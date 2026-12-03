@@ -19,6 +19,8 @@ export class VaultItemDetailsComponent {
   readonly revealSeconds = input(15);
   readonly pending = input(false);
   readonly revealing = input(false);
+  /** False in browser-cookie builds (#413): edit, rotate and delete still need a bearer session. */
+  readonly editable = input(true);
   readonly reveal = output<void>();
   readonly conceal = output<void>();
   readonly remove = output<void>();

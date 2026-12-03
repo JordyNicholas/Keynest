@@ -1,0 +1,189 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { API_BASE_URL, SESSION_TRANSPORT } from '../injectionTokens';
+import { AccountPageComponent } from '../pages/account/account.component';
+import { SetupComponent } from '../pages/setup/setup.component';
+import { VaultPageComponent } from '../pages/vault/vault.component';
+import { VaultItem } from '../pages/vault/vault-item';
+import { AuthFormComponent } from './auth-form.component';
+import { AuthService, BROWSER_CSRF_HEADER } from './auth.service';
+import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from './browser-session.service';
+import { ShellComponent } from '../layout/shell/shell.component';
+import { GeneratePasswordPageComponent } from '../pages/tools/generate-password.component';
+import { HomePageComponent } from '../pages/home/home.component';
+
+const sample: VaultItem = { id: '00000000-0000-0000-0000-000000000001', label: 'Example account', username: 'demo-user', url: 'https://example.test/login', policyId: 'keynest.default.v1' };
+
+/** #413 slice 4: pages built with KEYNEST_SESSION_TRANSPORT=browser-cookie. */
+describe('Browser-cookie builds', () => {
+  let signIn: jasmine.Spy;
+  let supported = true;
+  let signOut: jasmine.Spy;
+
+  beforeEach(() => {
+    sessionStorage.clear();localStorage.clear();supported = true;
+    signIn = jasmine.createSpy('signIn');
+    signOut = jasmine.createSpy('signOut').and.resolveTo('signed-out');
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
+      { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut } }] });
+  });
+  afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+
+  describe('sign-in form', () => {
+    function form(mode: 'signin' | 'signup' = 'signin') {
+      const fixture = TestBed.createComponent(AuthFormComponent);
+      fixture.componentRef.setInput('mode', mode);fixture.detectChanges();
+      return { fixture, form: fixture.componentInstance, host: fixture.nativeElement as HTMLElement };
+    }
+
+    it('signs in through the browser session, never the bearer route, and clears the password field', async () => {
+      signIn.and.resolveTo({ outcome: 'signed-in' });
+      const { form: entry } = form();
+      const done = jasmine.createSpy('authenticated');entry.authenticated.subscribe(done);
+      entry.email.set(' owner@example.invalid ');entry.password.set('Synthetic browser passphrase!42');
+      entry.submit();
+      expect(entry.password()).toBe('');
+      expect(signIn).toHaveBeenCalledOnceWith('owner@example.invalid', 'Synthetic browser passphrase!42');
+      await signIn.calls.mostRecent().returnValue;await Promise.resolve();
+      expect(done).toHaveBeenCalled();
+      TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/login');
+    });
+
+    it('explains refusals and an unknown result without retrying', async () => {
+      const { form: entry } = form();
+      for (const [result, text] of [[{ outcome: 'refused', status: 401 }, 'incorrect'], [{ outcome: 'refused', status: 403 }, 'refused this browser request'],
+        [{ outcome: 'refused', status: 409 }, 'already signed in'], [{ outcome: 'unknown' }, 'will not be retried']] as const) {
+        signIn.and.resolveTo(result);
+        entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');entry.submit();
+        await signIn.calls.mostRecent().returnValue;await Promise.resolve();
+        expect(entry.error()).toContain(text);
+      }
+      expect(signIn).toHaveBeenCalledTimes(4);
+    });
+
+    it('offers no account creation and refuses signup locally', () => {
+      const { form: entry, host } = form('signup');
+      expect(host.querySelector('#signup-unavailable')?.textContent).toContain(BROWSER_SESSION_UNAVAILABLE);
+      entry.email.set('owner@example.invalid');entry.submit();
+      expect(entry.error()).toBe(BROWSER_SESSION_UNAVAILABLE);
+      TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/registrations/request');
+      const signin = form('signin').host;
+      expect([...signin.querySelectorAll('button')].map(button => button.textContent?.trim())).not.toContain('Create an account');
+    });
+
+    it('refuses sign-in with guidance when Web Locks are unavailable', () => {
+      supported = false;
+      const { form: entry, host } = form();
+      expect(host.querySelector('#browser-session-unsupported')?.textContent).toContain('Web Locks');
+      entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');entry.submit();
+      expect(entry.error()).toBe(BROWSER_SESSION_UNSUPPORTED);
+      expect(entry.password()).toBe('');
+      expect(signIn).not.toHaveBeenCalled();
+    });
+  });
+
+  it('account settings offer only sign-out and never call the bearer identity route', () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    const fixture = TestBed.createComponent(AccountPageComponent);fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/me');
+    for (const id of ['#open-change-password', '#open-sign-out-devices', '#request-email-verification', '#password-policy-heading', '#ai-settings'])
+      expect(host.querySelector(id)).withContext(id).toBeNull();
+    expect(host.querySelector('#browser-session-account-notice')?.textContent).toContain(BROWSER_SESSION_UNAVAILABLE);
+    expect(host.querySelector('#browser-session-settings-notice')?.textContent).toContain(BROWSER_SESSION_UNAVAILABLE);
+    expect([...host.querySelectorAll('button')].map(button => button.textContent?.trim())).toContain('Sign out');
+  });
+
+  it('the Vault reads and reveals with the CSRF header and offers no write actions', () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    const fixture = TestBed.createComponent(VaultPageComponent);
+    const http = TestBed.inject(HttpTestingController);
+    const search = http.expectOne('/api/v1/vault/items/search');
+    expect(search.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(search.request.headers.has('Authorization')).toBeFalse();
+    search.flush({ asOf: '2026-12-03T12:00:00Z', items: [sample], totalMatches: 1, page: 0, size: 10, totalPages: 1,
+      counts: { total: 1, expired: 0, soon: 0, upcoming: 0, later: 0, unset: 1 } });
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const labels = () => [...host.querySelectorAll('button, a')].map(control => control.textContent?.trim() ?? '');
+    for (const absent of ['Restore', 'Export', 'Add Vault item']) expect(labels()).not.toContain(absent);
+    expect(host.querySelector('input[type=checkbox]')).toBeNull();
+    expect(host.querySelector('#browser-session-vault-notice')?.textContent).toContain(BROWSER_SESSION_UNAVAILABLE);
+    fixture.componentInstance.expandedId.set(sample.id);fixture.detectChanges();
+    expect(labels().some(label => label.includes('Reveal'))).toBeTrue();
+    for (const absent of ['Edit details', 'Rotate', 'Delete']) expect(labels().some(label => label.includes(absent))).withContext(absent).toBeFalse();
+    fixture.componentInstance.reveal(sample.id);
+    const reveal = http.expectOne(`/api/v1/vault/items/${sample.id}/reveal`);
+    expect(reveal.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    reveal.flush({ password: 'synthetic secret' });
+    fixture.componentInstance.remove(sample.id);fixture.componentInstance.openExport();fixture.componentInstance.openRestore();
+    http.expectNone(request => request.method === 'DELETE');
+    fixture.destroy();
+  });
+
+  it('first-owner setup signs in through the browser session after creating the owner', async () => {
+    signIn.and.resolveTo({ outcome: 'signed-in' });
+    const fixture = TestBed.createComponent(SetupComponent);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/auth/bootstrap').flush({ open: true });fixture.detectChanges();
+    const router = TestBed.inject(Router);spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const host = fixture.nativeElement as HTMLElement;
+    host.querySelector<HTMLInputElement>('#setup-token')!.value = 'A'.repeat(21) + '_' + 'b'.repeat(21);
+    host.querySelector<HTMLInputElement>('#setup-email')!.value = 'owner@example.invalid';
+    host.querySelector<HTMLInputElement>('#setup-password')!.value = 'Synthetic owner password!42';
+    host.querySelector<HTMLInputElement>('#setup-confirmation')!.value = 'Synthetic owner password!42';
+    fixture.componentInstance.submit(new Event('submit'));
+    http.expectOne(r => r.method === 'POST' && r.url === '/api/v1/auth/bootstrap').flush({ code: 'BOOTSTRAP_OWNER_CREATED' }, { status: 201, statusText: 'Created' });
+    await signIn.calls.mostRecent().returnValue;await new Promise(resolve => setTimeout(resolve));
+    expect(signIn).toHaveBeenCalledOnceWith('owner@example.invalid', 'Synthetic owner password!42');
+    http.expectNone('/api/v1/auth/login');
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/overview');
+  });
+
+  it('says so and stays in the workspace when sign-out is not confirmed', async () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    signOut.and.resolveTo('uncertain');
+    const router = TestBed.inject(Router);spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const shell = TestBed.createComponent(ShellComponent);shell.detectChanges();
+    shell.componentInstance.logout();
+    await signOut.calls.mostRecent().returnValue;await new Promise(resolve => setTimeout(resolve));
+    shell.detectChanges();
+    expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+    expect((shell.nativeElement as HTMLElement).querySelector('#sign-out-uncertain')?.textContent).toContain(BROWSER_SIGN_OUT_UNCERTAIN);
+    expect(router.navigateByUrl).not.toHaveBeenCalledWith('/');
+    const account = TestBed.createComponent(AccountPageComponent);account.detectChanges();
+    account.componentInstance.logout();
+    await signOut.calls.mostRecent().returnValue;await new Promise(resolve => setTimeout(resolve));
+    expect(account.componentInstance.error()).toBe(BROWSER_SIGN_OUT_UNCERTAIN);
+  });
+
+  it('first-owner setup explains a refused browser cookie instead of reporting Manager unreachable', () => {
+    const fixture = TestBed.createComponent(SetupComponent);
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/bootstrap')
+      .flush({ error: 'ambiguous_credentials' }, { status: 400, statusText: 'Bad Request' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.state()).toBe('browser-cookie');
+    expect((fixture.nativeElement as HTMLElement).querySelector('#setup-browser-cookie')?.textContent).toContain('private window');
+  });
+
+  it('the generator says it uses the built-in policy and links to no hidden settings', () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    const fixture = TestBed.createComponent(GeneratePasswordPageComponent);
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/tools/policy').flush({ id: 'keynest.default.v1', name: 'Default', rules: {
+      minLength: 15, maxLength: 128, requiredGroups: [], minCategories: 0, excludeAmbiguous: false, bannedSubstrings: [], bannedRegexes: [] } });
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('#browser-session-policy-notice')?.textContent).toContain('built-in policy');
+    expect(host.textContent).not.toContain('Using your account policy');
+  });
+
+  it('the home page offers sign-in rather than account creation', () => {
+    const fixture = TestBed.createComponent(HomePageComponent);fixture.detectChanges();
+    const labels = [...(fixture.nativeElement as HTMLElement).querySelectorAll('a')].map(link => link.textContent?.trim());
+    expect(labels).not.toContain('Start your vault');
+    expect(labels).toContain('Sign in');
+  });
+});
