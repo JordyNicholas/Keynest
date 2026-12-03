@@ -167,7 +167,11 @@ async function main() {
               const body = Buffer.concat(chunks).toString();
               proxiedBodies.push(body);
               if (path.startsWith('/api/v1/browser/') && body.startsWith('{')) {
-                try { const csrf = JSON.parse(body).csrf;if (csrf) { secrets.add(csrf);if (csrf.length < 16) shortSeen = true; } } catch { /* not JSON */ }
+                try {
+                  const csrf = JSON.parse(body).csrf;
+                  // A value too short to search for is never added (it could match by accident); the JSON stage fails on it.
+                  if (csrf) { if (csrf.length < 16) shortSeen = true;else secrets.add(csrf); }
+                } catch { /* not JSON */ }
               }
               res.writeHead(reply.statusCode, reply.headers);res.end(Buffer.concat(chunks));
             }, delay));
@@ -327,6 +331,9 @@ async function main() {
     const attacker = await browser.newPage();
     await attacker.goto(`http://127.0.0.1:${hostile.address().port}/`, { waitUntil: 'networkidle0' }).catch(() => {});
     await attacker.close();
+    // The navigation can finish before the POST is recorded at the front; wait briefly rather than race it.
+    for (const started = Date.now(); timeline.filter(entry => entry.path === '/api/v1/browser/logout').length === formsBefore
+      && Date.now() - started < 5000;) await new Promise(done => setTimeout(done, 20));
     const forms = timeline.filter(entry => entry.path === '/api/v1/browser/logout').slice(formsBefore);
     assert.equal(forms.length, 1, 'the cross-site form POST reached the front');
     assert.ok(forms[0].method === 'POST' && !forms[0].sessionCookieSent, 'SameSite=Lax kept the session cookie home');
