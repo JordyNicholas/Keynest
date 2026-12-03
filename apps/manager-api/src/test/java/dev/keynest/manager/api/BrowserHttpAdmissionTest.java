@@ -37,7 +37,7 @@ class BrowserHttpAdmissionTest {
   void everyControlRouteHasAnExplicitMethodAndCredentialShape() {
     for (var operation : BrowserHttpAdmission.Operation.values()) {
       var request = request(operation);
-      if (operation != BrowserHttpAdmission.Operation.BOOTSTRAP)
+      if (operation != BrowserHttpAdmission.Operation.BOOTSTRAP && operation != BrowserHttpAdmission.Operation.CLEAR)
         cookie(request,
           operation == BrowserHttpAdmission.Operation.LOGIN
             ? BrowserCredentialParser.BOOTSTRAP_COOKIE
@@ -48,6 +48,20 @@ class BrowserHttpAdmissionTest {
       request.setMethod("OPTIONS");
       assertThat(status(request, 405)).isTrue();
     }
+  }
+
+  @Test
+  void clearNeedsTheBrowserMarkerAndAcceptsAnyOrNoCredential() {
+    var anonymous = request(BrowserHttpAdmission.Operation.CLEAR);
+    assertThat(admission.admit(anonymous).credential().isEmpty()).isTrue();
+    for (String name : new String[]{BrowserCredentialParser.BOOTSTRAP_COOKIE, BrowserCredentialParser.SESSION_COOKIE}) {
+      var withCookie = request(BrowserHttpAdmission.Operation.CLEAR);
+      cookie(withCookie, name);
+      assertThat(admission.admit(withCookie).credential().isPresent()).isTrue();
+    }
+    var unmarked = request(BrowserHttpAdmission.Operation.CLEAR);
+    unmarked.removeHeader("X-Keynest-Browser");
+    assertThat(status(unmarked, 403)).isTrue();
   }
 
   @Test
@@ -234,7 +248,7 @@ class BrowserHttpAdmissionTest {
     request.addHeader("Origin", "https://vault.example.invalid");
     if (operation != BrowserHttpAdmission.Operation.SESSION)
       request.setContentType("application/json");
-    if (operation == BrowserHttpAdmission.Operation.BOOTSTRAP)
+    if (operation == BrowserHttpAdmission.Operation.BOOTSTRAP || operation == BrowserHttpAdmission.Operation.CLEAR)
       request.addHeader("X-Keynest-Browser", "1");
     return request;
   }

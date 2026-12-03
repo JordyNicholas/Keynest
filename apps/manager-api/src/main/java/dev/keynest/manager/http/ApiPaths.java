@@ -34,6 +34,7 @@ public final class ApiPaths {
   public static final String BROWSER_BOOTSTRAP = BROWSER + "/bootstrap";
   public static final String BROWSER_LOGIN = BROWSER + "/login";
   public static final String BROWSER_LOGOUT = BROWSER + "/logout";
+  public static final String BROWSER_CLEAR = BROWSER + "/clear";
   public static final String AUTH_LOGOUT = AUTH + "/logout";
   public static final String AUTH_LOGOUT_ALL = AUTH + "/logout-all";
   public static final String AUTH_PASSWORD_CHANGE = AUTH + "/password";
@@ -58,7 +59,7 @@ public final class ApiPaths {
     TOOLS_VERIFY_PASSWORD, AUTH_REGISTER, AUTH_BOOTSTRAP, REGISTRATION_REQUEST, REGISTRATION_ACTIVATE,
     OWNER_VERIFICATION_REQUEST, OWNER_VERIFICATION_CONFIRM, AUTH_LOGIN, AUTH_LOGOUT_ALL, AUTH_PASSWORD_CHANGE,
     VAULT_EXPORT_PREVIEW, VAULT_EXPORT_DOWNLOAD, VAULT_RESTORE_PREVIEW, VAULT_RESTORE_APPLY, BROWSER_BOOTSTRAP,
-    BROWSER_LOGIN, BROWSER_LOGOUT);
+    BROWSER_LOGIN, BROWSER_LOGOUT, BROWSER_CLEAR);
 
   private ApiPaths() {
   }

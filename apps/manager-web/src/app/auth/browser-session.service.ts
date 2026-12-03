@@ -151,10 +151,25 @@ export class BrowserSessionService implements OnDestroy {
   private async reconcile(): Promise<void> {
     try {
       const presentation = await this.bootstrap();
-      if (presentation.authenticated) this.auth.setBrowserSession(presentation.email ?? '', presentation.csrf);
+      if (presentation.authenticated) this.auth.refreshBrowserSession(presentation.email ?? '', presentation.csrf);
       else this.auth.clearSession();
     } catch (failure) {
       if ((failure as { status?: unknown } | null)?.status === 401) this.auth.clearSession();
+    }
+  }
+
+  /**
+   * Ask the API to expire this browser's Keynest cookies (`POST /browser/clear`). It never signs anyone in or out:
+   * a live session answers 409 and must use sign-out. Returns the status, or 0 when no answer arrived.
+   */
+  async clearCookies(): Promise<number> {
+    try {
+      await firstValueFrom(this.http.post(`${this.api}/browser/clear`, {}, { headers: this.control(undefined) })
+        .pipe(timeout(5000)));
+      return 204;
+    } catch (failure) {
+      const status = (failure as { status?: unknown } | null)?.status;
+      return typeof status === 'number' ? status : 0;
     }
   }
 

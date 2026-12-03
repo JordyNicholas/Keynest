@@ -166,7 +166,27 @@ describe('Browser-cookie builds', () => {
       .flush({ error: 'ambiguous_credentials' }, { status: 400, statusText: 'Bad Request' });
     fixture.detectChanges();
     expect(fixture.componentInstance.state()).toBe('browser-cookie');
-    expect((fixture.nativeElement as HTMLElement).querySelector('#setup-browser-cookie')?.textContent).toContain('private window');
+    expect((fixture.nativeElement as HTMLElement).querySelector('#setup-browser-cookie')?.textContent).toContain('Clear it');
+  });
+
+  it('first-owner setup clears the refused cookies on request and checks again', async () => {
+    const sessions = TestBed.inject(BrowserSessionService) as unknown as { clearCookies: jasmine.Spy };
+    sessions.clearCookies = jasmine.createSpy('clearCookies').and.resolveTo(204);
+    const fixture = TestBed.createComponent(SetupComponent);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/auth/bootstrap').flush({ error: 'ambiguous_credentials' }, { status: 400, statusText: 'Bad Request' });
+    fixture.detectChanges();
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('#setup-clear-cookies')!.click();
+    await sessions.clearCookies.calls.mostRecent().returnValue;await Promise.resolve();
+    http.expectOne('/api/v1/auth/bootstrap').flush({ open: true });
+    expect(fixture.componentInstance.state()).toBe('open');
+    // A signed-in browser is told to sign out instead; nothing is cleared.
+    sessions.clearCookies.and.resolveTo(409);
+    fixture.componentInstance.state.set('browser-cookie');
+    fixture.componentInstance.clearCookies();
+    await sessions.clearCookies.calls.mostRecent().returnValue;await Promise.resolve();
+    expect(fixture.componentInstance.error()).toContain('Sign out instead');
+    http.expectNone('/api/v1/auth/bootstrap');
   });
 
   it('the generator says it uses the built-in policy and links to no hidden settings', () => {

@@ -37,6 +37,15 @@ export class AuthService {
     this.token.set(`browser-session:${crypto.randomUUID()}`);
   }
 
+  /**
+   * Browser-cookie mode: the server presented the session this tab already shows (same email), so only the CSRF value
+   * is replaced and the marker is kept; pages do not treat a re-check as a session change.
+   */
+  refreshBrowserSession(email: string, csrf: string): void {
+    if (this.signedIn() && this.email() === email && this.csrf) this.csrf = csrf;
+    else this.setBrowserSession(email, csrf);
+  }
+
   clearSession(): void {
     this.csrf = '';
     this.token.set('');

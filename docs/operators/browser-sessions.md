@@ -1,15 +1,16 @@
 # Browser cookie sessions (opt-in, partial)
 
-**Status:** off by default. These are slices 1 to 4 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. The HTTPS browser fixture and the switch and rollback evidence are the remaining #413 slice. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
+**Status:** off by default. These are slices 1 to 4 and the first part of slice 5 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. The HTTPS browser fixture and the switch and rollback evidence remain open in #413. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
 
 ## Settings
 
 | Variable | Property | Default | Meaning |
 | --- | --- | --- | --- |
 | `KEYNEST_BROWSER_SESSION_ENABLED` | `keynest.browser-session.enabled` | `false` (must be exactly `true` or `false`; any other value, including an empty one, fails startup) | Registers the browser lifecycle routes below. While it is `false`, those paths do not exist and behave like any unknown route (they stay in the edge rate-limited set, so a flood can still get `429`). |
-| `KEYNEST_BROWSER_ORIGIN` | `keynest.browser-session.origin` | empty | The single external origin of Manager Web, for example `https://keynest.example`. |
+| `KEYNEST_BROWSER_ORIGIN` | `keynest.browser-session.origin` | empty | The single external origin of Manager Web, for example `https://keynest.example`. Kept while the flag is `false`, it serves only the [clear route](#clearing-browser-cookies-and-rollback). |
+| `KEYNEST_BROWSER_SESSION_MAINTENANCE_DELAY` | `keynest.browser-session.maintenance-delay` | `PT30S` | Delay between [maintenance](#maintenance) batches. |
 
-The origin rules apply when the flag is enabled; if any is broken, the API refuses to start:
+The origin rules apply when the flag is enabled or an origin is configured; if any is broken, the API refuses to start:
 - the scheme is `https`;
 - the host is lower case;
 - a port is given only when it isn't 443;
@@ -42,6 +43,7 @@ Only after admission do CSRF comparison, the bounded body reader and the use cas
 | POST | `/api/v1/browser/login` | Needs the bootstrap cookie and its `X-Keynest-CSRF` header. Uses the same sign-in throttling (`429` with `Retry-After`) and password admission as `/auth/login`. It consumes the bootstrap, issues `__Host-keynest-session` and returns identity, expiry and a masked CSRF value. Results: <ul><li>wrong credentials: `401`;</li><li>a live session already present: `409`.</li></ul> |
 | GET | `/api/v1/browser/session` | Needs the session cookie and its CSRF header. Returns identity and expiry; it never creates or rotates state. |
 | POST | `/api/v1/browser/logout` | Needs the session cookie, its CSRF header and an empty JSON body. Revokes that session and its CSRF binding, then expires both cookies and returns `204`. |
+| POST | `/api/v1/browser/clear` | Empty JSON body and `X-Keynest-Browser: 1`; no CSRF value. Revokes a presented bootstrap, expires both cookie tuples and returns `204`, without allocating state or granting identity. A live session gets `409`: it must use logout. A database failure gets `503`. |
 
 Refusal codes:
 - `401`: the session is missing or expired.
@@ -98,7 +100,7 @@ Until the matching API routes accept browser sessions, the Web hides these featu
 
 Password tools use the built-in policy in this mode, because `/tools` resolves an account policy from a bearer only; the pages say so. The home page offers sign-in instead of account creation.
 
-First-owner setup still works: after the owner is created, the page signs in through the browser session. `/api/v1/auth` routes refuse browser cookies, so setup cannot run while the browser holds a bootstrap cookie. One is set for five minutes by a sign-in attempt or by opening a workspace page while signed out. The page then says so; wait five minutes or use a private window.
+First-owner setup still works: after the owner is created, the page signs in through the browser session. `/api/v1/auth` routes refuse browser cookies, so setup cannot run while the browser holds one. A five-minute bootstrap cookie is set by a sign-in attempt, by opening a workspace page while signed out, and by other tabs checking the server after a sign-out. The setup page then offers **Clear Keynest sign-in cookies**, which calls the clear route; if the browser is signed in, it says to sign out instead.
 
 ## What these slices do not do
 
@@ -109,5 +111,19 @@ First-owner setup still works: after the owner is created, the page signs in thr
 
   Bearer-only requests behave exactly as before. A lone browser cookie on any other Vault, policy or account route, including create, update, delete, export and restore, is no credential, so it gets `401`.
 - **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it is read-only for the Vault (see above). Every other build keeps bearer sessions.
-- **Maintenance:** there is no scheduled maintenance yet. Expired state is pruned during admission, and expiry at use time is authoritative.
-- **Rollback:** there is no `/browser/clear` rollback route or installation switch procedure.
+- **Switch procedure:** the installation switch and rollback walkthrough, with evidence from a real HTTPS deployment, is still open. The clear route below is a building block, not the procedure.
+
+## Maintenance
+
+A scheduled task deletes expired browser state in bounded batches: bootstraps, CSRF bindings whose session expired or is gone, admission events older than an hour and idle client keys. Each run is one transaction of at most 200 rows, every 30 seconds by default (`KEYNEST_BROWSER_SESSION_MAINTENANCE_DELAY`). It runs whether or not browser sessions are enabled, so rows left after a rollback still expire. Expiry at use time stays authoritative when maintenance is late. A failed run logs one line without detail and the next run retries.
+
+## Clearing browser cookies and rollback
+
+`POST /api/v1/browser/clear` lets a browser drop its Keynest cookies without signing in. It is served:
+- with the flag `true`, beside the other routes;
+- with the flag `false` while `KEYNEST_BROWSER_ORIGIN` is still set. In this rollback mode it is the **only** browser route: bootstrap, login, session and logout are unknown routes again, and no cookie authority exists.
+
+With the flag `false` and no origin, nothing is registered and the API behaves exactly as before browser sessions existed.
+
+Clearing never signs anyone out: a browser with a live session gets `409`. A rollback therefore still needs the operator to revoke browser sessions before switching Manager Web back to a bearer build. That procedure is part of the open switch and rollback work.
+

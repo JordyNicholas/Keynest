@@ -93,6 +93,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.BROWSER_LOGIN;
       if (ApiPaths.BROWSER_LOGOUT.equals(path))
         return Action.BROWSER_LOGOUT;
+      if (ApiPaths.BROWSER_CLEAR.equals(path))
+        return Action.BROWSER_CLEAR;
       if (ApiPaths.VAULT_ITEMS.equals(path))
         return Action.VAULT_CREATE;
       if (REVEAL.matcher(path).matches())
