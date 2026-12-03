@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | `KEYNEST_BROWSER_SESSION_ENABLED` | `keynest.browser-session.enabled` | `false` (must be exactly `true` or `false`; any other value, including an empty one, fails startup) | Registers the browser lifecycle routes below. While it is `false`, those paths do not exist and behave like any unknown route (they stay in the edge rate-limited set, so a flood can still get `429`). |
 | `KEYNEST_BROWSER_ORIGIN` | `keynest.browser-session.origin` | empty | The single external origin of Manager Web, for example `https://keynest.example`. Kept while the flag is `false`, it serves only the [clear route](#clearing-browser-cookies-and-rollback). |
-| `KEYNEST_BROWSER_SESSION_MAINTENANCE_DELAY` | `keynest.browser-session.maintenance-delay` | `PT30S` | Delay between [maintenance](#maintenance) batches. |
+| `KEYNEST_BROWSER_SESSION_MAINTENANCE_DELAY` | `keynest.browser-session.maintenance-delay` | `PT30S` | Delay between [maintenance](#maintenance) batches: an ISO-8601 duration from `PT1S` to `PT1H` (a bare number is refused at startup). |
 
 The origin rules apply when the flag is enabled or an origin is configured; if any is broken, the API refuses to start:
 - the scheme is `https`;

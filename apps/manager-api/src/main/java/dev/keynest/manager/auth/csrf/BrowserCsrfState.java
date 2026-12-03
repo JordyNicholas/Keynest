@@ -160,14 +160,14 @@ public class BrowserCsrfState {
     }
   }
 
-  /** Future clear-only flow may revoke bootstrap state; it cannot revoke/authenticate an account session. */
+  /** The clear route revokes bootstrap state here; it cannot revoke or authenticate an account session. */
   public void removeBootstrap(String digest) {
     validateDigest(digest);
     requireIndependent();
     transaction(() -> gated(now -> update("DELETE FROM browser_csrf_bootstraps WHERE binding_digest = ?", digest)));
   }
 
-  /** Explicit maintenance only in this slice; never more than the shared batch budget in one transaction. */
+  /** Scheduled maintenance (BrowserCsrfMaintenance); never more than the shared batch budget in one transaction. */
   public int cleanBatch() {
     requireIndependent();
     return transaction(() -> gated(this::prune));

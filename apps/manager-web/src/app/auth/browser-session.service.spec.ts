@@ -273,7 +273,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     auth.setBrowserSession('owner@example.invalid', 'session-csrf');
     for (const [answer, expected] of [[204, 204], [409, 409], [0, 0]]) {
       const done = sessions.clearCookies();
-      const request = http.expectOne('/api/v1/browser/clear');
+      const request = await next('/api/v1/browser/clear');
       control(request, null);
       expect(request.request.body).toEqual({});
       if (answer) request.flush(null, { status: answer, statusText: 'Answer' });
