@@ -78,6 +78,7 @@ class EnsureClosingKeywordTest(unittest.TestCase):
 
     def test_board_sync_skips_an_opted_out_issue(self):
         text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn(STEP + "\n        id: ensure\n", text)
         self.assertIn("opted_out: ${{ steps.ensure.outputs.opted_out }}", text)
         self.assertIn("OPTED_OUT: ${{ needs.link-issue-from-branch.outputs.opted_out }}", text)
         self.assertIn('if [[ -n "${PARSED_ISSUE:-}" && "${OPTED_OUT:-}" != "true" ]]; then', text)
