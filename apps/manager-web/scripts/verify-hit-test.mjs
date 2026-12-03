@@ -28,15 +28,12 @@ export async function verifyHitTest() {
     assert.equal(await coveredAtCentre(page, 'button'), true, 'centre is clipped');
     await page.locator('button').click();
     assert.equal(await page.evaluate(() => window.__acted), false, 'ungated click lands on the clip (the #328 hazard)');
-    // Gated: the clip grows like the app's disclosures; the click is sent only once the centre is reachable.
-    await page.setContent(`<style>.clip { overflow: clip; height: 0; transition: height 600ms linear; }
-      .clip.open { height: 220px; } button { margin-top: 150px; height: 40px; }</style>
-      <div class="clip"><button type="button">Act</button></div><p>Below</p>`);
+    // Gated: the same stable, centre-clipped button; the clip is lifted later. Without the wait the locator would click
+    // at once and miss (as above); with it, the click is sent only once the centre is reachable.
+    await page.setContent(`<div class="clip" style="overflow: clip; height: 160px"><button type="button"
+      style="margin-top: 150px; height: 40px">Act</button></div><p>Below</p>`);
     await track();
-    await page.evaluate(() => {
-      document.querySelector('.clip').getBoundingClientRect();
-      document.querySelector('.clip').classList.add('open');
-    });
+    await page.evaluate(() => setTimeout(() => { document.querySelector('.clip').style.overflow = 'visible'; }, 400));
     await waitHitTestable(page, 'button');
     await page.locator('button').click();
     assert.equal(await page.evaluate(() => window.__acted), true, 'hit-test-gated click reaches the button');

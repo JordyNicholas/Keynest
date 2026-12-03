@@ -1,4 +1,3 @@
-import { waitHitTestable } from './hit-test.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +6,7 @@ import { vaultLifecycle } from './csp-vault-lifecycle.mjs';
 import { sessionLifecycle } from './csp-session-lifecycle.mjs';
 import { signupLifecycle, ownerVerificationLifecycle } from './csp-verification-lifecycle.mjs';
 import { passwordLifecycle } from './csp-password-lifecycle.mjs';
+import { waitHitTestable } from './hit-test.mjs';
 
 /** Real-time, isolated automation; never return DOM, response bodies or credentials. */
 export async function authenticatedBrowser(url, profile, reducedMotion, apiBase = '/api/v1') {
