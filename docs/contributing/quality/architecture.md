@@ -30,7 +30,7 @@ Imports assert concrete anchors from every production module and critical servic
   - an acyclic edge → controller → `http` chain;
   - a controller using `http`.
 
-There are no exclusions, frozen-violation store or ignore list.
+There are no exclusions, frozen-violation store or ignore list. The `config` and feature rules are written as allow-lists, so a new top-level package is covered automatically: `config` may depend only on `config` and on code outside `dev.keynest.manager`, and every package other than `api`, `http` and `config` counts as a feature. One limit is inherent to bytecode analysis: the compiler inlines `static final` primitive and `String` constants (for example `ApiPaths.API_PATTERN`), so a reference that uses only such a constant leaves no dependency to check. Every type, method or field reference is still checked.
 
 These are dependency rules, not proof of thin controllers, complete clean architecture, absence of reflection/network calls, authorization or tenant isolation. Services outside the Spring `@Service` convention and new transports need explicit rule review. Existing transport exceptions in services are not removed by this slice. Export/restore stays in its current package until a separately reviewed boundary/refactoring change is justified (considered in #393).
 

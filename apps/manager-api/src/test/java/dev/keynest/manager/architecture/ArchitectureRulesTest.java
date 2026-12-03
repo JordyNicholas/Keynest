@@ -80,7 +80,8 @@ class ArchitectureRulesTest {
   void rejectsServiceDependencyOnHttpEdge() {
     JavaClasses badService = new ClassFileImporter().importClasses(TransportDependentService.class);
     assertThatThrownBy(() -> SERVICES_DO_NOT_DEPEND_ON_API.check(badService)).isInstanceOf(AssertionError.class)
-      .hasMessageContaining("dev.keynest.manager.http.ApiPaths");
+      .hasMessageContaining("dev.keynest.manager.http.ApiPaths")
+      .hasMessageContaining("dev.keynest.manager.api.RouteAccessCatalog");
   }
 
   @Test
