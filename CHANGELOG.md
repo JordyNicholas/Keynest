@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Exercise first-owner setup in the packaged and hosted Compose smoke on PostgreSQL. The smoke reads the logged setup token, creates the owner, signs in and stores a first Vault item without editing the database, and reports the elapsed time since the smoke started (#399).
+
 - Read the sign-in and first-owner setup bodies with a bounded parser: bodies above 400 KiB, declared or chunked, return `413 REQUEST_TOO_LARGE` after at most 400 KiB + 1 byte is read, and anything other than a JSON object of the expected string fields returns `400 LOGIN_INVALID_REQUEST` or `400 BOOTSTRAP_INVALID_REQUEST` instead of Spring's generic error. Successful requests and responses, and the generic `401` for absent or wrong credentials, are unchanged. Both routes now refuse unknown fields and non-string values, which were previously ignored or coerced. Closed setup answers `410 BOOTSTRAP_CLOSED` to every request without reading the body, as ADR-0023 requires (#405).
 
 - Add a development-only log mail transport (ADR-0023 §5): with the new `dev` profile, verification links are written to the API log instead of being mailed, so signup and email verification can be tried locally without SMTP. The API refuses to start with it unless `dev` is active, `prod` and `production` are not, no SMTP setting is set and the Web origin is loopback HTTP; it logs a warning banner on every start. No shipped deployment file activates it. AGENTS.md gains the second named log exception (#399).
