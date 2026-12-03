@@ -82,6 +82,20 @@ check an elapsed-time budget between socket reads. DNS resolution and an active
 socket operation depend on platform timing, so this is not an absolute process
 deadline. Compressed HTML is refused; requests explicitly ask for identity encoding.
 
+## Post-quantum key exchange at the ingress
+
+Keynest does not terminate TLS; your ingress does. Its key exchange decides whether recorded traffic could be decrypted later by a quantum computer ("harvest now, decrypt later", [threat model T22](../security/threat-model.md)). That traffic includes sign-in passwords and revealed secrets. Keynest's own stored-data cryptography (Argon2id, AES-256-GCM Seal envelopes, SHA-256 digests) is not affected; see [#415](https://github.com/JordyNicholas/Keynest/issues/415).
+
+Offer the hybrid TLS 1.3 group `X25519MLKEM768`, which combines classical X25519 with ML-KEM-768, so an attacker must break both:
+
+- **nginx, HAProxy and other OpenSSL-based proxies:** OpenSSL 3.5 and later enables `X25519MLKEM768` by default. What matters is the TLS library the proxy binary is linked against, not the `openssl` command on the host. Check it with `nginx -V`, or the equivalent for your proxy.
+- **Managed ingress or CDN:** check the provider's post-quantum key-agreement support and whether it applies to the connection between the provider and your origin as well as to the browser leg.
+- **Check what was negotiated:**
+  - `openssl s_client -groups X25519MLKEM768 -tls1_3 -connect <host>:443` (OpenSSL 3.5 or later) should report `Negotiated TLS1.3 group: X25519MLKEM768`.
+  - In a current Chrome, Edge or Firefox, the developer tools' security or connection details name the key exchange group.
+
+Keep a classical group such as `X25519` enabled as a fallback for older clients. This is deployment guidance; the checker above does not verify the negotiated group.
+
 ## Interpret the evidence and retain the remaining gates
 
 A pass establishes only the observed response contract at that time. It does not
