@@ -40,8 +40,8 @@ let stage = 'START';
 const secrets = new Set();
 const remember = value => { if (typeof value === 'string' && value.length >= 16) secrets.add(value); return value; };
 
-function fail(category) {
-  console.error('KEYNEST_BROWSER_SESSION_FAIL_' + stage + category);
+function fail(category, detail) {
+  console.error('KEYNEST_BROWSER_SESSION_FAIL_' + stage + category + (detail ? ': ' + detail : ''));
   process.exit(1);
 }
 
@@ -73,8 +73,8 @@ function apiLogs() {
     { cwd: REPO, timeout: 30000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
 }
 
-function noSecretIn(text, where) {
-  for (const value of secrets) assert.ok(!text.includes(value), where);
+function noSecretIn(text, where, values = secrets) {
+  for (const value of values) assert.ok(!text.includes(value), where);
 }
 
 async function rollback() {
@@ -223,10 +223,14 @@ async function main() {
     const session = jar.find(cookie => cookie.name === SESSION);
     assert.ok(session, 'session cookie set');
     remember(session.value);
-    assert.ok(session.secure && session.httpOnly && session.sameSite === 'Lax' && session.path === '/'
-      && session.domain === 'localhost' && session.session, 'exact __Host- session cookie');
+    assert.ok(session.secure, 'session cookie Secure');
+    assert.ok(session.httpOnly, 'session cookie HttpOnly');
+    assert.ok(session.sameSite === 'Lax', 'session cookie SameSite Lax');
+    assert.ok(session.path === '/', 'session cookie Path /');
+    assert.ok(session.domain === 'localhost', 'session cookie host-only');
+    assert.ok(session.session === true, 'session cookie has no Max-Age');
     assert.ok(!jar.some(cookie => cookie.name === BOOTSTRAP), 'bootstrap consumed at sign-in');
-    noSecretIn(loginText, 'no cookie credential in JSON');
+    noSecretIn(loginText, 'no cookie credential or bearer in JSON', [session.value, bearer, secret]);
     assert.ok(!(await a.evaluate(() => document.cookie)).includes('keynest'), 'cookies are HttpOnly');
 
     stage = 'STORAGE';
@@ -366,5 +370,8 @@ try {
   process.exit(0);
 } catch (error) {
   // Assertion messages are fixed strings, but other errors can carry values: report only categories.
-  fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER');
+  // Only a fixed message written in this file is printed; generated assertion messages can contain values.
+  const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(error.message)
+    ? error.message : '';
+  fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER', fixed);
 }
