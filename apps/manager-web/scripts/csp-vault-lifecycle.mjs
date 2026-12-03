@@ -119,6 +119,17 @@ export async function vaultLifecycle(page, browser, profile, accountPassword, st
   await startRotationDiagnostics(page);
   try {
     try {
+      // #328: the generator opens with a clipped block-size transition. The button's own box is stable while it is
+      // still covered, so wait until a hit-test at its centre reaches it before the trusted click.
+      await page.evaluate(() => document.querySelector('details.rotation-generator .row button')
+        ?.scrollIntoView({ block: 'center', inline: 'nearest' }));
+      await page.waitForFunction(() => {
+        const action = document.querySelector('details.rotation-generator .row button');
+        if (!action || action.disabled) return false;
+        const bounds = action.getBoundingClientRect();
+        const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+        return !!hit && action.contains(hit);
+      }, { polling: 'raf', timeout: 5000 });
       await page.locator(button('Generate replacement')).click();
     } catch (error) {
       // Fixed geometry flags only: never return DOM, generated values or errors.
