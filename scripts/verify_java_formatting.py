@@ -6,7 +6,6 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BASELINE = 'c609e9634b731afc0abc4f1b94a09de8f46a1207'
 
 
 def run(command, cwd):
@@ -76,17 +75,17 @@ def verify():
         print(f'PASS: rejected, repaired and rechecked {relative}')
       pom = worktree / 'pom.xml'
       original = pom.read_text(encoding='utf-8')
-      marker = f'<ratchetFrom>{BASELINE}</ratchetFrom>'
-      require(original.count(marker) == 1, 'fixed adoption baseline was not found')
+      marker = '<lineEndings>UNIX</lineEndings>'
+      require(original.count(marker) == 1, 'formatting profile marker was not found')
       try:
-        pom.write_text(original.replace(marker, '<ratchetFrom>' + 'f' * 40 + '</ratchetFrom>'), encoding='utf-8')
+        # A reintroduced ratchet would exempt unchanged files again: the wrapper must refuse it.
+        pom.write_text(original.replace(marker, marker + '<ratchetFrom>' + 'f' * 40 + '</ratchetFrom>'), encoding='utf-8')
         rejected = maven(worktree, 'check')
-        require(rejected.returncode != 0 and 'adoption commit' in rejected.stdout.lower(),
-                'missing adoption reference did not fail closed')
+        require(rejected.returncode != 0 and 'whole tree' in rejected.stdout.lower(), 'a ratchet was not refused')
       finally:
         pom.write_text(original, encoding='utf-8')
-      require(maven(worktree, 'check').returncode == 0, 'candidate did not recover after restoring baseline')
-      print('PASS: missing adoption reference refused; restored reference passed')
+      require(maven(worktree, 'check').returncode == 0, 'candidate did not recover after removing the ratchet')
+      print('PASS: a reintroduced ratchet is refused; the whole tree passes')
     finally:
       require(run(['git', 'worktree', 'remove', '--force', str(worktree)], ROOT).returncode == 0,
               'disposable worktree cleanup failed')

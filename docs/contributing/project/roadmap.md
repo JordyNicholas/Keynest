@@ -161,7 +161,7 @@ Report status as **verified (SHA + link)**, **implemented/unverified**, **planne
 | H4 | Bounded expiry cleanup #306, owner-wide revocation #309 and password change/session replacement #310 merged; ADR-0017/0018 define the limits. |
 | H5 | Whole-candidate Fisher–Yates placement and regression tests merged through #312; no uniform-over-all-valid-passwords claim. |
 | H6 | Saturation/fail-closed availability boundaries documented through #314. Shared admission and operational verification remain; documentation is not residual-risk acceptance. |
-| H7 | Architecture #316, measured per-module coverage floors #318, incremental formatting #320 and source-reviewed static analysis #322 merged. These gates do not replace a security audit. |
+| H7 | Architecture #316, measured per-module coverage floors #318, formatting #320 (whole tree since #427/#428) and source-reviewed static analysis #322 merged. These gates do not replace a security audit. |
 | H8 | Public onboarding and task-oriented documentation merged through #324/#326. An actual outside-integrator onboarding result remains unclaimed. |
 
 The integrated baseline `b8dc13974b0c9e3f7b1aa745acede65f59cdd76f` passed all seven [application checks](https://github.com/JordyNicholas/Keynest/actions/runs/46096956680) and [dependency matching](https://github.com/JordyNicholas/Keynest/actions/runs/46096956684), including all four browser origin/motion lifecycles. #328 retains intermittent CI history and a later maintainer-reported successful manual walkthrough with unspecified source/environment. Neither result accepts the remaining H1/M1 risks.

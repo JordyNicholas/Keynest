@@ -1,0 +1,3 @@
+# Formatting-only commits. Use: git config blame.ignoreRevsFile .git-blame-ignore-revs
+# Tree-wide Java formatter run (#427): whitespace only, bytecode-identical.
+62f5991da66932ceea7f79e716a3ea75a3834ed5

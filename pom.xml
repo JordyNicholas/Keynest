@@ -177,7 +177,6 @@
             <configuration>
               <encoding>UTF-8</encoding>
               <lineEndings>UNIX</lineEndings>
-              <ratchetFrom>c609e9634b731afc0abc4f1b94a09de8f46a1207</ratchetFrom>
               <java>
                 <includes>
                   <include>libs/*/src/main/java/**/*.java</include>
