@@ -1,6 +1,6 @@
 # Browser cookie sessions (opt-in, partial)
 
-**Status:** off by default. These are slices 1 to 4 and the first part of slice 5 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. The HTTPS browser fixture and the switch and rollback evidence remain open in #413. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
+**Status:** off by default. These are slices 1 to 5 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI; the switch and rollback procedure for a real installation, with evidence from a real deployment, remains open. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
 
 ## Settings
 
@@ -22,7 +22,7 @@ The browser routes have their own CORS entry, registered ahead of the general `/
 - When enabled, it accepts only the configured origin, without credentials. A same-origin call still works behind a TLS-terminating proxy, where the API sees `http` while the browser sends its `https` Origin.
 - Every other origin, including those in `KEYNEST_CORS_ALLOWED_ORIGINS`, gets no grant on `/api/v1/browser/**`. When disabled, no origin gets one.
 
-The HTTPS fixture slice of #413 will verify the supported proxy topology end to end.
+The [HTTPS fixture](#https-browser-fixture-ci) checks one TLS-terminating topology end to end; verify your own ingress with it in mind.
 
 ## Routes (only when enabled)
 
@@ -126,4 +126,23 @@ A scheduled task deletes expired browser state in bounded batches: bootstraps, C
 With the flag `false` and no origin, nothing is registered and the API behaves exactly as before browser sessions existed.
 
 Clearing never signs anyone out: a browser with a live session gets `409`. A rollback therefore still needs the operator to revoke browser sessions before switching Manager Web back to a bearer build. That procedure is part of the open switch and rollback work.
+
+## HTTPS browser fixture (CI)
+
+The Packaged Compose smoke job runs `apps/manager-web/scripts/verify-browser-session.mjs` against a disposable API. The API is started with `scripts/fixtures/compose.browser-session.yml`, which sets the flag, the origin `https://localhost:8443`, that origin in the CORS allow-list and a two-second maintenance delay. A local TLS front with a throw-away certificate serves the browser-cookie Web build and forwards `/api/v1` to the API. Headless Chrome then checks:
+
+- the public home page sets no cookie;
+- sign-in through the Web sets exactly one `__Host-keynest-session` cookie: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, host-only, no `Max-Age`; the bootstrap cookie is consumed; scripts cannot read either;
+- lifecycle and reveal responses are `no-store`; no cookie value appears in JSON, and neither the cookie nor the CSRF value is in browser storage;
+- every Vault request from the Web carries the CSRF header and no `Authorization`;
+- hostile, `null`, sibling-port and `http` Origins get `403` on reveal and logout; form content types get `415`; a real cross-site form POST leaves the session live;
+- `/browser/clear` with a live session gets `409` and keeps the session; after sign-out it returns `204` and leaves no Keynest cookie;
+- signing out in one tab returns the other tab to the home page, and the old cookie is refused by the server;
+- with a sign-in answer held back for three seconds after the API committed it, a second tab's discovery waits for it and then adopts the newer session;
+- 250 expired bootstrap rows are removed by maintenance in batches of at most 200;
+- the API log contains no cookie, CSRF, bearer or Vault secret value from the run.
+
+The bearer browser paths (same-origin and split-origin, with and without reduced motion) then run again with the mode on. Finally the API restarts with the flag `false` and the origin kept: the fixture checks that only `/clear` is served (it expires both cookies; the other browser routes behave like unknown routes; a foreign Origin gets `403`), and the bearer paths run a third time.
+
+The fixture does not prove a real ingress, a real certificate, other browsers, or the switch and rollback procedure for a real installation.
 

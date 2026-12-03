@@ -116,6 +116,15 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Share the verified browser-cookie Web build for the HTTPS fixture
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-web-browser-cookie-build
+          overwrite: true
+          path: apps/manager-web/dist/manager-web-browser-cookie/browser
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Preserve public build output for CSP failure diagnosis
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -151,7 +160,7 @@ jobs:
     name: Packaged Compose smoke
     needs: [java, angular]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       COMPOSE_PROJECT_NAME: keynest-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -192,10 +201,34 @@ jobs:
           name: verified-web-split-build
           path: apps/manager-web/dist/manager-web-split/browser
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-web-browser-cookie-build
+          path: apps/manager-web/dist/manager-web-browser-cookie/browser
+
       - name: Verify authenticated Web CSP against this disposable API
         # Both artifacts come from the successful Angular job in this workflow run.
         run: |
           npm ci --ignore-scripts --no-audit --prefix apps/manager-web
+          node apps/manager-web/scripts/verify-authenticated-csp.mjs --disposable
+
+      - name: HTTPS browser-session fixture, then bearer paths with the mode on (#413)
+        env:
+          KEYNEST_FIXTURE_BROWSER_SESSION_ENABLED: "true"
+        run: |
+          docker compose -f deploy/docker-compose.yml -f scripts/fixtures/compose.browser-session.yml up -d manager-api
+          scripts/fixtures/wait-api-ready.sh
+          python3 scripts/check-container-runtime.py
+          node apps/manager-web/scripts/verify-browser-session.mjs --disposable
+          node apps/manager-web/scripts/verify-authenticated-csp.mjs --disposable
+
+      - name: Browser-session rollback mode, then bearer paths again (#413)
+        env:
+          KEYNEST_FIXTURE_BROWSER_SESSION_ENABLED: "false"
+        run: |
+          docker compose -f deploy/docker-compose.yml -f scripts/fixtures/compose.browser-session.yml up -d manager-api
+          scripts/fixtures/wait-api-ready.sh
+          node apps/manager-web/scripts/verify-browser-session.mjs --disposable --rollback
           node apps/manager-web/scripts/verify-authenticated-csp.mjs --disposable
 
       - name: Report only sanitized startup failure categories
