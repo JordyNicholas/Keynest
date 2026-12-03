@@ -1,4 +1,5 @@
 import { Component, DestroyRef, inject, viewChild } from '@angular/core';
+import { AuthService } from '../../auth/auth.service';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
@@ -18,6 +19,8 @@ import { authReturnUrl } from '../../auth/auth-return-url';
 })
 export class HomePageComponent {
   private readonly dialog = inject(MatDialog);
+  /** Browser-cookie builds (#413) cannot create accounts yet, so the call to action signs in instead. */
+  readonly browserCookie = inject(AuthService).browserCookie;
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);

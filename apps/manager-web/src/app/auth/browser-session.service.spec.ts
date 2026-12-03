@@ -138,44 +138,124 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     const signOut = sessions.signOut();
     await new Promise(resolve => setTimeout(resolve, 20));
     http.expectNone(LOGOUT);
-    bootstrap.flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'live-csrf' });
+    bootstrap.flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    (await next(LOGIN)).flush({ error: 'browser_session_required' }, { status: 401, statusText: 'Unauthorized' });
     await signIn;
     (await next(LOGOUT)).flush(null, { status: 204, statusText: 'No Content' });
-    await signOut;
+    expect(await signOut).toBe('signed-out');
   });
 
-  it('signs out with the session CSRF, clears the tab and announces it, whatever the answer', async () => {
+  it('signs out with the session CSRF and clears and announces only a confirmed sign-out', async () => {
     configure();
     const other = new BroadcastChannel(BROWSER_SESSION_CHANNEL);
     const heard: unknown[] = [];
     other.onmessage = ({ data }) => heard.push(data);
-    for (const answer of [204, 401, 0]) {
+    for (const answer of [204, 401]) {
       auth.setBrowserSession('owner@example.invalid', 'session-csrf');
       const done = sessions.signOut();
       const request = await next(LOGOUT);
       control(request, 'session-csrf');
       expect(request.request.body).toEqual({});
-      if (answer) request.flush(null, { status: answer, statusText: 'Answer' });
-      else request.error(new ProgressEvent('error'), { status: 0, statusText: 'Offline' });
-      await done;
+      request.flush(null, { status: answer, statusText: 'Answer' });
+      expect(await done).toBe('signed-out');
       expect(auth.signedIn()).withContext(`answer ${answer}`).toBeFalse();
     }
     await new Promise(resolve => setTimeout(resolve, 20));
-    expect(heard).toEqual(['signed-out', 'signed-out', 'signed-out']);
+    expect(heard).toEqual(['signed-out', 'signed-out']);
     other.close();
   });
 
-  it('drops this tab\'s session when another tab announces a change, ignoring anything else', async () => {
+  it('keeps the tab signed in and says so when sign-out is not confirmed, without retrying', async () => {
+    configure();
+    const other = new BroadcastChannel(BROWSER_SESSION_CHANNEL);
+    const heard: unknown[] = [];
+    other.onmessage = ({ data }) => heard.push(data);
+    auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+    for (const answer of [0, 503]) {
+      const done = sessions.signOut();
+      const request = await next(LOGOUT);
+      if (answer) request.flush(null, { status: answer, statusText: 'Answer' });
+      else request.error(new ProgressEvent('error'), { status: 0, statusText: 'Offline' });
+      expect(await done).withContext(`answer ${answer}`).toBe('uncertain');
+      expect(auth.signedIn()).toBeTrue();
+    }
+    await new Promise(resolve => setTimeout(resolve, 20));
+    http.expectNone(LOGOUT);
+    expect(heard).toEqual([]);
+    other.close();
+  });
+
+  it('refreshes a stale CSRF value after a 403 so an explicit second sign-out can work', async () => {
+    configure();
+    auth.setBrowserSession('owner@example.invalid', 'stale-csrf');
+    let done = sessions.signOut();
+    (await next(LOGOUT)).flush({ error: 'browser_csrf_required' }, { status: 403, statusText: 'Forbidden' });
+    (await next(BOOTSTRAP)).flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'fresh-csrf' });
+    expect(await done).toBe('uncertain');
+    expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('fresh-csrf');
+    done = sessions.signOut();
+    const again = await next(LOGOUT);
+    control(again, 'fresh-csrf');
+    again.flush(null, { status: 204, statusText: 'No Content' });
+    expect(await done).toBe('signed-out');
+  });
+
+  it('does not send a queued sign-out once the session it captured has changed', async () => {
+    configure();
+    auth.setBrowserSession('owner@example.invalid', 'first-csrf');
+    const signIn = sessions.signIn('owner@example.invalid', PASSWORD);
+    const bootstrap = await next(BOOTSTRAP);
+    const signOut = sessions.signOut();
+    // While the sign-out waits for the lock, the tab adopts a new view of the session.
+    bootstrap.flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'second-csrf' });
+    await signIn;
+    expect(await signOut).toBe('uncertain');
+    http.expectNone(LOGOUT);
+    expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('second-csrf');
+  });
+
+  it('renews once when sign-in finds a revoked session cookie', async () => {
+    configure();
+    const result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ error: 'browser_session_required' }, { status: 401, statusText: 'Unauthorized' });
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    const login = await next(LOGIN);
+    control(login, 'bootstrap-csrf');
+    login.flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'session-csrf' });
+    expect(await result).toEqual({ outcome: 'signed-in' });
+  });
+
+  it('shares one anonymous discovery between concurrent callers', async () => {
+    configure();
+    const first = sessions.discover(), second = sessions.discover();
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    expect(await first).toBeFalse();
+    expect(await second).toBeFalse();
+  });
+
+  it('re-asks the server when another tab announces a change, ignoring anything else', async () => {
     configure();
     auth.setBrowserSession('owner@example.invalid', 'session-csrf');
     const other = new BroadcastChannel(BROWSER_SESSION_CHANNEL);
     other.postMessage({ csrf: 'forged' });
     other.postMessage('signed-in-but-not-fixed');
     await new Promise(resolve => setTimeout(resolve, 20));
+    http.expectNone(BOOTSTRAP);
     expect(auth.signedIn()).toBeTrue();
+    // A late notice after this tab already holds the live session keeps it, with the server's current CSRF value.
+    other.postMessage('signed-in');
+    (await next(BOOTSTRAP)).flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'current-csrf' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(auth.signedIn()).toBeTrue();
+    expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('current-csrf');
     other.postMessage('signed-out');
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(auth.signedIn()).toBeFalse();
+    // A signed-out tab ignores notices and allocates nothing.
+    other.postMessage('signed-in');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    http.expectNone(BOOTSTRAP);
     other.close();
   });
 

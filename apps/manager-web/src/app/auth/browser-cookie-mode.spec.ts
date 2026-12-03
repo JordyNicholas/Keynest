@@ -9,7 +9,10 @@ import { VaultPageComponent } from '../pages/vault/vault.component';
 import { VaultItem } from '../pages/vault/vault-item';
 import { AuthFormComponent } from './auth-form.component';
 import { AuthService, BROWSER_CSRF_HEADER } from './auth.service';
-import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BrowserSessionService } from './browser-session.service';
+import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from './browser-session.service';
+import { ShellComponent } from '../layout/shell/shell.component';
+import { GeneratePasswordPageComponent } from '../pages/tools/generate-password.component';
+import { HomePageComponent } from '../pages/home/home.component';
 
 const sample: VaultItem = { id: '00000000-0000-0000-0000-000000000001', label: 'Example account', username: 'demo-user', url: 'https://example.test/login', policyId: 'keynest.default.v1' };
 
@@ -17,13 +20,15 @@ const sample: VaultItem = { id: '00000000-0000-0000-0000-000000000001', label: '
 describe('Browser-cookie builds', () => {
   let signIn: jasmine.Spy;
   let supported = true;
+  let signOut: jasmine.Spy;
 
   beforeEach(() => {
     sessionStorage.clear();localStorage.clear();supported = true;
     signIn = jasmine.createSpy('signIn');
+    signOut = jasmine.createSpy('signOut').and.resolveTo('signed-out');
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
-      { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut: jasmine.createSpy('signOut').and.resolveTo() } }] });
+      { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut } }] });
   });
   afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
@@ -136,5 +141,49 @@ describe('Browser-cookie builds', () => {
     expect(signIn).toHaveBeenCalledOnceWith('owner@example.invalid', 'Synthetic owner password!42');
     http.expectNone('/api/v1/auth/login');
     expect(router.navigateByUrl).toHaveBeenCalledWith('/overview');
+  });
+
+  it('says so and stays in the workspace when sign-out is not confirmed', async () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    signOut.and.resolveTo('uncertain');
+    const router = TestBed.inject(Router);spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const shell = TestBed.createComponent(ShellComponent);shell.detectChanges();
+    shell.componentInstance.logout();
+    await signOut.calls.mostRecent().returnValue;await new Promise(resolve => setTimeout(resolve));
+    shell.detectChanges();
+    expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+    expect((shell.nativeElement as HTMLElement).querySelector('#sign-out-uncertain')?.textContent).toContain(BROWSER_SIGN_OUT_UNCERTAIN);
+    expect(router.navigateByUrl).not.toHaveBeenCalledWith('/');
+    const account = TestBed.createComponent(AccountPageComponent);account.detectChanges();
+    account.componentInstance.logout();
+    await signOut.calls.mostRecent().returnValue;await new Promise(resolve => setTimeout(resolve));
+    expect(account.componentInstance.error()).toBe(BROWSER_SIGN_OUT_UNCERTAIN);
+  });
+
+  it('first-owner setup explains a refused browser cookie instead of reporting Manager unreachable', () => {
+    const fixture = TestBed.createComponent(SetupComponent);
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/bootstrap')
+      .flush({ error: 'ambiguous_credentials' }, { status: 400, statusText: 'Bad Request' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.state()).toBe('browser-cookie');
+    expect((fixture.nativeElement as HTMLElement).querySelector('#setup-browser-cookie')?.textContent).toContain('private window');
+  });
+
+  it('the generator says it uses the built-in policy and links to no hidden settings', () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    const fixture = TestBed.createComponent(GeneratePasswordPageComponent);
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/tools/policy').flush({ id: 'keynest.default.v1', name: 'Default', rules: {
+      minLength: 15, maxLength: 128, requiredGroups: [], minCategories: 0, excludeAmbiguous: false, bannedSubstrings: [], bannedRegexes: [] } });
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('#browser-session-policy-notice')?.textContent).toContain('built-in policy');
+    expect(host.textContent).not.toContain('Using your account policy');
+  });
+
+  it('the home page offers sign-in rather than account creation', () => {
+    const fixture = TestBed.createComponent(HomePageComponent);fixture.detectChanges();
+    const labels = [...(fixture.nativeElement as HTMLElement).querySelectorAll('a')].map(link => link.textContent?.trim());
+    expect(labels).not.toContain('Start your vault');
+    expect(labels).toContain('Sign in');
   });
 });

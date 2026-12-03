@@ -7,7 +7,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { logoutSession } from '../../auth/logout-session';
-import { BrowserSessionService } from '../../auth/browser-session.service';
+import { BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from '../../auth/browser-session.service';
 
 @Component({
   selector: 'kn-shell',
@@ -28,6 +28,7 @@ export class ShellComponent {
     filter(event => event instanceof NavigationEnd), map(() => this.isWidePage()),
   ), { initialValue: this.isWidePage() });
   readonly loggingOut = signal(false);
+  readonly signOutError = signal('');
   private transition?: Animation;
 
   constructor() {
@@ -62,12 +63,13 @@ export class ShellComponent {
 
   logout(): void {
     if (this.loggingOut()) return;
-    this.loggingOut.set(true);
+    this.loggingOut.set(true);this.signOutError.set('');
     // Revocation can finish after leaving the view; the helper only clears its captured session.
     logoutSession(this.http, this.api, this.auth, this.browserSessions).subscribe(() => {
       if (this.destroyRef.destroyed) return;
       this.loggingOut.set(false);
       if (!this.auth.signedIn()) void this.router.navigateByUrl('/');
+      else if (this.auth.browserCookie) this.signOutError.set(BROWSER_SIGN_OUT_UNCERTAIN);
     });
   }
 }

@@ -30,7 +30,7 @@ export class SetupComponent {
   private readonly passwordField = viewChild<ElementRef<HTMLInputElement>>('setupPassword');
   private readonly confirmationField = viewChild<ElementRef<HTMLInputElement>>('setupConfirmation');
   private request?: Subscription;
-  readonly state = signal<'checking' | 'open' | 'closed' | 'unreachable' | 'done'>('checking');
+  readonly state = signal<'checking' | 'open' | 'closed' | 'unreachable' | 'browser-cookie' | 'done'>('checking');
   readonly busy = signal(false);
   readonly visible = signal(false);
   readonly error = signal('');
@@ -39,7 +39,8 @@ export class SetupComponent {
   constructor() {
     this.request = this.http.get<{ open: boolean }>(`${this.api}/auth/bootstrap`).pipe(timeout(20000)).subscribe({
       next: (body) => this.state.set(body?.open === true ? 'open' : 'closed'),
-      error: () => this.state.set('unreachable'),
+      // Browser-cookie builds: /auth routes refuse a browser cookie still held from a recent sign-in attempt (400).
+      error: ({ status, error }) => this.state.set(this.refusedCookie(status, error) ? 'browser-cookie' : 'unreachable'),
     });
     inject(DestroyRef).onDestroy(() => this.discard());
   }
@@ -95,6 +96,8 @@ export class SetupComponent {
         const code = error?.code;
         if (status === 403 && code === 'BOOTSTRAP_TOKEN_INVALID') {
           this.error.set('That setup token is not valid. Copy it again from the API log; it works only on the API process that logged it.');
+        } else if (this.refusedCookie(status, error)) {
+          this.state.set('browser-cookie');
         } else if (status === 400) {
           this.error.set('Check the email address and password requirements.');
         } else if (status === 410) {
@@ -110,6 +113,10 @@ export class SetupComponent {
         this.focusAfterRender(this.state() === 'open' ? 'token' : 'heading');
       },
     });
+  }
+
+  private refusedCookie(status: number, error: { error?: unknown } | null): boolean {
+    return this.browserSessions.enabled && status === 400 && error?.error === 'ambiguous_credentials';
   }
 
   /** Bearer builds sign in through /auth/login; browser-cookie builds use the cookie session once, without retry. */

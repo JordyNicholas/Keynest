@@ -21,6 +21,13 @@ export const BROWSER_SESSION_UNSUPPORTED =
 export type BrowserSignIn = { outcome: 'signed-in' } | { outcome: 'refused'; status: number }
   | { outcome: 'unknown' } | { outcome: 'unsupported' };
 
+/** `uncertain`: the server did not confirm revocation, so this browser may still be signed in. */
+export type BrowserSignOut = 'signed-out' | 'uncertain';
+
+/** Shown when sign-out was not confirmed. */
+export const BROWSER_SIGN_OUT_UNCERTAIN =
+  'Sign-out could not be confirmed, so this browser may still be signed in. Choose Sign out again. It is not retried automatically.';
+
 interface Presentation { authenticated: boolean; email?: string; csrf: string }
 
 /**
@@ -28,7 +35,8 @@ interface Presentation { authenticated: boolean; email?: string; csrf: string }
  *
  * - The HttpOnly cookie is the credential. The tab keeps only identity and the masked CSRF value in memory.
  * - Discovery, sign-in and sign-out hold one exclusive Web Lock, so tabs never interleave lifecycle requests.
- * - Changes are announced on a BroadcastChannel with fixed notices. Other tabs drop their state and rediscover.
+ * - Changes are announced on a BroadcastChannel with fixed notices. Signed-in tabs then ask the server again.
+ * - Sign-out clears the tab only when the server confirms it; otherwise the tab stays signed in and says so.
  * - Uncertain results (timeouts, lost connections) clear local state and are never repeated automatically.
  */
 @Injectable({ providedIn: 'root' })
@@ -75,7 +83,7 @@ export class BrowserSessionService implements OnDestroy {
     return this.locked(async (): Promise<BrowserSignIn> => {
       let csrf: string;
       try {
-        const presentation = await this.bootstrap();
+        const presentation = await this.bootstrapOrRenew();
         if (presentation.authenticated) {
           // Another tab already signed in; adopt that session rather than requesting a second one (409).
           this.auth.setBrowserSession(presentation.email ?? '', presentation.csrf);
@@ -97,23 +105,57 @@ export class BrowserSessionService implements OnDestroy {
     });
   }
 
-  /** Revoke this browser's session. Local state is cleared whatever the answer; nothing is retried. */
-  async signOut(): Promise<void> {
-    if (!this.enabled) return;
+  /**
+   * Revoke this browser's session. Only a 204 or 401 confirms it: the tab is then cleared and other tabs are told.
+   * Otherwise the HttpOnly cookie may still be live, so the tab stays signed in and the caller must say so; nothing is
+   * retried automatically. A 403 (stale CSRF) refreshes the tab's presentation so an explicit retry can succeed.
+   */
+  async signOut(): Promise<BrowserSignOut> {
+    if (!this.enabled) return 'signed-out';
     const session = this.auth.token();
-    if (!session) return;
-    const headers = this.control(undefined).set(BROWSER_CSRF_HEADER, this.auth.authHeaders().get(BROWSER_CSRF_HEADER) ?? '');
-    const revoke = async () => {
+    if (!session) return 'signed-out';
+    const revoke = async (): Promise<BrowserSignOut> => {
+      // Another lifecycle change while this one waited for the lock: its CSRF value no longer applies.
+      if (this.auth.token() !== session) return this.auth.signedIn() ? 'uncertain' : 'signed-out';
+      const headers = this.control(this.auth.authHeaders().get(BROWSER_CSRF_HEADER) ?? undefined);
+      let status: number;
       try {
         await firstValueFrom(this.http.post(`${this.api}/browser/logout`, {}, { headers }).pipe(timeout(5000)));
-      } catch {
-        // 401 (already gone), 403 or no answer: the tab still drops its view of the session.
+        status = 204;
+      } catch (failure) {
+        const code = (failure as { status?: unknown } | null)?.status;
+        status = typeof code === 'number' ? code : 0;
       }
-      if (this.auth.token() === session) this.auth.clearSession();
-      this.announce('signed-out');
+      if (status === 204 || status === 401) {
+        if (this.auth.token() === session) this.auth.clearSession();
+        this.announce('signed-out');
+        return 'signed-out';
+      }
+      if (status === 403) await this.reconcile();
+      return this.auth.signedIn() ? 'uncertain' : 'signed-out';
     };
-    if (this.supported()) await this.locked(revoke);
-    else await revoke();
+    return this.supported() ? this.locked(revoke) : revoke();
+  }
+
+  /** A revoked session cookie gets 401 and is expired by that answer; one fresh bootstrap then presents anonymously. */
+  private async bootstrapOrRenew(): Promise<Presentation> {
+    try {
+      return await this.bootstrap();
+    } catch (failure) {
+      if ((failure as { status?: unknown } | null)?.status !== 401) throw failure;
+      return this.bootstrap();
+    }
+  }
+
+  /** Inside the lock: replace this tab's view of the session with the server's, or clear it. */
+  private async reconcile(): Promise<void> {
+    try {
+      const presentation = await this.bootstrap();
+      if (presentation.authenticated) this.auth.setBrowserSession(presentation.email ?? '', presentation.csrf);
+      else this.auth.clearSession();
+    } catch (failure) {
+      if ((failure as { status?: unknown } | null)?.status === 401) this.auth.clearSession();
+    }
   }
 
   private bootstrap(): Promise<Presentation> {
@@ -144,7 +186,10 @@ export class BrowserSessionService implements OnDestroy {
 
   private notice(data: unknown): void {
     if (data !== 'signed-in' && data !== 'signed-out') return;
-    // Another tab changed the session: this tab's CSRF value is no longer trustworthy.
-    this.auth.clearSession();
+    // Another tab changed the session, so this tab's CSRF value may be stale. A signed-in tab asks the server again
+    // under the lock (a notice can arrive after this tab already adopted the new session); without Web Locks it clears.
+    if (!this.auth.signedIn()) return;
+    if (!this.supported()) { this.auth.clearSession();return; }
+    void this.locked(() => this.reconcile());
   }
 }

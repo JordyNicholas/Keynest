@@ -8,7 +8,8 @@ export function logoutSession(http: HttpClient, api: string, auth: AuthService,
   browser?: BrowserSessionService): Observable<void> {
   if (auth.browserCookie) {
     if (!browser) throw new Error('Browser-cookie sign-out needs the browser session service');
-    return defer(() => browser.signOut());
+    // An unconfirmed browser sign-out leaves the tab signed in; callers then show BROWSER_SIGN_OUT_UNCERTAIN.
+    return defer(() => browser.signOut()).pipe(map(() => undefined));
   }
   const token = auth.token();
   if (!token) return of(undefined);

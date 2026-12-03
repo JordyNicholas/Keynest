@@ -17,7 +17,7 @@ import { PasswordPolicySettingsComponent } from './password-policy-settings.comp
 import { ApiHealthPageComponent } from '../tools/api-health.component';
 
 import { logoutSession } from '../../auth/logout-session';
-import { BROWSER_SESSION_UNAVAILABLE, BrowserSessionService } from '../../auth/browser-session.service';
+import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from '../../auth/browser-session.service';
 
 @Component({
   selector: 'kn-account-page',
@@ -110,6 +110,8 @@ export class AccountPageComponent {
       this.loggingOut.set(false);
       if (!this.auth.signedIn()) {
         this.aiSetupOpen.set(false);this.error.set('');void this.router.navigateByUrl('/');
+      } else if (this.browserCookie) {
+        this.error.set(BROWSER_SIGN_OUT_UNCERTAIN);
       }
     });
   }

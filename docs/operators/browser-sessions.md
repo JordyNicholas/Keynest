@@ -87,15 +87,18 @@ What the browser-session build does:
 - On first load it removes any bearer an earlier build left in `sessionStorage` or `localStorage`, and it never stores a credential. The session cookie is HttpOnly; the tab keeps the email and the masked CSRF value in memory only.
 - Opening a workspace page asks `POST /browser/bootstrap` whether this browser already has a session. The public home page does not, so an anonymous visit allocates no browser state.
 - Sign-in, discovery and sign-out hold one exclusive [Web Lock](https://developer.mozilla.org/docs/Web/API/Web_Locks_API), so tabs never interleave them. A browser without Web Locks cannot sign in and is told why.
-- After sign-in or sign-out, the tab posts a fixed `signed-in` or `signed-out` notice on a `BroadcastChannel`. Other tabs drop their copy of the session and must reconcile again; the notice carries no identity or CSRF value.
-- A sign-in that gets no answer is reported as unknown and is never retried automatically; reloading the page reconciles. Sign-out always clears the tab, whatever the answer.
+- After sign-in or a confirmed sign-out, the tab posts a fixed `signed-in` or `signed-out` notice on a `BroadcastChannel`. Other signed-in tabs then ask the server again under the lock and keep or drop the session accordingly; the notice carries no identity or CSRF value.
+- A sign-in that gets no answer is reported as unknown, the tab's state is dropped, and nothing is retried automatically; reloading the page reconciles. If a session cookie was revoked elsewhere, sign-in renews the bootstrap once.
+- Sign-out clears the tab only when the API confirms it (`204`, or `401` when the session is already gone). Otherwise the HttpOnly cookie may still be live, so the tab stays signed in and says "Sign-out could not be confirmed, so this browser may still be signed in. Choose Sign out again." It is not retried automatically. After a `403` (a stale CSRF value), the tab refreshes its presentation so the next explicit sign-out can work.
 
 Until the matching API routes accept browser sessions, the Web hides these features and shows "Not available in browser-session mode yet.":
 - account creation, email verification and activation links (a link opened in this mode is discarded);
 - adding, editing, rotating and deleting Vault items, export and restore;
 - password change, signing out all devices, password policy settings and AI settings.
 
-First-owner setup still works: after the owner is created, the page signs in through the browser session. It fails with a connection error if the browser still holds a bootstrap cookie from a sign-in attempt in the last five minutes, because `/api/v1/auth` routes refuse browser cookies; wait for it to expire or use a private window.
+Password tools use the built-in policy in this mode, because `/tools` resolves an account policy from a bearer only; the pages say so. The home page offers sign-in instead of account creation.
+
+First-owner setup still works: after the owner is created, the page signs in through the browser session. `/api/v1/auth` routes refuse browser cookies, so setup cannot run while the browser holds a bootstrap cookie. One is set for five minutes by a sign-in attempt or by opening a workspace page while signed out. The page then says so; wait five minutes or use a private window.
 
 ## What these slices do not do
 
