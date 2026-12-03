@@ -183,6 +183,18 @@ class CentralAuthenticationHttpIntegrationTest {
     }
   }
 
+  @Test
+  void browserCookiesGrantNothingWhileBrowserSessionsAreDisabled() throws Exception {
+    // #413: with the feature off there is no cookie authority bean, so a cookie (even with a CSRF header) is no
+    // credential on the routes that accept one when it is on.
+    for (String path : new String[]{ApiPaths.VAULT_ITEMS, ApiPaths.VAULT_OVERVIEW}) {
+      var response = request("GET", path, null, "Cookie", "__Host-keynest-session=" + "A".repeat(43), "X-Keynest-CSRF",
+        "synthetic-csrf");
+      assertThat(response.statusCode()).isEqualTo(401);
+      assertThat(response.body()).isEqualTo("{\"error\":\"authentication_required\"}");
+    }
+  }
+
   private String bearer() {
     return "Bearer " + accounts
       .register("central-" + UUID.randomUUID() + "@example.invalid", "Synthetic account passphrase!42").token();

@@ -421,7 +421,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultController",
-    "source_sha256": "ef13f33dcc5061096bab75b13d0cfb54a4c8f2cea1ee5616024796161036607d",
+    "source_sha256": "8af3aff717a5f192450e6a72444f79514a152438aa093c6cc9811ef5de94dfea",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

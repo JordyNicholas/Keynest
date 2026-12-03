@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- With browser sessions enabled, Vault reads and reveal (`GET /vault/items`, `GET /vault/items/{id}`, `POST /vault/items/{id}/reveal`, `GET /vault/overview`, `POST /vault/search`) also accept the session cookie. Every use needs the session's CSRF header (`403` otherwise), and central authentication resolves the session fresh on each request. Every other owner route still needs a bearer, so a cookie there gets `401`. Bearer behaviour is unchanged, and nothing changes while the flag is off (#413).
+
 - The PR lifecycle workflow no longer appends `Closes #<n>` when the PR explicitly says `Refs #<n>` (or `Ref`, `Part of`, `Relates to`), so slice PRs no longer close their multi-PR issues on merge (#418).
 
 - Add opt-in browser cookie session routes behind `KEYNEST_BROWSER_SESSION_ENABLED` (default `false`, exactly `true` or `false`) and a validated canonical HTTPS `KEYNEST_BROWSER_ORIGIN`: `/api/v1/browser/bootstrap`, `/login`, `/session` and `/logout`. They use `__Host-` cookies, and every use of a bootstrap or session cookie needs its CSRF header; only the first bootstrap is exempt. Responses never carry a credential. When enabled, ambiguous credentials (a browser cookie with `Authorization`, or on `/api/v1/auth` routes) are refused with `400`, the browser routes get no cross-origin grant, and sign-in and sign-out are recorded as security events. While the flag is off these paths stay unknown routes and bearer behaviour is unchanged. Cookie authority on Vault routes and the Web cookie mode are later slices; no shipped configuration enables this (#413).

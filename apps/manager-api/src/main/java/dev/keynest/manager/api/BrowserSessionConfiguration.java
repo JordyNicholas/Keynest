@@ -45,6 +45,12 @@ public class BrowserSessionConfiguration {
   }
 
   @Bean
+  BrowserCookieAuthority browserCookieAuthority(BrowserCsrfState state, AuthenticatedSessionResolver sessions,
+    AuthService accounts) {
+    return new BrowserCookieAuthority(new BrowserCsrfComponents(state), sessions, accounts);
+  }
+
+  @Bean
   FilterRegistrationBean<BrowserCredentialBoundaryFilter> browserCredentialBoundary() {
     var registration = new FilterRegistrationBean<>(new BrowserCredentialBoundaryFilter());
     registration.setName("browserCredentialBoundary");
