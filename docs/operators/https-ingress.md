@@ -140,10 +140,8 @@ Keep a classical group such as `X25519` enabled as a fallback for older clients.
 The ingress covers the browser leg only. Keynest's own outbound TLS connections run on the Java 21 TLS stack, which has no hybrid group until [JEP 527](https://openjdk.org/jeps/527) is available. Those connections are to the AI provider, which receives the user's provider key; to SMTP, which receives SMTP credentials; and to a remote PostgreSQL over TLS. They remain exposed to later decryption (T22).
 
 ## Primary references
-
 - [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html): hybrid ECDHE-MLKEM key agreement for TLS 1.3 (`X25519MLKEM768`).
 - [OpenSSL 3.5 release notes](https://openssl-library.org/news/openssl-3.5-notes): default key shares offer `X25519MLKEM768`.
-
 - [Python urllib handlers and disabling ambient proxies](https://docs.python.org/3/library/urllib.request.html)
 - [RFC 6797: HSTS syntax and processing](https://www.rfc-editor.org/rfc/rfc6797.html)
 - [MDN: HSTS behavior and deployment considerations](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security)
