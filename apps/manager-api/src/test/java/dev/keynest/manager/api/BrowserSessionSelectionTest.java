@@ -1,0 +1,63 @@
+package dev.keynest.manager.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import dev.keynest.manager.config.BrowserSessionProperties;
+import dev.keynest.manager.http.ApiPaths;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
+import org.springframework.test.web.servlet.MockMvc;
+
+/** #413: browser sessions are off by default, and an enabled mode needs one canonical HTTPS origin. */
+@SpringBootTest(properties = "keynest.rate-limit.enabled=false")
+@AutoConfigureMockMvc
+class BrowserSessionSelectionTest {
+  @Autowired
+  MockMvc http;
+  @Autowired
+  ApplicationContext context;
+
+  @Test
+  void browserRoutesDoNotExistByDefault() throws Exception {
+    assertThat(context.getBeansOfType(BrowserSessionConfiguration.class)).isEmpty();
+    var unknown = http.perform(post(ApiPaths.API_V1 + "/not-a-route").header("Origin", "https://keynest.example")
+      .header("X-Keynest-Browser", "1").contentType("application/json").content("{}")).andReturn().getResponse();
+    for (String path : List.of(ApiPaths.BROWSER_BOOTSTRAP, ApiPaths.BROWSER_LOGIN, ApiPaths.BROWSER_LOGOUT)) {
+      var response = http.perform(post(path).header("Origin", "https://keynest.example")
+        .header("X-Keynest-Browser", "1").contentType("application/json").content("{}")).andReturn().getResponse();
+      assertThat(response.getStatus()).as(path).isEqualTo(unknown.getStatus());
+      assertThat(response.getHeaders("Set-Cookie")).as(path).isEmpty();
+    }
+  }
+
+  @Test
+  void flagMustBeExactlyTrueOrFalse() {
+    for (String value : List.of("1", "on", "yes", "TRUE", "True", " true", ""))
+      assertThatThrownBy(() -> new dev.keynest.manager.config.BrowserSessionSelectionValidator(
+        new org.springframework.mock.env.MockEnvironment().withProperty("keynest.browser-session.enabled", value)))
+        .as("[" + value + "]").isInstanceOf(IllegalStateException.class).hasNoCause();
+    for (String value : List.of("true", "false"))
+      new dev.keynest.manager.config.BrowserSessionSelectionValidator(
+        new org.springframework.mock.env.MockEnvironment().withProperty("keynest.browser-session.enabled", value));
+    new dev.keynest.manager.config.BrowserSessionSelectionValidator(new org.springframework.mock.env.MockEnvironment());
+  }
+
+  @Test
+  void enabledModeRequiresOneCanonicalHttpsOrigin() {
+    for (String origin : List.of("", "http://keynest.example", "https://Keynest.example", "https://keynest.example/",
+      "https://keynest.example:443", "https://user@keynest.example", "https://keynest.example.", "*")) {
+      var properties = new BrowserSessionProperties();
+      properties.setEnabled(true);
+      properties.setOrigin(origin);
+      assertThatThrownBy(
+        () -> new BrowserSessionConfiguration().browserLifecycle(properties, null, null, null, null, null)).as(origin)
+        .isInstanceOf(IllegalStateException.class).hasMessageContaining("canonical HTTPS origin").hasNoCause();
+    }
+  }
+}

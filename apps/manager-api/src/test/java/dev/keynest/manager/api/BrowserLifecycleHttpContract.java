@@ -1,0 +1,387 @@
+package dev.keynest.manager.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.testing.TestAccounts;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+/** #413 slice 1+2: the opt-in browser cookie lifecycle over real filters; run on H2 and PostgreSQL. */
+@SpringBootTest(properties = {"keynest.rate-limit.enabled=false", "keynest.browser-session.enabled=true",
+  "keynest.browser-session.origin=https://keynest.example"})
+@AutoConfigureMockMvc
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+abstract class BrowserLifecycleHttpContract {
+  private static final String ORIGIN = "https://keynest.example";
+  private static final String PASSWORD = "Synthetic browser passphrase!42";
+  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final Pattern COOKIE = Pattern
+    .compile("^(__Host-keynest-(?:session|bootstrap))=([A-Za-z0-9_-]*)(.*)$");
+
+  @Autowired
+  MockMvc http;
+  @Autowired
+  TestAccounts accounts;
+
+  private static MockHttpServletRequestBuilder control(MockHttpServletRequestBuilder request) {
+    return request.header("Origin", ORIGIN).header("X-Keynest-Browser", "1").contentType("application/json");
+  }
+
+  /** Every request is served as https://keynest.example, so a matching Origin is same-origin as in production. */
+  private MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {
+    return send(request, "keynest.example", "127.0.0.1");
+  }
+
+  private MockHttpServletResponse send(MockHttpServletRequestBuilder request, String host, String client)
+    throws Exception {
+    return http.perform(request.with(served -> {
+      served.setScheme("https");
+      served.setSecure(true);
+      served.setServerName(host);
+      served.setServerPort(443);
+      served.setRemoteAddr(client);
+      return served;
+    })).andReturn().getResponse();
+  }
+
+  private record Signed(String cookie, String csrf) {
+  }
+
+  /** Bootstrap and sign in from a fresh client; returns the session Cookie header value and its CSRF value. */
+  private Signed signIn(String email, String password) throws Exception {
+    var boot = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}"));
+    String bootCookie = BrowserCredentialParser.BOOTSTRAP_COOKIE + "="
+      + cookie(boot, BrowserCredentialParser.BOOTSTRAP_COOKIE, "300");
+    var login = send(control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", bootCookie)
+      .header(BrowserCsrfComponents.HEADER, body(boot).path("csrf").asText())
+      .content(JSON.createObjectNode().put("email", email).put("password", password).toString()));
+    assertThat(login.getStatus()).isEqualTo(200);
+    return new Signed(
+      BrowserCredentialParser.SESSION_COOKIE + "=" + cookie(login, BrowserCredentialParser.SESSION_COOKIE, null),
+      body(login).path("csrf").asText());
+  }
+
+  private int discover(Signed session) throws Exception {
+    return send(get(ApiPaths.BROWSER + "/session").header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus();
+  }
+
+  @Test
+  void logoutRevokesOnlyTheActingSession() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var first = signIn(owner.email(), PASSWORD);
+    var second = signIn(owner.email(), PASSWORD);
+    var refused = send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", first.cookie())
+      .header(BrowserCsrfComponents.HEADER, first.csrf()).content("{\"x\":1}"));
+    assertThat(refused.getStatus()).as("non-empty logout body").isEqualTo(400);
+    assertThat(refused.getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(discover(first)).as("still live after a refused logout").isEqualTo(200);
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", first.cookie())
+      .header(BrowserCsrfComponents.HEADER, second.csrf()).content("{}")).getStatus()).as("another session's CSRF")
+      .isEqualTo(403);
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", first.cookie())
+      .header(BrowserCsrfComponents.HEADER, first.csrf()).content("{}")).getStatus()).isEqualTo(204);
+    assertThat(discover(first)).isEqualTo(401);
+    assertThat(discover(second)).as("other browser session survives").isEqualTo(200);
+    assertThat(send(post(ApiPaths.AUTH + "/me").header("Authorization", "Bearer " + owner.token())).getStatus())
+      .as("bearer session survives").isEqualTo(200);
+  }
+
+  @Test
+  void staleSessionAtLoginIsRefusedAndExpired() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var session = signIn(owner.email(), PASSWORD);
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).content("{}")).getStatus()).isEqualTo(204);
+    var stale = send(control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf())
+      .content(JSON.createObjectNode().put("email", owner.email()).put("password", PASSWORD).toString()));
+    assertThat(stale.getStatus()).isEqualTo(401);
+    assertThat(expires(stale, BrowserCredentialParser.SESSION_COOKIE)).isTrue();
+    assertThat(expires(stale, BrowserCredentialParser.BOOTSTRAP_COOKIE)).isTrue();
+    assertThat(stale.getHeader("Cache-Control")).isEqualTo("no-store");
+  }
+
+  @Test
+  void bootstrapQuotaAndLoginThrottleReturn429WithRetryAfter() throws Exception {
+    String client = "198.51.100." + (1 + Math.floorMod(UUID.randomUUID().hashCode(), 200));
+    MockHttpServletResponse last = null;
+    for (int attempt = 0; attempt < 11; attempt++)
+      last = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}"), "keynest.example", client);
+    assertThat(last.getStatus()).as("11th bootstrap from one client").isEqualTo(429);
+    assertThat(last.getHeader("Retry-After")).isEqualTo("60");
+    assertThat(last.getHeaders("Set-Cookie")).isEmpty();
+    assertThat(last.getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(last.getContentAsString()).isEqualTo("{\"error\":\"browser_rate_limited\"}");
+
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var boot = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}"));
+    String bootCookie = BrowserCredentialParser.BOOTSTRAP_COOKIE + "="
+      + cookie(boot, BrowserCredentialParser.BOOTSTRAP_COOKIE, "300");
+    String csrf = body(boot).path("csrf").asText();
+    MockHttpServletResponse throttled = null;
+    for (int attempt = 0; attempt < 8 && (throttled == null || throttled.getStatus() != 429); attempt++)
+      throttled = send(control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", bootCookie)
+        .header(BrowserCsrfComponents.HEADER, csrf).content(JSON.createObjectNode().put("email", owner.email())
+          .put("password", "wrong synthetic password value").toString()));
+    assertThat(throttled.getStatus()).isEqualTo(429);
+    assertThat(throttled.getHeader("Retry-After")).matches("[1-9][0-9]*");
+    assertThat(throttled.getContentAsString()).isEqualTo("{\"error\":\"browser_rate_limited\"}");
+  }
+
+  @Test
+  void ambiguousCredentialsAreRefusedOutsideTheBrowserRoutes() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var session = signIn(owner.email(), PASSWORD);
+    var mixed = send(post(ApiPaths.AUTH + "/me").header("Authorization", "Bearer " + owner.token()).header("Cookie",
+      session.cookie()));
+    assertThat(mixed.getStatus()).as("bearer plus browser cookie").isEqualTo(400);
+    assertThat(mixed.getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(send(post(ApiPaths.AUTH_LOGIN).contentType("application/json").header("Cookie", session.cookie())
+      .content(JSON.createObjectNode().put("email", owner.email()).put("password", PASSWORD).toString())).getStatus())
+      .as("browser cookie on bearer issuance").isEqualTo(400);
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token()).header("Cookie", session.cookie()))
+      .getStatus()).as("mixed on a Vault route").isEqualTo(400);
+    assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie())).getStatus())
+      .as("a lone cookie is no Vault credential").isEqualTo(401);
+    assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token()).header("Cookie",
+      BrowserCredentialParser.SESSION_COOKIE + "=short")).getStatus()).as("malformed recognized cookie").isEqualTo(400);
+    assertThat(
+      send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token()).header("Cookie", "unrelated=1"))
+        .getStatus())
+      .as("unrelated cookies are ignored").isEqualTo(200);
+    // Refused before identity: no bearer, or an invalid one, still gets the fixed 400 rather than 401.
+    assertThat(
+      send(get(ApiPaths.VAULT_ITEMS).header("Cookie", BrowserCredentialParser.SESSION_COOKIE + "=short")).getStatus())
+      .as("malformed cookie without bearer").isEqualTo(400);
+    assertThat(
+      send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer not-a-session").header("Cookie", session.cookie()))
+        .getStatus())
+      .as("mixed with an invalid bearer").isEqualTo(400);
+    // Encoded and path-parameter variants route to the same handlers, so they must be refused the same way.
+    for (String variant : List.of("/api/v1/%61uth/login", "/api/v1/auth;x=1/login", "/api/v1/auth/login;x=1"))
+      assertThat(
+        send(post(java.net.URI.create(variant)).contentType("application/json").header("Cookie", session.cookie())
+          .content(JSON.createObjectNode().put("email", owner.email()).put("password", PASSWORD).toString()))
+          .getStatus())
+        .as(variant).isEqualTo(400);
+    assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token())).getStatus())
+      .as("bearer alone unchanged").isEqualTo(200);
+  }
+
+  private static JsonNode body(MockHttpServletResponse response) throws Exception {
+    return JSON.readTree(response.getContentAsString());
+  }
+
+  /**
+   * Returns the cookie value for {@code name} from Set-Cookie and checks its attributes. MockMvc re-serializes cookies
+   * (adding Expires), so exact raw header strings are pinned by the BrowserCookieWriter component tests instead.
+   */
+  private static String cookie(MockHttpServletResponse response, String name, String maxAge) {
+    String value = null;
+    for (String header : response.getHeaders("Set-Cookie")) {
+      Matcher match = COOKIE.matcher(header);
+      assertThat(match.matches()).as(header).isTrue();
+      if (match.group(1).equals(name) && !match.group(2).isEmpty()) {
+        attributes(match.group(3), maxAge);
+        value = match.group(2);
+      }
+    }
+    return value;
+  }
+
+  private static void attributes(String attributes, String maxAge) {
+    var parts = List.of(attributes.substring(2).split("; "));
+    assertThat(parts).contains("Path=/", "Secure", "HttpOnly", "SameSite=Lax");
+    assertThat(parts).noneMatch(part -> part.startsWith("Domain"));
+    if (maxAge == null)
+      assertThat(parts).noneMatch(part -> part.startsWith("Max-Age") || part.startsWith("Expires"));
+    else
+      assertThat(parts).contains("Max-Age=" + maxAge);
+  }
+
+  private static boolean expires(MockHttpServletResponse response, String name) {
+    for (String header : response.getHeaders("Set-Cookie")) {
+      Matcher match = COOKIE.matcher(header);
+      if (match.matches() && match.group(1).equals(name) && match.group(2).isEmpty()) {
+        attributes(match.group(3), "0");
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static void secretFree(MockHttpServletResponse response, String... secrets) throws Exception {
+    assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+    for (String secret : secrets)
+      if (secret != null)
+        assertThat(response.getContentAsString()).doesNotContain(secret);
+  }
+
+  @Test
+  void signInDiscoveryAndSignOutWithExactCookiesAndCsrfOnEveryUse(
+    org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+
+    var boot = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}"));
+    assertThat(boot.getStatus()).isEqualTo(200);
+    String bootstrap = cookie(boot, BrowserCredentialParser.BOOTSTRAP_COOKIE, "300");
+    assertThat(bootstrap).hasSize(43);
+    assertThat(body(boot).path("authenticated").asBoolean(true)).isFalse();
+    String bootCsrf = body(boot).path("csrf").asText();
+    assertThat(bootCsrf).isNotEmpty();
+    secretFree(boot, bootstrap);
+
+    // Reuse: a fresh masked presentation of the same bootstrap, no new cookie or state.
+    var reuse = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}").header("Cookie",
+      BrowserCredentialParser.BOOTSTRAP_COOKIE + "=" + bootstrap));
+    assertThat(reuse.getStatus()).isEqualTo(200);
+    assertThat(reuse.getHeaders("Set-Cookie")).isEmpty();
+    assertThat(body(reuse).path("csrf").asText()).isNotEmpty();
+
+    String loginBody = JSON.createObjectNode().put("email", owner.email()).put("password", PASSWORD).toString();
+    String bootCookie = BrowserCredentialParser.BOOTSTRAP_COOKIE + "=" + bootstrap;
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", bootCookie).content(loginBody)).getStatus())
+      .as("login without CSRF").isEqualTo(403);
+    var wrong = send(control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", bootCookie)
+      .header(BrowserCsrfComponents.HEADER, bootCsrf).content(JSON.createObjectNode().put("email", owner.email())
+        .put("password", "wrong synthetic password value").toString()));
+    assertThat(wrong.getStatus()).isEqualTo(401);
+    assertThat(wrong.getHeaders("Set-Cookie")).isEmpty();
+
+    var login = send(control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", bootCookie)
+      .header(BrowserCsrfComponents.HEADER, bootCsrf).content(loginBody));
+    assertThat(login.getStatus()).isEqualTo(200);
+    String session = cookie(login, BrowserCredentialParser.SESSION_COOKIE, null);
+    assertThat(session).hasSize(43).isNotEqualTo(bootstrap);
+    assertThat(expires(login, BrowserCredentialParser.BOOTSTRAP_COOKIE)).isTrue();
+    var identity = body(login);
+    assertThat(identity.path("authenticated").asBoolean()).isTrue();
+    assertThat(identity.path("email").asText()).isEqualTo(owner.email());
+    assertThat(identity.has("token")).isFalse();
+    String csrf = identity.path("csrf").asText();
+    secretFree(login, session, bootstrap, PASSWORD);
+
+    // The consumed bootstrap cannot sign in again.
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", bootCookie)
+      .header(BrowserCsrfComponents.HEADER, bootCsrf).content(loginBody)).getStatus()).isIn(401, 403);
+
+    String sessionCookie = BrowserCredentialParser.SESSION_COOKIE + "=" + session;
+    assertThat(send(get(ApiPaths.BROWSER + "/session").header("Cookie", sessionCookie)).getStatus())
+      .as("discovery without CSRF").isEqualTo(403);
+    assertThat(send(
+      get(ApiPaths.BROWSER + "/session").header("Cookie", sessionCookie).header(BrowserCsrfComponents.HEADER, bootCsrf))
+      .getStatus()).as("old bootstrap CSRF").isEqualTo(403);
+    var discovered = send(
+      get(ApiPaths.BROWSER + "/session").header("Cookie", sessionCookie).header(BrowserCsrfComponents.HEADER, csrf));
+    assertThat(discovered.getStatus()).isEqualTo(200);
+    assertThat(body(discovered).path("userId").asText()).isEqualTo(owner.userId().toString());
+    assertThat(body(discovered).has("csrf")).isFalse();
+    secretFree(discovered, session);
+
+    // Discovery through bootstrap returns the session identity and a presentation, without a new session.
+    var rediscovered = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}").header("Cookie", sessionCookie));
+    assertThat(rediscovered.getStatus()).isEqualTo(200);
+    assertThat(rediscovered.getHeaders("Set-Cookie")).isEmpty();
+    assertThat(body(rediscovered).path("authenticated").asBoolean()).isTrue();
+
+    // A live session cannot sign in again; account switching starts with sign-out.
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", sessionCookie)
+      .header(BrowserCsrfComponents.HEADER, csrf).content(loginBody)).getStatus()).isEqualTo(409);
+
+    // A browser session grants no bearer authority.
+    assertThat(send(post(ApiPaths.AUTH + "/me").header("Cookie", sessionCookie)).getStatus()).isIn(400, 401);
+
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", sessionCookie).content("{}")).getStatus())
+      .as("logout without CSRF").isEqualTo(403);
+    var logout = send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", sessionCookie)
+      .header(BrowserCsrfComponents.HEADER, csrf).content("{}"));
+    assertThat(logout.getStatus()).isEqualTo(204);
+    assertThat(expires(logout, BrowserCredentialParser.SESSION_COOKIE)).isTrue();
+    assertThat(expires(logout, BrowserCredentialParser.BOOTSTRAP_COOKIE)).isTrue();
+    assertThat(output.getAll()).contains("action=BROWSER_BOOTSTRAP outcome=SUCCESS http_status=200")
+      .contains("action=BROWSER_LOGIN outcome=SUCCESS http_status=200")
+      .contains("action=BROWSER_LOGIN outcome=REJECTED http_status=403")
+      .contains("action=BROWSER_LOGOUT outcome=SUCCESS http_status=204");
+
+    assertThat(send(
+      get(ApiPaths.BROWSER + "/session").header("Cookie", sessionCookie).header(BrowserCsrfComponents.HEADER, csrf))
+      .getStatus()).isEqualTo(401);
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", sessionCookie)
+      .header(BrowserCsrfComponents.HEADER, csrf).content("{}")).getStatus()).isEqualTo(401);
+    // A stale session cookie at bootstrap is refused and its tuple expired, never promoted.
+    var stale = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}").header("Cookie", sessionCookie));
+    assertThat(stale.getStatus()).isEqualTo(401);
+    assertThat(expires(stale, BrowserCredentialParser.SESSION_COOKIE)).isTrue();
+  }
+
+  @Test
+  void admissionChecksOriginEvenWhenCorsTreatsTheRequestAsSameOrigin() throws Exception {
+    // Served as https://other.example with a matching Origin: CORS sees same-origin, admission must still refuse.
+    var response = send(post(ApiPaths.BROWSER_BOOTSTRAP).header("Origin", "https://other.example")
+      .header("X-Keynest-Browser", "1").contentType("application/json").content("{}"), "other.example", "127.0.0.1");
+    assertThat(response.getStatus()).isEqualTo(403);
+    assertThat(response.getContentAsString()).isEqualTo("{\"error\":\"browser_request_forbidden\"}");
+    assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(response.getHeaders("Set-Cookie")).isEmpty();
+  }
+
+  @Test
+  void corsGivesBrowserRoutesNoGrantForOtherOrigins() throws Exception {
+    var preflight = send(
+      org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options(ApiPaths.BROWSER_LOGIN)
+        .header("Origin", "http://localhost:4200").header("Access-Control-Request-Method", "POST"));
+    assertThat(preflight.getStatus()).isEqualTo(403);
+    assertThat(preflight.getHeader("Access-Control-Allow-Origin")).isNull();
+  }
+
+  @Test
+  void admissionRefusesBeforeAnyStateOrWork() throws Exception {
+    assertThat(
+      send(post(ApiPaths.BROWSER_BOOTSTRAP).header("Origin", ORIGIN).contentType("application/json").content("{}"))
+        .getStatus())
+      .as("missing browser marker").isEqualTo(403);
+    for (String origin : List.of("https://evil.example", "null", "https://keynest.example.evil",
+      "http://keynest.example"))
+      assertThat(send(post(ApiPaths.BROWSER_BOOTSTRAP).header("Origin", origin).header("X-Keynest-Browser", "1")
+        .contentType("application/json").content("{}")).getStatus()).as(origin).isEqualTo(403);
+    assertThat(send(
+      post(ApiPaths.BROWSER_BOOTSTRAP).header("X-Keynest-Browser", "1").contentType("application/json").content("{}"))
+      .getStatus()).as("missing Origin").isEqualTo(403);
+    assertThat(
+      send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).header("Sec-Fetch-Site", "cross-site").content("{}")).getStatus())
+      .isEqualTo(403);
+    assertThat(send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).header("Authorization", "Bearer synthetic").content("{}"))
+      .getStatus()).as("bearer on a browser route").isEqualTo(400);
+    var extra = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{\"extra\":1}"));
+    assertThat(extra.getStatus()).isEqualTo(400);
+    assertThat(extra.getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(extra.getContentAsString()).isEqualTo("{\"error\":\"browser_request_refused\"}");
+    assertThat(send(control(post(ApiPaths.BROWSER_BOOTSTRAP + "?x=1")).content("{}")).getStatus()).isEqualTo(400);
+    assertThat(send(control(post(ApiPaths.BROWSER + "/logout-all"))
+      .header("Cookie", BrowserCredentialParser.SESSION_COOKIE + "=" + "A".repeat(43)).content("{}")).getStatus())
+      .as("not in this slice").isEqualTo(404);
+    assertThat(send(control(post(ApiPaths.BROWSER + "/unknown")).content("{}")).getStatus()).isEqualTo(404);
+    assertThat(send(get(ApiPaths.BROWSER_BOOTSTRAP).header("Origin", ORIGIN)).getStatus()).isEqualTo(405);
+    var duplicate = send(
+      control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}").header("Cookie", BrowserCredentialParser.BOOTSTRAP_COOKIE
+        + "=" + "A".repeat(43) + "; " + BrowserCredentialParser.BOOTSTRAP_COOKIE + "=" + "B".repeat(43)));
+    assertThat(duplicate.getStatus()).isEqualTo(400);
+    assertThat(duplicate.getHeaders("Set-Cookie")).isEmpty();
+  }
+}

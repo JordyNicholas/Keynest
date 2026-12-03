@@ -10,6 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
 
@@ -113,6 +114,26 @@ public class AuthService {
         sessions.deleteBearerByTokenDigest(digest);
       });
     });
+  }
+
+  /**
+   * Revokes exactly the acting browser cookie session (and, by cascade, its CSRF binding) under the owner lock. The
+   * caller has already resolved the session freshly and verified its CSRF presentation.
+   */
+  @Transactional(timeout = 10)
+  public void logoutBrowser(AuthenticatedSession acting) {
+    if (acting == null || acting.transport() != SessionTransport.BROWSER_COOKIE)
+      throw new IllegalArgumentException("Browser session required");
+    users.findForPolicyUpdate(acting.ownerId()).ifPresent(owner -> {
+      em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
+      sessions.deleteBrowserByTokenDigest(acting.digest());
+    });
+  }
+
+  /** Identity metadata for a freshly resolved session; never includes credentials. */
+  @Transactional(readOnly = true, timeout = 10)
+  public Optional<UserAccount> account(UUID owner) {
+    return users.findById(owner);
   }
 
   private AuthResponse issueSession(UserAccount user) {

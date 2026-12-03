@@ -20,6 +20,10 @@ public interface AuthSessionRepository extends JpaRepository<AuthSession, UUID> 
   int deleteBearerByTokenDigest(@Param("digest") String digest);
 
   @Modifying
+  @Query("delete from AuthSession s where s.tokenDigest = :digest and s.transportKind = 'BROWSER_COOKIE'")
+  int deleteBrowserByTokenDigest(@Param("digest") String digest);
+
+  @Modifying
   @Query("delete from AuthSession s where s.userId = :owner")
   int deleteForOwner(@Param("owner") UUID owner);
 

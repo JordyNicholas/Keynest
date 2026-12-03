@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.config.BrowserSessionProperties;
 import dev.keynest.manager.config.CorsProperties;
 import dev.keynest.manager.http.ApiPaths;
 import java.util.List;
@@ -12,12 +13,24 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @Configuration
 public class ApiCorsWebConfiguration {
   @Bean
-  UrlBasedCorsConfigurationSource apiCorsConfiguration(CorsProperties corsProperties) {
+  UrlBasedCorsConfigurationSource apiCorsConfiguration(CorsProperties corsProperties,
+    BrowserSessionProperties browserSessions) {
+    var source = new UrlBasedCorsConfigurationSource();
+    // Registered first, so it wins over /api/**: browser lifecycle routes never get a cross-origin grant from the
+    // general allow-list (#413). When enabled, only the configured origin is accepted, which covers a TLS-terminating
+    // proxy where the API sees http while the browser sends its https Origin. Never with credentials.
+    var browser = new CorsConfiguration();
+    if (browserSessions.isEnabled() && !browserSessions.getOrigin().isEmpty()) {
+      browser.setAllowedOrigins(List.of(browserSessions.getOrigin()));
+      browser.setAllowedMethods(List.of("GET", "POST"));
+      browser.setAllowedHeaders(List.of("Content-Type", "X-Keynest-Browser", BrowserCsrfComponents.HEADER));
+      browser.setAllowCredentials(false);
+    }
+    source.registerCorsConfiguration(ApiPaths.BROWSER + "/**", browser);
     var configuration = new CorsConfiguration().applyPermitDefaultValues();
     configuration.setAllowedOrigins(corsProperties.getAllowedOrigins());
     configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
     configuration.setAllowedHeaders(List.of("*"));
-    var source = new UrlBasedCorsConfigurationSource();
     source.registerCorsConfiguration(ApiPaths.API_PATTERN, configuration);
     return source;
   }

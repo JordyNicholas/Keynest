@@ -29,6 +29,11 @@ public final class ApiPaths {
   public static final String OWNER_VERIFICATION_REQUEST = API_V1 + "/account/email-verification/request";
   public static final String OWNER_VERIFICATION_CONFIRM = API_V1 + "/account/email-verification/confirm";
   public static final String AUTH_LOGIN = AUTH + "/login";
+  /** Browser cookie lifecycle (#413); served only when browser sessions are enabled. */
+  public static final String BROWSER = API_V1 + "/browser";
+  public static final String BROWSER_BOOTSTRAP = BROWSER + "/bootstrap";
+  public static final String BROWSER_LOGIN = BROWSER + "/login";
+  public static final String BROWSER_LOGOUT = BROWSER + "/logout";
   public static final String AUTH_LOGOUT = AUTH + "/logout";
   public static final String AUTH_LOGOUT_ALL = AUTH + "/logout-all";
   public static final String AUTH_PASSWORD_CHANGE = AUTH + "/password";
@@ -52,7 +57,8 @@ public final class ApiPaths {
   public static final Set<String> RATE_LIMITED_POSTS = Set.of(TOOLS_VALIDATE, TOOLS_HASH_PASSWORD,
     TOOLS_VERIFY_PASSWORD, AUTH_REGISTER, AUTH_BOOTSTRAP, REGISTRATION_REQUEST, REGISTRATION_ACTIVATE,
     OWNER_VERIFICATION_REQUEST, OWNER_VERIFICATION_CONFIRM, AUTH_LOGIN, AUTH_LOGOUT_ALL, AUTH_PASSWORD_CHANGE,
-    VAULT_EXPORT_PREVIEW, VAULT_EXPORT_DOWNLOAD, VAULT_RESTORE_PREVIEW, VAULT_RESTORE_APPLY);
+    VAULT_EXPORT_PREVIEW, VAULT_EXPORT_DOWNLOAD, VAULT_RESTORE_PREVIEW, VAULT_RESTORE_APPLY, BROWSER_BOOTSTRAP,
+    BROWSER_LOGIN, BROWSER_LOGOUT);
 
   private ApiPaths() {
   }

@@ -1,0 +1,281 @@
+package dev.keynest.manager.api;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.AuthenticatedSession;
+import dev.keynest.manager.auth.AuthenticatedSessionResolver;
+import dev.keynest.manager.auth.SessionTokenDigest;
+import dev.keynest.manager.auth.csrf.BrowserCsrfState;
+import dev.keynest.manager.http.ClientIpResolver;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * The browser cookie lifecycle edge (#413): bootstrap, sign-in, session discovery and sign-out. Registered only when
+ * the operator enables browser sessions. Every request passes the accepted admission (exact path/method, Origin,
+ * Fetch Metadata, framing, strict credential parsing) before CSRF comparison, bounded body reading and use-case work.
+ * Responses never contain a cookie credential; identity responses are no-store and carry only a masked CSRF value.
+ * Logout-all and password replacement are not part of this slice and refuse with 404.
+ */
+final class BrowserLifecycleFilter extends OncePerRequestFilter {
+  static final String PREFIX = "/api/v1/browser/";
+  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final SecureRandom RANDOM = new SecureRandom();
+  private static final int BOOTSTRAP_SECONDS = 300;
+  private final BrowserHttpAdmission admission;
+  private final BrowserCsrfComponents csrf;
+  private final BrowserSignInComponents signIns;
+  private final AuthenticatedSessionResolver sessions;
+  private final AuthService accounts;
+  private final ClientIpResolver clients;
+
+  BrowserLifecycleFilter(BrowserHttpAdmission admission, BrowserCsrfComponents csrf, BrowserSignInComponents signIns,
+    AuthenticatedSessionResolver sessions, AuthService accounts, ClientIpResolver clients) {
+    this.admission = admission;
+    this.csrf = csrf;
+    this.signIns = signIns;
+    this.sessions = sessions;
+    this.accounts = accounts;
+    this.clients = clients;
+  }
+
+  @Override
+  protected boolean shouldNotFilterErrorDispatch() {
+    return false;
+  }
+
+  @Override
+  protected boolean shouldNotFilterAsyncDispatch() {
+    return false;
+  }
+
+  @Override
+  protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+    throws ServletException, IOException {
+    // Never fall through to MVC or bearer authentication for a browser lifecycle path.
+    noStore(response);
+    try {
+      var admitted = admission.admit(request);
+      switch (admitted.operation()) {
+        case BOOTSTRAP -> bootstrap(request, response, admitted.credential());
+        case LOGIN -> login(request, response, admitted.credential().orElseThrow());
+        case SESSION -> session(request, response, admitted.credential().orElseThrow());
+        case LOGOUT -> logout(request, response, admitted.credential().orElseThrow());
+        default -> refuse(response, 404);
+      }
+    } catch (ResponseStatusException refused) {
+      int status = refused.getStatusCode().value();
+      String retry = refused.getHeaders().getFirst("Retry-After");
+      // Only a bounded number of seconds is forwarded (sign-in throttling); never any other refusal detail.
+      if (status == 429 && retry != null && retry.matches("[1-9][0-9]{0,5}"))
+        response.setHeader("Retry-After", retry);
+      refuse(response, status);
+    } catch (RuntimeException failure) {
+      // No framework, SQL or credential diagnostic escapes this boundary.
+      refuse(response, 503);
+    }
+  }
+
+  private void bootstrap(HttpServletRequest request, HttpServletResponse response,
+    Optional<BrowserCredentialParser.Candidate> credential) throws IOException {
+    readEmpty(request);
+    if (credential.isPresent()
+      && credential.orElseThrow().channel() == BrowserCredentialParser.Channel.BROWSER_COOKIE) {
+      var candidate = credential.orElseThrow();
+      var live = BrowserSessionResolver.resolve(candidate, sessions);
+      if (live.isEmpty()) {
+        staleSession(response);
+        return;
+      }
+      var masked = csrf.presentation(request, response, candidate);
+      if (masked.isEmpty()) {
+        refuse(response, 503);
+        return;
+      }
+      identity(response, live.orElseThrow(), masked.orElseThrow());
+      return;
+    }
+    if (credential.isPresent()) {
+      // Reuse an eligible bootstrap: a fresh masked presentation of the same expected value, no new state.
+      var existing = csrf.presentation(request, response, credential.orElseThrow());
+      if (existing.isPresent()) {
+        anonymous(response, existing.orElseThrow());
+        return;
+      }
+    }
+    char[] raw = fresh();
+    String digest;
+    BrowserCsrfState.Admission result;
+    try {
+      digest = SessionTokenDigest.digest(new String(raw));
+      result = csrf.admitBootstrap(request, digest, clients.resolve(request));
+    } catch (RuntimeException failure) {
+      Arrays.fill(raw, '\0');
+      throw failure;
+    }
+    switch (result) {
+      case ACCEPTED -> {
+        BrowserCookieWriter.bootstrap(response, raw, BOOTSTRAP_SECONDS);
+        var masked = csrf.presentation(request, response,
+          new BrowserCredentialParser.Candidate(BrowserCredentialParser.Channel.BOOTSTRAP, digest));
+        if (masked.isEmpty())
+          refuse(response, 503);
+        else
+          anonymous(response, masked.orElseThrow());
+      }
+      case CLIENT_LIMIT, GLOBAL_LIMIT -> {
+        Arrays.fill(raw, '\0');
+        response.setHeader("Retry-After", "60");
+        refuse(response, 429);
+      }
+      default -> {
+        Arrays.fill(raw, '\0');
+        refuse(response, 503);
+      }
+    }
+  }
+
+  private void login(HttpServletRequest request, HttpServletResponse response,
+    BrowserCredentialParser.Candidate credential) throws IOException {
+    if (credential.channel() == BrowserCredentialParser.Channel.BROWSER_COOKIE) {
+      // Account switching starts with explicit sign-out; a stale cookie is cleared, never promoted.
+      if (BrowserSessionResolver.resolve(credential, sessions).isPresent())
+        refuse(response, 409);
+      else
+        staleSession(response);
+      return;
+    }
+    BrowserHttpInput[] input = new BrowserHttpInput[1];
+    try {
+      var grant = signIns.signInForBootstrap(request, response, credential, () -> {
+        input[0] = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN);
+        return input[0].credentials();
+      });
+      if (grant.isEmpty())
+        return; // CSRF or body refusal already written with a fixed body.
+      var issued = BrowserCookieWriter.session(response, grant.orElseThrow());
+      var masked = csrf.presentation(request, response,
+        new BrowserCredentialParser.Candidate(BrowserCredentialParser.Channel.BROWSER_COOKIE, issued.digest()));
+      if (masked.isEmpty()) {
+        // The session committed; discovery through bootstrap recovers the presentation.
+        refuse(response, 503);
+        return;
+      }
+      identity(response, issued, masked.orElseThrow());
+    } finally {
+      if (input[0] != null)
+        input[0].close();
+    }
+  }
+
+  private void session(HttpServletRequest request, HttpServletResponse response,
+    BrowserCredentialParser.Candidate credential) throws IOException {
+    var live = BrowserSessionResolver.resolve(credential, sessions);
+    if (live.isEmpty()) {
+      refuse(response, 401);
+      return;
+    }
+    if (!csrf.verify(request, response, credential))
+      return;
+    identity(response, live.orElseThrow(), null);
+  }
+
+  private void logout(HttpServletRequest request, HttpServletResponse response,
+    BrowserCredentialParser.Candidate credential) throws IOException {
+    var live = BrowserSessionResolver.resolve(credential, sessions);
+    if (live.isEmpty()) {
+      refuse(response, 401);
+      return;
+    }
+    if (!csrf.verify(request, response, credential))
+      return;
+    readEmpty(request);
+    accounts.logoutBrowser(live.orElseThrow());
+    BrowserCookieWriter.expire(response);
+    response.setStatus(204);
+  }
+
+  private static void readEmpty(HttpServletRequest request) {
+    try (var ignored = BrowserHttpInput.read(request, BrowserHttpInput.Shape.EMPTY)) {
+      // Strictly an empty JSON object; anything else was refused by the reader.
+    }
+  }
+
+  /** A session cookie that no longer resolves: refuse and expire the dead cookie tuple; no authority existed. */
+  private static void staleSession(HttpServletResponse response) throws IOException {
+    BrowserCookieWriter.expire(response);
+    refuse(response, 401);
+  }
+
+  private static char[] fresh() {
+    byte[] bytes = new byte[32];
+    RANDOM.nextBytes(bytes);
+    try {
+      return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes).toCharArray();
+    } finally {
+      Arrays.fill(bytes, (byte) 0);
+    }
+  }
+
+  private static void anonymous(HttpServletResponse response, String masked) throws IOException {
+    var body = new LinkedHashMap<String, Object>();
+    body.put("authenticated", false);
+    body.put("csrf", masked);
+    write(response, 200, body);
+  }
+
+  private void identity(HttpServletResponse response, AuthenticatedSession session, String masked) throws IOException {
+    var account = accounts.account(session.ownerId());
+    if (account.isEmpty()) {
+      refuse(response, 401);
+      return;
+    }
+    var body = new LinkedHashMap<String, Object>();
+    body.put("authenticated", true);
+    body.put("userId", account.orElseThrow().getId().toString());
+    body.put("email", account.orElseThrow().getEmail());
+    body.put("emailVerified", account.orElseThrow().isEmailVerified());
+    body.put("expiresAt", session.expiresAt().toString());
+    if (masked != null)
+      body.put("csrf", masked);
+    write(response, 200, body);
+  }
+
+  private static void refuse(HttpServletResponse response, int status) throws IOException {
+    if (response.isCommitted())
+      return;
+    response.setStatus(status);
+    response.setContentType("application/json");
+    response.resetBuffer();
+    response.getWriter().write(JSON.writeValueAsString(Map.of("error", switch (status) {
+      case 401 -> "browser_session_required";
+      case 403 -> "browser_request_forbidden";
+      case 409 -> "browser_session_active";
+      case 429 -> "browser_rate_limited";
+      case 503 -> "browser_unavailable";
+      default -> "browser_request_refused";
+    })));
+  }
+
+  private static void write(HttpServletResponse response, int status, Map<String, Object> body) throws IOException {
+    response.setStatus(status);
+    response.setContentType("application/json");
+    response.getWriter().write(JSON.writeValueAsString(body));
+  }
+
+  private static void noStore(HttpServletResponse response) {
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("Pragma", "no-cache");
+  }
+}
