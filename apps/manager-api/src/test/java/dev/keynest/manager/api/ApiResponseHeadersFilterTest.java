@@ -47,7 +47,8 @@ class ApiResponseHeadersFilterTest {
     request.addHeader("Forwarded", "proto=https");
     request.addHeader("X-Forwarded-Proto", "https");
     var response = new MockHttpServletResponse();
-    new ApiResponseHeadersFilter().doFilter(request, response, (req, res) -> {});
+    new ApiResponseHeadersFilter().doFilter(request, response, (req, res) -> {
+    });
     assertThat(response.getHeader("Strict-Transport-Security")).isNull();
   }
 }

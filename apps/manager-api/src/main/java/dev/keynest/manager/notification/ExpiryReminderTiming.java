@@ -15,14 +15,12 @@ class ExpiryReminderTiming {
     this.policies = policies;
   }
 
-  Instant effectiveExpiry(OffsetDateTime explicitExpiry, OffsetDateTime lastRotatedAt,
-                          OffsetDateTime createdAt, String policyId) {
+  Instant effectiveExpiry(OffsetDateTime explicitExpiry, OffsetDateTime lastRotatedAt, OffsetDateTime createdAt,
+    String policyId) {
     if (explicitExpiry != null) {
       return explicitExpiry.toInstant();
     }
-    Integer maxAge = policies.find(policyId)
-      .map(policy -> policy.toRuntimePolicy().maxAgeDays())
-      .orElse(null);
+    Integer maxAge = policies.find(policyId).map(policy -> policy.toRuntimePolicy().maxAgeDays()).orElse(null);
     if (maxAge == null) {
       return null;
     }

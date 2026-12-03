@@ -28,8 +28,7 @@ class ExpiryReminderDispatchSchedulerTest {
   @Test
   void enabledSchedulingStartsWithAnAdapter() {
     context.withPropertyValues("keynest.notifications.dispatch-enabled=true")
-      .withBean(ExpiryReminderDispatcher.Delivery.class,
-        () -> ownerId -> ExpiryReminderDispatcher.Outcome.INELIGIBLE)
+      .withBean(ExpiryReminderDispatcher.Delivery.class, () -> ownerId -> ExpiryReminderDispatcher.Outcome.INELIGIBLE)
       .run(result -> assertThat(result).hasSingleBean(ExpiryReminderDispatchScheduler.class));
   }
 }

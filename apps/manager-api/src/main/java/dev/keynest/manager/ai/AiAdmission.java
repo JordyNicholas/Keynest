@@ -18,8 +18,12 @@ public class AiAdmission {
   private long window = Long.MIN_VALUE;
   private int count;
 
-  public AiAdmission() { this(Clock.systemUTC()); }
-  AiAdmission(Clock clock) { this.clock = clock; }
+  public AiAdmission() {
+    this(Clock.systemUTC());
+  }
+  AiAdmission(Clock clock) {
+    this.clock = clock;
+  }
 
   public synchronized Lease acquire(UUID user) {
     long current = clock.millis() / 60_000;
@@ -28,8 +32,10 @@ public class AiAdmission {
       count = 0;
       users.clear();
     }
-    if (count >= 20 || users.getOrDefault(user, 0) >= 5) throw new AiFailure(AiFailure.Code.AI_RATE_LIMITED);
-    if (!concurrent.tryAcquire()) throw new AiFailure(AiFailure.Code.AI_CAPACITY_LIMITED);
+    if (count >= 20 || users.getOrDefault(user, 0) >= 5)
+      throw new AiFailure(AiFailure.Code.AI_RATE_LIMITED);
+    if (!concurrent.tryAcquire())
+      throw new AiFailure(AiFailure.Code.AI_CAPACITY_LIMITED);
     count++;
     users.merge(user, 1, Integer::sum);
     return new Lease();
@@ -37,7 +43,12 @@ public class AiAdmission {
 
   public final class Lease implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean();
-    private Lease() {}
-    @Override public void close() { if (closed.compareAndSet(false, true)) concurrent.release(); }
+    private Lease() {
+    }
+    @Override
+    public void close() {
+      if (closed.compareAndSet(false, true))
+        concurrent.release();
+    }
   }
 }

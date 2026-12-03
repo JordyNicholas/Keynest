@@ -21,7 +21,9 @@ public class VaultQueryService {
   private final Clock clock;
 
   public VaultQueryService(VaultMetadataQueries queries, AccountPasswordPolicyService policies, Clock clock) {
-    this.queries = queries;this.policies = policies;this.clock = clock;
+    this.queries = queries;
+    this.policies = policies;
+    this.clock = clock;
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -29,7 +31,8 @@ public class VaultQueryService {
     Instant asOf = clock.instant();
     var next = queries.summaries(owner.getId(), asOf, "next");
     return new Overview(asOf, queries.counts(owner.getId(), asOf), next.isEmpty() ? null : next.getFirst(),
-      queries.summaries(owner.getId(), asOf, "attention"), queries.summaries(owner.getId(), asOf, "recent"), policies.inspect(owner));
+      queries.summaries(owner.getId(), asOf, "attention"), queries.summaries(owner.getId(), asOf, "recent"),
+      policies.inspect(owner));
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -44,10 +47,13 @@ public class VaultQueryService {
   }
 
   public record Overview(Instant asOf, VaultMetadata.Counts counts, VaultMetadata.Summary nextExpiry,
-    List<VaultMetadata.Summary> attention, List<VaultMetadata.Summary> recent, AccountPasswordPolicyService.View policy) {}
-  public record SearchPage(Instant asOf, List<VaultMetadata> items, long totalMatches, int page, int size, int totalPages,
-    VaultMetadata.Counts counts) {}
-  public record SearchRequest(@Min(0) @Max(100000) Integer page, Integer size,
-    @Size(max = 200) String query, @Size(max = 16) String field, @Size(max = 16) String expiry,
-    @Size(max = 16) String sort, UUID itemId) {}
+    List<VaultMetadata.Summary> attention, List<VaultMetadata.Summary> recent,
+    AccountPasswordPolicyService.View policy) {
+  }
+  public record SearchPage(Instant asOf, List<VaultMetadata> items, long totalMatches, int page, int size,
+    int totalPages, VaultMetadata.Counts counts) {
+  }
+  public record SearchRequest(@Min(0) @Max(100000) Integer page, Integer size, @Size(max = 200) String query,
+    @Size(max = 16) String field, @Size(max = 16) String expiry, @Size(max = 16) String sort, UUID itemId) {
+  }
 }

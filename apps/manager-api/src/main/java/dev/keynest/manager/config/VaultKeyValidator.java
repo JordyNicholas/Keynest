@@ -49,9 +49,7 @@ public class VaultKeyValidator {
     boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
     boolean demoKey = VaultKeyProperties.DEMO_KEY_HEX.equalsIgnoreCase(keyHex);
     if (demoKey && (production || !properties.isAllowDemoKey())) {
-      throw new IllegalStateException(
-              "the documented demo vault key is forbidden; configure KEYNEST_VAULT_KEY_HEX"
-      );
+      throw new IllegalStateException("the documented demo vault key is forbidden; configure KEYNEST_VAULT_KEY_HEX");
     }
   }
 }

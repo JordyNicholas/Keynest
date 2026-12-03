@@ -17,8 +17,7 @@ class SessionCleanupScheduler {
     this.cleanup = cleanup;
   }
 
-  @Scheduled(initialDelayString = "${keynest.session-cleanup.delay-seconds:300}",
-    fixedDelayString = "${keynest.session-cleanup.delay-seconds:300}", timeUnit = TimeUnit.SECONDS)
+  @Scheduled(initialDelayString = "${keynest.session-cleanup.delay-seconds:300}", fixedDelayString = "${keynest.session-cleanup.delay-seconds:300}", timeUnit = TimeUnit.SECONDS)
   void clean() {
     try {
       cleanup.cleanBatch();

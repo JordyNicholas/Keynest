@@ -43,48 +43,38 @@ class HealthEndpointIntegrationTest {
   @ParameterizedTest
   @ValueSource(strings = {"/actuator/health/liveness", "/actuator/health/readiness"})
   void healthyResponsesContainOnlyStatus(String path) throws Exception {
-    mockMvc.perform(get(path))
-      .andExpect(status().isOk())
+    mockMvc.perform(get(path)).andExpect(status().isOk())
       .andExpect(content().json("{\"status\":\"UP\"}", org.springframework.test.json.JsonCompareMode.STRICT));
   }
 
   @Test
   void aggregateHealthExposesOnlyStatusAndPublicGroupNames() throws Exception {
-    mockMvc.perform(get("/actuator/health"))
-      .andExpect(status().isOk())
-      .andExpect(content().json(
-        "{\"status\":\"UP\",\"groups\":[\"liveness\",\"readiness\"]}",
-        org.springframework.test.json.JsonCompareMode.STRICT
-      ));
+    mockMvc.perform(get("/actuator/health")).andExpect(status().isOk())
+      .andExpect(content().json("{\"status\":\"UP\",\"groups\":[\"liveness\",\"readiness\"]}",
+        org.springframework.test.json.JsonCompareMode.STRICT));
   }
 
   @Test
   void databaseOutageRemovesReadinessWithoutFailingLivenessAndRecovers() throws Exception {
     try {
-      doThrow(new SQLNonTransientConnectionException("simulated database outage"))
-        .when(dataSource).getConnection();
+      doThrow(new SQLNonTransientConnectionException("simulated database outage")).when(dataSource).getConnection();
 
-      mockMvc.perform(get("/actuator/health/readiness"))
-        .andExpect(status().isServiceUnavailable())
+      mockMvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable())
         .andExpect(content().json("{\"status\":\"DOWN\"}", org.springframework.test.json.JsonCompareMode.STRICT));
-      mockMvc.perform(get("/actuator/health/liveness"))
-        .andExpect(status().isOk())
+      mockMvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk())
         .andExpect(content().json("{\"status\":\"UP\"}", org.springframework.test.json.JsonCompareMode.STRICT));
     } finally {
       reset(dataSource);
     }
 
-    mockMvc.perform(get("/actuator/health/readiness"))
-      .andExpect(status().isOk())
+    mockMvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk())
       .andExpect(content().json("{\"status\":\"UP\"}", org.springframework.test.json.JsonCompareMode.STRICT));
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {
-    "/actuator", "/actuator/env", "/actuator/configprops", "/actuator/heapdump",
-    "/actuator/loggers", "/actuator/beans", "/actuator/mappings", "/actuator/metrics",
-    "/actuator/flyway", "/actuator/threaddump"
-  })
+  @ValueSource(strings = {"/actuator", "/actuator/env", "/actuator/configprops", "/actuator/heapdump",
+    "/actuator/loggers", "/actuator/beans", "/actuator/mappings", "/actuator/metrics", "/actuator/flyway",
+    "/actuator/threaddump"})
   void diagnosticEndpointsAreUnavailable(String path) throws Exception {
     mockMvc.perform(get(path)).andExpect(status().isNotFound());
   }

@@ -13,13 +13,12 @@ import org.springframework.scheduling.annotation.Scheduled;
 class ExpiryReminderDispatchScheduler {
   private final ExpiryReminderDispatcher dispatcher;
 
-  ExpiryReminderDispatchScheduler(JdbcTemplate jdbc, ExpiryReminderClaims claims,
-                                 ExpiryReminderTiming timing, ExpiryReminderDispatcher.Delivery delivery) {
+  ExpiryReminderDispatchScheduler(JdbcTemplate jdbc, ExpiryReminderClaims claims, ExpiryReminderTiming timing,
+    ExpiryReminderDispatcher.Delivery delivery) {
     dispatcher = new ExpiryReminderDispatcher(jdbc, claims, timing, Clock.systemUTC(), delivery);
   }
 
-  @Scheduled(initialDelayString = "${keynest.notifications.dispatch-delay:PT1M}",
-             fixedDelayString = "${keynest.notifications.dispatch-delay:PT1M}")
+  @Scheduled(initialDelayString = "${keynest.notifications.dispatch-delay:PT1M}", fixedDelayString = "${keynest.notifications.dispatch-delay:PT1M}")
   void dispatch() {
     dispatcher.dispatchBatch();
   }

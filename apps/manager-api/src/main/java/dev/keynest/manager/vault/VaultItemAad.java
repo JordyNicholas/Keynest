@@ -20,15 +20,9 @@ final class VaultItemAad {
     Objects.requireNonNull(policyId, "policyId");
     byte[] policy = policyId.getBytes(StandardCharsets.UTF_8);
 
-    return ByteBuffer.allocate(DOMAIN.length + 1 + 16 + 16 + Integer.BYTES + policy.length)
-            .put(DOMAIN)
-            .put((byte) VERSION_ITEM_V1)
-            .putLong(userId.getMostSignificantBits())
-            .putLong(userId.getLeastSignificantBits())
-            .putLong(itemId.getMostSignificantBits())
-            .putLong(itemId.getLeastSignificantBits())
-            .putInt(policy.length)
-            .put(policy)
-            .array();
+    return ByteBuffer.allocate(DOMAIN.length + 1 + 16 + 16 + Integer.BYTES + policy.length).put(DOMAIN)
+      .put((byte) VERSION_ITEM_V1).putLong(userId.getMostSignificantBits()).putLong(userId.getLeastSignificantBits())
+      .putLong(itemId.getMostSignificantBits()).putLong(itemId.getLeastSignificantBits()).putInt(policy.length)
+      .put(policy).array();
   }
 }

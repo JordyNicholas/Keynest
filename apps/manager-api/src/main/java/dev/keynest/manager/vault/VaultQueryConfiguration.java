@@ -7,5 +7,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class VaultQueryConfiguration {
   @Bean
-  Clock vaultQueryClock() { return Clock.systemUTC(); }
+  Clock vaultQueryClock() {
+    return Clock.systemUTC();
+  }
 }

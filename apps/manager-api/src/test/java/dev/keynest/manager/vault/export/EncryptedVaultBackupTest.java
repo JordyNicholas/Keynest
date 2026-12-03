@@ -87,7 +87,8 @@ class EncryptedVaultBackupTest {
     rejected(codec, new byte[EncryptedVaultBackup.MAX_FILE_BYTES + 1], phrase(vector));
     rejected(codec, null, phrase(vector));
     rejected(codec, Arrays.copyOf(file(vector), file(vector).length + 1), phrase(vector));
-    for (int size = 0; size < 80; size++) rejected(codec, Arrays.copyOf(file(vector), size), phrase(vector));
+    for (int size = 0; size < 80; size++)
+      rejected(codec, Arrays.copyOf(file(vector), size), phrase(vector));
     assertEquals(0, calls.get());
   }
 
@@ -115,7 +116,8 @@ class EncryptedVaultBackupTest {
       IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
         () -> codec.encrypt(vector.get("payload"), encryptionPhrase));
       assertNull(failure.getCause());
-      if (encryptionPhrase != null) wiped(encryptionPhrase);
+      if (encryptionPhrase != null)
+        wiped(encryptionPhrase);
     }
     assertEquals(0, calls.get());
   }
@@ -189,7 +191,8 @@ class EncryptedVaultBackupTest {
     var blocked = new EncryptedVaultBackup(new SecureRandom(), new KeynestSeal(), (p, s) -> {
       entered.countDown();
       try {
-        if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException();
+        if (!release.await(5, TimeUnit.SECONDS))
+          throw new IllegalStateException();
       } catch (InterruptedException interrupted) {
         Thread.currentThread().interrupt();
         throw new IllegalStateException();
@@ -218,8 +221,8 @@ class EncryptedVaultBackupTest {
     byte[] key = new byte[32];
     Arrays.fill(key, (byte) 42);
     int overhead = 4 + EncryptedVaultBackup.KEY_ID.length() + 12 + 16;
-    byte[] header = ByteBuffer.allocate(30).put("KEYNESTB".getBytes(StandardCharsets.US_ASCII))
-      .put((byte) 1).put((byte) 1).put(new byte[16]).putInt(plaintext.length + overhead).array();
+    byte[] header = ByteBuffer.allocate(30).put("KEYNESTB".getBytes(StandardCharsets.US_ASCII)).put((byte) 1)
+      .put((byte) 1).put(new byte[16]).putInt(plaintext.length + overhead).array();
     byte[] envelope = new KeynestSeal().seal(plaintext, key, EncryptedVaultBackup.KEY_ID, header).toBytes();
     Arrays.fill(key, (byte) 0);
     return ByteBuffer.allocate(header.length + envelope.length).put(header).put(envelope).array();
@@ -236,7 +239,8 @@ class EncryptedVaultBackupTest {
     IllegalArgumentException failure = assertThrows(IllegalArgumentException.class, () -> codec.decrypt(file, phrase));
     assertEquals("Unable to open or create this Keynest backup", failure.getMessage());
     assertNull(failure.getCause());
-    if (phrase != null) wiped(phrase);
+    if (phrase != null)
+      wiped(phrase);
   }
 
   private static void wiped(char[] phrase) {
@@ -260,8 +264,11 @@ class EncryptedVaultBackupTest {
 
   private static final class FixedRandom extends SecureRandom {
     private final byte[] value;
-    FixedRandom(byte[] value) { this.value = value.clone(); }
-    @Override public void nextBytes(byte[] bytes) {
+    FixedRandom(byte[] value) {
+      this.value = value.clone();
+    }
+    @Override
+    public void nextBytes(byte[] bytes) {
       assertEquals(value.length, bytes.length);
       System.arraycopy(value, 0, bytes, 0, bytes.length);
     }

@@ -39,16 +39,13 @@ class ExpiryOutbox {
 
   private List<Candidate> pageAfter(UUID cursor) {
     String filter = cursor == null ? "" : "WHERE id > ? ";
-    Object[] args = cursor == null ? new Object[] { PAGE_SIZE } : new Object[] { cursor, PAGE_SIZE };
-    return jdbc.query(CANDIDATES + filter + "ORDER BY id LIMIT ?", (rs, row) -> new Candidate(
-      rs.getObject("id", UUID.class),
-      rs.getObject("expires_at", OffsetDateTime.class),
-      rs.getObject("last_rotated_at", OffsetDateTime.class),
-      rs.getObject("created_at", OffsetDateTime.class),
-      rs.getObject("updated_at", OffsetDateTime.class),
-      rs.getObject("notify_before_days", Integer.class),
-      rs.getString("policy_id")
-    ), args);
+    Object[] args = cursor == null ? new Object[]{PAGE_SIZE} : new Object[]{cursor, PAGE_SIZE};
+    return jdbc.query(CANDIDATES + filter + "ORDER BY id LIMIT ?",
+      (rs, row) -> new Candidate(rs.getObject("id", UUID.class), rs.getObject("expires_at", OffsetDateTime.class),
+        rs.getObject("last_rotated_at", OffsetDateTime.class), rs.getObject("created_at", OffsetDateTime.class),
+        rs.getObject("updated_at", OffsetDateTime.class), rs.getObject("notify_before_days", Integer.class),
+        rs.getString("policy_id")),
+      args);
   }
 
   private void enqueueIfDue(Candidate item, Instant now) {
@@ -73,8 +70,7 @@ class ExpiryOutbox {
     }
   }
 
-  private record Candidate(
-    UUID id, OffsetDateTime expiry, OffsetDateTime lastRotatedAt, OffsetDateTime createdAt,
-    OffsetDateTime updatedAt, Integer noticeDays, String policyId
-  ) {}
+  private record Candidate(UUID id, OffsetDateTime expiry, OffsetDateTime lastRotatedAt, OffsetDateTime createdAt,
+    OffsetDateTime updatedAt, Integer noticeDays, String policyId) {
+  }
 }

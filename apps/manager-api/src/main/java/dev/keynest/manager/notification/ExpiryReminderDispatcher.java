@@ -19,8 +19,8 @@ final class ExpiryReminderDispatcher {
   private final Clock clock;
   private final Delivery delivery;
 
-  ExpiryReminderDispatcher(JdbcTemplate jdbc, ExpiryReminderClaims claims,
-                           ExpiryReminderTiming timing, Clock clock, Delivery delivery) {
+  ExpiryReminderDispatcher(JdbcTemplate jdbc, ExpiryReminderClaims claims, ExpiryReminderTiming timing, Clock clock,
+    Delivery delivery) {
     this.jdbc = jdbc;
     this.claims = claims;
     this.timing = timing;
@@ -40,8 +40,7 @@ final class ExpiryReminderDispatcher {
       ORDER BY queued_at, vault_item_id, expires_at
       LIMIT ?
       """, (rs, row) -> new ExpiryReminderClaims.Key(rs.getObject(1, UUID.class),
-          rs.getObject(2, OffsetDateTime.class).toInstant()),
-      MAX_ATTEMPTS, now, now, BATCH_SIZE);
+      rs.getObject(2, OffsetDateTime.class).toInstant()), MAX_ATTEMPTS, now, now, BATCH_SIZE);
     for (var key : candidates) {
       dispatch(key);
     }
@@ -59,10 +58,10 @@ final class ExpiryReminderDispatcher {
              v.notify_before_days, n.attempts
       FROM expiry_notification_outbox n JOIN vault_items v ON v.id = n.vault_item_id
       WHERE n.vault_item_id = ? AND n.expires_at = ? AND n.claim_token = ? AND n.lease_until > ?
-      """, (rs, row) -> new CurrentReminder(
-        rs.getObject(1, UUID.class),
-        timing.effectiveExpiry(rs.getObject(2, OffsetDateTime.class),
-          rs.getObject(3, OffsetDateTime.class), rs.getObject(4, OffsetDateTime.class), rs.getString(5)),
+      """,
+      (rs, row) -> new CurrentReminder(rs.getObject(1, UUID.class),
+        timing.effectiveExpiry(rs.getObject(2, OffsetDateTime.class), rs.getObject(3, OffsetDateTime.class),
+          rs.getObject(4, OffsetDateTime.class), rs.getString(5)),
         rs.getObject(6, Integer.class), rs.getInt(7)),
       key.itemId(), key.expiresAt().atOffset(ZoneOffset.UTC), token, clock.instant().atOffset(ZoneOffset.UTC));
     if (current.isEmpty()) {
@@ -71,7 +70,7 @@ final class ExpiryReminderDispatcher {
 
     CurrentReminder reminder = current.getFirst();
     if (!key.expiresAt().equals(reminder.expiry())
-        || !timing.isDue(reminder.expiry(), reminder.noticeDays(), clock.instant())) {
+      || !timing.isDue(reminder.expiry(), reminder.noticeDays(), clock.instant())) {
       claims.finish(key, token, clock.instant(), ExpiryReminderClaims.Result.CANCELLED);
       return;
     }
@@ -97,7 +96,10 @@ final class ExpiryReminderDispatcher {
     Outcome deliver(UUID ownerId);
   }
 
-  enum Outcome { SENT, INELIGIBLE, PERMANENT_FAILURE, RETRYABLE_FAILURE }
+  enum Outcome {
+    SENT, INELIGIBLE, PERMANENT_FAILURE, RETRYABLE_FAILURE
+  }
 
-  private record CurrentReminder(UUID ownerId, Instant expiry, Integer noticeDays, int attempts) {}
+  private record CurrentReminder(UUID ownerId, Instant expiry, Integer noticeDays, int attempts) {
+  }
 }

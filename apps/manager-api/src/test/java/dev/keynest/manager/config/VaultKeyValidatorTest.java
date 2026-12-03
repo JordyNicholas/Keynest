@@ -19,27 +19,24 @@ class VaultKeyValidatorTest {
   void rejectsMissingKey() {
     VaultKeyProperties properties = properties("", false);
 
-    assertThatThrownBy(() -> validator(properties).validate())
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("key-hex is required");
+    assertThatThrownBy(() -> validator(properties).validate()).isInstanceOf(IllegalStateException.class)
+      .hasMessageContaining("key-hex is required");
   }
 
   @Test
   void rejectsInvalidKeyLength() {
     VaultKeyProperties properties = properties("ab", false);
 
-    assertThatThrownBy(() -> validator(properties).validate())
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("32 bytes");
+    assertThatThrownBy(() -> validator(properties).validate()).isInstanceOf(IllegalStateException.class)
+      .hasMessageContaining("32 bytes");
   }
 
   @Test
   void rejectsDemoKeyWithoutExplicitDevelopmentOptIn() {
     VaultKeyProperties properties = properties(VaultKeyProperties.DEMO_KEY_HEX, false);
 
-    assertThatThrownBy(() -> validator(properties).validate())
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("demo vault key is forbidden");
+    assertThatThrownBy(() -> validator(properties).validate()).isInstanceOf(IllegalStateException.class)
+      .hasMessageContaining("demo vault key is forbidden");
   }
 
   @Test
@@ -56,8 +53,7 @@ class VaultKeyValidatorTest {
     environment.setActiveProfiles("prod");
 
     assertThatThrownBy(() -> new VaultKeyValidator(properties, environment).validate())
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("demo vault key is forbidden");
+      .isInstanceOf(IllegalStateException.class).hasMessageContaining("demo vault key is forbidden");
   }
 
   private static VaultKeyValidator validator(VaultKeyProperties properties) {

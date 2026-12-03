@@ -17,7 +17,8 @@ public class AiExplanationService {
   private final PasswordPolicy policy;
   private final AiAdmission admission;
 
-  public AiExplanationService(AiProperties properties, List<AiProvider> providers, PasswordPolicy policy, AiAdmission admission) {
+  public AiExplanationService(AiProperties properties, List<AiProvider> providers, PasswordPolicy policy,
+    AiAdmission admission) {
     this.properties = properties;
     this.providers = providers.stream().collect(Collectors.toUnmodifiableMap(AiProvider::id, Function.identity()));
     this.policy = policy;
@@ -25,14 +26,17 @@ public class AiExplanationService {
   }
 
   public void requireEnabled() {
-    if (!properties.isEnabled()) throw new AiFailure(AiFailure.Code.AI_DISABLED);
+    if (!properties.isEnabled())
+      throw new AiFailure(AiFailure.Code.AI_DISABLED);
   }
 
   public Explanation explain(UUID user, String providerId, String policyId, String suppliedKey) {
     requireEnabled();
     AiProvider provider = providers.get(providerId);
-    if (provider == null) throw new AiFailure(AiFailure.Code.AI_PROVIDER_UNSUPPORTED);
-    if (!PasswordPolicy.DEFAULT_POLICY_ID.equals(policyId)) throw new AiFailure(AiFailure.Code.AI_POLICY_UNSUPPORTED);
+    if (provider == null)
+      throw new AiFailure(AiFailure.Code.AI_PROVIDER_UNSUPPORTED);
+    if (!PasswordPolicy.DEFAULT_POLICY_ID.equals(policyId))
+      throw new AiFailure(AiFailure.Code.AI_POLICY_UNSUPPORTED);
     try (var credential = new ProviderCredential(suppliedKey); var lease = admission.acquire(user)) {
       String text = provider.explain(PolicyFacts.from(policy), credential);
       if (text == null || text.isBlank() || text.length() > 4000 || credential.appearsIn(text)) {
@@ -46,5 +50,6 @@ public class AiExplanationService {
     }
   }
 
-  public record Explanation(String providerId, String policyId, String explanation) {}
+  public record Explanation(String providerId, String policyId, String explanation) {
+  }
 }

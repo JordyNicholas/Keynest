@@ -10,10 +10,7 @@ class SessionTokenDigestTest {
   void digestIsDeterministicHexAndSeparatesInputs() {
     String digest = SessionTokenDigest.digest("opaque-session-token");
 
-    assertThat(digest)
-            .hasSize(64)
-            .matches("[0-9a-f]{64}")
-            .isEqualTo(SessionTokenDigest.digest("opaque-session-token"))
-            .isNotEqualTo(SessionTokenDigest.digest("other-session-token"));
+    assertThat(digest).hasSize(64).matches("[0-9a-f]{64}").isEqualTo(SessionTokenDigest.digest("opaque-session-token"))
+      .isNotEqualTo(SessionTokenDigest.digest("other-session-token"));
   }
 }
