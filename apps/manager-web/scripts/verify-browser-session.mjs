@@ -169,14 +169,19 @@ async function main() {
     execFileSync('python3', [join(REPO, 'scripts/disposable_accounts.py'), '--disposable', email],
       { cwd: REPO, stdio: 'ignore', timeout: 20000 });
     // Bearer fixture data only (the cookie Web is read-only): one Vault item with a known synthetic secret.
+    stage = 'SEED_LOGIN';
     const bearerLogin = await call('POST', '/api/v1/auth/login', { headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password: PASSWORD }) });
     assert.equal(bearerLogin.status, 200);
     const bearer = remember(JSON.parse(bearerLogin.text).token);
-    const secret = remember('Fx7!' + randomBytes(10).toString('hex') + 'Qz9#');
+    stage = 'SEED_ITEM';
     const created = await call('POST', '/api/v1/vault/items', { headers: { 'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + bearer }, body: JSON.stringify({ label: 'Browser session fixture', password: secret }) });
+      Authorization: 'Bearer ' + bearer }, body: JSON.stringify({ label: 'Browser session fixture', generate: true }) });
     assert.equal(created.status, 200);
+    const seeded = await call('POST', `/api/v1/vault/items/${JSON.parse(created.text).id}/reveal`, {
+      headers: { Authorization: 'Bearer ' + bearer } });
+    assert.equal(seeded.status, 200);
+    const secret = remember(JSON.parse(seeded.text).password);
 
     stage = 'LAUNCH';
     browser = await puppeteer.launch({
