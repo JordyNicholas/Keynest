@@ -34,6 +34,10 @@ public class BootstrapController {
 
   @PostMapping(path = ApiPaths.AUTH_BOOTSTRAP, produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<Map<String, String>> create(HttpServletRequest http) {
+    // ADR-0023 §3: any request while closed is 410, before the body is read. create() re-checks for races.
+    if (!bootstrap.isOpen())
+      return ResponseEntity.status(HttpStatus.GONE).cacheControl(CacheControl.noStore())
+        .body(Map.of("code", "BOOTSTRAP_CLOSED"));
     Map<String, String> body;
     try {
       body = BoundedJsonBody.read(http, MAX_BYTES, FIELDS);

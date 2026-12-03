@@ -21,8 +21,8 @@ import org.springframework.http.MediaType;
  */
 public final class BoundedJsonBody {
   private static final JsonFactory JSON = JsonFactory.builder()
-    .streamReadConstraints(
-      StreamReadConstraints.builder().maxNestingDepth(1).maxStringLength(65536).maxNameLength(64).build())
+    // Nesting and name limits apply here; string length is bounded by the byte limit and the per-field caps.
+    .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(1).maxNameLength(64).build())
     .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
 
   private BoundedJsonBody() {
@@ -60,7 +60,7 @@ public final class BoundedJsonBody {
       if (request.getContentLengthLong() > maxBytes)
         throw new Rejected(Rejection.TOO_LARGE);
       if (request.getContentType() == null
-        || !MediaType.APPLICATION_JSON.isCompatibleWith(MediaType.parseMediaType(request.getContentType())))
+        || !MediaType.APPLICATION_JSON.equalsTypeAndSubtype(MediaType.parseMediaType(request.getContentType())))
         throw new Rejected(Rejection.INVALID);
       bytes = request.getInputStream().readNBytes(maxBytes + 1);
       if (bytes.length > maxBytes)

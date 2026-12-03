@@ -68,4 +68,60 @@ class BoundedJsonBodyTest {
     query.setQueryString("a=1");
     assertThat(rejection(query, 64)).as("query strings are left to the route").isNull();
   }
+
+  /** Counts bytes read and fails the test once more than {@code limit} bytes are pulled. */
+  private static MockHttpServletRequest endless(long declared, int limit) {
+    var request = new MockHttpServletRequest("POST", "/fixture") {
+      @Override
+      public long getContentLengthLong() {
+        return declared;
+      }
+
+      @Override
+      public jakarta.servlet.ServletInputStream getInputStream() {
+        return new jakarta.servlet.ServletInputStream() {
+          private long read;
+
+          @Override
+          public int read() {
+            if (++read > limit)
+              throw new AssertionError("read more than " + limit + " bytes");
+            return 'a';
+          }
+
+          @Override
+          public boolean isFinished() {
+            return false;
+          }
+
+          @Override
+          public boolean isReady() {
+            return true;
+          }
+
+          @Override
+          public void setReadListener(jakarta.servlet.ReadListener listener) {
+          }
+        };
+      }
+    };
+    request.setContentType("application/json");
+    return request;
+  }
+
+  @Test
+  void neverReadsMoreThanTheLimitPlusOneByte() {
+    assertThat(rejection(endless(-1, 65), 64)).isEqualTo(BoundedJsonBody.Rejection.TOO_LARGE);
+    assertThat(rejection(endless(1_000_000, 0), 64)).as("declared oversize is refused before reading")
+      .isEqualTo(BoundedJsonBody.Rejection.TOO_LARGE);
+  }
+
+  @Test
+  void requiresExactlyTheJsonMediaType() {
+    for (String type : new String[]{"*/*", "application/*", "application/json-patch+json"}) {
+      var request = request("{}");
+      request.setContentType(type);
+      assertThat(rejection(request, 64)).as(type).isEqualTo(BoundedJsonBody.Rejection.INVALID);
+    }
+  }
 }

@@ -34,6 +34,7 @@ class PasswordWorkClientForwardingTest {
   @Test
   void firstOwnerSetupForwardsTheResolvedClient() {
     var bootstrap = mock(FirstOwnerBootstrap.class);
+    when(bootstrap.isOpen()).thenReturn(true);
     when(bootstrap.create(any(), any(), any(), any())).thenReturn(FirstOwnerBootstrap.Outcome.CREATED);
     var controller = new BootstrapController(bootstrap, clients);
     var response = controller.create(request("{\"token\":\"" + "t".repeat(43)

@@ -35,8 +35,8 @@ public class AuthController {
 
   /** Largest accepted sign-in body; a password may hold 32768 characters, some of them escaped (#405). */
   static final int LOGIN_MAX_BYTES = 400 * 1024;
-  private static final Map<String, Integer> LOGIN_FIELDS = Map.of("email", UserAccount.EMAIL_MAX_LENGTH, "password",
-    32768);
+  // The email cap is loose on purpose: it is trimmed first, and longer values keep AuthService's generic 401.
+  private static final Map<String, Integer> LOGIN_FIELDS = Map.of("email", 4096, "password", 32768);
 
   @PostMapping("/login")
   public ResponseEntity<?> login(HttpServletRequest http) {
