@@ -1,3 +1,4 @@
+import { waitHitTestable } from './hit-test.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -70,7 +71,7 @@ export async function authenticatedBrowser(url, profile, reducedMotion, apiBase 
     stage = 'SAVE';await page.locator('form button[type="submit"]').click();
     await page.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
     await page.locator('.vault-card mat-expansion-panel-header').click();
-    stage = 'REVEAL';await page.waitForSelector('.reveal-action', { visible: true });await page.locator('.reveal-action').click();
+    stage = 'REVEAL';await waitHitTestable(page, '.reveal-action');await page.locator('.reveal-action').click();
     await page.waitForFunction(secret => document.querySelector('output.secret')?.textContent === secret, {}, secret);
     stage = 'CONCEAL';await page.locator('.reveal-action').click();await page.waitForSelector('output.secret', { hidden: true });
     await vaultLifecycle(page, browser, profile, password, value => { stage = value; });

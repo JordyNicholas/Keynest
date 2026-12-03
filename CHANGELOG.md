@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Make the authenticated CSP browser fixture wait until a hit-test reaches the rotation "Generate replacement" button before clicking it. The generator opens with a clipped height transition, so a click at the button's stable centre could land on the clip while the button was still covered (#328 `ROTATION_GENERATE_VALUE_ACTION_NOT_OBSERVED`). This changes the test fixture only.
+- Make the authenticated CSP browser fixture wait, before clicking, until a hit-test at the element's centre reaches it. This applies to the rotation "Generate replacement" button, the rotate link and the reveal actions. Disclosures open with a clipped height transition, so a click at a stable but still-covered centre could miss (#328 `ROTATION_GENERATE_VALUE_ACTION_NOT_OBSERVED`; restore reveal suspected). A Chrome check in `test:build-config` reproduces the miss and proves the wait avoids it. The click diagnostics add a `COVERED` category. This changes test fixtures only.
 
 - Document post-quantum readiness. Threat model T22 covers "harvest now, decrypt later" on TLS, including Keynest's own outbound connections. The ingress guide shows how to offer and check hybrid `X25519MLKEM768` key exchange. Roadmap decision D11 requires a post-quantum or hybrid option for any new public-key use, or a recorded migration path where no interoperable option exists yet. The M2 Seal v2 decision must be crypto-agile. Argon2id, AES-256-GCM and SHA-256 are unchanged (#415).
 
