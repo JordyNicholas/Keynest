@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read the sign-in and first-owner setup bodies with a bounded parser: bodies above 400 KiB, declared or chunked, return `413 REQUEST_TOO_LARGE` after at most 400 KiB + 1 byte is read, and anything other than a JSON object of the expected string fields returns `400 LOGIN_INVALID_REQUEST` or `400 BOOTSTRAP_INVALID_REQUEST` instead of Spring's generic error. Successful requests and responses, and the generic `401` for absent or wrong credentials, are unchanged. Sign-in now refuses unknown fields and non-string values, which were previously ignored or coerced (#405).
+
 - Keep password capacity for signed-in owners during anonymous floods: login, signup activation, first-owner setup and the public password tools now use only the unreserved hashing slots, at most one at a time per client (IPv6 by /64), while signed-in password work may use every slot but at most two per owner. Adds `KEYNEST_PASSWORD_HASHING_RESERVED_AUTHENTICATED` (default 1) and `KEYNEST_PASSWORD_HASHING_UNAUTHENTICATED_PER_CLIENT` (default 1, 0 disables). Full budgets still return 503; limits remain process-local. See [availability](docs/security/controls/availability.md) (#395).
 
 - Add a Manager Web `/setup` page for first-owner setup: paste the token from the API log, choose the owner email and password, and the page creates the owner once and signs in. A closed or used setup shows why and never retries automatically. See [first-owner bootstrap](docs/security/controls/first-owner-bootstrap.md) (#399).

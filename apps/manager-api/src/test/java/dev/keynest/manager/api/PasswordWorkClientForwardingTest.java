@@ -36,9 +36,8 @@ class PasswordWorkClientForwardingTest {
     var bootstrap = mock(FirstOwnerBootstrap.class);
     when(bootstrap.create(any(), any(), any(), any())).thenReturn(FirstOwnerBootstrap.Outcome.CREATED);
     var controller = new BootstrapController(bootstrap, clients);
-    var response = controller.create(
-      new BootstrapController.BootstrapRequest("t".repeat(43), "owner@example.invalid", "synthetic password value"),
-      request("{}"));
+    var response = controller.create(request("{\"token\":\"" + "t".repeat(43)
+      + "\",\"email\":\"owner@example.invalid\",\"password\":\"synthetic password value\"}"));
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     verify(bootstrap).create(any(), any(), any(), eq(CLIENT));
   }

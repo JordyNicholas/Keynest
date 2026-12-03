@@ -1,16 +1,14 @@
 package dev.keynest.manager.auth;
 
 import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.api.BoundedJsonBody;
 import dev.keynest.manager.api.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,11 +33,26 @@ public class AuthController {
       .body(Map.of("code", "REGISTRATION_REQUIRES_VERIFICATION"));
   }
 
+  /** Largest accepted sign-in body; a password may hold 32768 characters, some of them escaped (#405). */
+  static final int LOGIN_MAX_BYTES = 400 * 1024;
+  private static final Map<String, Integer> LOGIN_FIELDS = Map.of("email", UserAccount.EMAIL_MAX_LENGTH, "password",
+    32768);
+
   @PostMapping("/login")
-  public ResponseEntity<AuthService.AuthResponse> login(@RequestBody CredentialsRequest request,
-    HttpServletRequest http) {
+  public ResponseEntity<?> login(HttpServletRequest http) {
+    Map<String, String> body;
+    try {
+      body = BoundedJsonBody.read(http, LOGIN_MAX_BYTES, LOGIN_FIELDS);
+    } catch (BoundedJsonBody.Rejected rejected) {
+      boolean tooLarge = rejected.rejection() == BoundedJsonBody.Rejection.TOO_LARGE;
+      return ResponseEntity.status(tooLarge ? HttpStatus.PAYLOAD_TOO_LARGE : HttpStatus.BAD_REQUEST)
+        .cacheControl(CacheControl.noStore())
+        .body(Map.of("code", tooLarge ? "REQUEST_TOO_LARGE" : "LOGIN_INVALID_REQUEST"));
+    }
+    // Absent or null fields keep the generic 401 from AuthService.
+    String email = body.get("email");
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-      .body(authService.login(request.email(), request.password(), clients.resolve(http)));
+      .body(authService.login(email == null ? null : email.trim(), body.get("password"), clients.resolve(http)));
   }
 
   @PostMapping("/logout")
@@ -54,9 +67,4 @@ public class AuthController {
     return Map.of("userId", user.getId(), "email", user.getEmail(), "emailVerified", user.isEmailVerified());
   }
 
-  public record CredentialsRequest(@NotBlank @Email String email, @NotBlank String password) {
-    public CredentialsRequest {
-      email = email == null ? null : email.trim();
-    }
-  }
 }
