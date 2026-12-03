@@ -24,11 +24,15 @@ final class BrowserCookieAuthority {
   record Result(Outcome outcome, UserAccount account) {
   }
 
+  private final String origin;
   private final BrowserCsrfComponents csrf;
   private final AuthenticatedSessionResolver sessions;
   private final AuthService accounts;
 
-  BrowserCookieAuthority(BrowserCsrfComponents csrf, AuthenticatedSessionResolver sessions, AuthService accounts) {
+  /** {@code origin} is the canonical configured browser origin, validated at startup; never a request value. */
+  BrowserCookieAuthority(String origin, BrowserCsrfComponents csrf, AuthenticatedSessionResolver sessions,
+    AuthService accounts) {
+    this.origin = java.util.Objects.requireNonNull(origin);
     this.csrf = csrf;
     this.sessions = sessions;
     this.accounts = accounts;
@@ -43,12 +47,48 @@ final class BrowserCookieAuthority {
     }
     if (candidate.isEmpty() || candidate.orElseThrow().channel() != BrowserCredentialParser.Channel.BROWSER_COOKIE)
       return new Result(Outcome.NONE, null);
-    var session = BrowserSessionResolver.resolve(candidate.orElseThrow(), sessions);
-    if (session.isEmpty())
-      return new Result(Outcome.NONE, null);
-    if (!csrf.verify(request, response, candidate.orElseThrow()))
-      return new Result(Outcome.REFUSED, null);
-    return accounts.account(session.orElseThrow().ownerId()).filter(UserAccount::isActivationEligible)
-      .map(account -> new Result(Outcome.AUTHENTICATED, account)).orElse(new Result(Outcome.NONE, null));
+    // Contract: every cookie use must come from the configured origin (required on unsafe methods) and, when Fetch
+    // Metadata is present, from a same-origin fetch. Checked before any state is read.
+    if (!sameOrigin(request))
+      return refuse(response, 403);
+    try {
+      var session = BrowserSessionResolver.resolve(candidate.orElseThrow(), sessions);
+      if (session.isEmpty())
+        return new Result(Outcome.NONE, null);
+      if (!csrf.verify(request, response, candidate.orElseThrow()))
+        return new Result(Outcome.REFUSED, null);
+      return accounts.account(session.orElseThrow().ownerId()).filter(UserAccount::isActivationEligible)
+        .map(account -> new Result(Outcome.AUTHENTICATED, account)).orElse(new Result(Outcome.NONE, null));
+    } catch (RuntimeException unavailable) {
+      // No framework, SQL or credential diagnostic escapes this boundary.
+      return refuse(response, 503);
+    }
+  }
+
+  private boolean sameOrigin(HttpServletRequest request) {
+    boolean safe = "GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod());
+    List<String> origins = Collections.list(request.getHeaders("Origin"));
+    if (origins.size() > 1 || (!safe && origins.isEmpty()) || (!origins.isEmpty() && !origin.equals(origins.get(0))))
+      return false;
+    String site = single(request, "Sec-Fetch-Site");
+    String mode = single(request, "Sec-Fetch-Mode");
+    String dest = single(request, "Sec-Fetch-Dest");
+    return !"!".equals(site) && !"!".equals(mode) && !"!".equals(dest) && (site == null || "same-origin".equals(site))
+      && (mode == null || "cors".equals(mode) || "same-origin".equals(mode)) && (dest == null || "empty".equals(dest))
+      && request.getHeader("Sec-Fetch-User") == null;
+  }
+
+  /** The single value, {@code null} when absent, or {@code "!"} when duplicated. */
+  private static String single(HttpServletRequest request, String name) {
+    List<String> values = Collections.list(request.getHeaders(name));
+    return values.isEmpty() ? null : values.size() == 1 ? values.get(0) : "!";
+  }
+
+  private static Result refuse(HttpServletResponse response, int status) throws IOException {
+    response.setStatus(status);
+    response.setContentType("application/json");
+    response.getWriter()
+      .write(status == 403 ? "{\"error\":\"browser_request_forbidden\"}" : "{\"error\":\"browser_unavailable\"}");
+    return new Result(Outcome.REFUSED, null);
   }
 }

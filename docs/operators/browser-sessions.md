@@ -60,10 +60,12 @@ When enabled, five owner routes also accept the session cookie instead of `Autho
 | GET | `/api/v1/vault/items/{id}` |
 | POST | `/api/v1/vault/items/{id}/reveal` |
 | GET | `/api/v1/vault/overview` |
-| POST | `/api/v1/vault/search` |
+| POST | `/api/v1/vault/items/search` |
 
-Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` header. Central authentication resolves the session fresh on every request, so sign-out, `logout-all`, password change and expiry take effect on the next request. Results:
+Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` header. It must also come from the configured origin: `Origin` is required on `POST` and, when present, must match on `GET`; when the browser sends Fetch Metadata it must describe a same-origin `fetch` (`Sec-Fetch-Site: same-origin`, mode `cors` or `same-origin`, destination `empty`, no `Sec-Fetch-User`). Central authentication resolves the session fresh on every request, so sign-out, `logout-all`, password change and expiry take effect on the next request. Results:
+- a missing or foreign `Origin`, or cross-site Fetch Metadata: `403`, before the session is looked up;
 - no CSRF header, or a CSRF value from another session or from the old bootstrap: `403`, before any handler runs;
+- the session or CSRF store unavailable: `503`;
 - a missing, expired or revoked session, or a bootstrap cookie: `401`;
 - an item of another owner: `404`, as with a bearer.
 

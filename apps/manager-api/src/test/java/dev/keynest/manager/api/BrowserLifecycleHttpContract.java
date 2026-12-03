@@ -34,6 +34,10 @@ abstract class BrowserLifecycleHttpContract {
   private static final Pattern COOKIE = Pattern
     .compile("^(__Host-keynest-(?:session|bootstrap))=([A-Za-z0-9_-]*)(.*)$");
 
+  /** A distinct client per test, so the per-client bootstrap quota never couples tests by execution order. */
+  private final String client = "10.77." + java.util.concurrent.ThreadLocalRandom.current().nextInt(256) + "."
+    + java.util.concurrent.ThreadLocalRandom.current().nextInt(1, 255);
+
   @Autowired
   MockMvc http;
   @Autowired
@@ -45,7 +49,7 @@ abstract class BrowserLifecycleHttpContract {
 
   /** Every request is served as https://keynest.example, so a matching Origin is same-origin as in production. */
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {
-    return send(request, "keynest.example", "127.0.0.1");
+    return send(request, "keynest.example", client);
   }
 
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request, String host, String client)
@@ -284,6 +288,24 @@ abstract class BrowserLifecycleHttpContract {
           assertThat(refused.getContentAsString()).doesNotContain(secret);
       }
     }
+    // Every cookie use must come from the configured origin; Fetch Metadata, when sent, must say same-origin.
+    assertThat(send(
+      post(item + "/reveal").header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+      .getStatus()).as("unsafe read without Origin").isEqualTo(403);
+    assertThat(send(post(item + "/reveal").header("Origin", "null").header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus()).as("null Origin").isEqualTo(403);
+    for (String[] metadata : new String[][]{{"Sec-Fetch-Site", "cross-site"}, {"Sec-Fetch-Site", "same-site"},
+      {"Sec-Fetch-Mode", "navigate"}, {"Sec-Fetch-Dest", "document"}, {"Sec-Fetch-User", "?1"}}) {
+      var refused = send(get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie())
+        .header(BrowserCsrfComponents.HEADER, session.csrf()).header(metadata[0], metadata[1]));
+      assertThat(refused.getStatus()).as(metadata[0] + ": " + metadata[1]).isEqualTo(403);
+      assertThat(refused.getContentAsString()).isEqualTo("{\"error\":\"browser_request_forbidden\"}");
+    }
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())
+        .header("Sec-Fetch-Site", "same-origin").header("Sec-Fetch-Mode", "cors").header("Sec-Fetch-Dest", "empty"))
+      .getStatus()).as("browser fetch").isEqualTo(200);
+
     // Ownership is unchanged: another owner's cookie reaches only its own (empty) vault.
     assertThat(read(reads.get("get"), foreign, foreign.csrf()).getStatus()).isEqualTo(404);
     assertThat(read(reads.get("reveal"), foreign, foreign.csrf()).getStatus()).isEqualTo(404);

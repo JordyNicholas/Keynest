@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- With browser sessions enabled, Vault reads and reveal (`GET /vault/items`, `GET /vault/items/{id}`, `POST /vault/items/{id}/reveal`, `GET /vault/overview`, `POST /vault/search`) also accept the session cookie. Every use needs the session's CSRF header (`403` otherwise), and central authentication resolves the session fresh on each request. Every other owner route still needs a bearer, so a cookie there gets `401`. Bearer behaviour is unchanged, and nothing changes while the flag is off (#413).
+- With browser sessions enabled, Vault reads and reveal (`GET /vault/items`, `GET /vault/items/{id}`, `POST /vault/items/{id}/reveal`, `GET /vault/overview`, `POST /vault/items/search`) also accept the session cookie. Every use needs the session's CSRF header and must come from the configured origin, with same-origin Fetch Metadata when the browser sends it (`403` otherwise), and central authentication resolves the session fresh on each request. Every other owner route still needs a bearer, so a cookie there gets `401`. Bearer behaviour is unchanged, and nothing changes while the flag is off (#413).
 
 - The PR lifecycle workflow no longer appends `Closes #<n>` when the PR explicitly says `Refs #<n>` (or `Ref`, `Part of`, `Relates to`), so slice PRs no longer close their multi-PR issues on merge (#418).
 

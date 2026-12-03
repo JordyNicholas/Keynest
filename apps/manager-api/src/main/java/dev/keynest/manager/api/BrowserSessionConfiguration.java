@@ -45,9 +45,10 @@ public class BrowserSessionConfiguration {
   }
 
   @Bean
-  BrowserCookieAuthority browserCookieAuthority(BrowserCsrfState state, AuthenticatedSessionResolver sessions,
-    AuthService accounts) {
-    return new BrowserCookieAuthority(new BrowserCsrfComponents(state), sessions, accounts);
+  BrowserCookieAuthority browserCookieAuthority(BrowserSessionProperties properties, BrowserCsrfState state,
+    AuthenticatedSessionResolver sessions, AuthService accounts) {
+    // The origin is validated by browserLifecycle above, which refuses startup unless it is canonical HTTPS.
+    return new BrowserCookieAuthority(properties.getOrigin(), new BrowserCsrfComponents(state), sessions, accounts);
   }
 
   @Bean

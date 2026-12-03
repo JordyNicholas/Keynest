@@ -32,8 +32,7 @@ public class CentralAuthenticationInterceptor implements HandlerInterceptor {
     // Spring's CORS processor validates origin/method/header grants before this interceptor.
     if (CorsUtils.isPreFlightRequest(request))
       return true;
-    var within = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication();
-    String path = within.value();
+    String path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication().value();
     boolean api = path.equals("/api") || path.startsWith("/api/");
     if (!(handler instanceof HandlerMethod target)) {
       if (api)
@@ -58,8 +57,7 @@ public class CentralAuthenticationInterceptor implements HandlerInterceptor {
     noStore(response);
     // #413: a CSRF-checked browser cookie resolved by the filter, only on routes that accept one.
     if (headers.isEmpty() && Boolean.TRUE.equals(request.getAttribute(CentralAuthenticationFilter.CHECKED))
-      && RequestOwner.transport(request) == SessionTransport.BROWSER_COOKIE
-      && catalog.cookieAuthority(request.getMethod(), within))
+      && RequestOwner.transport(request) == SessionTransport.BROWSER_COOKIE && catalog.cookieAuthority(route))
       return true;
     if (headers.size() != 1)
       throw deny(response);
