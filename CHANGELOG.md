@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove the HTTP-edge package cycle in Manager. `ApiPaths`, `ClientIpResolver` and `BoundedJsonBody` move to a new leaf package `http`. The edge wiring configuration (central authentication, response headers, CORS) moves from `config` into `api`. ArchUnit now requires every Manager package to be cycle-free with no exclusions, keeps feature types away from `api`, and keeps `config` a leaf. No route, status or authentication behavior changes (#393).
+
 - Exercise first-owner setup in the packaged and hosted Compose smoke on PostgreSQL. The smoke reads the logged setup token, creates the owner, signs in and stores a first Vault item without editing the database, and reports the elapsed time since the smoke started (#399).
 
 - Read the sign-in and first-owner setup bodies with a bounded parser: bodies above 400 KiB, declared or chunked, return `413 REQUEST_TOO_LARGE` after at most 400 KiB + 1 byte is read, and anything other than a JSON object of the expected string fields returns `400 LOGIN_INVALID_REQUEST` or `400 BOOTSTRAP_INVALID_REQUEST` instead of Spring's generic error. Successful requests and responses, and the generic `401` for absent or wrong credentials, are unchanged. Both routes now refuse unknown fields and non-string values, which were previously ignored or coerced. Closed setup answers `410 BOOTSTRAP_CLOSED` to every request without reading the body, as ADR-0023 requires (#405).

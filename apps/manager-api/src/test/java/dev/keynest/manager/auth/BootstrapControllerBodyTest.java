@@ -7,7 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import dev.keynest.manager.api.ClientIpResolver;
+import dev.keynest.manager.http.ClientIpResolver;
 import dev.keynest.manager.config.RateLimitProperties;
 import jakarta.servlet.ServletInputStream;
 import java.nio.charset.StandardCharsets;

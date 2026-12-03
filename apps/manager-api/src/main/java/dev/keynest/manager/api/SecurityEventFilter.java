@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.security.SecurityEventLogger;
 import dev.keynest.manager.security.SecurityEventLogger.Action;
 import jakarta.servlet.FilterChain;

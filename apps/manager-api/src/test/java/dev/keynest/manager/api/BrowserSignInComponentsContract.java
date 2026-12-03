@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.http.ClientIpResolver;
 import static org.mockito.ArgumentMatchers.any;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;

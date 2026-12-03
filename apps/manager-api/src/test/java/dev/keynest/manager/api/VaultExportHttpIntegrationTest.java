@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.http.ApiPaths;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;

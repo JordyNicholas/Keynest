@@ -5,7 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.security.PasswordHashingService;
 import jakarta.mail.Session;

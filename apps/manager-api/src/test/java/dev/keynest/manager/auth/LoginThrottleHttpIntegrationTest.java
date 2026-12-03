@@ -1,7 +1,7 @@
 package dev.keynest.manager.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;

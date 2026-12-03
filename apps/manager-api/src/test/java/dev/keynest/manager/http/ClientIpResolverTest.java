@@ -1,4 +1,4 @@
-package dev.keynest.manager.api;
+package dev.keynest.manager.http;
 
 import dev.keynest.manager.config.RateLimitProperties;
 import org.junit.jupiter.api.Test;
@@ -30,10 +30,7 @@ class ClientIpResolverTest {
   @Test
   void walksMultipleTrustedProxyHopsFromRightToLeft() {
     ClientIpResolver resolver = resolver(List.of("10.0.0.0/8", "192.0.2.10/32"));
-    MockHttpServletRequest request = request(
-      "10.2.3.4",
-      "203.0.113.55, 198.51.100.99, 192.0.2.10"
-    );
+    MockHttpServletRequest request = request("10.2.3.4", "203.0.113.55, 198.51.100.99, 192.0.2.10");
 
     assertThat(resolver.resolve(request)).isEqualTo("198.51.100.99");
   }
@@ -52,18 +49,15 @@ class ClientIpResolverTest {
     properties.setMaxForwardedForEntries(2);
     ClientIpResolver resolver = new ClientIpResolver(properties);
 
-    assertThat(resolver.resolve(request("10.0.0.1", "198.51.100.4, not-an-ip")))
-      .isEqualTo("10.0.0.1");
-    assertThat(resolver.resolve(request("10.0.0.1", "198.51.100.4, 192.0.2.2, 192.0.2.3")))
-      .isEqualTo("10.0.0.1");
+    assertThat(resolver.resolve(request("10.0.0.1", "198.51.100.4, not-an-ip"))).isEqualTo("10.0.0.1");
+    assertThat(resolver.resolve(request("10.0.0.1", "198.51.100.4, 192.0.2.2, 192.0.2.3"))).isEqualTo("10.0.0.1");
   }
 
   @Test
   void invalidTrustedProxyFailsAtStartup() {
     RateLimitProperties properties = properties(List.of("proxy.example.com/24"));
 
-    assertThatThrownBy(() -> new ClientIpResolver(properties))
-      .isInstanceOf(IllegalStateException.class)
+    assertThatThrownBy(() -> new ClientIpResolver(properties)).isInstanceOf(IllegalStateException.class)
       .hasMessageContaining("invalid trusted proxy");
   }
 
@@ -71,8 +65,7 @@ class ClientIpResolverTest {
   void allAddressTrustedProxyRangeIsForbidden() {
     RateLimitProperties properties = properties(List.of("0.0.0.0/0"));
 
-    assertThatThrownBy(() -> new ClientIpResolver(properties))
-      .isInstanceOf(IllegalStateException.class)
+    assertThatThrownBy(() -> new ClientIpResolver(properties)).isInstanceOf(IllegalStateException.class)
       .hasMessageContaining("all-address trusted proxy ranges are forbidden");
   }
 

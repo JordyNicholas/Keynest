@@ -31,7 +31,7 @@ Formatter application can adopt a whole edited Java file. Any change to a source
 
 ## Manager API (auth and vault)
 
-HTTP paths and their authentication decisions are maintained in [ApiPaths](apps/manager-api/src/main/java/dev/keynest/manager/api/ApiPaths.java) and the [central route catalog](apps/manager-api/src/main/java/dev/keynest/manager/api/RouteAccessCatalog.java), with inventory tests. Controllers define request/response binding. Read [the authentication boundary](docs/security/controls/api-authentication.md) before adding a route.
+HTTP paths and their authentication decisions are maintained in [ApiPaths](apps/manager-api/src/main/java/dev/keynest/manager/http/ApiPaths.java) and the [central route catalog](apps/manager-api/src/main/java/dev/keynest/manager/api/RouteAccessCatalog.java), with inventory tests. Controllers define request/response binding. Read [the authentication boundary](docs/security/controls/api-authentication.md) before adding a route.
 
 Use the [account overview](docs/manager/account.md), [Vault/query guide](docs/api/vault-browsing.md), [export ADR](docs/architecture/decisions/ADR-0013-authenticated-vault-export.md) and [restore guide](docs/manager/backup-and-restore.md) for deeper contracts. HTTP password hash/verification tools process submitted data on the API; they are separate from the local-only homepage generator/checker. Development-only seal/open is disabled in the Docker profile. See [availability controls](docs/security/controls/availability.md) for selected route limits, shared Argon2 slots, full-table refusal and deployment limits; no universal status-code or distributed-budget guarantee is implied.
 

@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthService;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;

@@ -1,6 +1,6 @@
 package dev.keynest.manager.vault;
 
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthService;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -26,24 +26,31 @@ public class VaultQueryController {
   private final AuthService auth;
   private final VaultQueryService queries;
 
-  public VaultQueryController(AuthService auth, VaultQueryService queries) { this.auth = auth;this.queries = queries; }
+  public VaultQueryController(AuthService auth, VaultQueryService queries) {
+    this.auth = auth;
+    this.queries = queries;
+  }
 
   /** Runs before handler argument binding, including malformed-body/validation failures. */
   @ModelAttribute
   void noStore(HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");response.setHeader("Pragma", "no-cache");
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("Pragma", "no-cache");
   }
 
   @GetMapping(ApiPaths.VAULT_OVERVIEW)
-  public VaultQueryService.Overview overview(@RequestHeader(value = "Authorization", required = false) String authorization) {
+  public VaultQueryService.Overview overview(
+    @RequestHeader(value = "Authorization", required = false) String authorization) {
     return queries.overview(auth.requireUser(authorization));
   }
 
   @PostMapping(ApiPaths.VAULT_SEARCH)
-  public VaultQueryService.SearchPage search(@RequestHeader(value = "Authorization", required = false) String authorization,
-      @Valid @RequestBody VaultQueryService.SearchRequest body, Errors errors) {
+  public VaultQueryService.SearchPage search(
+    @RequestHeader(value = "Authorization", required = false) String authorization,
+    @Valid @RequestBody VaultQueryService.SearchRequest body, Errors errors) {
     // Handle rejected values locally so framework validation logs cannot include search metadata.
-    if (errors.hasErrors()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid Vault search options");
+    if (errors.hasErrors())
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid Vault search options");
     return queries.search(auth.requireUser(authorization), body);
   }
 

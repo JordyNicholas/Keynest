@@ -3,7 +3,7 @@ package dev.keynest.manager.auth.csrf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthSession;
 import dev.keynest.manager.auth.AuthSessionRepository;
 import dev.keynest.manager.auth.AuthenticatedSessionResolver;

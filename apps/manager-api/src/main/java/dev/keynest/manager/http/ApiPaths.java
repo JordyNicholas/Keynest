@@ -1,4 +1,4 @@
-package dev.keynest.manager.api;
+package dev.keynest.manager.http;
 
 import java.util.Set;
 

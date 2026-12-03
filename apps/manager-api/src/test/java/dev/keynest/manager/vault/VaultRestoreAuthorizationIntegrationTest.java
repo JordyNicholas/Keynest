@@ -1,7 +1,7 @@
 package dev.keynest.manager.vault;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.vault.export.EncryptedVaultBackup;
 import java.util.Base64;

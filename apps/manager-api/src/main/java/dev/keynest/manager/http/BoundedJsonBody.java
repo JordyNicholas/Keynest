@@ -1,4 +1,4 @@
-package dev.keynest.manager.api;
+package dev.keynest.manager.http;
 
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonParser;

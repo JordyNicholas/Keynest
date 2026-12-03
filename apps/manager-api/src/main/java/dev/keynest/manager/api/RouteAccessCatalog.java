@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.ai.AiExplanationController;
 import dev.keynest.manager.auth.AuthController;
 import dev.keynest.manager.auth.BootstrapController;

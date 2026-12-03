@@ -1,7 +1,7 @@
 package dev.keynest.manager;
 
 import com.jayway.jsonpath.JsonPath;
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;

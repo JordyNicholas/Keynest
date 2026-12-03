@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.http.ApiPaths;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,14 +20,22 @@ import org.springframework.web.util.pattern.PathPatternParser;
 @Order(Ordered.HIGHEST_PRECEDENCE + 30)
 public class PasswordChangeHttpFilter extends OncePerRequestFilter {
   private static final PathPattern PATH = PathPatternParser.defaultInstance.parse(ApiPaths.AUTH_PASSWORD_CHANGE);
-  @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+  @Override
+  protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
     throws IOException, ServletException {
     PathContainer path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication();
-    if (!PATH.matches(path)) { chain.doFilter(request, response);return; }
-    response.setHeader("Cache-Control", "no-store");response.setHeader("Pragma", "no-cache");response.setHeader("Expires", "0");
+    if (!PATH.matches(path)) {
+      chain.doFilter(request, response);
+      return;
+    }
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("Pragma", "no-cache");
+    response.setHeader("Expires", "0");
     if (request.getContentLengthLong() > PasswordChangeRequest.MAX_BYTES) {
-      response.setStatus(413);response.setContentType("application/json");
-      response.getWriter().write("{\"code\":\"REQUEST_TOO_LARGE\"}");return;
+      response.setStatus(413);
+      response.setContentType("application/json");
+      response.getWriter().write("{\"code\":\"REQUEST_TOO_LARGE\"}");
+      return;
     }
     chain.doFilter(request, response);
   }

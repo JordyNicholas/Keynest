@@ -1,6 +1,5 @@
-package dev.keynest.manager.config;
+package dev.keynest.manager.api;
 
-import dev.keynest.manager.api.ApiResponseHeadersFilter;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
