@@ -73,7 +73,8 @@ final class BrowserCookieAuthority {
     String site = single(request, "Sec-Fetch-Site");
     String mode = single(request, "Sec-Fetch-Mode");
     String dest = single(request, "Sec-Fetch-Dest");
-    return !"!".equals(site) && !"!".equals(mode) && !"!".equals(dest) && (site == null || "same-origin".equals(site))
+    // A duplicated header reads as "!", which no accepted value equals, so duplicates are refused.
+    return (site == null || "same-origin".equals(site))
       && (mode == null || "cors".equals(mode) || "same-origin".equals(mode)) && (dest == null || "empty".equals(dest))
       && request.getHeader("Sec-Fetch-User") == null;
   }
@@ -85,6 +86,8 @@ final class BrowserCookieAuthority {
   }
 
   private static Result refuse(HttpServletResponse response, int status) throws IOException {
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("Pragma", "no-cache");
     response.setStatus(status);
     response.setContentType("application/json");
     response.getWriter()
