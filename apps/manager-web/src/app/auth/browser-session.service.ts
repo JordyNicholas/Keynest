@@ -163,6 +163,12 @@ export class BrowserSessionService implements OnDestroy {
    * a live session answers 409 and must use sign-out. Returns the status, or 0 when no answer arrived.
    */
   async clearCookies(): Promise<number> {
+    // Under the lifecycle lock, so it never revokes the bootstrap of a sign-in running in another tab.
+    if (this.supported()) return this.locked(() => this.clearCookiesNow());
+    return this.clearCookiesNow();
+  }
+
+  private async clearCookiesNow(): Promise<number> {
     try {
       await firstValueFrom(this.http.post(`${this.api}/browser/clear`, {}, { headers: this.control(undefined) })
         .pipe(timeout(5000)));

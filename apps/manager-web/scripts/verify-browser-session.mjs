@@ -1,0 +1,456 @@
+/**
+ * Isolated HTTPS browser fixture for opt-in browser cookie sessions (#413 slice 5).
+ *
+ * Disposable CI only. A local TLS front at https://localhost:8443 serves the browser-cookie Web build and forwards
+ * /api/v1 to the loopback Compose API, started with scripts/fixtures/compose.browser-session.yml. A real headless
+ * Chrome then checks cookie attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out,
+ * delayed-response ordering, the clear route and bounded maintenance. `--rollback` checks the clear-only mode instead.
+ *
+ * Output is a fixed stage name only: never cookies, CSRF values, response bodies, DOM or credentials.
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
+import { createServer as createHttpsServer, request as httpsRequest } from 'node:https';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import puppeteer from 'puppeteer-core';
+import { policyFile, staticHeaders, validatePolicy } from './web-security.mjs';
+
+const ORIGIN = 'https://localhost:8443';
+const API = 'http://127.0.0.1:8080';
+const SESSION = '__Host-keynest-session';
+const BOOTSTRAP = '__Host-keynest-bootstrap';
+const PASSWORD = 'Synthetic account password!42';
+const REPO = fileURLToPath(new URL('../../../', import.meta.url));
+const COMPOSE = ['compose', '-f', 'deploy/docker-compose.yml'];
+const FORWARDED = ['accept', 'content-type', 'content-length', 'cookie', 'origin', 'authorization', 'x-keynest-browser',
+  'x-keynest-csrf', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-user'];
+
+const args = process.argv.slice(2);
+assert.ok(args[0] === '--disposable' && (args.length === 1 || (args.length === 2 && args[1] === '--rollback')),
+  'requires an explicitly disposable loopback Compose API');
+assert.match(process.env.COMPOSE_PROJECT_NAME ?? '', /^keynest-ci-[0-9]+-[0-9]+$/, 'requires a disposable CI project');
+
+let stage = 'START';
+/** Open pages, so a failure can report where each one was (path only). */
+const pages = [];
+/** Every value the fixture must never find in a body, storage or log; kept in memory only. */
+const secrets = new Set();
+const remember = value => {
+  // A credential too short to search for safely must fail the run, never pass unnoticed.
+  assert.ok(typeof value === 'string' && value.length >= 16, 'remembered value long enough to search for');
+  secrets.add(value);
+  return value;
+};
+/** Cookie values issued through the TLS front during the run, and every API body it returned. */
+const issuedCookies = new Set();
+const proxiedBodies = [];
+let shortSeen = false;
+
+function fail(category, detail) {
+  // Paths only: the fixture's routes carry no identifiers or values in their query or path.
+  const where = pages.map(page => { try { return new URL(page.url()).pathname; } catch { return '?'; } }).join(',');
+  console.error('KEYNEST_BROWSER_SESSION_FAIL_' + stage + category + (detail ? ': ' + detail : '') + ' [' + where + ']');
+  process.exit(1);
+}
+
+/** Direct API call from Node; `tls` sends it through the TLS front, as a hostile non-browser client would. */
+function call(method, path, { headers = {}, body, tls = false } = {}) {
+  return new Promise((done, reject) => {
+    const target = new URL(path, tls ? ORIGIN : API);
+    if (body !== undefined) headers = { ...headers, 'Content-Length': String(Buffer.byteLength(body)) };
+    const send = (tls ? httpsRequest : httpRequest)(target, { method, headers, timeout: 15000,
+      ...(tls ? { rejectUnauthorized: false } : {}) }, reply => {
+      const chunks = [];
+      reply.on('data', chunk => chunks.push(chunk));
+      reply.on('end', () => done({ status: reply.statusCode, headers: reply.headers, text: Buffer.concat(chunks).toString() }));
+    });
+    send.on('timeout', () => send.destroy(new Error('timeout')));
+    send.on('error', reject);
+    if (body !== undefined) send.end(body); else send.end();
+  });
+}
+
+function sql(statement) {
+  return execFileSync('docker', [...COMPOSE, 'exec', '-T', 'postgres', 'sh', '-c',
+    'exec psql -qtA -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB"'],
+  { cwd: REPO, input: statement, timeout: 15000, stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim();
+}
+
+function apiLogs() {
+  return execFileSync('docker', [...COMPOSE, 'logs', '--no-color', 'manager-api'],
+    { cwd: REPO, timeout: 30000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+}
+
+function noSecretIn(text, where, values = secrets) {
+  for (const value of values) assert.ok(!text.includes(value), where);
+}
+
+async function rollback() {
+  // No TLS front in this mode: the API is called directly with the browser's Origin, as the front would forward it.
+  stage = 'ROLLBACK_CLEAR';
+  const browser = { Origin: ORIGIN, 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' };
+  const cleared = await call('POST', '/api/v1/browser/clear', { headers: { ...browser,
+    Cookie: `${BOOTSTRAP}=${randomBytes(32).toString('base64url')}` }, body: '{}' });
+  assert.equal(cleared.status, 204);
+  const expired = [cleared.headers['set-cookie'] ?? []].flat();
+  for (const name of [SESSION, BOOTSTRAP])
+    assert.ok(expired.some(header => header.startsWith(name + '=;') && /Max-Age=0/.test(header)
+      && /Path=\//.test(header) && /Secure/.test(header) && /HttpOnly/.test(header) && !/Domain/i.test(header)), name);
+  assert.equal(cleared.headers['cache-control'], 'no-store');
+  stage = 'ROLLBACK_NO_ISSUANCE';
+  // Through a TLS-terminating front these are CORS requests: the disabled browser entry grants no origin (403).
+  for (const path of ['bootstrap', 'login', 'logout', 'session']) {
+    const refused = await call(path === 'session' ? 'GET' : 'POST', '/api/v1/browser/' + path,
+      { headers: browser, ...(path === 'session' ? {} : { body: '{}' }) });
+    assert.ok([401, 403, 404].includes(refused.status), 'no issuance route is served in rollback mode');
+    assert.ok(!/csrf|authenticated/.test(refused.text), 'no lifecycle answer in rollback mode');
+    assert.equal(refused.headers['set-cookie'], undefined, path);
+  }
+  // Without an Origin (no CORS involved) the issuance routes must answer exactly like an unknown route.
+  stage = 'ROLLBACK_LIKE_UNKNOWN';
+  const plain = { 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' };
+  const unknown = await call('POST', '/api/v1/not-a-route', { headers: plain, body: '{}' });
+  for (const path of ['bootstrap', 'login', 'logout']) {
+    const answer = await call('POST', '/api/v1/browser/' + path, { headers: plain, body: '{}' });
+    assert.ok(answer.status === unknown.status && answer.text === unknown.text, 'issuance route behaves like an unknown route');
+    assert.equal(answer.headers['set-cookie'], undefined, path);
+  }
+  stage = 'ROLLBACK_FOREIGN_ORIGIN';
+  assert.equal((await call('POST', '/api/v1/browser/clear', { headers: { ...browser, Origin: 'https://evil.example' },
+    body: '{}' })).status, 403);
+  return 'KEYNEST_BROWSER_SESSION_ROLLBACK_PASS';
+}
+
+async function main() {
+  stage = 'BUILD';
+  const root = resolve(fileURLToPath(new URL('../dist/manager-web-browser-cookie/browser/', import.meta.url)));
+  const policy = validatePolicy(JSON.parse(await readFile(join(root, policyFile), 'utf8')));
+  assert.equal(policy.apiBaseUrl, '/api/v1');
+  const bundles = execFileSync('grep', ['-rl', 'sessionTransport:"browser-cookie"', root]).toString();
+  assert.ok(bundles.length > 0, 'browser-cookie build expected');
+
+  stage = 'TLS';
+  const scratch = await mkdtemp(join(tmpdir(), 'keynest-browser-session-'));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost',
+    '-addext', 'subjectAltName=DNS:localhost', '-keyout', join(scratch, 'key.pem'), '-out', join(scratch, 'cert.pem')],
+  { stdio: 'ignore', timeout: 30000 });
+
+  /** Proxy instrumentation: arrival and completion times per lifecycle path, and an optional one-shot delay. */
+  const timeline = [];
+  let delayLogin = 0;
+  const front = createHttpsServer({ key: await readFile(join(scratch, 'key.pem')), cert: await readFile(join(scratch, 'cert.pem')) },
+    async (req, res) => {
+      try {
+        const path = new URL(req.url, ORIGIN).pathname;
+        if (path.startsWith('/api/v1/')) {
+          const headers = {};
+          for (const name of FORWARDED) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
+          const entry = { path, method: req.method, arrived: Date.now(), done: 0,
+            sessionCookieSent: (req.headers.cookie ?? '').includes(SESSION + '=') };
+          timeline.push(entry);
+          const delay = path === '/api/v1/browser/login' ? delayLogin : 0;
+          if (delay) delayLogin = 0;
+          const upstream = httpRequest(API + req.url, { method: req.method, headers, timeout: 20000 }, reply => {
+            const chunks = [];
+            reply.on('data', chunk => chunks.push(chunk));
+            reply.on('end', () => setTimeout(() => {
+              entry.done = Date.now();
+              for (const header of [reply.headers['set-cookie'] ?? []].flat()) {
+                const value = /^__Host-keynest-[a-z]+=([^;]*)/.exec(header)?.[1];
+                if (value) { issuedCookies.add(value);secrets.add(value); }
+              }
+              const body = Buffer.concat(chunks).toString();
+              proxiedBodies.push(body);
+              if (path.startsWith('/api/v1/browser/') && body.startsWith('{')) {
+                try { const csrf = JSON.parse(body).csrf;if (csrf) { secrets.add(csrf);if (csrf.length < 16) shortSeen = true; } } catch { /* not JSON */ }
+              }
+              res.writeHead(reply.statusCode, reply.headers);res.end(Buffer.concat(chunks));
+            }, delay));
+          });
+          upstream.on('timeout', () => upstream.destroy());
+          upstream.on('error', () => { if (!res.headersSent) res.writeHead(502);res.end(); });
+          req.pipe(upstream);return;
+        }
+        const file = resolve(root, '.' + path);
+        if (file !== root && !file.startsWith(root + '/')) { res.writeHead(404).end();return; }
+        let data;
+        try { data = await readFile(file); } catch { data = await readFile(join(root, 'index.html')); }
+        if (file === root || extname(file) === '.html' || !extname(file)) {
+          res.setHeader('Content-Type', 'text/html');
+          for (const [name, value] of Object.entries(staticHeaders)) res.setHeader(name, value);
+        } else res.setHeader('Content-Type', ({ '.js': 'application/javascript', '.css': 'text/css', '.ico': 'image/x-icon',
+          '.svg': 'image/svg+xml' })[extname(file)] ?? 'application/octet-stream');
+        res.setHeader('X-Content-Type-Options', 'nosniff');res.end(data);
+      } catch { if (!res.headersSent) res.writeHead(500);res.end(); }
+    });
+  /** A different site that tries a classic cross-site form POST. */
+  const hostile = createHttpServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html');
+    res.end(`<form id="f" method="post" action="${ORIGIN}/api/v1/browser/logout" enctype="text/plain">`
+      + '<input name="{}" value=""></form><script>document.getElementById("f").submit()</script>');
+  });
+  await new Promise((done, reject) => { front.once('error', reject);front.listen(8443, '127.0.0.1', done); });
+  await new Promise((done, reject) => { hostile.once('error', reject);hostile.listen(0, '127.0.0.1', done); });
+  const profile = await mkdtemp(join(tmpdir(), 'keynest-browser-profile-'));
+  let browser;
+  try {
+    stage = 'SEED';
+    const email = `csp-${randomUUID()}@example.invalid`;
+    execFileSync('python3', [join(REPO, 'scripts/disposable_accounts.py'), '--disposable', email],
+      { cwd: REPO, stdio: 'ignore', timeout: 20000 });
+    // Bearer fixture data only (the cookie Web is read-only): one Vault item with a known synthetic secret.
+    stage = 'SEED_LOGIN';
+    const bearerLogin = await call('POST', '/api/v1/auth/login', { headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: PASSWORD }) });
+    assert.equal(bearerLogin.status, 200);
+    const bearer = remember(JSON.parse(bearerLogin.text).token);
+    stage = 'SEED_ITEM';
+    const created = await call('POST', '/api/v1/vault/items', { headers: { 'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + bearer }, body: JSON.stringify({ label: 'Browser session fixture', generate: true }) });
+    assert.equal(created.status, 200);
+    const seeded = await call('POST', `/api/v1/vault/items/${JSON.parse(created.text).id}/reveal`, {
+      headers: { Authorization: 'Bearer ' + bearer } });
+    assert.equal(seeded.status, 200);
+    const secret = remember(JSON.parse(seeded.text).password);
+
+    stage = 'LAUNCH';
+    browser = await puppeteer.launch({
+      ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' }),
+      headless: true, pipe: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking', '--ignore-certificate-errors',
+        '--host-resolver-rules=MAP localhost 127.0.0.1'],
+    });
+    const a = await browser.newPage();
+    a.setDefaultTimeout(20000);
+    await a.setViewport({ width: 1280, height: 900 });
+    pages.push(a);
+    const requests = [];
+    a.on('request', request => {
+      const url = new URL(request.url());
+      if (url.origin === ORIGIN && url.pathname.startsWith('/api/v1/'))
+        requests.push({ path: url.pathname, method: request.method(), headers: request.headers() });
+    });
+    const cookies = async () => (await a.cookies(ORIGIN)).filter(cookie => cookie.name.startsWith('__Host-keynest'));
+
+    stage = 'HOME';
+    await a.goto(ORIGIN + '/', { waitUntil: 'networkidle0' });
+    await a.waitForSelector('#home-heading', { visible: true });
+    assert.deepEqual(await cookies(), [], 'the public home page allocates no browser state');
+
+    stage = 'SIGN_IN';
+    await a.locator('kn-public-header a[href*="auth=signin"]').click();
+    await a.waitForSelector('#auth-email', { visible: true });
+    await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
+    const loginResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/login');
+    await a.locator('[role="dialog"] button[type="submit"]').click();
+    const login = await loginResponse;
+    assert.equal(login.status(), 200);
+    assert.equal(login.headers()['cache-control'], 'no-store');
+    const loginText = await login.text();
+    const csrf = remember(JSON.parse(loginText).csrf);
+    await a.waitForSelector('.shell.authenticated', { visible: true });
+
+    stage = 'COOKIE_FLAGS';
+    const jar = await cookies();
+    const session = jar.find(cookie => cookie.name === SESSION);
+    assert.ok(session, 'session cookie set');
+    assert.equal(jar.filter(cookie => cookie.name === SESSION).length, 1, 'exactly one session cookie');
+    remember(session.value);
+    assert.ok(session.secure, 'session cookie Secure');
+    assert.ok(session.httpOnly, 'session cookie HttpOnly');
+    assert.ok(session.sameSite === 'Lax', 'session cookie SameSite Lax');
+    assert.ok(session.path === '/', 'session cookie Path /');
+    assert.ok(session.domain === 'localhost', 'session cookie host-only');
+    assert.ok(session.session === true, 'session cookie has no Max-Age');
+    assert.ok(!jar.some(cookie => cookie.name === BOOTSTRAP), 'bootstrap consumed at sign-in');
+    noSecretIn(loginText, 'no cookie credential or bearer in JSON', [session.value, bearer, secret]);
+    assert.ok(!(await a.evaluate(() => document.cookie)).includes('keynest'), 'cookies are HttpOnly');
+
+    stage = 'STORAGE';
+    const storage = await a.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+    noSecretIn(storage, 'no credential or CSRF value in storage');
+    assert.ok(!storage.includes('keynest.token'), 'no bearer storage');
+
+    stage = 'REVEAL';
+    await a.locator('nav a[href="/vault"]').click();
+    await a.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
+    await a.locator('.vault-card mat-expansion-panel-header').click();
+    const revealResponse = a.waitForResponse(response => /\/reveal$/.test(new URL(response.url()).pathname));
+    await a.locator('.reveal-action').click();
+    const reveal = await revealResponse;
+    assert.equal(reveal.status(), 200);
+    assert.equal(reveal.headers()['cache-control'], 'no-store');
+    await a.waitForFunction(value => document.querySelector('output.secret')?.textContent === value, {}, secret);
+    await a.locator('.reveal-action').click();await a.waitForSelector('output.secret', { hidden: true });
+
+    stage = 'CSRF_EVERY_USE';
+    const apiCalls = requests.filter(request => !request.path.startsWith('/api/v1/browser/'));
+    assert.ok(apiCalls.length >= 2);
+    for (const request of apiCalls) {
+      assert.ok(request.headers['x-keynest-csrf'], 'CSRF header on ' + request.method);
+      assert.equal(request.headers.authorization, undefined, 'no bearer from the cookie Web');
+    }
+
+    stage = 'HOSTILE_ORIGIN';
+    const cookie = `${SESSION}=${session.value}`;
+    const item = JSON.parse(created.text).id;
+    // Most hostile Origins are already refused by CORS. http://localhost:4200 is in the fixture's general CORS
+    // allow-list, so it passes CORS and must be refused by Keynest's own browser Origin check.
+    const appRefusal = '{"error":"browser_request_forbidden"}';
+    for (const origin of ['https://evil.example', 'null', 'https://localhost:9443', 'http://localhost:8443',
+      'http://localhost:4200']) {
+      const refused = await call('POST', `/api/v1/vault/items/${item}/reveal`, { tls: true,
+        headers: { Origin: origin, Cookie: cookie, 'X-Keynest-CSRF': csrf } });
+      const logout = await call('POST', '/api/v1/browser/logout', { tls: true, body: '{}', headers: { Origin: origin,
+        Cookie: cookie, 'X-Keynest-CSRF': csrf, 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' } });
+      for (const answer of [refused, logout]) {
+        assert.equal(answer.status, 403, 'hostile Origin refused');
+        // Lifecycle routes have their own CORS entry (configured origin only), so only reveal reaches the app check.
+        if (origin === 'http://localhost:4200' && answer === refused)
+          assert.equal(answer.text, appRefusal, 'refused by the browser Origin check');
+        else assert.ok(answer.text === appRefusal || answer.text === 'Invalid CORS request', 'fixed refusal body');
+      }
+    }
+    stage = 'FORM_REFUSAL';
+    for (const type of ['application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'text/plain']) {
+      const form = await call('POST', '/api/v1/browser/logout', { tls: true, body: '{}', headers: { Origin: ORIGIN,
+        Cookie: cookie, 'X-Keynest-CSRF': csrf, 'Content-Type': type } });
+      assert.equal(form.status, 415, type);
+    }
+    // A real cross-site form POST from another site: it must reach the front without the Lax session cookie.
+    const formsBefore = timeline.filter(entry => entry.path === '/api/v1/browser/logout').length;
+    const attacker = await browser.newPage();
+    await attacker.goto(`http://127.0.0.1:${hostile.address().port}/`, { waitUntil: 'networkidle0' }).catch(() => {});
+    await attacker.close();
+    const forms = timeline.filter(entry => entry.path === '/api/v1/browser/logout').slice(formsBefore);
+    assert.equal(forms.length, 1, 'the cross-site form POST reached the front');
+    assert.ok(forms[0].method === 'POST' && !forms[0].sessionCookieSent, 'SameSite=Lax kept the session cookie home');
+    const stillLive = await call('POST', '/api/v1/browser/bootstrap', { tls: true, body: '{}', headers: { Origin: ORIGIN,
+      Cookie: cookie, 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' } });
+    assert.equal(stillLive.status, 200);
+    assert.equal(JSON.parse(stillLive.text).authenticated, true, 'session survives hostile requests');
+    remember(JSON.parse(stillLive.text).csrf);
+
+    stage = 'CLEAR_LIVE';
+    const clearLive = await a.evaluate(async () => (await fetch('/api/v1/browser/clear', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Keynest-Browser': '1' }, body: '{}' })).status);
+    assert.equal(clearLive, 409);
+    assert.ok((await cookies()).some(entry => entry.name === SESSION), 'clear never signs out');
+
+    stage = 'CROSS_TAB_DISCOVER';
+    const b = await browser.newPage();
+    b.setDefaultTimeout(20000);
+    await b.setViewport({ width: 1280, height: 900 });
+    pages.push(b);
+    await b.goto(ORIGIN + '/vault', { waitUntil: 'networkidle0' });
+    await b.waitForSelector('.shell.authenticated', { visible: true });
+    stage = 'CROSS_TAB_SIGN_OUT';
+    // Background tabs throttle animation frames, which Puppeteer's actionability checks wait for.
+    await a.bringToFront();
+    await a.locator('.session-controls button').click();
+    await a.waitForSelector('#home-heading', { visible: true });
+    stage = 'CROSS_TAB_OTHER_TAB';
+    await b.bringToFront();
+    await b.waitForSelector('#home-heading', { visible: true });
+    await a.bringToFront();
+    assert.ok(!(await cookies()).some(entry => entry.name === SESSION), 'session cookie expired');
+    const revoked = await call('POST', '/api/v1/browser/bootstrap', { tls: true, body: '{}', headers: { Origin: ORIGIN,
+      Cookie: cookie, 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' } });
+    assert.equal(revoked.status, 401, 'the old cookie is dead on the server');
+
+    stage = 'DELAYED_ORDERING';
+    // Tab A's sign-in answer is held for 3 s after the API committed it. Tab B opens a workspace page meanwhile:
+    // its discovery must wait for A's lock, then adopt the newer session rather than act on stale state.
+    timeline.length = 0;
+    delayLogin = 3000;
+    await a.bringToFront();
+    await a.locator('kn-public-header a[href*="auth=signin"]').click();
+    await a.waitForSelector('#auth-email', { visible: true });
+    await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
+    await a.locator('[role="dialog"] button[type="submit"]').click();
+    // Start tab B only once A's sign-in is held at the front, so B's discovery is necessarily concurrent with it.
+    for (const started = Date.now(); !timeline.some(entry => entry.path === '/api/v1/browser/login');)
+      { assert.ok(Date.now() - started < 15000, 'sign-in reached the front');await new Promise(done => setTimeout(done, 20)); }
+    await b.goto(ORIGIN + '/vault', { waitUntil: 'domcontentloaded' });
+    await a.waitForSelector('.shell.authenticated', { visible: true });
+    await b.waitForSelector('.shell.authenticated', { visible: true });
+    const signIn = timeline.find(entry => entry.path === '/api/v1/browser/login');
+    const bootstraps = timeline.filter(entry => entry.path === '/api/v1/browser/bootstrap');
+    assert.equal(bootstraps.filter(entry => entry.arrived < signIn.arrived).length, 1, 'only A bootstrapped before its sign-in');
+    const lateDiscovery = bootstraps.filter(entry => entry.arrived >= signIn.arrived);
+    assert.ok(signIn.done > 0 && lateDiscovery.length >= 1, 'tab B discovered after the delayed sign-in');
+    assert.ok(lateDiscovery.every(entry => entry.arrived >= signIn.done), 'discovery waited for the delayed answer');
+    for (const page of [a, b]) {
+      await page.bringToFront();
+      await page.locator('nav a[href="/vault"]').click();
+      await page.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
+    }
+    for (const entry of await cookies()) remember(entry.value);
+    stage = 'STORAGE_BOTH_TABS';
+    for (const page of [a, b]) {
+      const both = await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+      noSecretIn(both, 'no credential or CSRF value in either tab');
+      assert.ok(!both.includes('keynest.token'), 'no bearer storage in either tab');
+    }
+
+    stage = 'CLEAR_AFTER_SIGN_OUT';
+    await a.bringToFront();
+    await a.locator('.session-controls button').click();
+    await a.waitForSelector('#home-heading', { visible: true });
+    await b.bringToFront();
+    await b.waitForSelector('#home-heading', { visible: true });
+    await a.bringToFront();
+    const cleared = await a.evaluate(async () => (await fetch('/api/v1/browser/clear', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Keynest-Browser': '1' }, body: '{}' })).status);
+    assert.equal(cleared, 204);
+    assert.deepEqual(await cookies(), [], 'clear leaves no Keynest cookie');
+
+    stage = 'MAINTENANCE';
+    const rows = Array.from({ length: 250 }, () => `('fixture-${randomBytes(28).toString('hex')}', 'fixture', `
+      + `now() - interval '10 minutes', now() - interval '5 minutes')`);
+    sql(`INSERT INTO browser_csrf_bootstraps (binding_digest, csrf_value, created_at, expires_at) VALUES ${rows.join(',')};`);
+    const seen = [250];
+    const started = Date.now();
+    for (;;) {
+      const count = Number(sql("SELECT COUNT(*) FROM browser_csrf_bootstraps WHERE binding_digest LIKE 'fixture-%';"));
+      if (seen.at(-1) !== count) seen.push(count);
+      if (count === 0) break;
+      assert.ok(Date.now() - started < 30000, 'maintenance removed expired rows');
+      await new Promise(done => setTimeout(done, 150));
+    }
+    assert.ok(seen.every((count, index) => index === 0 || seen[index - 1] - count <= 200),
+      'at most 200 rows per maintenance batch');
+    assert.ok(seen.length >= 3, 'more than one bounded batch was needed for 250 rows');
+
+    stage = 'JSON';
+    assert.ok(!shortSeen, 'every CSRF value long enough to search for');
+    assert.ok(issuedCookies.size >= 3, 'cookies were observed at the front');
+    for (const body of proxiedBodies) noSecretIn(body, 'no cookie credential in any API body', issuedCookies);
+
+    stage = 'LOGS';
+    noSecretIn(apiLogs(), 'no credential, CSRF value or secret in API logs');
+    return 'KEYNEST_BROWSER_SESSION_PASS';
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    front.close();hostile.close();
+    await rm(profile, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+try {
+  console.log(args.includes('--rollback') ? await rollback() : await main());
+  process.exit(0);
+} catch (error) {
+  // Assertion messages are fixed strings, but other errors can carry values: report only categories.
+  // Only a fixed message written in this file is printed; generated assertion messages can contain values.
+  const first = String(error?.message ?? '').split('\n')[0];
+  const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(first)
+    ? first : '';
+  fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER', fixed);
+}

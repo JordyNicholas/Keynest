@@ -20,6 +20,7 @@ interface AuthResponse { token: string; email: string }
 export class SetupComponent {
   readonly auth = inject(AuthService);
   private readonly browserSessions = inject(BrowserSessionService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
   private readonly router = inject(Router);
@@ -38,7 +39,7 @@ export class SetupComponent {
 
   constructor() {
     this.check();
-    inject(DestroyRef).onDestroy(() => this.discard());
+    this.destroyRef.onDestroy(() => this.discard());
   }
 
   private check(): void {
@@ -55,6 +56,7 @@ export class SetupComponent {
     if (this.busy()) return;
     this.busy.set(true);this.error.set('');
     void this.browserSessions.clearCookies().then(status => {
+      if (this.destroyRef.destroyed) return;
       this.busy.set(false);
       if (status === 204) { this.state.set('checking');this.check();return; }
       this.error.set(status === 409

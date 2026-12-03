@@ -155,7 +155,7 @@ Report status as **verified (SHA + link)**, **implemented/unverified**, **planne
 
 | Item | Current implementation / remaining work |
 | --- | --- |
-| H1 | API/Web headers and four origin/motion browser paths merged through #281/#283/#285/#293/#295; focused transport design #279/#331 accepted. Operator ingress checker #333/#334 is merged. Actual ingress, cookie/CSRF migration and T02 acceptance remain open under #278. |
+| H1 | API/Web headers and four origin/motion browser paths merged through #281/#283/#285/#293/#295; focused transport design #279/#331 accepted. Operator ingress checker #333/#334 is merged. Opt-in browser cookie sessions (#413, off by default) are implemented with an isolated HTTPS browser fixture in CI. Actual ingress, the real-installation switch and rollback evidence and T02 acceptance remain open under #278. |
 | H2 | Dummy verification and normalized-identifier throttling merged through #297/#299. Verified-email design #300/#335 is accepted; #336/#337 merged eligibility/direct-signup retirement; #339/#340 merged bounded internal verification state; #341/#342 merged the internal TLS SMTP/mailbox adapter; #343 is the activation/session-bound use-case and explicit-worker candidate under remaining public activation work #338; process-local availability/distributed limits remain in T01. |
 | H3 | Central default-deny API boundary and route inventory merged through #304. New transports still need separate review. |
 | H4 | Bounded expiry cleanup #306, owner-wide revocation #309 and password change/session replacement #310 merged; ADR-0017/0018 define the limits. |

@@ -44,6 +44,8 @@ abstract class BrowserLifecycleHttpContract {
   TestAccounts accounts;
   @Autowired
   javax.sql.DataSource data;
+  @Autowired
+  org.springframework.context.ApplicationContext context;
 
   private int bootstraps() {
     return new org.springframework.jdbc.core.JdbcTemplate(data)
@@ -497,6 +499,12 @@ abstract class BrowserLifecycleHttpContract {
     var dead = send(control(post(ApiPaths.BROWSER_CLEAR)).header("Cookie", session.cookie()).content("{}"));
     assertThat(dead.getStatus()).isEqualTo(204);
     assertThat(expires(dead, BrowserCredentialParser.SESSION_COOKIE)).isTrue();
+  }
+
+  @Test
+  void theClearOnlyRollbackModeIsAbsentWhileIssuanceIsEnabled() {
+    assertThat(context.getBeansOfType(BrowserClearOnlyConfiguration.class)).isEmpty();
+    assertThat(context.getBeansOfType(BrowserSessionConfiguration.class)).hasSize(1);
   }
 
   @Test

@@ -58,6 +58,58 @@ class BrowserClearOnlyHttpIntegrationTest {
   }
 
   @Test
+  void clearWorksBehindATlsTerminatingProxyAndNoOtherBrowserRouteGetsAGrant() throws Exception {
+    // The API sees http://api.internal while the browser sends its https Origin: a CORS request, as in production.
+    var cleared = http.perform(post(ApiPaths.BROWSER_CLEAR).header("Origin", "https://keynest.example")
+      .header("X-Keynest-Browser", "1").contentType("application/json").content("{}").with(served -> {
+        served.setServerName("api.internal");
+        served.setServerPort(8080);
+        return served;
+      })).andReturn().getResponse();
+    assertThat(cleared.getStatus()).isEqualTo(204);
+    assertThat(cleared.getHeader("Access-Control-Allow-Origin")).isEqualTo("https://keynest.example");
+    assertThat(cleared.getHeader("Access-Control-Allow-Credentials")).isNull();
+    var preflight = http
+      .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options(ApiPaths.BROWSER_BOOTSTRAP)
+        .header("Origin", "https://keynest.example").header("Access-Control-Request-Method", "POST").with(served -> {
+          served.setServerName("api.internal");
+          return served;
+        }))
+      .andReturn().getResponse();
+    assertThat(preflight.getHeader("Access-Control-Allow-Origin")).isNull();
+    var foreign = http
+      .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options(ApiPaths.BROWSER_CLEAR)
+        .header("Origin", "http://localhost:4200").header("Access-Control-Request-Method", "POST").with(served -> {
+          served.setServerName("api.internal");
+          return served;
+        }))
+      .andReturn().getResponse();
+    assertThat(foreign.getHeader("Access-Control-Allow-Origin")).isNull();
+    // POST only, and only the two headers the clear call needs.
+    for (String[] request : new String[][]{{"DELETE", "content-type"}, {"GET", "content-type"},
+      {"POST", "x-keynest-csrf"}, {"POST", "authorization"}}) {
+      var refused = http
+        .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options(ApiPaths.BROWSER_CLEAR)
+          .header("Origin", "https://keynest.example").header("Access-Control-Request-Method", request[0])
+          .header("Access-Control-Request-Headers", request[1]).with(served -> {
+            served.setServerName("api.internal");
+            return served;
+          }))
+        .andReturn().getResponse();
+      assertThat(refused.getHeader("Access-Control-Allow-Origin")).as(String.join(" ", request)).isNull();
+    }
+    var allowed = http
+      .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options(ApiPaths.BROWSER_CLEAR)
+        .header("Origin", "https://keynest.example").header("Access-Control-Request-Method", "POST")
+        .header("Access-Control-Request-Headers", "content-type,x-keynest-browser").with(served -> {
+          served.setServerName("api.internal");
+          return served;
+        }))
+      .andReturn().getResponse();
+    assertThat(allowed.getHeader("Access-Control-Allow-Origin")).isEqualTo("https://keynest.example");
+  }
+
+  @Test
   void aConfiguredOriginMustStillBeCanonical() {
     var properties = new BrowserSessionProperties();
     properties.setOrigin("http://keynest.example");

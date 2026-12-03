@@ -51,6 +51,18 @@ class BrowserSessionSelectionTest {
   }
 
   @Test
+  void maintenanceDelayMustBeABoundedIsoDuration() {
+    for (String value : List.of("30", "30s", "PT0S", "PT0.5S", "PT2H", "-PT30S", ""))
+      assertThatThrownBy(() -> new dev.keynest.manager.config.BrowserSessionSelectionValidator(
+        new org.springframework.mock.env.MockEnvironment().withProperty("keynest.browser-session.maintenance-delay",
+          value)))
+        .as("[" + value + "]").isInstanceOf(IllegalStateException.class).hasNoCause().hasMessageContaining("ISO-8601");
+    for (String value : List.of("PT1S", "PT2S", "PT30S", "PT1H"))
+      new dev.keynest.manager.config.BrowserSessionSelectionValidator(new org.springframework.mock.env.MockEnvironment()
+        .withProperty("keynest.browser-session.maintenance-delay", value));
+  }
+
+  @Test
   void enabledModeRequiresOneCanonicalHttpsOrigin() {
     for (String origin : List.of("", "http://keynest.example", "https://Keynest.example", "https://keynest.example/",
       "https://keynest.example:443", "https://user@keynest.example", "https://keynest.example.", "*")) {

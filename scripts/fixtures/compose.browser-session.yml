@@ -1,0 +1,10 @@
+# Disposable CI fixture only (#413 slice 5): never a deployment file. Layered over deploy/docker-compose.yml by the
+# "HTTPS browser-session fixture" CI step, which serves https://localhost:8443 from a local TLS front.
+services:
+  manager-api:
+    environment:
+      KEYNEST_BROWSER_SESSION_ENABLED: ${KEYNEST_FIXTURE_BROWSER_SESSION_ENABLED:?Set true for the fixture or false for its rollback check}
+      KEYNEST_BROWSER_ORIGIN: https://localhost:8443
+      # The TLS front terminates HTTPS, so the API sees a cross-origin request; operators list the Web origin too.
+      KEYNEST_CORS_ALLOWED_ORIGINS: http://localhost:4200,https://localhost:8443
+      KEYNEST_BROWSER_SESSION_MAINTENANCE_DELAY: PT2S
