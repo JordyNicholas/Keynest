@@ -65,8 +65,11 @@ export async function authenticatedBrowser(url, profile, reducedMotion, apiBase 
     stage = 'VAULT_PASSWORD';
     const secret = 'Q7!mZ3#rT8$vL2@pX9%w';await page.locator('input[type="password"]').fill(secret);
     stage = 'CALENDAR';
+    // #328 CALENDAR_TIMEOUT: click the toggle only once a hit-test reaches it (route or field animations can cover it).
+    await waitHitTestable(page, 'mat-datepicker-toggle button');
     await page.locator('mat-datepicker-toggle button').click();
-    await page.waitForSelector('mat-datepicker-content', { visible: true });
+    stage = 'CALENDAR_OPEN';await page.waitForSelector('mat-datepicker-content', { visible: true });
+    stage = 'CALENDAR_CLOSE';
     await page.keyboard.press('Escape');await page.waitForSelector('mat-datepicker-content', { hidden: true });
     stage = 'SAVE';await page.locator('form button[type="submit"]').click();
     await page.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
