@@ -1,4 +1,4 @@
-package dev.keynest.manager.api;
+package dev.keynest.manager.http;
 
 import dev.keynest.manager.config.RateLimitProperties;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,15 +24,11 @@ public final class ClientIpResolver {
     if (properties.getMaxForwardedForEntries() < 1
       || properties.getMaxForwardedForEntries() > MAX_FORWARDED_FOR_ENTRIES) {
       throw new IllegalStateException(
-        "keynest.rate-limit.max-forwarded-for-entries must be between 1 and "
-          + MAX_FORWARDED_FOR_ENTRIES
-      );
+        "keynest.rate-limit.max-forwarded-for-entries must be between 1 and " + MAX_FORWARDED_FOR_ENTRIES);
     }
     this.maxForwardedForEntries = properties.getMaxForwardedForEntries();
-    this.trustedProxies = properties.getTrustedProxies().stream()
-      .filter(value -> value != null && !value.isBlank())
-      .map(IpNetwork::parse)
-      .toList();
+    this.trustedProxies = properties.getTrustedProxies().stream().filter(value -> value != null && !value.isBlank())
+      .map(IpNetwork::parse).toList();
   }
 
   public String resolve(HttpServletRequest request) {

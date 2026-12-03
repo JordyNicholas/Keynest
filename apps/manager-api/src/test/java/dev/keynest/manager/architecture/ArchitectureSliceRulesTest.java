@@ -1,25 +1,25 @@
 package dev.keynest.manager.architecture;
 
-import com.tngtech.archunit.base.DescribedPredicate;
-import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.syntax.elements.GivenClassesConjunction;
-import com.tngtech.archunit.library.dependencies.SliceRule;
 import dev.keynest.architecturefixtures.alpha.CycleAlpha;
 import dev.keynest.architecturefixtures.api.FixtureRoutes;
 import dev.keynest.architecturefixtures.auth.VaultDependentAuthHelper;
 import dev.keynest.architecturefixtures.beta.CycleBeta;
+import dev.keynest.architecturefixtures.config.RouteAwareSettings;
+import dev.keynest.architecturefixtures.http.FixtureHttpPaths;
 import dev.keynest.architecturefixtures.vault.ApiDependentVaultHelper;
+import dev.keynest.architecturefixtures.vault.EdgeLoopController;
 import dev.keynest.architecturefixtures.vault.FixtureVaultController;
+import dev.keynest.architecturefixtures.vault.HttpDependentVaultHelper;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.RestController;
 
-import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,15 +44,9 @@ class ArchitectureSliceRulesTest {
     return Stream.of(names).map(name -> root + "." + name + "..").toArray(String[]::new);
   }
 
-  /**
-   * The api and config edge packages still reference feature controllers (route catalog, wiring) while those
-   * controllers use route constants, so dependencies to or from the edge are excluded until that is refactored.
-   */
-  static ArchRule domainPackagesAreFreeOfCycles(String root) {
-    DescribedPredicate<JavaClass> edge = resideInAnyPackage(root + ".api..", root + ".config..");
-    DescribedPredicate<JavaClass> any = DescribedPredicate.alwaysTrue();
-    SliceRule rule = slices().matching(root + ".(*)..").should().beFreeOfCycles();
-    return rule.ignoreDependency(edge, any).ignoreDependency(any, edge);
+  /** Every Manager package, including the api edge, http primitives and config, is free of cycles (#393). */
+  static ArchRule packagesAreFreeOfCycles(String root) {
+    return slices().matching(root + ".(*)..").should().beFreeOfCycles();
   }
 
   static ArchRule featuresDoNotDependOnVault(String root) {
@@ -63,12 +57,28 @@ class ArchitectureSliceRulesTest {
     return rule.because(reason).allowEmptyShould(false);
   }
 
-  static ArchRule onlyControllersUseHttpEdge(String root) {
-    String reason = "only feature controllers may use HTTP edge types such as route constants";
-    String[] packages = packages(root, "ai", "auth", "notification", "policy", "security", "tools", "vault");
-    GivenClassesConjunction inFeatures = noClasses().that().resideInAnyPackage(packages);
+  private static final String[] FEATURES = {"ai", "auth", "notification", "policy", "security", "tools", "vault"};
+
+  static ArchRule featuresDoNotDependOnApi(String root) {
+    String reason = "the api package is the HTTP edge that depends on features, never the other way round";
+    GivenClassesConjunction features = noClasses().that().resideInAnyPackage(packages(root, FEATURES));
+    ArchRule rule = features.should().dependOnClassesThat().resideInAPackage(root + ".api..");
+    return rule.because(reason).allowEmptyShould(false);
+  }
+
+  static ArchRule onlyControllersUseHttpTypes(String root) {
+    String reason = "only feature controllers may use HTTP primitives such as route constants";
+    GivenClassesConjunction inFeatures = noClasses().that().resideInAnyPackage(packages(root, FEATURES));
     GivenClassesConjunction helpers = inFeatures.and().areNotAnnotatedWith(RestController.class);
-    ArchRule rule = helpers.should().dependOnClassesThat().resideInAPackage(root + ".api..");
+    ArchRule rule = helpers.should().dependOnClassesThat().resideInAPackage(root + ".http..");
+    return rule.because(reason).allowEmptyShould(false);
+  }
+
+  static ArchRule configIsALeaf(String root) {
+    String reason = "configuration properties and core beans must not depend on HTTP or feature packages";
+    String[] others = Stream.concat(Stream.of("api", "http"), Stream.of(FEATURES)).toArray(String[]::new);
+    GivenClassesConjunction config = noClasses().that().resideInAPackage(root + ".config..");
+    ArchRule rule = config.should().dependOnClassesThat().resideInAnyPackage(packages(root, others));
     return rule.because(reason).allowEmptyShould(false);
   }
 
@@ -77,12 +87,14 @@ class ArchitectureSliceRulesTest {
     assertThat(PRODUCTION.containPackage(MANAGER + ".auth")).isTrue();
     assertThat(PRODUCTION.containPackage(MANAGER + ".vault")).isTrue();
     assertThat(PRODUCTION.containPackage(MANAGER + ".api")).isTrue();
+    assertThat(PRODUCTION.containPackage(MANAGER + ".http")).isTrue();
+    assertThat(PRODUCTION.containPackage(MANAGER + ".config")).isTrue();
     assertThat(PRODUCTION).noneMatch(type -> type.getPackageName().contains("architecturefixtures"));
   }
 
   @Test
-  void domainPackagesAreFreeOfCycles() {
-    domainPackagesAreFreeOfCycles(MANAGER).check(PRODUCTION);
+  void packagesAreFreeOfCycles() {
+    packagesAreFreeOfCycles(MANAGER).check(PRODUCTION);
   }
 
   @Test
@@ -91,21 +103,42 @@ class ArchitectureSliceRulesTest {
   }
 
   @Test
-  void onlyControllersUseHttpEdge() {
-    onlyControllersUseHttpEdge(MANAGER).check(PRODUCTION);
+  void featuresDoNotDependOnApi() {
+    featuresDoNotDependOnApi(MANAGER).check(PRODUCTION);
+  }
+
+  @Test
+  void onlyControllersUseHttpTypes() {
+    onlyControllersUseHttpTypes(MANAGER).check(PRODUCTION);
+  }
+
+  @Test
+  void configIsALeaf() {
+    configIsALeaf(MANAGER).check(PRODUCTION);
   }
 
   @Test
   void rejectsCycleBetweenDomainPackages() {
     JavaClasses cycle = new ClassFileImporter().importClasses(CycleAlpha.class, CycleBeta.class);
-    ArchRule rule = domainPackagesAreFreeOfCycles(FIXTURES);
+    ArchRule rule = packagesAreFreeOfCycles(FIXTURES);
     assertThatThrownBy(() -> rule.check(cycle)).isInstanceOf(AssertionError.class).hasMessageContaining("Cycle");
   }
 
   @Test
-  void ignoresCycleThroughHttpEdge() {
-    JavaClasses edgeLoop = new ClassFileImporter().importClasses(FixtureRoutes.class, FixtureVaultController.class);
-    domainPackagesAreFreeOfCycles(FIXTURES).check(edgeLoop);
+  void rejectsCycleThroughHttpEdge() {
+    JavaClasses edgeLoop = new ClassFileImporter().importClasses(FixtureRoutes.class, FixtureVaultController.class,
+      EdgeLoopController.class);
+    ArchRule rule = packagesAreFreeOfCycles(FIXTURES);
+    assertThatThrownBy(() -> rule.check(edgeLoop)).isInstanceOf(AssertionError.class).hasMessageContaining("Cycle");
+    assertThatThrownBy(() -> featuresDoNotDependOnApi(FIXTURES).check(edgeLoop)).isInstanceOf(AssertionError.class)
+      .hasMessageContaining(EdgeLoopController.class.getName());
+  }
+
+  @Test
+  void edgeToControllerToHttpIsAcyclic() {
+    JavaClasses layered = new ClassFileImporter().importClasses(FixtureRoutes.class, FixtureVaultController.class,
+      FixtureHttpPaths.class);
+    packagesAreFreeOfCycles(FIXTURES).check(layered);
   }
 
   @Test
@@ -117,24 +150,42 @@ class ArchitectureSliceRulesTest {
   }
 
   @Test
-  void rejectsNonControllerDependencyOnHttpEdge() {
+  void rejectsFeatureDependencyOnApiEdge() {
     JavaClasses badHelper = new ClassFileImporter().importClasses(ApiDependentVaultHelper.class);
-    ArchRule rule = onlyControllersUseHttpEdge(FIXTURES);
+    ArchRule rule = featuresDoNotDependOnApi(FIXTURES);
     String target = FixtureRoutes.class.getName();
     assertThatThrownBy(() -> rule.check(badHelper)).isInstanceOf(AssertionError.class).hasMessageContaining(target);
   }
 
   @Test
-  void allowsControllerDependencyOnHttpEdge() {
+  void rejectsNonControllerDependencyOnHttpTypes() {
+    JavaClasses badHelper = new ClassFileImporter().importClasses(HttpDependentVaultHelper.class);
+    ArchRule rule = onlyControllersUseHttpTypes(FIXTURES);
+    String target = FixtureHttpPaths.class.getName();
+    assertThatThrownBy(() -> rule.check(badHelper)).isInstanceOf(AssertionError.class).hasMessageContaining(target);
+  }
+
+  @Test
+  void allowsControllerDependencyOnHttpTypes() {
     ClassFileImporter importer = new ClassFileImporter();
     JavaClasses compliant = importer.importClasses(FixtureVaultController.class, VaultDependentAuthHelper.class);
-    onlyControllersUseHttpEdge(FIXTURES).check(compliant);
+    onlyControllersUseHttpTypes(FIXTURES).check(compliant);
+    featuresDoNotDependOnApi(FIXTURES).check(compliant);
+  }
+
+  @Test
+  void rejectsConfigDependencyOnOtherPackages() {
+    JavaClasses badConfig = new ClassFileImporter().importClasses(RouteAwareSettings.class);
+    ArchRule rule = configIsALeaf(FIXTURES);
+    String target = FixtureHttpPaths.class.getName();
+    assertThatThrownBy(() -> rule.check(badConfig)).isInstanceOf(AssertionError.class).hasMessageContaining(target);
   }
 
   @Test
   void emptySelectionsFailInsteadOfPassingSilently() {
     JavaClasses unrelated = new ClassFileImporter().importClasses(String.class);
-    for (ArchRule rule : List.of(featuresDoNotDependOnVault(MANAGER), onlyControllersUseHttpEdge(MANAGER))) {
+    for (ArchRule rule : List.of(featuresDoNotDependOnVault(MANAGER), featuresDoNotDependOnApi(MANAGER),
+      onlyControllersUseHttpTypes(MANAGER), configIsALeaf(MANAGER))) {
       assertThatThrownBy(() -> rule.check(unrelated)).isInstanceOf(AssertionError.class);
     }
   }

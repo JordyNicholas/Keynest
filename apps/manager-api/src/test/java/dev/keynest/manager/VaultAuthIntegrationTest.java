@@ -1,7 +1,7 @@
 package dev.keynest.manager;
 
 import com.jayway.jsonpath.JsonPath;
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.vault.VaultItem;
 import dev.keynest.manager.vault.VaultItemRepository;

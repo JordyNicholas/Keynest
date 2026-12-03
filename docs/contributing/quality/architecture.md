@@ -9,13 +9,28 @@ Roadmap M1 H7 / #315. This is the first quality-gate slice, not completion of H7
 | Rule | Reason and scope |
 | --- | --- |
 | Libraries cannot depend on Manager, Spring, Jakarta persistence or servlet packages | Preserve independent policy/generation/Seal consumption. Jackson/schema validation and native Argon2 remain legitimate library dependencies. The standalone consumer's dependency-level ban remains an independent check. |
-| Spring `@Service` types cannot depend on `dev.keynest.manager.api..` | Keep use cases independent of HTTP edge helpers, requests, controllers and route constants. Existing feature controllers in `auth`/`vault` may use `ApiPaths`; this rule targets services rather than banning all feature-to-edge references. |
+| Spring `@Service` types cannot depend on `dev.keynest.manager.api..` or `dev.keynest.manager.http..` | Keep use cases independent of HTTP edge code, requests, controllers and HTTP primitives such as route constants. |
 | Spring `@Service` types cannot depend on `@RestController` types | Preserve controller-to-use-case direction even when the controller lives outside `api`. |
-| Domain packages under `dev.keynest.manager.(*)` are free of cycles, ignoring dependencies to or from `api` and `config` (#392) | Keep features layered. The edge exclusion exists because feature controllers use `ApiPaths` while `RouteAccessCatalog` and configuration reference those controllers; removing that loop is #393. |
+| Every package under `dev.keynest.manager.(*)` is free of cycles, with no exclusions (#392, #393) | Keep the application layered: `config` → `http` → features → `api`, each depending only on those before it. |
+| `config` depends on no other Manager package (#393) | Configuration properties and core beans stay at the bottom; edge wiring (filters, interceptors, CORS) lives in `api`. |
 | `ai`, `notification` and `auth` cannot depend on `vault` (#392) | Keep authentication, notification and AI independent of Vault internals. |
-| In feature packages (`ai`, `auth`, `notification`, `policy`, `security`, `tools`, `vault`), only `@RestController` types may depend on `api` (#392) | Limit HTTP edge use (for example route constants) to controllers; helpers, services and domain types stay transport-free. |
+| No type in a feature package (`ai`, `auth`, `notification`, `policy`, `security`, `tools`, `vault`) depends on `api` (#393) | `api` is the HTTP edge: it holds the route catalog, central authentication, edge filters and edge controllers, and depends on features, never the reverse. |
+| In feature packages, only `@RestController` types may depend on `http` (#392, #393) | `http` holds HTTP primitives that feature controllers need (`ApiPaths`, `ClientIpResolver`, `BoundedJsonBody`). Helpers, services and domain types stay transport-free. |
 
-Imports assert concrete anchors from every production module and critical services. Each rule fails on an empty selection. Explicit negative fixtures demonstrate forbidden Manager/Spring library dependencies, a service-to-API reference and a service-to-controller reference outside `api`; an unrelated import demonstrates empty-selection refusal. The invalid fixtures are test-only, outside the application's `dev.keynest.manager` component-scan root, and excluded from production imports. The #392 rules live in `ArchitectureSliceRulesTest.java` and are built from a root package, so their negative fixtures (a two-package cycle, an auth-to-vault reference, a non-controller edge reference) and positive fixtures (an ignored edge loop, a controller edge reference) sit under `dev.keynest.architecturefixtures`, outside the component-scan root. The cycle rule's edge exclusion is the only exception and is tracked in #393. There is no frozen-violation store or ignore list.
+Imports assert concrete anchors from every production module and critical services. Each rule fails on an empty selection. Explicit negative fixtures demonstrate forbidden Manager/Spring library dependencies, a service-to-API reference and a service-to-controller reference outside `api`; an unrelated import demonstrates empty-selection refusal. The invalid fixtures are test-only, outside the application's `dev.keynest.manager` component-scan root, and excluded from production imports. The #392/#393 rules live in `ArchitectureSliceRulesTest.java` and are built from a root package. Their fixtures sit under `dev.keynest.architecturefixtures`, outside the component-scan root:
+
+- **Negative fixtures:**
+  - a two-package cycle;
+  - an edge → controller → edge loop;
+  - an auth-to-vault reference;
+  - a feature reference to `api`;
+  - a non-controller reference to `http`;
+  - a `config` reference to `http`.
+- **Positive fixtures:**
+  - an acyclic edge → controller → `http` chain;
+  - a controller using `http`.
+
+There are no exclusions, frozen-violation store or ignore list.
 
 These are dependency rules, not proof of thin controllers, complete clean architecture, absence of reflection/network calls, authorization or tenant isolation. Services outside the Spring `@Service` convention and new transports need explicit rule review. Existing transport exceptions in services are not removed by this slice. Export/restore stays in its current package until a separately reviewed boundary/refactoring change is justified (considered in #393).
 

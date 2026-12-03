@@ -1,8 +1,8 @@
 package dev.keynest.manager.tools;
 
 import dev.keynest.generate.PasswordGenerator;
-import dev.keynest.manager.api.ApiPaths;
-import dev.keynest.manager.api.ClientIpResolver;
+import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.http.ClientIpResolver;
 import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
 import dev.keynest.policy.PasswordValidator;

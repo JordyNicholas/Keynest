@@ -1,5 +1,7 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.http.ClientIpResolver;
 import dev.keynest.manager.auth.AccountVerificationService;
 import dev.keynest.manager.auth.verification.VerificationStore;
 import jakarta.servlet.http.HttpServletRequest;

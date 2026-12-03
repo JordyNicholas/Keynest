@@ -1,8 +1,5 @@
-package dev.keynest.manager.config;
+package dev.keynest.manager.api;
 
-import dev.keynest.manager.api.CentralAuthenticationInterceptor;
-import dev.keynest.manager.api.CentralAuthenticationFilter;
-import dev.keynest.manager.api.RouteAccessCatalog;
 import dev.keynest.manager.auth.AuthService;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -17,20 +14,25 @@ import org.springframework.web.servlet.handler.MappedInterceptor;
 @Configuration
 public class CentralAuthenticationConfiguration {
   private final CentralAuthenticationInterceptor authentication;
-  public CentralAuthenticationConfiguration(CentralAuthenticationInterceptor authentication) { this.authentication = authentication; }
+  public CentralAuthenticationConfiguration(CentralAuthenticationInterceptor authentication) {
+    this.authentication = authentication;
+  }
 
   @Bean
   FilterRegistrationBean<CorsFilter> apiCors(@Qualifier("apiCorsConfiguration") CorsConfigurationSource source) {
     var registration = new FilterRegistrationBean<>(new CorsFilter(source));
-    registration.addUrlPatterns("/*");registration.setAsyncSupported(true);
+    registration.addUrlPatterns("/*");
+    registration.setAsyncSupported(true);
     registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 25);
     return registration;
   }
 
   @Bean
-  FilterRegistrationBean<CentralAuthenticationFilter> centralAuthentication(AuthService auth, RouteAccessCatalog catalog) {
+  FilterRegistrationBean<CentralAuthenticationFilter> centralAuthentication(AuthService auth,
+    RouteAccessCatalog catalog) {
     var registration = new FilterRegistrationBean<>(new CentralAuthenticationFilter(auth, catalog));
-    registration.addUrlPatterns("/*");registration.setAsyncSupported(true);
+    registration.addUrlPatterns("/*");
+    registration.setAsyncSupported(true);
     registration.setDispatcherTypes(DispatcherType.REQUEST, DispatcherType.ASYNC);
     registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 50);
     return registration;

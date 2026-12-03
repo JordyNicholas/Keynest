@@ -1,6 +1,6 @@
 package dev.keynest.manager;
 
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -15,9 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Gate tests: demo seal/open must be off. Overrides
  * {@code application.properties} so this context does not share the local demo-on defaults.
  */
-@SpringBootTest(properties = {
-  "keynest.tools.demo.enabled=false"
-})
+@SpringBootTest(properties = {"keynest.tools.demo.enabled=false"})
 @AutoConfigureMockMvc
 class ToolsDemoGateTest {
 
@@ -26,23 +24,19 @@ class ToolsDemoGateTest {
 
   @Test
   void sealRejectedWhenDisabled() throws Exception {
-    mockMvc.perform(post(ApiPaths.TOOLS_SEAL)
-        .contentType(MediaType.APPLICATION_JSON)
-        .content("{\"plaintext\":\"x\"}"))
+    mockMvc.perform(post(ApiPaths.TOOLS_SEAL).contentType(MediaType.APPLICATION_JSON).content("{\"plaintext\":\"x\"}"))
       .andExpect(status().isForbidden());
   }
 
   @Test
   void openRejectedWhenDisabled() throws Exception {
-    mockMvc.perform(post(ApiPaths.TOOLS_OPEN)
-        .contentType(MediaType.APPLICATION_JSON)
-        .content("{\"envelopeBase64\":\"x\"}"))
+    mockMvc
+      .perform(post(ApiPaths.TOOLS_OPEN).contentType(MediaType.APPLICATION_JSON).content("{\"envelopeBase64\":\"x\"}"))
       .andExpect(status().isForbidden());
   }
 
   @Test
   void generateStillWorksWhenDemoDisabled() throws Exception {
-    mockMvc.perform(post(ApiPaths.TOOLS_GENERATE))
-      .andExpect(status().isOk());
+    mockMvc.perform(post(ApiPaths.TOOLS_GENERATE)).andExpect(status().isOk());
   }
 }

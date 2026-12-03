@@ -45,7 +45,7 @@ Hashing slots and bounded client/route and login-identifier tables protect proce
 
 ## Rate-limit configuration
 
-For selected POST routes, the default client/route budget is 30 requests per 60 seconds. Overflow returns HTTP 429 with `Retry-After`. See the [application route set](../../apps/manager-api/src/main/java/dev/keynest/manager/api/ApiPaths.java) for the exact routes. A separate [login identifier policy](../security/controls/login-throttling.md) applies to admitted sign-in attempts on unreleased `main`.
+For selected POST routes, the default client/route budget is 30 requests per 60 seconds. Overflow returns HTTP 429 with `Retry-After`. See the [application route set](../../apps/manager-api/src/main/java/dev/keynest/manager/http/ApiPaths.java) for the exact routes. A separate [login identifier policy](../security/controls/login-throttling.md) applies to admitted sign-in attempts on unreleased `main`.
 
 Configure per-instance limits with `KEYNEST_RATE_LIMIT_LIMIT`, `KEYNEST_RATE_LIMIT_WINDOW_SECONDS`, `KEYNEST_RATE_LIMIT_MAX_ENTRIES`, and `KEYNEST_RATE_LIMIT_MAX_FORWARDED_FOR_ENTRIES`. The API uses the direct socket peer by default. Behind a reverse proxy, set `KEYNEST_RATE_LIMIT_TRUSTED_PROXIES` to the proxy's documented addresses or CIDRs. Identity resolution walks from the nearest trusted hop to the first untrusted address. See the [deployment guide](deployment.md) for ingress requirements.
 

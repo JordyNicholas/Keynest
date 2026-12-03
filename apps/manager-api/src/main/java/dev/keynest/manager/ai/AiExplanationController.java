@@ -1,6 +1,6 @@
 package dev.keynest.manager.ai;
 
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -26,24 +26,29 @@ public class AiExplanationController {
   }
 
   @PostMapping(path = ApiPaths.AI_EXPLAIN, produces = MediaType.APPLICATION_JSON_VALUE)
-  public ResponseEntity<AiExplanationService.Explanation> explain(HttpServletRequest request, HttpServletResponse response) {
+  public ResponseEntity<AiExplanationService.Explanation> explain(HttpServletRequest request,
+    HttpServletResponse response) {
     response.setHeader("Cache-Control", "no-store");
     var user = auth.requireUser(request.getHeader("Authorization"));
     explanations.requireEnabled();
     try {
-      if (request.getContentType() == null || !MediaType.APPLICATION_JSON.isCompatibleWith(MediaType.parseMediaType(request.getContentType()))) {
+      if (request.getContentType() == null
+        || !MediaType.APPLICATION_JSON.isCompatibleWith(MediaType.parseMediaType(request.getContentType()))) {
         throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);
       }
       byte[] body = request.getInputStream().readNBytes(8193);
-      if (body.length > 8192) throw new AiFailure(AiFailure.Code.AI_REQUEST_TOO_LARGE);
+      if (body.length > 8192)
+        throw new AiFailure(AiFailure.Code.AI_REQUEST_TOO_LARGE);
       var node = AiJson.read(body, AiFailure.Code.AI_INVALID_REQUEST);
-      if (!node.isObject() || node.size() != 2 || !node.path("providerId").isTextual() || !node.path("policyId").isTextual()) {
+      if (!node.isObject() || node.size() != 2 || !node.path("providerId").isTextual()
+        || !node.path("policyId").isTextual()) {
         throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);
       }
       var keys = Collections.list(request.getHeaders("X-Keynest-AI-Key"));
-      if (keys.size() > 1) throw new AiFailure(AiFailure.Code.AI_CREDENTIAL_INVALID);
-      return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(explanations.explain(
-        user.getId(), node.get("providerId").textValue(), node.get("policyId").textValue(), keys.isEmpty() ? null : keys.getFirst()));
+      if (keys.size() > 1)
+        throw new AiFailure(AiFailure.Code.AI_CREDENTIAL_INVALID);
+      return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(explanations.explain(user.getId(),
+        node.get("providerId").textValue(), node.get("policyId").textValue(), keys.isEmpty() ? null : keys.getFirst()));
     } catch (AiFailure failure) {
       throw failure;
     } catch (IOException | IllegalArgumentException ignored) {

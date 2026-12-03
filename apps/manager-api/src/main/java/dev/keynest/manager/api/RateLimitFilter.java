@@ -1,5 +1,7 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.http.ClientIpResolver;
 import dev.keynest.manager.config.RateLimitProperties;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -32,8 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class RateLimitFilter extends OncePerRequestFilter {
 
   private static final List<PathPattern> RATE_LIMITED_PATHS = ApiPaths.RATE_LIMITED_POSTS.stream()
-    .map(PathPatternParser.defaultInstance::parse)
-    .toList();
+    .map(PathPatternParser.defaultInstance::parse).toList();
 
   private final RateLimitProperties properties;
   private final ClientIpResolver clientIpResolver;
@@ -54,16 +55,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
   }
 
   @Override
-  protected void doFilterInternal(
-    HttpServletRequest request,
-    HttpServletResponse response,
-    FilterChain filterChain
-  ) throws ServletException, IOException {
+  protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+    throws ServletException, IOException {
     PathContainer path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication();
-    PathPattern route = RATE_LIMITED_PATHS.stream()
-      .filter(pattern -> pattern.matches(path))
-      .findFirst()
-      .orElse(null);
+    PathPattern route = RATE_LIMITED_PATHS.stream().filter(pattern -> pattern.matches(path)).findFirst().orElse(null);
     if (route == null) {
       filterChain.doFilter(request, response);
       return;

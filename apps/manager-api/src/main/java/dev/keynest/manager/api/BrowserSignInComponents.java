@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.http.ClientIpResolver;
 import dev.keynest.manager.auth.BrowserSessionGrant;
 import dev.keynest.manager.auth.BrowserSignInService;
 import jakarta.servlet.http.HttpServletRequest;

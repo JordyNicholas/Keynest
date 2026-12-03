@@ -1,6 +1,6 @@
 package dev.keynest.architecturefixtures;
 
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthController;
 import org.springframework.stereotype.Service;
 

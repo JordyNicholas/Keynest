@@ -1,6 +1,6 @@
 package dev.keynest.manager.vault;
 
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthSession;
 import dev.keynest.manager.auth.AuthSessionRepository;
 import dev.keynest.manager.auth.UserAccount;

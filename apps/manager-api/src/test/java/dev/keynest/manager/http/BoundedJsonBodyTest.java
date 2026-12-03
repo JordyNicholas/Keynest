@@ -1,4 +1,4 @@
-package dev.keynest.manager.api;
+package dev.keynest.manager.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

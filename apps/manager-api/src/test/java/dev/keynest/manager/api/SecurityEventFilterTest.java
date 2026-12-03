@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.http.ApiPaths;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -42,27 +43,25 @@ class SecurityEventFilterTest {
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "POST,/api/v1/ai/policy/explain,AI_POLICY_EXPLAIN",
+  @CsvSource({"POST,/api/v1/ai/policy/explain,AI_POLICY_EXPLAIN",
     "POST,/api/v1/vault/restores/preview,VAULT_RESTORE_PREVIEW",
-    "POST,/api/v1/vault/restores/apply,VAULT_RESTORE_APPLY",
-    "POST,/api/v1/vault/exports/preview,VAULT_EXPORT_PREVIEW",
-    "POST,/api/v1/vault/exports/download,VAULT_EXPORT_DOWNLOAD",
-    "POST,/api/v1/auth/register,AUTH_REGISTER", "POST,/api/v1/auth/login,AUTH_LOGIN",
-    "POST,/api/v1/auth/password,AUTH_PASSWORD_CHANGE", "POST,/api/v1/auth/logout-all,AUTH_LOGOUT_ALL", "POST,/api/v1/auth/logout,AUTH_LOGOUT", "POST,/api/v1/auth/me,AUTH_ME",
-    "GET,/api/v1/vault/items,VAULT_LIST", "POST,/api/v1/vault/items,VAULT_CREATE",
+    "POST,/api/v1/vault/restores/apply,VAULT_RESTORE_APPLY", "POST,/api/v1/vault/exports/preview,VAULT_EXPORT_PREVIEW",
+    "POST,/api/v1/vault/exports/download,VAULT_EXPORT_DOWNLOAD", "POST,/api/v1/auth/register,AUTH_REGISTER",
+    "POST,/api/v1/auth/login,AUTH_LOGIN", "POST,/api/v1/auth/password,AUTH_PASSWORD_CHANGE",
+    "POST,/api/v1/auth/logout-all,AUTH_LOGOUT_ALL", "POST,/api/v1/auth/logout,AUTH_LOGOUT",
+    "POST,/api/v1/auth/me,AUTH_ME", "GET,/api/v1/vault/items,VAULT_LIST", "POST,/api/v1/vault/items,VAULT_CREATE",
     "GET,/api/v1/vault/items/11111111-1111-1111-1111-111111111111,VAULT_READ",
     "PUT,/api/v1/vault/items/11111111-1111-1111-1111-111111111111,VAULT_UPDATE",
     "DELETE,/api/v1/vault/items/11111111-1111-1111-1111-111111111111,VAULT_DELETE",
-    "POST,/api/v1/vault/items/11111111-1111-1111-1111-111111111111/reveal,VAULT_REVEAL"
-  })
+    "POST,/api/v1/vault/items/11111111-1111-1111-1111-111111111111/reveal,VAULT_REVEAL"})
   void mapsOnlyFixedActionsAndOmitsRequestData(String method, String path, String action) throws Exception {
     var request = new MockHttpServletRequest(method, path);
     request.addHeader("Authorization", "Bearer header-secret-sentinel");
     request.setQueryString("key=query-secret-sentinel");
     request.setRemoteAddr("192.0.2.92");
     request.setContent("body-secret-sentinel".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-    filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> res.getWriter().write("response-secret-sentinel"));
+    filter.doFilter(request, new MockHttpServletResponse(),
+      (req, res) -> res.getWriter().write("response-secret-sentinel"));
 
     assertThat(capture.list).hasSize(1);
     String message = capture.list.getFirst().getFormattedMessage();
@@ -77,8 +76,9 @@ class SecurityEventFilterTest {
     filter.doFilter(new MockHttpServletRequest("POST", ApiPaths.AUTH_LOGIN), new MockHttpServletResponse(),
       (req, res) -> ((jakarta.servlet.http.HttpServletResponse) res).setStatus(401));
     assertThatThrownBy(() -> filter.doFilter(new MockHttpServletRequest("POST", ApiPaths.AUTH_LOGIN),
-      new MockHttpServletResponse(), (req, res) -> { throw new ServletException("exception-secret-sentinel"); }))
-      .isInstanceOf(ServletException.class);
+      new MockHttpServletResponse(), (req, res) -> {
+        throw new ServletException("exception-secret-sentinel");
+      })).isInstanceOf(ServletException.class);
     assertThat(capture.list).hasSize(2);
     assertThat(capture.list.get(0).getFormattedMessage()).contains("outcome=REJECTED http_status=401");
     assertThat(capture.list.get(1).getFormattedMessage()).contains("outcome=ERROR http_status=500")
@@ -88,10 +88,14 @@ class SecurityEventFilterTest {
 
   @Test
   void ignoresUnknownToolsAndUnsupportedMethods() throws Exception {
-    for (String path : new String[]{ApiPaths.TOOLS_GENERATE, "/unknown-secret-sentinel", ApiPaths.VAULT_ITEMS + "/not-a-uuid"}) {
-      filter.doFilter(new MockHttpServletRequest("POST", path), new MockHttpServletResponse(), (req, res) -> {});
+    for (String path : new String[]{ApiPaths.TOOLS_GENERATE, "/unknown-secret-sentinel",
+      ApiPaths.VAULT_ITEMS + "/not-a-uuid"}) {
+      filter.doFilter(new MockHttpServletRequest("POST", path), new MockHttpServletResponse(), (req, res) -> {
+      });
     }
-    filter.doFilter(new MockHttpServletRequest("OPTIONS", ApiPaths.AUTH_LOGIN), new MockHttpServletResponse(), (req, res) -> {});
+    filter.doFilter(new MockHttpServletRequest("OPTIONS", ApiPaths.AUTH_LOGIN), new MockHttpServletResponse(),
+      (req, res) -> {
+      });
     assertThat(capture.list).isEmpty();
   }
 

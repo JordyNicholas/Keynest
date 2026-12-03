@@ -1,10 +1,10 @@
 package dev.keynest.architecturefixtures.vault;
 
-import dev.keynest.architecturefixtures.api.FixtureRoutes;
+import dev.keynest.architecturefixtures.http.FixtureHttpPaths;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Test-only controller that may use the edge; its cycle with the edge is ignored by design. */
+/** Test-only controller that uses HTTP primitives, as feature controllers may. */
 @RestController
 public class FixtureVaultController {
-  private FixtureRoutes routes;
+  private final String route = FixtureHttpPaths.route();
 }

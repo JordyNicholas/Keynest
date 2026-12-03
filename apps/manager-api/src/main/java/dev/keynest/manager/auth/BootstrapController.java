@@ -1,8 +1,8 @@
 package dev.keynest.manager.auth;
 
-import dev.keynest.manager.api.ApiPaths;
-import dev.keynest.manager.api.BoundedJsonBody;
-import dev.keynest.manager.api.ClientIpResolver;
+import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.http.BoundedJsonBody;
+import dev.keynest.manager.http.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.springframework.http.CacheControl;

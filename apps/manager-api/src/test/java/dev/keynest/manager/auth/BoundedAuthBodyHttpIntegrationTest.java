@@ -2,7 +2,7 @@ package dev.keynest.manager.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.keynest.manager.api.ApiPaths;
+import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.testing.TestAccounts;
 import java.net.URI;
 import java.net.http.HttpClient;

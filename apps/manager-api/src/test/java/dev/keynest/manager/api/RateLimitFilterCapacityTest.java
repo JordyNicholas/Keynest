@@ -1,5 +1,7 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.http.ClientIpResolver;
 import dev.keynest.manager.config.RateLimitProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
@@ -12,7 +14,8 @@ class RateLimitFilterCapacityTest {
 
   @Test
   void clientLimiterAloneDoesNotShareAttemptsAcrossDifferentPeers() throws Exception {
-    RateLimitProperties properties = new RateLimitProperties();properties.setLimit(1);
+    RateLimitProperties properties = new RateLimitProperties();
+    properties.setLimit(1);
     RateLimitFilter filter = new RateLimitFilter(properties, new ClientIpResolver(properties));
     assertThat(invoke(filter, ApiPaths.AUTH_LOGIN, "198.51.100.1").getStatus()).isEqualTo(200);
     assertThat(invoke(filter, ApiPaths.AUTH_LOGIN, "198.51.100.2").getStatus()).isEqualTo(200);
@@ -43,7 +46,7 @@ class RateLimitFilterCapacityTest {
     RateLimitFilter filter = new RateLimitFilter(properties, new ClientIpResolver(properties));
 
     String client = "198.51.100.1";
-    for (String path : new String[] {ApiPaths.TOOLS_HASH_PASSWORD, ApiPaths.TOOLS_VERIFY_PASSWORD}) {
+    for (String path : new String[]{ApiPaths.TOOLS_HASH_PASSWORD, ApiPaths.TOOLS_VERIFY_PASSWORD}) {
       assertThat(invoke(filter, path, client).getStatus()).isEqualTo(200);
       MockHttpServletResponse limited = invoke(filter, path, client);
       assertThat(limited.getStatus()).isEqualTo(429);
