@@ -55,7 +55,7 @@ To exercise new-account signup and email verification locally without a mail ser
 java -jar apps/manager-api/target/manager-api-0.1.1.jar --spring.profiles.active=dev
 ```
 
-The API logs a `DEVELOPMENT MAIL TRANSPORT ENABLED` warning at startup. Each verification message is then written to the API log as `DEVELOPMENT MAIL for <email> (<purpose>): http://localhost:4200/verify-email#...` instead of being sent; open that link in the browser running Manager Web. Anyone who can read the log can activate pending signups, so never use this profile outside your own machine. No shipped Compose or image file activates it, and the API refuses to start with this transport unless the `dev` profile is active, `prod` is not, no SMTP setting is set and the Web origin is `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Details: [development log transport](verification-mail.md#development-log-transport).
+The API logs a `DEVELOPMENT MAIL TRANSPORT ENABLED` warning at startup. Each verification message is then written to the API log as `DEVELOPMENT MAIL for <email> (<purpose>): http://localhost:4200/verify-email#...` instead of being sent; open that link in the browser running Manager Web. Anyone who can read the log can activate pending signups, so never use this profile outside your own machine. No shipped Compose or image file activates it, and the API refuses to start with this transport unless the `dev` profile is active, `prod` and `production` are not, no SMTP setting is set and the Web origin is `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Details: [development log transport](verification-mail.md#development-log-transport).
 
 ## Disposable HTTP smoke test
 

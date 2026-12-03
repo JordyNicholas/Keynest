@@ -80,8 +80,9 @@ class LogVerificationMailTest {
     var local = settings("http://localhost:4200");
     assertThatThrownBy(() -> LogVerificationMail.create(local::get, profile -> false))
       .isInstanceOf(IllegalStateException.class).hasMessageContaining("dev profile");
-    assertThatThrownBy(() -> LogVerificationMail.create(local::get, Set.of("dev", "prod")::contains))
-      .isInstanceOf(IllegalStateException.class).hasMessageContaining("prod");
+    for (String production : List.of("prod", "production"))
+      assertThatThrownBy(() -> LogVerificationMail.create(local::get, Set.of("dev", production)::contains))
+        .as(production).isInstanceOf(IllegalStateException.class).hasMessageContaining("production");
     assertThatThrownBy(() -> LogVerificationMail.create(settings("https://keynest.example")::get, DEV))
       .isInstanceOf(IllegalStateException.class).hasMessageContaining("web-origin");
     for (String smtp : List.of("host", "port", "username", "password", "sender", "tls-mode")) {
@@ -132,6 +133,7 @@ class LogVerificationMailTest {
         "keynest.verification-mail.web-origin=http://localhost:4200");
     runner.run(context -> assertThat(context).hasFailed());
     runner.withPropertyValues("spring.profiles.active=dev,prod").run(context -> assertThat(context).hasFailed());
+    runner.withPropertyValues("spring.profiles.active=dev,production").run(context -> assertThat(context).hasFailed());
     runner.withPropertyValues("spring.profiles.active=dev").run(context -> {
       assertThat(context).hasNotFailed();
       assertThat(context.getBean(VerificationMail.class)).isInstanceOf(LogVerificationMail.class);
@@ -146,15 +148,24 @@ class LogVerificationMailTest {
   @Test
   void noShippedDeploymentFileActivatesTheDevProfileOrTheLogTransport() throws Exception {
     Path root = Path.of("../..").toAbsolutePath().normalize();
-    try (Stream<Path> files = Stream.concat(Files.list(root.resolve("deploy")),
-      Stream.of(root.resolve("compose.preview.yml"), root.resolve("vercel.json"),
-        root.resolve("apps/manager-api/src/main/resources/application.properties"),
-        root.resolve("apps/manager-api/src/main/resources/application-docker.properties")))) {
-      for (Path file : files.filter(Files::isRegularFile).toList()) {
-        String text = Files.readString(file);
-        assertThat(text).as(file.toString()).doesNotContainPattern("(?i)profiles[._]active[^\\n]*\\bdev\\b")
-          .doesNotContainIgnoringCase("VERIFICATION_MAIL_TRANSPORT").doesNotContain("verification-mail.transport");
-      }
+    Path resources = root.resolve("apps/manager-api/src/main/resources");
+    List<Path> shipped = new java.util.ArrayList<>();
+    try (Stream<Path> deploy = Files.walk(root.resolve("deploy"));
+      Stream<Path> top = Files.list(root);
+      Stream<Path> config = Files.list(resources)) {
+      deploy.filter(Files::isRegularFile).forEach(shipped::add);
+      top.filter(Files::isRegularFile).filter(file -> file.getFileName().toString()
+        .matches("(?i).*\\.(ya?ml|json|toml|properties|env)|Dockerfile.*|Procfile")).forEach(shipped::add);
+      config.filter(file -> file.getFileName().toString().matches("application.*\\.(properties|ya?ml)"))
+        .filter(file -> !file.getFileName().toString().equals("application-dev.properties")).forEach(shipped::add);
+    }
+    assertThat(shipped).extracting(file -> file.getFileName().toString()).contains("application.properties",
+      "application-docker.properties", "compose.preview.yml", "Dockerfile.api");
+    for (Path file : shipped) {
+      String text = Files.readString(file);
+      assertThat(text).as(file.toString())
+        .doesNotContainPattern("(?i)profiles[._-]?(active|include|default|group)[^\\n]*\\bdev\\b")
+        .doesNotContainIgnoringCase("VERIFICATION_MAIL_TRANSPORT").doesNotContain("verification-mail.transport");
     }
   }
 }

@@ -11,7 +11,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Development-only transport (ADR-0023 §5): writes each verification link, including its raw token, to the
  * application log instead of sending mail. This is the second named exception to the no-raw-tokens-in-logs rule
- * (AGENTS.md). It is accepted only with the {@code dev} profile active, the {@code prod} profile inactive, no SMTP
+ * (AGENTS.md). It is accepted only with the {@code dev} profile active, {@code prod} and {@code production} inactive
+ * (the same production names as the vault-key check), no SMTP
  * settings, and a loopback {@code http} Web origin; any other combination fails startup, because a log transport in
  * the wrong environment would leak activation links. The origin check catches misconfiguration; it does not prove the
  * server is unreachable from other machines.
@@ -43,8 +44,8 @@ public final class LogVerificationMail implements VerificationMail, AutoCloseabl
 
   /** Validates every precondition, then logs the WARN banner. Fails startup on any other combination. */
   static LogVerificationMail create(Function<String, String> properties, Predicate<String> activeProfile) {
-    if (!activeProfile.test("dev") || activeProfile.test("prod"))
-      throw refused("requires the dev profile and must not run with prod");
+    if (!activeProfile.test("dev") || activeProfile.test("prod") || activeProfile.test("production"))
+      throw refused("requires the dev profile and must not run with prod or production");
     for (String name : SMTP_SETTINGS) {
       String value = properties.apply(PREFIX + name);
       if (value != null && !value.isEmpty())

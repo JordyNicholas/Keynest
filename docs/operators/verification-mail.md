@@ -54,7 +54,7 @@ For local development only, `keynest.verification-mail.transport=log` replaces S
 
 The transport is never selected automatically: an unset or `smtp` value keeps SMTP, and an unset or invalid SMTP configuration still disables signup. Any other transport value fails startup. With `log`, startup fails unless all of these hold, because a log transport in the wrong environment would leak activation links (a deliberate fail-closed exception to ADR-0021's rule that mail misconfiguration must not stop the API):
 
-- the `dev` profile is active and `prod` is not;
+- the `dev` profile is active and neither `prod` nor `production` is;
 - none of the SMTP settings (host, port, username, password, sender, TLS mode) is set;
 - `keynest.verification-mail.web-origin` is `http://localhost`, `http://127.0.0.1` or `http://[::1]`, with an optional port and no path, query, fragment or user information.
 
