@@ -5,7 +5,9 @@ from disposable_accounts import seed, PASSWORD as FIXTURE_PASSWORD
 import argparse
 import base64
 import json
+import re
 import secrets
+import subprocess
 import sys
 import time
 from urllib.error import HTTPError, URLError
@@ -107,8 +109,59 @@ def check_cors(allowed_origin):
         check('Access-Control-Allow-Origin' not in error.headers, 'unlisted origin must receive no CORS grant')
 
 
+SETUP_TOKEN = re.compile(r'KEYNEST SETUP TOKEN: ([A-Za-z0-9_-]{43}) ')
+
+
+def setup_token(compose_file):
+  """Reads the one-time setup token from the API log (ADR-0023); it is never printed."""
+  deadline = time.monotonic() + 30
+  while time.monotonic() < deadline:
+    logs = subprocess.run(['docker', 'compose', '-f', compose_file, 'logs', '--no-color', 'manager-api'],
+      check=True, capture_output=True, text=True, timeout=30).stdout
+    found = SETUP_TOKEN.findall(logs)
+    if found:
+      check(len(set(found)) == 1, 'a fresh installation must announce exactly one setup token')
+      return found[0]
+    time.sleep(1)
+  raise SmokeFailure('setup token was not announced in the API log')
+
+
+def first_owner_journey(compose_file, started):
+  """M1 exit evidence (#399): first owner and first Vault item without editing the database."""
+  _, status = expect('GET', API + '/auth/bootstrap')
+  check(status == {'open': True}, 'a fresh installation must be open for first-owner setup')
+  token = setup_token(compose_file)
+  email = 'owner-' + secrets.token_hex(12) + '@example.invalid'
+  password = 'Owner setup ' + secrets.token_urlsafe(24)
+  wrong = token[:-1] + ('A' if token[-1] != 'A' else 'B')
+  _, refused = expect('POST', API + '/auth/bootstrap', {'token': wrong, 'email': email, 'password': password},
+    status=403)
+  check(refused == {'code': 'BOOTSTRAP_TOKEN_INVALID'}, 'a wrong setup token must be refused')
+  headers, created = expect('POST', API + '/auth/bootstrap', {'token': token, 'email': email, 'password': password},
+    status=201)
+  check(created == {'code': 'BOOTSTRAP_OWNER_CREATED'}, 'setup must create the first owner')
+  check(headers.get('Cache-Control') == 'no-store', 'setup must be no-store')
+  _, replay = expect('POST', API + '/auth/bootstrap', {'token': token, 'email': email, 'password': password},
+    status=410)
+  check(replay == {'code': 'BOOTSTRAP_CLOSED'}, 'setup must close after the first owner')
+  _, closed = expect('GET', API + '/auth/bootstrap')
+  check(closed == {'open': False}, 'setup status must report closed')
+  _, session = expect('POST', API + '/auth/login', {'email': email, 'password': password})
+  owner = session['token']
+  _, me = expect('POST', API + '/auth/me', token=owner)
+  check(me.get('emailVerified') is False, 'the first owner starts with an unverified email')
+  _, item = expect('POST', API + '/vault/items', {'label': 'First owner item', 'generate': True}, owner)
+  _, items = expect('GET', API + '/vault/items', token=owner)
+  check(any(entry.get('id') == item['id'] for entry in items), 'the first Vault item must be listed')
+  elapsed = time.monotonic() - started
+  print('PASS: first owner created through the logged setup token and first Vault item stored on PostgreSQL '
+    '%.1f s after the Compose stack started, without editing the database' % elapsed)
+
+
 def run(cors_origin, compose_file):
+  started = time.monotonic()
   wait_until_ready()
+  first_owner_journey(compose_file, started)
   if cors_origin:
     check_cors(cors_origin)
     print('PASS: configured CORS origin accepted and unlisted origin rejected')

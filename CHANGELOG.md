@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Exercise first-owner setup in the packaged and hosted Compose smoke on PostgreSQL. The smoke reads the logged setup token, creates the owner, signs in and stores a first Vault item without editing the database, and reports the elapsed time (#399).
+
 - Add a development-only log mail transport (ADR-0023 §5): with the new `dev` profile, verification links are written to the API log instead of being mailed, so signup and email verification can be tried locally without SMTP. The API refuses to start with it unless `dev` is active, `prod` and `production` are not, no SMTP setting is set and the Web origin is loopback HTTP; it logs a warning banner on every start. No shipped deployment file activates it. AGENTS.md gains the second named log exception (#399).
 
 - Keep password capacity for signed-in owners during anonymous floods: login, signup activation, first-owner setup and the public password tools now use only the unreserved hashing slots, at most one at a time per client (IPv6 by /64), while signed-in password work may use every slot but at most two per owner. Adds `KEYNEST_PASSWORD_HASHING_RESERVED_AUTHENTICATED` (default 1) and `KEYNEST_PASSWORD_HASHING_UNAUTHENTICATED_PER_CLIENT` (default 1, 0 disables). Full budgets still return 503; limits remain process-local. See [availability](docs/security/controls/availability.md) (#395).
