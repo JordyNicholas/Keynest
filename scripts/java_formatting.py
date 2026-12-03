@@ -1,7 +1,6 @@
-"""Run the root Spotless gate only when its fixed adoption commit is available."""
+"""Run the root Spotless gate over the whole configured Java tree."""
 
 import argparse
-import re
 import shutil
 import subprocess
 import sys
@@ -14,14 +13,15 @@ NS = {'m': 'http://maven.apache.org/POM/4.0.0'}
 
 def execute(goal, root=ROOT):
   pom = ET.parse(root / 'pom.xml')
-  reference = pom.find("m:profiles/m:profile[m:id='formatting']/m:build/m:plugins/m:plugin/m:configuration/m:ratchetFrom", NS)
-  if reference is None or not re.fullmatch(r'[0-9a-f]{40}', reference.text or ''):
-    print('FAIL: formatting requires a fixed adoption commit.', file=sys.stderr)
+  configuration = pom.find("m:profiles/m:profile[m:id='formatting']/m:build/m:plugins/m:plugin/m:configuration", NS)
+  if configuration is None:
+    print('FAIL: the formatting profile is missing.', file=sys.stderr)
     return 1
-  available = subprocess.run(['git', 'cat-file', '-e', reference.text + '^{commit}'], cwd=root,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-  if available.returncode != 0:
-    print('FAIL: formatting adoption commit is not available; fetch the required history.', file=sys.stderr)
+  # The whole tree is formatted (#427); a ratchet would quietly exempt unchanged files again. Spotless accepts it at
+  # the plugin level and inside each format (for example <java>), so search the whole formatting profile.
+  profile = pom.find("m:profiles/m:profile[m:id='formatting']", NS)
+  if any(True for _ in profile.iter('{http://maven.apache.org/POM/4.0.0}ratchetFrom')):
+    print('FAIL: formatting must check the whole tree; remove ratchetFrom.', file=sys.stderr)
     return 1
   executable = shutil.which('mvn') or shutil.which('mvn.cmd')
   if executable is None:
@@ -38,5 +38,5 @@ if __name__ == '__main__':
   try:
     sys.exit(execute(args.goal))
   except (OSError, ET.ParseError, subprocess.TimeoutExpired):
-    print('FAIL: formatter configuration or Git execution is unavailable.', file=sys.stderr)
+    print('FAIL: formatter configuration or Maven execution is unavailable.', file=sys.stderr)
     sys.exit(1)

@@ -22,7 +22,7 @@ Main's CI also enforces architecture, coverage, formatting and static analysis. 
 
 | Gate | Source of truth |
 | --- | --- |
-| Two-space style and incremental formatting | [Coding standards](docs/contributing/coding-standards.md), [Spotless check/apply and Git-history requirements](docs/contributing/quality/formatting.md) |
+| Two-space style and whole-tree Java formatting | [Coding standards](docs/contributing/coding-standards.md), [Spotless check/apply](docs/contributing/quality/formatting.md) |
 | Dependency boundaries and real violation controls | [Architecture rules](docs/contributing/quality/architecture.md) |
 | Measured per-module coverage and missing-data rejection | [JaCoCo reporting/floors](docs/contributing/quality/coverage.md) |
 | Analyzer scope, source-bound reviewed cases and defect/repair controls | [Static analysis guide](docs/contributing/quality/static-analysis.md) |
