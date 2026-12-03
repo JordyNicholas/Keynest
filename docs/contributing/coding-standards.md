@@ -30,7 +30,7 @@ Root [`.editorconfig`](../../.editorconfig) is authoritative. `apps/manager-web/
 
 ## Java formatting gate
 
-New/changed Java files use the [incremental Spotless gate](quality/formatting.md), with a fixed adoption commit and committed two-space Eclipse profile. Run check/apply from the repository root and review the diff. Untouched legacy files and other languages are not claimed as fully formatted by this gate.
+All configured Java files use the [whole-tree Spotless gate](quality/formatting.md) with the committed two-space Eclipse profile. Run check/apply from the repository root and review the diff. Other languages are not covered by this gate.
 
 ## Java static analysis
 

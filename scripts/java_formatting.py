@@ -17,8 +17,10 @@ def execute(goal, root=ROOT):
   if configuration is None:
     print('FAIL: the formatting profile is missing.', file=sys.stderr)
     return 1
-  # The whole tree is formatted (#427); a ratchet would quietly exempt unchanged files again.
-  if configuration.find('m:ratchetFrom', NS) is not None:
+  # The whole tree is formatted (#427); a ratchet would quietly exempt unchanged files again. Spotless accepts it at
+  # the plugin level and inside each format (for example <java>), so search the whole formatting profile.
+  profile = pom.find("m:profiles/m:profile[m:id='formatting']", NS)
+  if any(True for _ in profile.iter('{http://maven.apache.org/POM/4.0.0}ratchetFrom')):
     print('FAIL: formatting must check the whole tree; remove ratchetFrom.', file=sys.stderr)
     return 1
   executable = shutil.which('mvn') or shutil.which('mvn.cmd')

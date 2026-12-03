@@ -78,10 +78,14 @@ def verify():
       marker = '<lineEndings>UNIX</lineEndings>'
       require(original.count(marker) == 1, 'formatting profile marker was not found')
       try:
-        # A reintroduced ratchet would exempt unchanged files again: the wrapper must refuse it.
-        pom.write_text(original.replace(marker, marker + '<ratchetFrom>' + 'f' * 40 + '</ratchetFrom>'), encoding='utf-8')
-        rejected = maven(worktree, 'check')
-        require(rejected.returncode != 0 and 'whole tree' in rejected.stdout.lower(), 'a ratchet was not refused')
+        # A reintroduced ratchet would exempt unchanged files again: the wrapper must refuse it at the plugin level
+        # and inside the java format, where Spotless also accepts it.
+        for placed in (original.replace(marker, marker + '<ratchetFrom>' + 'f' * 40 + '</ratchetFrom>'),
+                       original.replace('<java>', '<java><ratchetFrom>HEAD</ratchetFrom>')):
+          require(placed != original, 'ratchet probe could not be placed')
+          pom.write_text(placed, encoding='utf-8')
+          rejected = maven(worktree, 'check')
+          require(rejected.returncode != 0 and 'whole tree' in rejected.stdout.lower(), 'a ratchet was not refused')
       finally:
         pom.write_text(original, encoding='utf-8')
       require(maven(worktree, 'check').returncode == 0, 'candidate did not recover after removing the ratchet')
