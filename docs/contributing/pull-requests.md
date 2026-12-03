@@ -20,7 +20,9 @@ Examples: `KN#12`, `KN#18-seal-rewrap`.
 `KEYNEST#<n>` is also accepted by automation (case-insensitive).
 
 The workflow `.github/workflows/project-pr-lifecycle.yml` parses this pattern and
-appends `Closes #<n>` to the PR body when it is missing.
+appends `Closes #<n>` to the PR body when it is missing. A PR that delivers only part
+of a multi-PR issue opts out by writing `Refs #<n>` (or `Ref`, `Part of`, `Relates to`)
+in its title or body. The workflow then leaves the issue open on merge (#418).
 
 ## Pull requests
 

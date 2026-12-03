@@ -93,6 +93,12 @@ jobs:
             exit 0
           fi
 
+          # An explicit non-closing reference opts out: slice PRs of multi-PR issues must not close them (#418).
+          if echo "$COMBINED" | grep -Eiq "(^|[^[:alnum:]])(refs?|part of|relates to)[[:space:]]+#${ISSUE}\b"; then
+            echo "PR explicitly references #${ISSUE} without closing it; not appending a closing keyword."
+            exit 0
+          fi
+
           if gh issue view "$ISSUE" -R "$REPO" --json number >/dev/null 2>&1; then
             :
           else
