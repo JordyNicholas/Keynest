@@ -32,7 +32,7 @@ npm ci
 npm start
 ```
 
-Open `http://localhost:4200`. The development web build targets `http://localhost:8080/api/v1`; the Compose API allows that web origin. New onboarding on the unreleased candidate needs complete [SMTP settings](verification-mail.md) and a matching HTTPS Web origin; local HTTP startup alone does not establish that journey. Existing owners keep access without mail. See the [Manager user guide](../manager/README.md) for the next steps.
+Open `http://localhost:4200`. The development web build targets `http://localhost:8080/api/v1`; the Compose API allows that web origin. New onboarding on the unreleased candidate needs complete [SMTP settings](verification-mail.md) and a matching HTTPS Web origin; local HTTP startup alone does not establish that journey. For local development only, the H2 API's `dev` profile writes verification links to the log instead (see below). Existing owners keep access without mail. See the [Manager user guide](../manager/README.md) for the next steps.
 
 For a separately hosted static frontend, including Vercel, build with its reachable HTTPS API destination using `KEYNEST_API_BASE_URL` and configure the deployed API's exact CORS origins. The local demo Compose must first be adapted to real key/database custody and TLS before exposing it. See [web deployment configuration](web-deployment.md) and [health probe routing](runtime.md). No hosted-provider deployment is claimed by this local rehearsal.
 
@@ -46,6 +46,16 @@ java -jar apps/manager-api/target/manager-api-0.1.1.jar
 ```
 
 The standalone profile listens on `127.0.0.1:8080` and uses H2 in memory. Accounts and Vault items are lost when the process exits. Start the web application using the same commands as above.
+
+### Try signup without SMTP (development only)
+
+To exercise new-account signup and email verification locally without a mail server, start the H2 API with the `dev` profile:
+
+```sh
+java -jar apps/manager-api/target/manager-api-0.1.1.jar --spring.profiles.active=dev
+```
+
+The API logs a `DEVELOPMENT MAIL TRANSPORT ENABLED` warning at startup. Each verification message is then written to the API log as `DEVELOPMENT MAIL for <email> (<purpose>): http://localhost:4200/verify-email#...` instead of being sent; open that link in the browser running Manager Web. Anyone who can read the log can activate pending signups, so never use this profile outside your own machine. No shipped Compose or image file activates it, and the API refuses to start with this transport unless the `dev` profile is active, `prod` is not, no SMTP setting is set and the Web origin is `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Details: [development log transport](verification-mail.md#development-log-transport).
 
 ## Disposable HTTP smoke test
 
