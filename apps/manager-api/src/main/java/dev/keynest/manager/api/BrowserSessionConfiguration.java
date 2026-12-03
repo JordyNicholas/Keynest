@@ -45,6 +45,13 @@ public class BrowserSessionConfiguration {
   }
 
   @Bean
+  BrowserCookieAuthority browserCookieAuthority(BrowserSessionProperties properties, BrowserCsrfState state,
+    AuthenticatedSessionResolver sessions, AuthService accounts) {
+    // The origin is validated by browserLifecycle above, which refuses startup unless it is canonical HTTPS.
+    return new BrowserCookieAuthority(properties.getOrigin(), new BrowserCsrfComponents(state), sessions, accounts);
+  }
+
+  @Bean
   FilterRegistrationBean<BrowserCredentialBoundaryFilter> browserCredentialBoundary() {
     var registration = new FilterRegistrationBean<>(new BrowserCredentialBoundaryFilter());
     registration.setName("browserCredentialBoundary");

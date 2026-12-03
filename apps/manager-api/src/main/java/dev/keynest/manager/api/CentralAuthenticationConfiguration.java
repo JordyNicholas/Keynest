@@ -6,6 +6,7 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
@@ -29,8 +30,9 @@ public class CentralAuthenticationConfiguration {
 
   @Bean
   FilterRegistrationBean<CentralAuthenticationFilter> centralAuthentication(AuthService auth,
-    RouteAccessCatalog catalog) {
-    var registration = new FilterRegistrationBean<>(new CentralAuthenticationFilter(auth, catalog));
+    RouteAccessCatalog catalog, ObjectProvider<BrowserCookieAuthority> cookies) {
+    var registration = new FilterRegistrationBean<>(
+      new CentralAuthenticationFilter(auth, catalog, cookies.getIfAvailable()));
     registration.addUrlPatterns("/*");
     registration.setAsyncSupported(true);
     registration.setDispatcherTypes(DispatcherType.REQUEST, DispatcherType.ASYNC);

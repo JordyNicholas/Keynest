@@ -1,8 +1,10 @@
 package dev.keynest.manager.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -32,6 +34,10 @@ abstract class BrowserLifecycleHttpContract {
   private static final Pattern COOKIE = Pattern
     .compile("^(__Host-keynest-(?:session|bootstrap))=([A-Za-z0-9_-]*)(.*)$");
 
+  /** A distinct client per test, so the per-client bootstrap quota never couples tests by execution order. */
+  private final String client = "10.77." + java.util.concurrent.ThreadLocalRandom.current().nextInt(256) + "."
+    + java.util.concurrent.ThreadLocalRandom.current().nextInt(1, 255);
+
   @Autowired
   MockMvc http;
   @Autowired
@@ -43,7 +49,7 @@ abstract class BrowserLifecycleHttpContract {
 
   /** Every request is served as https://keynest.example, so a matching Origin is same-origin as in production. */
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {
-    return send(request, "keynest.example", "127.0.0.1");
+    return send(request, "keynest.example", client);
   }
 
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request, String host, String client)
@@ -157,8 +163,11 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(send(
       get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token()).header("Cookie", session.cookie()))
       .getStatus()).as("mixed on a Vault route").isEqualTo(400);
+    // #413 slice 3: Vault reads accept a cookie only with its CSRF; without it the read is refused.
     assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie())).getStatus())
-      .as("a lone cookie is no Vault credential").isEqualTo(401);
+      .as("a cookie without CSRF on a Vault read").isEqualTo(403);
+    assertThat(send(post(ApiPaths.VAULT_ITEMS).header("Origin", ORIGIN).header("Cookie", session.cookie())
+      .contentType("application/json").content("{}")).getStatus()).as("a lone cookie on a Vault write").isEqualTo(401);
     assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token()).header("Cookie",
       BrowserCredentialParser.SESSION_COOKIE + "=short")).getStatus()).as("malformed recognized cookie").isEqualTo(400);
     assertThat(
@@ -231,6 +240,115 @@ abstract class BrowserLifecycleHttpContract {
     for (String secret : secrets)
       if (secret != null)
         assertThat(response.getContentAsString()).doesNotContain(secret);
+  }
+
+  /** A browser read: same-origin, so POSTs carry the matching Origin a browser would send. */
+  private MockHttpServletResponse read(java.util.function.Supplier<MockHttpServletRequestBuilder> route,
+    Signed cookieOf, String csrf) throws Exception {
+    var request = route.get().header("Origin", ORIGIN).header("Cookie", cookieOf.cookie());
+    if (csrf != null)
+      request.header(BrowserCsrfComponents.HEADER, csrf);
+    return send(request);
+  }
+
+  @Test
+  void vaultReadsAndRevealAcceptTheCookieWithCsrfOnEveryUseAndNothingElse() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    String bearer = "Bearer " + owner.token();
+    var created = send(post(ApiPaths.VAULT_ITEMS).header("Authorization", bearer).contentType("application/json")
+      .content("{\"label\":\"Cookie read target\",\"username\":\"owner@example.invalid\",\"generate\":true}"));
+    assertThat(created.getStatus()).isEqualTo(200);
+    String item = ApiPaths.VAULT_ITEMS + "/" + body(created).path("id").asText();
+    var session = signIn(owner.email(), PASSWORD);
+    var sibling = signIn(owner.email(), PASSWORD);
+    var stranger = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var foreign = signIn(stranger.email(), PASSWORD);
+
+    java.util.Map<String, java.util.function.Supplier<MockHttpServletRequestBuilder>> reads = new java.util.LinkedHashMap<>();
+    reads.put("list", () -> get(ApiPaths.VAULT_ITEMS));
+    reads.put("get", () -> get(item));
+    reads.put("reveal", () -> post(item + "/reveal"));
+    reads.put("overview", () -> get(ApiPaths.VAULT_OVERVIEW));
+    reads.put("search", () -> post(ApiPaths.VAULT_SEARCH).contentType("application/json").content("{}"));
+    String secret = null;
+    for (var read : reads.entrySet()) {
+      var ok = read(read.getValue(), session, session.csrf());
+      assertThat(ok.getStatus()).as(read.getKey()).isEqualTo(200);
+      if (read.getKey().equals("reveal")) {
+        assertThat(ok.getHeader("Cache-Control")).isEqualTo("no-store");
+        secret = body(ok).path("password").asText(null);
+        assertThat(secret).as("revealed secret").isNotEmpty();
+      }
+      assertThat(ok.getHeaders("Set-Cookie")).as(read.getKey()).isEmpty();
+      // CSRF is checked on every use: missing, another session's (same owner), another owner's, garbage.
+      for (String csrf : new String[]{null, sibling.csrf(), foreign.csrf(), "synthetic-not-a-presentation"}) {
+        var refused = read(read.getValue(), session, csrf);
+        assertThat(refused.getStatus()).as(read.getKey() + " csrf=" + csrf).isEqualTo(403);
+        if (secret != null)
+          assertThat(refused.getContentAsString()).doesNotContain(secret);
+      }
+    }
+    // Every cookie use must come from the configured origin; Fetch Metadata, when sent, must say same-origin.
+    assertThat(send(
+      post(item + "/reveal").header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+      .getStatus()).as("unsafe read without Origin").isEqualTo(403);
+    assertThat(send(post(item + "/reveal").header("Origin", "null").header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus()).as("null Origin").isEqualTo(403);
+    for (String[] metadata : new String[][]{{"Sec-Fetch-Site", "cross-site"}, {"Sec-Fetch-Site", "same-site"},
+      {"Sec-Fetch-Mode", "navigate"}, {"Sec-Fetch-Dest", "document"}, {"Sec-Fetch-User", "?1"}}) {
+      var refused = send(get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie())
+        .header(BrowserCsrfComponents.HEADER, session.csrf()).header(metadata[0], metadata[1]));
+      assertThat(refused.getStatus()).as(metadata[0] + ": " + metadata[1]).isEqualTo(403);
+      assertThat(refused.getContentAsString()).isEqualTo("{\"error\":\"browser_request_forbidden\"}");
+    }
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())
+        .header("Sec-Fetch-Site", "same-origin").header("Sec-Fetch-Mode", "cors").header("Sec-Fetch-Dest", "empty"))
+      .getStatus()).as("browser fetch").isEqualTo(200);
+
+    // Ownership is unchanged: another owner's cookie reaches only its own (empty) vault.
+    assertThat(read(reads.get("get"), foreign, foreign.csrf()).getStatus()).isEqualTo(404);
+    assertThat(read(reads.get("reveal"), foreign, foreign.csrf()).getStatus()).isEqualTo(404);
+    assertThat(body(read(reads.get("list"), foreign, foreign.csrf())).size()).isZero();
+
+    // Every other owner route keeps bearer-only authority: a valid cookie and CSRF are no credential there.
+    java.util.Map<String, MockHttpServletRequestBuilder> writes = new java.util.LinkedHashMap<>();
+    writes.put("create", post(ApiPaths.VAULT_ITEMS).contentType("application/json").content("{\"label\":\"x\"}"));
+    writes.put("update", put(item).contentType("application/json").content("{\"label\":\"x\"}"));
+    writes.put("delete", delete(item));
+    writes.put("export", post(ApiPaths.VAULT_EXPORT_PREVIEW).contentType("application/json").content("{}"));
+    writes.put("restore", post(ApiPaths.VAULT_RESTORE_APPLY).contentType("application/json").content("{}"));
+    writes.put("policy", get("/api/v1/account/password-policy"));
+    writes.put("explain", post(ApiPaths.AI_EXPLAIN).contentType("application/json").content("{}"));
+    for (var write : writes.entrySet())
+      assertThat(send(write.getValue().header("Origin", ORIGIN).header("Cookie", session.cookie())
+        .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus()).as(write.getKey()).isEqualTo(401);
+    // /auth/** refuses any recognized cookie as ambiguous before authentication.
+    for (String path : new String[]{ApiPaths.AUTH_LOGOUT_ALL, ApiPaths.AUTH_PASSWORD_CHANGE, ApiPaths.AUTH_ME})
+      assertThat(send(post(path).header("Origin", ORIGIN).header("Cookie", session.cookie())
+        .header(BrowserCsrfComponents.HEADER, session.csrf()).contentType("application/json").content("{}"))
+        .getStatus()).as(path).isEqualTo(400);
+    // The item was neither changed nor deleted through the cookie.
+    assertThat(send(get(item).header("Authorization", bearer)).getStatus()).isEqualTo(200);
+
+    // Bearer behaviour is unchanged, and a cookie beside a bearer is ambiguous.
+    assertThat(send(post(item + "/reveal").header("Authorization", bearer)).getStatus()).isEqualTo(200);
+    assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", bearer).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus()).isEqualTo(400);
+
+    // An anonymous bootstrap cookie with its own CSRF is no Vault credential.
+    var boot = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}"));
+    var anonymous = new Signed(
+      BrowserCredentialParser.BOOTSTRAP_COOKIE + "=" + cookie(boot, BrowserCredentialParser.BOOTSTRAP_COOKIE, "300"),
+      body(boot).path("csrf").asText());
+    assertThat(read(reads.get("list"), anonymous, anonymous.csrf()).getStatus()).isEqualTo(401);
+
+    // After sign-out the session cookie is dead on every read; the sibling session still works.
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).content("{}")).getStatus()).isEqualTo(204);
+    for (var read : reads.entrySet())
+      assertThat(read(read.getValue(), session, session.csrf()).getStatus()).as(read.getKey()).isEqualTo(401);
+    assertThat(read(reads.get("list"), sibling, sibling.csrf()).getStatus()).isEqualTo(200);
   }
 
   @Test

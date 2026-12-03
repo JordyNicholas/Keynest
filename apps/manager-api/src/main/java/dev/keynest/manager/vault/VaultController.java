@@ -2,7 +2,9 @@ package dev.keynest.manager.vault;
 
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.auth.UserAccount;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -55,21 +57,21 @@ public class VaultController {
   }
 
   @GetMapping
-  public List<VaultService.VaultItemView> list(@RequestHeader("Authorization") String authorization) {
-    UserAccount user = authService.requireUser(authorization);
+  public List<VaultService.VaultItemView> list(HttpServletRequest request) {
+    // Bearer or, when enabled, CSRF-checked browser cookie; resolved once by central authentication (#413).
+    UserAccount user = RequestOwner.require(request);
     return vaultService.list(user);
   }
 
   @GetMapping("/{id}")
-  public VaultService.VaultItemView get(@RequestHeader("Authorization") String authorization, @PathVariable UUID id) {
-    UserAccount user = authService.requireUser(authorization);
+  public VaultService.VaultItemView get(HttpServletRequest request, @PathVariable UUID id) {
+    UserAccount user = RequestOwner.require(request);
     return vaultService.get(user, id);
   }
 
   @PostMapping("/{id}/reveal")
-  public ResponseEntity<VaultService.VaultItemSecretView> reveal(
-    @RequestHeader(value = "Authorization", required = false) String authorization, @PathVariable UUID id) {
-    UserAccount user = authService.requireUser(authorization);
+  public ResponseEntity<VaultService.VaultItemSecretView> reveal(HttpServletRequest request, @PathVariable UUID id) {
+    UserAccount user = RequestOwner.require(request);
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header(HttpHeaders.PRAGMA, "no-cache")
       .header(HttpHeaders.EXPIRES, "0").body(vaultService.reveal(user, id));
   }

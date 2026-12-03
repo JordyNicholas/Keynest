@@ -9,6 +9,7 @@ import dev.keynest.manager.tools.ToolsController;
 import dev.keynest.manager.vault.VaultController;
 import dev.keynest.manager.vault.VaultQueryController;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -87,6 +88,31 @@ public class RouteAccessCatalog {
 
   public List<Route> routes() {
     return ROUTES;
+  }
+
+  /**
+   * Routes whose owner may be proven by a CSRF-checked browser cookie when browser sessions are enabled (#413 slice 3):
+   * Vault reads and reveal. Every other authenticated route keeps bearer-only authority, so a lone cookie there is no
+   * credential (401).
+   */
+  private static final Set<String> COOKIE_AUTHORITY = Set.of("GET " + ApiPaths.VAULT_ITEMS,
+    "GET " + ApiPaths.VAULT_ITEMS + "/{id}", "POST " + ApiPaths.VAULT_ITEMS + "/{id}/reveal",
+    "GET " + ApiPaths.VAULT_OVERVIEW, "POST " + ApiPaths.VAULT_SEARCH);
+
+  /**
+   * Filter-side check before routing: eligible only when every catalog route this request could match is eligible, so
+   * a later literal route that a pattern such as {@code /{id}} also matches can never inherit cookie authority.
+   */
+  public boolean cookieAuthority(String method, PathContainer path) {
+    String verb = "HEAD".equals(method) ? "GET" : method;
+    var matching = ROUTES.stream().filter(route -> route.method().equals(verb) && PATTERNS.get(route).matches(path))
+      .toList();
+    return !matching.isEmpty() && matching.stream().allMatch(this::cookieAuthority);
+  }
+
+  /** Handler-side check on the exact route Spring resolved. */
+  public boolean cookieAuthority(Route route) {
+    return route != null && COOKIE_AUTHORITY.contains(route.method() + " " + route.pattern());
   }
 
   public Access pathAccess(String method, PathContainer path) {

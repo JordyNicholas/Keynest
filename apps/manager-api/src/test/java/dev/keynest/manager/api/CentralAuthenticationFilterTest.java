@@ -18,6 +18,50 @@ class CentralAuthenticationFilterTest {
   private final CentralAuthenticationFilter filter = new CentralAuthenticationFilter(auth, new RouteAccessCatalog());
 
   @Test
+  void cookieAuthorityIsOfferedOnlyForVaultReadsAndReveal() {
+    var catalog = new RouteAccessCatalog();
+    String item = ApiPaths.VAULT_ITEMS + "/" + java.util.UUID.randomUUID();
+    for (String[] allowed : new String[][]{{"GET", ApiPaths.VAULT_ITEMS}, {"HEAD", ApiPaths.VAULT_ITEMS}, {"GET", item},
+      {"POST", item + "/reveal"}, {"GET", ApiPaths.VAULT_OVERVIEW}, {"POST", ApiPaths.VAULT_SEARCH}})
+      assertThat(
+        catalog.cookieAuthority(allowed[0], org.springframework.http.server.PathContainer.parsePath(allowed[1])))
+        .as(allowed[0] + " " + allowed[1]).isTrue();
+    for (String[] refused : new String[][]{{"POST", ApiPaths.VAULT_ITEMS}, {"PUT", item}, {"DELETE", item},
+      {"GET", item + "/reveal"}, {"POST", ApiPaths.VAULT_EXPORT_DOWNLOAD}, {"POST", ApiPaths.VAULT_RESTORE_APPLY},
+      {"POST", ApiPaths.AUTH_LOGOUT_ALL}, {"POST", ApiPaths.AUTH_PASSWORD_CHANGE}, {"POST", ApiPaths.AUTH_ME},
+      {"GET", "/api/v1/account/password-policy"}, {"POST", ApiPaths.AI_EXPLAIN}, {"GET", "/api/v1/unclassified"},
+      {"GET", ApiPaths.TOOLS_POLICY}})
+      assertThat(
+        catalog.cookieAuthority(refused[0], org.springframework.http.server.PathContainer.parsePath(refused[1])))
+        .as(refused[0] + " " + refused[1]).isFalse();
+  }
+
+  @Test
+  void aCookieWithoutTheEnabledAuthorityIsNoCredential() throws Exception {
+    var request = new MockHttpServletRequest("GET", ApiPaths.VAULT_ITEMS);
+    request.addHeader("Cookie", "__Host-keynest-session=" + "A".repeat(43));
+    var response = new MockHttpServletResponse();
+    filter.doFilter(request, response, (req, res) -> {
+      throw new AssertionError("Cookie reached the chain without an enabled authority");
+    });
+    assertThat(response.getStatus()).isEqualTo(401);
+    verifyNoInteractions(auth);
+  }
+
+  @Test
+  void bearerOwnerIsPublishedForTheChainAndClearedAfterwards() throws Exception {
+    var owner = mock(dev.keynest.manager.auth.UserAccount.class);
+    when(auth.requireUser("Bearer synthetic")).thenReturn(owner);
+    var request = new MockHttpServletRequest("GET", ApiPaths.VAULT_ITEMS);
+    request.addHeader("Authorization", "Bearer synthetic");
+    var seen = new java.util.concurrent.atomic.AtomicReference<Object>();
+    filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> seen
+      .set(dev.keynest.manager.auth.RequestOwner.require((jakarta.servlet.http.HttpServletRequest) req)));
+    assertThat(seen.get()).isSameAs(owner);
+    assertThat(request.getAttribute(dev.keynest.manager.auth.RequestOwner.ATTRIBUTE)).isNull();
+  }
+
+  @Test
   void missingAndDuplicateCredentialsCannotReachUnknownOrProtectedRoutes() throws Exception {
     for (String path : new String[]{ApiPaths.VAULT_ITEMS, "/api/v1/unclassified"}) {
       var request = new MockHttpServletRequest("GET", path);

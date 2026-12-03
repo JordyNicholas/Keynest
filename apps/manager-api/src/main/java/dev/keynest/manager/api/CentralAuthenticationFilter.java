@@ -2,6 +2,9 @@ package dev.keynest.manager.api;
 
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.RequestOwner;
+import dev.keynest.manager.auth.SessionTransport;
+import dev.keynest.manager.auth.UserAccount;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,10 +23,17 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
   static final String CHECKED = CentralAuthenticationFilter.class.getName() + ".checked";
   private final AuthService auth;
   private final RouteAccessCatalog catalog;
+  private final BrowserCookieAuthority cookies;
 
   public CentralAuthenticationFilter(AuthService auth, RouteAccessCatalog catalog) {
+    this(auth, catalog, null);
+  }
+
+  /** {@code cookies} is present only when browser sessions are enabled (#413). */
+  CentralAuthenticationFilter(AuthService auth, RouteAccessCatalog catalog, BrowserCookieAuthority cookies) {
     this.auth = auth;
     this.catalog = catalog;
+    this.cookies = cookies;
   }
   @Override
   protected boolean shouldNotFilterAsyncDispatch() {
@@ -34,6 +44,7 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
     throws ServletException, IOException {
     request.removeAttribute(CHECKED);
+    RequestOwner.clear(request);
     var path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication();
     if (!(path.value().equals("/api") || path.value().startsWith("/api/")) || CorsUtils.isPreFlightRequest(request)) {
       chain.doFilter(request, response);
@@ -51,23 +62,43 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
     }
     response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
     response.setHeader(HttpHeaders.PRAGMA, "no-cache");
+    if (headers.isEmpty() && access == RouteAccessCatalog.Access.AUTHENTICATED && cookies != null
+      && catalog.cookieAuthority(request.getMethod(), path)) {
+      var result = cookies.authenticate(request, response);
+      if (result.outcome() == BrowserCookieAuthority.Outcome.REFUSED)
+        return; // Fixed CSRF refusal already written.
+      if (result.outcome() == BrowserCookieAuthority.Outcome.AUTHENTICATED) {
+        proceed(request, response, chain, result.account(), SessionTransport.BROWSER_COOKIE);
+        return;
+      }
+      refuse(response, path.value());
+      return;
+    }
     if (headers.size() != 1) {
       refuse(response, path.value());
       return;
     }
+    UserAccount owner;
     try {
-      auth.requireUser(headers.getFirst());
+      owner = auth.requireUser(headers.getFirst());
     } catch (ResponseStatusException failure) {
       if (failure.getStatusCode().value() != 401)
         throw failure;
       refuse(response, path.value());
       return;
     }
+    proceed(request, response, chain, owner, SessionTransport.BEARER);
+  }
+
+  private static void proceed(HttpServletRequest request, HttpServletResponse response, FilterChain chain,
+    UserAccount owner, SessionTransport transport) throws ServletException, IOException {
     request.setAttribute(CHECKED, Boolean.TRUE);
+    RequestOwner.set(request, owner, transport);
     try {
       chain.doFilter(request, response);
     } finally {
       request.removeAttribute(CHECKED);
+      RequestOwner.clear(request);
     }
   }
 

@@ -1,6 +1,6 @@
 # Browser cookie sessions (opt-in, partial)
 
-**Status:** off by default. These are slices 1 and 2 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. Vault use with cookie authority, the Web cookie mode, the HTTPS browser fixture and the switch and rollback evidence are later #413 slices. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
+**Status:** off by default. These are slices 1 to 3 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. The Web cookie mode, the HTTPS browser fixture and the switch and rollback evidence are later #413 slices. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
 
 ## Settings
 
@@ -50,14 +50,35 @@ Refusal codes:
 
 Cookies use `Secure; HttpOnly; Path=/; SameSite=Lax` with no `Domain`. The session cookie has no persistent lifetime. The server-side expiry is the existing seven days.
 
-## What this slice does not do
+## Vault reads with a browser session
+
+When enabled, five owner routes also accept the session cookie instead of `Authorization`:
+
+| Method | Path |
+| --- | --- |
+| GET | `/api/v1/vault/items` |
+| GET | `/api/v1/vault/items/{id}` |
+| POST | `/api/v1/vault/items/{id}/reveal` |
+| GET | `/api/v1/vault/overview` |
+| POST | `/api/v1/vault/items/search` |
+
+Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` header. It must also come from the configured origin: `Origin` is required on `POST` and, when present, must match on `GET`; when the browser sends Fetch Metadata it must describe a same-origin `fetch` (`Sec-Fetch-Site: same-origin`, mode `cors` or `same-origin`, destination `empty`, no `Sec-Fetch-User`). Central authentication resolves the session fresh on every request, so sign-out, `logout-all`, password change and expiry take effect on the next request. Results:
+- a missing or foreign `Origin`, or cross-site Fetch Metadata: `403`, before the session is looked up;
+- no CSRF header, or a CSRF value from another session or from the old bootstrap: `403`, before any handler runs;
+- the session or CSRF store unavailable: `503`;
+- a missing, expired or revoked session, or a bootstrap cookie: `401`;
+- an item of another owner: `404`, as with a bearer.
+
+Ownership and responses are the same as with a bearer; reveal stays `no-store`. Bearer requests to these routes behave exactly as before.
+
+## What these slices do not do
 
 - **Other routes:** cookie authority is not accepted anywhere else. When enabled, an ambiguous credential on another `/api/v1` route gets a fixed `400`, before authentication or any handler. Ambiguous means:
   - a duplicate or malformed recognized cookie;
   - a recognized cookie together with an `Authorization` header;
   - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
-  Bearer-only requests behave exactly as before. A lone browser cookie on a Vault, policy or account route is no credential, so it gets `401`.
+  Bearer-only requests behave exactly as before. A lone browser cookie on any other Vault, policy or account route, including create, update, delete, export and restore, is no credential, so it gets `401`.
 - **Web client:** there is no Web support. Manager Web keeps using bearer sessions.
 - **Maintenance:** there is no scheduled maintenance yet. Expired state is pruned during admission, and expiry at use time is authoritative.
 - **Rollback:** there is no `/browser/clear` rollback route or installation switch procedure.

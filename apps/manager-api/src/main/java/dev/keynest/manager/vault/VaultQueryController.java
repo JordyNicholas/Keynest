@@ -1,7 +1,8 @@
 package dev.keynest.manager.vault;
 
 import dev.keynest.manager.http.ApiPaths;
-import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.RequestOwner;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
@@ -16,18 +17,15 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping(produces = MediaType.APPLICATION_JSON_VALUE)
 public class VaultQueryController {
-  private final AuthService auth;
   private final VaultQueryService queries;
 
-  public VaultQueryController(AuthService auth, VaultQueryService queries) {
-    this.auth = auth;
+  public VaultQueryController(VaultQueryService queries) {
     this.queries = queries;
   }
 
@@ -39,19 +37,18 @@ public class VaultQueryController {
   }
 
   @GetMapping(ApiPaths.VAULT_OVERVIEW)
-  public VaultQueryService.Overview overview(
-    @RequestHeader(value = "Authorization", required = false) String authorization) {
-    return queries.overview(auth.requireUser(authorization));
+  public VaultQueryService.Overview overview(HttpServletRequest request) {
+    // Bearer or, when enabled, CSRF-checked browser cookie; resolved once by central authentication (#413).
+    return queries.overview(RequestOwner.require(request));
   }
 
   @PostMapping(ApiPaths.VAULT_SEARCH)
-  public VaultQueryService.SearchPage search(
-    @RequestHeader(value = "Authorization", required = false) String authorization,
+  public VaultQueryService.SearchPage search(HttpServletRequest request,
     @Valid @RequestBody VaultQueryService.SearchRequest body, Errors errors) {
     // Handle rejected values locally so framework validation logs cannot include search metadata.
     if (errors.hasErrors())
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid Vault search options");
-    return queries.search(auth.requireUser(authorization), body);
+    return queries.search(RequestOwner.require(request), body);
   }
 
   @ExceptionHandler(HttpMessageNotReadableException.class)
