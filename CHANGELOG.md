@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Document post-quantum readiness (#415). Threat model T22 covers "harvest now, decrypt later" on TLS. The ingress guide shows how to offer and check hybrid `X25519MLKEM768` key exchange. Roadmap decision D11 requires a post-quantum or hybrid option for any new public-key use, and the M2 Seal v2 decision must be crypto-agile. Argon2id, AES-256-GCM and SHA-256 are unchanged.
+- Document post-quantum readiness. Threat model T22 covers "harvest now, decrypt later" on TLS, including Keynest's own outbound connections. The ingress guide shows how to offer and check hybrid `X25519MLKEM768` key exchange. Roadmap decision D11 requires a post-quantum or hybrid option for any new public-key use, or a recorded migration path where no interoperable option exists yet. The M2 Seal v2 decision must be crypto-agile. Argon2id, AES-256-GCM and SHA-256 are unchanged (#415).
 
 - Remove the HTTP-edge package cycle in Manager. `ApiPaths`, `ClientIpResolver` and `BoundedJsonBody` move to a new leaf package `http`. The edge wiring configuration (central authentication, response headers, CORS) moves from `config` into `api`. ArchUnit now requires every Manager package to be cycle-free with no exclusions, keeps feature types away from `api`, and keeps `config` a leaf. No route, status or authentication behavior changes (#393).
 
