@@ -20,7 +20,8 @@ Request `Host`, `Origin` and forwarding headers never select the mode or the ori
 
 The browser routes have their own CORS entry, registered ahead of the general `/api/**` allow-list:
 - When enabled, it accepts only the configured origin, without credentials. A same-origin call still works behind a TLS-terminating proxy, where the API sees `http` while the browser sends its `https` Origin.
-- Every other origin, including those in `KEYNEST_CORS_ALLOWED_ORIGINS`, gets no grant on `/api/v1/browser/**`. When disabled, no origin gets one.
+- Every other origin, including those in `KEYNEST_CORS_ALLOWED_ORIGINS`, gets no grant on `/api/v1/browser/**`. When disabled, no origin gets one, except that `/api/v1/browser/clear` accepts the configured origin in [rollback mode](#clearing-browser-cookies-and-rollback).
+- Behind a TLS-terminating proxy the API sees every same-origin request as cross-origin. Vault reads with a browser session are then CORS requests to `/api/v1/vault/**`, so also list the Web origin in `KEYNEST_CORS_ALLOWED_ORIGINS` (the fixture does).
 
 The [HTTPS fixture](#https-browser-fixture-ci) checks one TLS-terminating topology end to end; verify your own ingress with it in mind.
 

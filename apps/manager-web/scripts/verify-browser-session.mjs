@@ -82,10 +82,11 @@ function noSecretIn(text, where, values = secrets) {
 }
 
 async function rollback() {
+  // No TLS front in this mode: the API is called directly with the browser's Origin, as the front would forward it.
   stage = 'ROLLBACK_CLEAR';
   const browser = { Origin: ORIGIN, 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' };
   const cleared = await call('POST', '/api/v1/browser/clear', { headers: { ...browser,
-    Cookie: `${BOOTSTRAP}=${randomBytes(32).toString('base64url')}` }, body: '{}', tls: true });
+    Cookie: `${BOOTSTRAP}=${randomBytes(32).toString('base64url')}` }, body: '{}' });
   assert.equal(cleared.status, 204);
   const expired = [cleared.headers['set-cookie'] ?? []].flat();
   for (const name of [SESSION, BOOTSTRAP])
@@ -93,15 +94,17 @@ async function rollback() {
       && /Path=\//.test(header) && /Secure/.test(header) && /HttpOnly/.test(header) && !/Domain/i.test(header)), name);
   assert.equal(cleared.headers['cache-control'], 'no-store');
   stage = 'ROLLBACK_NO_ISSUANCE';
-  const unknown = await call('POST', '/api/v1/not-a-route', { headers: browser, body: '{}', tls: true });
-  for (const path of ['bootstrap', 'login', 'logout']) {
-    const refused = await call('POST', '/api/v1/browser/' + path, { headers: browser, body: '{}', tls: true });
-    assert.equal(refused.status, unknown.status, path);
+  // Through a TLS-terminating front these are CORS requests: the disabled browser entry grants no origin (403).
+  for (const path of ['bootstrap', 'login', 'logout', 'session']) {
+    const refused = await call(path === 'session' ? 'GET' : 'POST', '/api/v1/browser/' + path,
+      { headers: browser, ...(path === 'session' ? {} : { body: '{}' }) });
+    assert.ok([401, 403, 404].includes(refused.status), 'no issuance route is served in rollback mode');
+    assert.ok(!/csrf|authenticated/.test(refused.text), 'no lifecycle answer in rollback mode');
     assert.equal(refused.headers['set-cookie'], undefined, path);
   }
   stage = 'ROLLBACK_FOREIGN_ORIGIN';
   assert.equal((await call('POST', '/api/v1/browser/clear', { headers: { ...browser, Origin: 'https://evil.example' },
-    body: '{}', tls: true })).status, 403);
+    body: '{}' })).status, 403);
   return 'KEYNEST_BROWSER_SESSION_ROLLBACK_PASS';
 }
 
@@ -196,6 +199,7 @@ async function main() {
     });
     const a = await browser.newPage();
     a.setDefaultTimeout(20000);
+    await a.setViewport({ width: 1280, height: 900 });
     pages.push(a);
     const requests = [];
     a.on('request', request => {
@@ -300,14 +304,19 @@ async function main() {
     stage = 'CROSS_TAB_DISCOVER';
     const b = await browser.newPage();
     b.setDefaultTimeout(20000);
+    await b.setViewport({ width: 1280, height: 900 });
     pages.push(b);
     await b.goto(ORIGIN + '/vault', { waitUntil: 'networkidle0' });
     await b.waitForSelector('.shell.authenticated', { visible: true });
     stage = 'CROSS_TAB_SIGN_OUT';
+    // Background tabs throttle animation frames, which Puppeteer's actionability checks wait for.
+    await a.bringToFront();
     await a.locator('.session-controls button').click();
     await a.waitForSelector('#home-heading', { visible: true });
     stage = 'CROSS_TAB_OTHER_TAB';
+    await b.bringToFront();
     await b.waitForSelector('#home-heading', { visible: true });
+    await a.bringToFront();
     assert.ok(!(await cookies()).some(entry => entry.name === SESSION), 'session cookie expired');
     const revoked = await call('POST', '/api/v1/browser/bootstrap', { tls: true, body: '{}', headers: { Origin: ORIGIN,
       Cookie: cookie, 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' } });
@@ -318,6 +327,7 @@ async function main() {
     // its discovery must wait for A's lock, then adopt the newer session rather than act on stale state.
     timeline.length = 0;
     delayLogin = 3000;
+    await a.bringToFront();
     await a.locator('kn-public-header a[href*="auth=signin"]').click();
     await a.waitForSelector('#auth-email', { visible: true });
     await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
@@ -331,15 +341,19 @@ async function main() {
     assert.ok(signIn.done > 0 && lateDiscovery.length >= 1, 'tab B discovered after the delayed sign-in');
     assert.ok(lateDiscovery.every(entry => entry.arrived >= signIn.done), 'discovery waited for the delayed answer');
     for (const page of [a, b]) {
+      await page.bringToFront();
       await page.locator('nav a[href="/vault"]').click();
       await page.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
     }
     for (const entry of await cookies()) remember(entry.value);
 
     stage = 'CLEAR_AFTER_SIGN_OUT';
+    await a.bringToFront();
     await a.locator('.session-controls button').click();
     await a.waitForSelector('#home-heading', { visible: true });
+    await b.bringToFront();
     await b.waitForSelector('#home-heading', { visible: true });
+    await a.bringToFront();
     const cleared = await a.evaluate(async () => (await fetch('/api/v1/browser/clear', { method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Keynest-Browser': '1' }, body: '{}' })).status);
     assert.equal(cleared, 204);

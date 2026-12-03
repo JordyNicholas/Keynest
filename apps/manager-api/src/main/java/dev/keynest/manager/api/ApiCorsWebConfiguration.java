@@ -19,6 +19,16 @@ public class ApiCorsWebConfiguration {
     // Registered first, so it wins over /api/**: browser lifecycle routes never get a cross-origin grant from the
     // general allow-list (#413). When enabled, only the configured origin is accepted, which covers a TLS-terminating
     // proxy where the API sees http while the browser sends its https Origin. Never with credentials.
+    if (!browserSessions.isEnabled() && !browserSessions.getOrigin().isBlank()) {
+      // Rollback (clear-only) mode: the same grant, for exactly the clear route, so cleanup also works behind a
+      // TLS-terminating proxy. Registered before the wider browser entry, which denies every origin while disabled.
+      var clear = new CorsConfiguration();
+      clear.setAllowedOrigins(List.of(browserSessions.getOrigin()));
+      clear.setAllowedMethods(List.of("POST"));
+      clear.setAllowedHeaders(List.of("Content-Type", "X-Keynest-Browser"));
+      clear.setAllowCredentials(false);
+      source.registerCorsConfiguration(ApiPaths.BROWSER_CLEAR, clear);
+    }
     var browser = new CorsConfiguration();
     if (browserSessions.isEnabled() && !browserSessions.getOrigin().isEmpty()) {
       browser.setAllowedOrigins(List.of(browserSessions.getOrigin()));
