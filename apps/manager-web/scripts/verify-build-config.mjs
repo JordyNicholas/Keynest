@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { verifyCspBuild } from './verify-csp-build.mjs';
 import { validatePolicy } from './web-security.mjs';
 import { verifyRotationDiagnostics } from './verify-rotation-diagnostics.mjs';
+import { verifyHitTest } from './verify-hit-test.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const build = fileURLToPath(new URL('./build.mjs', import.meta.url));
@@ -25,6 +26,7 @@ function compile(destination, outputPath) {
 }
 
 await verifyRotationDiagnostics();
+await verifyHitTest();
 
 const custom = compile(exampleApi);
 assert.ok(custom.includes(exampleApi), 'custom API destination must be compiled into the bundle');
