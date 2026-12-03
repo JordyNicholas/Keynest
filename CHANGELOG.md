@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Exercise first-owner setup in the packaged and hosted Compose smoke on PostgreSQL. The smoke reads the logged setup token, creates the owner, signs in and stores a first Vault item without editing the database, and reports the elapsed time (#399).
+- Exercise first-owner setup in the packaged and hosted Compose smoke on PostgreSQL. The smoke reads the logged setup token, creates the owner, signs in and stores a first Vault item without editing the database, and reports the elapsed time since the smoke started (#399).
 
 - Add a development-only log mail transport (ADR-0023 §5): with the new `dev` profile, verification links are written to the API log instead of being mailed, so signup and email verification can be tried locally without SMTP. The API refuses to start with it unless `dev` is active, `prod` and `production` are not, no SMTP setting is set and the Web origin is loopback HTTP; it logs a warning banner on every start. No shipped deployment file activates it. AGENTS.md gains the second named log exception (#399).
 

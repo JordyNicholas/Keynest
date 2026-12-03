@@ -116,8 +116,11 @@ def setup_token(compose_file):
   """Reads the one-time setup token from the API log (ADR-0023); it is never printed."""
   deadline = time.monotonic() + 30
   while time.monotonic() < deadline:
-    logs = subprocess.run(['docker', 'compose', '-f', compose_file, 'logs', '--no-color', 'manager-api'],
-      check=True, capture_output=True, text=True, timeout=30).stdout
+    try:
+      logs = subprocess.run(['docker', 'compose', '-f', compose_file, 'logs', '--no-color', 'manager-api'],
+        check=True, capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+      raise SmokeFailure('could not read the API log') from None
     found = SETUP_TOKEN.findall(logs)
     if found:
       check(len(set(found)) == 1, 'a fresh installation must announce exactly one setup token')
@@ -134,16 +137,13 @@ def first_owner_journey(compose_file, started):
   email = 'owner-' + secrets.token_hex(12) + '@example.invalid'
   password = 'Owner setup ' + secrets.token_urlsafe(24)
   wrong = token[:-1] + ('A' if token[-1] != 'A' else 'B')
-  _, refused = expect('POST', API + '/auth/bootstrap', {'token': wrong, 'email': email, 'password': password},
-    status=403)
-  check(refused == {'code': 'BOOTSTRAP_TOKEN_INVALID'}, 'a wrong setup token must be refused')
+  # Error bodies are never read (see request()); the fixed statuses and the status endpoint carry the outcome.
+  expect('POST', API + '/auth/bootstrap', {'token': wrong, 'email': email, 'password': password}, status=403)
   headers, created = expect('POST', API + '/auth/bootstrap', {'token': token, 'email': email, 'password': password},
     status=201)
   check(created == {'code': 'BOOTSTRAP_OWNER_CREATED'}, 'setup must create the first owner')
   check(headers.get('Cache-Control') == 'no-store', 'setup must be no-store')
-  _, replay = expect('POST', API + '/auth/bootstrap', {'token': token, 'email': email, 'password': password},
-    status=410)
-  check(replay == {'code': 'BOOTSTRAP_CLOSED'}, 'setup must close after the first owner')
+  expect('POST', API + '/auth/bootstrap', {'token': token, 'email': email, 'password': password}, status=410)
   _, closed = expect('GET', API + '/auth/bootstrap')
   check(closed == {'open': False}, 'setup status must report closed')
   _, session = expect('POST', API + '/auth/login', {'email': email, 'password': password})
@@ -155,7 +155,7 @@ def first_owner_journey(compose_file, started):
   check(any(entry.get('id') == item['id'] for entry in items), 'the first Vault item must be listed')
   elapsed = time.monotonic() - started
   print('PASS: first owner created through the logged setup token and first Vault item stored on PostgreSQL '
-    '%.1f s after the Compose stack started, without editing the database' % elapsed)
+    '%.1f s after the smoke started (stack already built and up), without editing the database' % elapsed)
 
 
 def run(cors_origin, compose_file):
