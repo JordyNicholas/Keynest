@@ -37,6 +37,18 @@ class BrowserSessionSelectionTest {
   }
 
   @Test
+  void flagMustBeExactlyTrueOrFalse() {
+    for (String value : List.of("1", "on", "yes", "TRUE", "True", " true", ""))
+      assertThatThrownBy(() -> new dev.keynest.manager.config.BrowserSessionSelectionValidator(
+        new org.springframework.mock.env.MockEnvironment().withProperty("keynest.browser-session.enabled", value)))
+        .as("[" + value + "]").isInstanceOf(IllegalStateException.class).hasNoCause();
+    for (String value : List.of("true", "false"))
+      new dev.keynest.manager.config.BrowserSessionSelectionValidator(
+        new org.springframework.mock.env.MockEnvironment().withProperty("keynest.browser-session.enabled", value));
+    new dev.keynest.manager.config.BrowserSessionSelectionValidator(new org.springframework.mock.env.MockEnvironment());
+  }
+
+  @Test
   void enabledModeRequiresOneCanonicalHttpsOrigin() {
     for (String origin : List.of("", "http://keynest.example", "https://Keynest.example", "https://keynest.example/",
       "https://keynest.example:443", "https://user@keynest.example", "https://keynest.example.", "*")) {

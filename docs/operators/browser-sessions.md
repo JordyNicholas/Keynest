@@ -1,12 +1,12 @@
 # Browser cookie sessions (opt-in, partial)
 
-**Status:** off by default. This is the first slice of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. Vault use with cookie authority, the Web cookie mode, the HTTPS browser fixture and the switch and rollback evidence are later #413 slices. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
+**Status:** off by default. These are slices 1 and 2 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. Vault use with cookie authority, the Web cookie mode, the HTTPS browser fixture and the switch and rollback evidence are later #413 slices. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
 
 ## Settings
 
 | Variable | Property | Default | Meaning |
 | --- | --- | --- | --- |
-| `KEYNEST_BROWSER_SESSION_ENABLED` | `keynest.browser-session.enabled` | `false` | Registers the browser lifecycle routes below. While it is `false`, those paths do not exist and behave like any unknown route. |
+| `KEYNEST_BROWSER_SESSION_ENABLED` | `keynest.browser-session.enabled` | `false` (must be exactly `true` or `false`; any other value fails startup) | Registers the browser lifecycle routes below. While it is `false`, those paths do not exist and behave like any unknown route (they stay in the edge rate-limited set, so a flood can still get `429`). |
 | `KEYNEST_BROWSER_ORIGIN` | `keynest.browser-session.origin` | empty | The single external origin of Manager Web, for example `https://keynest.example`. |
 
 The origin rules apply when the flag is enabled; if any is broken, the API refuses to start:
@@ -17,7 +17,11 @@ The origin rules apply when the flag is enabled; if any is broken, the API refus
 
 Request `Host`, `Origin` and forwarding headers never select the mode or the origin.
 
-The existing CORS filter treats a request as cross-origin when its `Origin` differs from the scheme and host the API sees. Behind a TLS-terminating proxy, the API may see `http` while the browser sends `https`. Same-origin calls then also need the origin in `KEYNEST_CORS_ALLOWED_ORIGINS`, or a reviewed forwarded-header setup. The HTTPS fixture slice of #413 will settle and document the supported topology.
+The browser routes have their own CORS entry, registered ahead of the general `/api/**` allow-list:
+- When enabled, it accepts only the configured origin, without credentials. A same-origin call still works behind a TLS-terminating proxy, where the API sees `http` while the browser sends its `https` Origin.
+- Every other origin, including those in `KEYNEST_CORS_ALLOWED_ORIGINS`, gets no grant on `/api/v1/browser/**`. When disabled, no origin gets one.
+
+The HTTPS fixture slice of #413 will verify the supported proxy topology end to end.
 
 ## Routes (only when enabled)
 
@@ -35,7 +39,7 @@ Only after admission do CSRF comparison, the bounded body reader and the use cas
 | Method | Path | Behaviour |
 | --- | --- | --- |
 | POST | `/api/v1/browser/bootstrap` | Empty JSON body. Results depend on what the browser sends: <ul><li>**No credential:** allocates a five-minute `__Host-keynest-bootstrap` cookie, subject to the shared bootstrap quotas (`429` with `Retry-After`; capacity `503`), and returns `{"authenticated":false,"csrf":…}`.</li><li>**An eligible bootstrap cookie:** returns a fresh masked CSRF value without new state.</li><li>**A live session cookie:** returns its identity and CSRF value.</li><li>**A stale session cookie:** `401`, with both cookie tuples expired.</li></ul> |
-| POST | `/api/v1/browser/login` | Needs the bootstrap cookie and its `X-Keynest-CSRF` header. Uses the same sign-in throttling and password admission as `/auth/login`. It consumes the bootstrap, issues `__Host-keynest-session` and returns identity, expiry and a masked CSRF value. Results: <ul><li>wrong credentials: `401`;</li><li>a live session already present: `409`.</li></ul> |
+| POST | `/api/v1/browser/login` | Needs the bootstrap cookie and its `X-Keynest-CSRF` header. Uses the same sign-in throttling (`429` with `Retry-After`) and password admission as `/auth/login`. It consumes the bootstrap, issues `__Host-keynest-session` and returns identity, expiry and a masked CSRF value. Results: <ul><li>wrong credentials: `401`;</li><li>a live session already present: `409`.</li></ul> |
 | GET | `/api/v1/browser/session` | Needs the session cookie and its CSRF header. Returns identity and expiry; it never creates or rotates state. |
 | POST | `/api/v1/browser/logout` | Needs the session cookie, its CSRF header and an empty JSON body. Revokes that session and its CSRF binding, then expires both cookies and returns `204`. |
 
@@ -48,7 +52,12 @@ Cookies use `Secure; HttpOnly; Path=/; SameSite=Lax` with no `Domain`. The sessi
 
 ## What this slice does not do
 
-- **Other routes:** cookie authority is not accepted anywhere else. Vault, policy, account and `/auth` routes treat a browser cookie as no credential, so they return `401` without a bearer.
+- **Other routes:** cookie authority is not accepted anywhere else. When enabled, an ambiguous credential on another `/api/v1` route gets a fixed `400`, before authentication or any handler. Ambiguous means:
+  - a duplicate or malformed recognized cookie;
+  - a recognized cookie together with an `Authorization` header;
+  - a recognized cookie on any `/api/v1/auth` route, so bearer sign-in, setup, signup and session routes never see browser credentials.
+
+  Bearer-only requests behave exactly as before. A lone browser cookie on a Vault, policy or account route is no credential, so it gets `401`.
 - **Web client:** there is no Web support. Manager Web keeps using bearer sessions.
 - **Maintenance:** there is no scheduled maintenance yet. Expired state is pruned during admission, and expiry at use time is authoritative.
 - **Rollback:** there is no `/browser/clear` rollback route or installation switch procedure.

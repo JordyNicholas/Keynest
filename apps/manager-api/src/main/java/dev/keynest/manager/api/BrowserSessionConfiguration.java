@@ -43,4 +43,15 @@ public class BrowserSessionConfiguration {
     registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 45);
     return registration;
   }
+
+  @Bean
+  FilterRegistrationBean<BrowserCredentialBoundaryFilter> browserCredentialBoundary() {
+    var registration = new FilterRegistrationBean<>(new BrowserCredentialBoundaryFilter());
+    registration.setName("browserCredentialBoundary");
+    registration.addUrlPatterns("/*");
+    registration.setDispatcherTypes(DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);
+    // Before central bearer authentication (+50) so an ambiguous request never reaches identity or a handler.
+    registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 46);
+    return registration;
+  }
 }

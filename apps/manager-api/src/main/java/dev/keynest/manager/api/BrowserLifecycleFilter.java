@@ -75,7 +75,12 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
         default -> refuse(response, 404);
       }
     } catch (ResponseStatusException refused) {
-      refuse(response, refused.getStatusCode().value());
+      int status = refused.getStatusCode().value();
+      String retry = refused.getHeaders().getFirst("Retry-After");
+      // Only a bounded number of seconds is forwarded (sign-in throttling); never any other refusal detail.
+      if (status == 429 && retry != null && retry.matches("[1-9][0-9]{0,5}"))
+        response.setHeader("Retry-After", retry);
+      refuse(response, status);
     } catch (RuntimeException failure) {
       // No framework, SQL or credential diagnostic escapes this boundary.
       refuse(response, 503);
@@ -110,9 +115,10 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
       }
     }
     char[] raw = fresh();
-    String digest = SessionTokenDigest.digest(new String(raw));
+    String digest;
     BrowserCsrfState.Admission result;
     try {
+      digest = SessionTokenDigest.digest(new String(raw));
       result = csrf.admitBootstrap(request, digest, clients.resolve(request));
     } catch (RuntimeException failure) {
       Arrays.fill(raw, '\0');
