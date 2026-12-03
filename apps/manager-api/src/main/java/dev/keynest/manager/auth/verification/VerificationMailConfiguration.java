@@ -7,12 +7,16 @@ import org.springframework.context.annotation.ConditionContext;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 
 /** Construction does not connect, claim a job, send a message or change core health. */
 @Configuration(proxyBeanMethods = false)
 class VerificationMailConfiguration {
   @Bean(destroyMethod = "close")
-  SmtpVerificationMail verificationMail(Environment environment) {
+  VerificationMail verificationMail(Environment environment) {
+    if (LogVerificationMail.requested(environment::getProperty))
+      return LogVerificationMail.create(environment::getProperty,
+        profile -> environment.acceptsProfiles(Profiles.of(profile)));
     return new SmtpVerificationMail(VerificationMailSettings.read(environment::getProperty));
   }
   @Bean(destroyMethod = "close")
@@ -23,8 +27,10 @@ class VerificationMailConfiguration {
   static final class Configured implements Condition {
     @Override
     public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
-      return VerificationMailSettings
-        .read(context.getEnvironment()::getProperty).readiness == VerificationMail.Readiness.READY;
+      var environment = context.getEnvironment();
+      // A requested log transport either starts READY or fails startup in verificationMail().
+      return LogVerificationMail.requested(environment::getProperty)
+        || VerificationMailSettings.read(environment::getProperty).readiness == VerificationMail.Readiness.READY;
     }
   }
 }

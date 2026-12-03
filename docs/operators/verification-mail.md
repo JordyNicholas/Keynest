@@ -47,3 +47,16 @@ The disposable loopback fixture generates a temporary localhost certificate/key 
 The [application use cases](../architecture/account-verification-use-cases.md) merged through #343/#344. The #345 candidate wires bounded public requests, explicit Web confirmation and a dedicated single-thread poller. Only complete valid settings create that poller; it starts one second after application readiness and waits one second after each attempt. Eligible queued messages can then send automatically, including backlog on restart; a committed claim is never retried. Missing/invalid configuration leaves requests unavailable while core access and health remain available. Shutdown interrupts polling and closes adapter connections. Real disposable mailbox delivery requires separately selected/authorized service and recipient. Keep H1/T01/M1 open; no release/image publication or hosting decision follows from these isolated tests.
 
 Implementation references: [Jakarta Mail address API](https://jakarta.ee/specifications/mail/2.1/apidocs/jakarta.mail/jakarta/mail/internet/InternetAddress.html), [Angus SMTP API](https://eclipse-ee4j.github.io/angus-mail/docs/api/org.eclipse.angus.mail/org/eclipse/angus/mail/smtp/package-summary.html). The dependency versions follow the pinned Spring Boot BOM; the adapter uses the public preconnected-socket and write-timeout APIs so it can own raw-socket cancellation.
+
+## Development log transport
+
+For local development only, `keynest.verification-mail.transport=log` replaces SMTP: each verification message is written to the API log as one `WARN` line on the `keynest.dev-mail` logger, `DEVELOPMENT MAIL for <email> (<purpose>): <origin>/verify-email#purpose=<purpose>&token=<token>`, and the delivery counts as `SENT`. Ineligible or closed deliveries are `SUPPRESSED` and not logged. The bundled `dev` profile (`application-dev.properties`) sets the transport and the `http://localhost:4200` Web origin; see [local setup](local-setup.md#try-signup-without-smtp-development-only).
+
+The transport is never selected automatically: an unset or `smtp` value keeps SMTP, and an unset or invalid SMTP configuration still disables signup. Any other transport value fails startup. With `log`, startup fails unless all of these hold, because a log transport in the wrong environment would leak activation links (a deliberate fail-closed exception to ADR-0021's rule that mail misconfiguration must not stop the API):
+
+- the `dev` profile is active and neither `prod` nor `production` is;
+- none of the SMTP settings (host, port, username, password, sender, TLS mode) is set;
+- `keynest.verification-mail.web-origin` is `http://localhost`, `http://127.0.0.1` or `http://[::1]`, with an optional port and no path, query, fragment or user information.
+
+Every start with it enabled logs a `DEVELOPMENT MAIL TRANSPORT ENABLED` warning. While it is enabled, anyone with log access can activate any pending signup or complete an owner email verification. The origin check catches misconfiguration; it does not prove the API is unreachable from other machines. No shipped Compose, image or hosting file activates the `dev` profile or forwards the transport setting, and a test guards that. This is the second named exception to the no-raw-tokens-in-logs rule in [AGENTS.md](../../AGENTS.md) (ADR-0023 §5).
+

@@ -56,7 +56,7 @@ curl -X POST http://localhost:8080/api/v1/auth/bootstrap -H "Content-Type: appli
   -d '{"token":"<token from the log>","email":"you@example.com","password":"<your password>"}'
 ```
 
-A `201` response means the owner exists; sign in with it. The token works once, for 60 minutes after the API started. See [first-owner bootstrap](docs/security/controls/first-owner-bootstrap.md). Later accounts need installation [SMTP settings and verified activation](docs/operators/account-activation.md). The default API allows the `http://localhost:4200` browser origin.
+A `201` response means the owner exists; sign in with it. The token works once, for 60 minutes after the API started. See [first-owner bootstrap](docs/security/controls/first-owner-bootstrap.md). Later accounts need installation [SMTP settings and verified activation](docs/operators/account-activation.md). To try signup locally without a mail server, run the H2 API with the development-only `dev` profile, which writes verification links to the API log ([local setup](docs/operators/local-setup.md#try-signup-without-smtp-development-only)). The default API allows the `http://localhost:4200` browser origin.
 
 To stop API and PostgreSQL while retaining the database volume, run this from the repository root:
 
