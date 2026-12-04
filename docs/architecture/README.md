@@ -19,3 +19,9 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 [0022 Session transport provenance](decisions/ADR-0022-session-transport-provenance.md) was accepted and merged through #349/#351. It reserves an unusable cookie namespace and constrains bearer authority; cookie issuance/CSRF and the full transport amendment remain separate review and implementation work.
 
 [0023 First-owner bootstrap](decisions/ADR-0023-first-owner-bootstrap.md) was **accepted** on December 2, 2026 (#399/#402): a one-time setup token from the log creates the first owner once per installation (recorded in a single-row claim table), plus a development-only log mail transport. Implementation follows in focused PRs with the evidence the ADR requires.
+
+## Proposed decisions
+
+Proposed ADRs record designs under review. They authorize no implementation until a maintainer decision accepts them.
+
+[0024 Seal v2 envelope](decisions/ADR-0024-seal-v2-envelope.md) is **proposed** (#415): an authenticated header (key ID, suite, extensions) and a suite registry with reserved post-quantum and hybrid key-wrapping suites, so they fit without another format break. It authorizes no implementation; Seal v1 is unchanged.

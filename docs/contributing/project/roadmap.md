@@ -207,7 +207,7 @@ The integrated baseline `b8dc13974b0c9e3f7b1aa745acede65f59cdd76f` passed all se
 **Post-release additions (proposed November 25):**
 - **Key resolution gap.** Envelopes already record a key id, but `VaultService` loads a single configured key and does not resolve by id, and `rewrap` in `keynest-seal` is not used by the Manager. The design must add keyring lookup by key id, an operator rotation command and a **rotation drill** (back up, rotate, restore, reveal) with rollback.
 - **Nonce volume as a design input.** With random 96-bit GCM nonces, NIST SP 800-38D bounds encryptions per key at 2^32. Rotation thresholds or per-user/per-item keys keep Keynest far inside that bound; record the chosen threshold in the ADR.
-- **Seal v2 candidate.** Seal v1 does not authenticate the header key id (documented in 0.1.1). Evaluate authenticating header fields in a v2 envelope with dual-read compatibility and golden vectors.
+- **Seal v2 candidate.** Seal v1 does not authenticate the header key id (documented in 0.1.1). Evaluate authenticating header fields in a v2 envelope with dual-read compatibility and golden vectors. Proposed in [ADR-0024](../../architecture/decisions/ADR-0024-seal-v2-envelope.md) (#415); not accepted.
 - **Be explicit about the trust model.** Until a separate zero-knowledge ADR is accepted, describe the Manager as server-managed, not zero knowledge.
 **Review additions (proposed December 2):**
 - **Unseal-at-boot option.** Evaluate an operator-supplied unlock secret at startup so that no usable Vault key sits in the environment or a database backup. Compare it with a KMS adapter on complexity, recovery and the existing retained-key backup/restore contract. This is a custody question for the keyring ADR, not an implementation approval.
