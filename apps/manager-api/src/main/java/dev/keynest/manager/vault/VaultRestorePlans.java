@@ -1,5 +1,7 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.auth.AuthenticatedSession;
+import dev.keynest.manager.auth.SessionTransport;
 import dev.keynest.manager.auth.UserAccount;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -68,6 +70,17 @@ public class VaultRestorePlans {
     return new Binding(owner.getId(), hash("restore.session\0" + token),
       hash("restore.credential\0" + owner.getPasswordHash()));
   }
+  /**
+   * Browser-cookie binding (#413 slice 7): the exact server-resolved session digest, domain-separated from bearer
+   * bindings, and the credential version that was read fresh for it.
+   */
+  public static Binding browserBinding(AuthenticatedSession session, String currentHash) {
+    if (session == null || session.transport() != SessionTransport.BROWSER_COOKIE || currentHash == null)
+      throw new VaultRestoreFailure(RESTORE_SESSION_REQUIRED);
+    return new Binding(session.ownerId(), hash("restore.browser-session\0" + session.digest()),
+      hash("restore.credential\0" + currentHash));
+  }
+
   private static String hash(String input) {
     byte[] value = input.getBytes(StandardCharsets.UTF_8);
     try {

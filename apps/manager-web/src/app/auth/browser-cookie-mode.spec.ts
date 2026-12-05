@@ -102,7 +102,7 @@ describe('Browser-cookie builds', () => {
     expect([...host.querySelectorAll('button')].map(button => button.textContent?.trim())).toContain('Sign out');
   });
 
-  it('the Vault reads, reveals and deletes with the CSRF header and offers no export or restore', () => {
+  it('the Vault reads, reveals and deletes with the CSRF header and offers export and restore', () => {
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
     const fixture = TestBed.createComponent(VaultPageComponent);
     const http = TestBed.inject(HttpTestingController);
@@ -114,11 +114,9 @@ describe('Browser-cookie builds', () => {
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
     const labels = () => [...host.querySelectorAll('button, a')].map(control => control.textContent?.trim() ?? '');
-    for (const absent of ['Restore', 'Export']) expect(labels()).not.toContain(absent);
-    expect(labels()).toContain('Add Vault item');
-    expect(host.querySelector('input[type=checkbox]')).toBeNull();
-    const notice = host.querySelector('#browser-session-vault-notice')?.textContent ?? '';
-    expect(notice).toContain(BROWSER_SESSION_UNAVAILABLE);expect(notice).toContain('Export and restore');expect(notice).not.toContain('Adding');
+    for (const present of ['Restore', 'Export', 'Add Vault item']) expect(labels()).toContain(present);
+    expect(host.querySelector('input[type=checkbox]')).not.toBeNull();
+    expect(host.querySelector('#browser-session-vault-notice')).toBeNull();
     fixture.componentInstance.expandedId.set(sample.id);fixture.detectChanges();
     expect(labels().some(label => label.includes('Reveal'))).toBeTrue();
     for (const present of ['Edit details', 'Rotate', 'Delete']) expect(labels().some(label => label.includes(present))).withContext(present).toBeTrue();
@@ -126,8 +124,6 @@ describe('Browser-cookie builds', () => {
     const reveal = http.expectOne(`/api/v1/vault/items/${sample.id}/reveal`);
     expect(reveal.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
     reveal.flush({ password: 'synthetic secret' });
-    fixture.componentInstance.openExport();fixture.componentInstance.openRestore();
-    http.expectNone(request => request.url.includes('/vault/exports') || request.url.includes('/vault/restores'));
     spyOn(window, 'confirm').and.returnValue(true);
     fixture.componentInstance.remove(sample.id);
     const removal = http.expectOne(request => request.method === 'DELETE' && request.url === `/api/v1/vault/items/${sample.id}`);

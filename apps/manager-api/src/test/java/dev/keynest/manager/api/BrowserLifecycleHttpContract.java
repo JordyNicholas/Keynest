@@ -180,7 +180,7 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(send(post(ApiPaths.VAULT_ITEMS).header("Origin", ORIGIN).header("Cookie", session.cookie())
       .contentType("application/json").content("{}")).getStatus()).as("a cookie without CSRF on a Vault write")
       .isEqualTo(403);
-    assertThat(send(post(ApiPaths.VAULT_EXPORT_PREVIEW).header("Origin", ORIGIN).header("Cookie", session.cookie())
+    assertThat(send(put("/api/v1/account/password-policy").header("Origin", ORIGIN).header("Cookie", session.cookie())
       .contentType("application/json").content("{}")).getStatus()).as("a lone cookie on a bearer-only route")
       .isEqualTo(401);
     assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token()).header("Cookie",
@@ -328,8 +328,6 @@ abstract class BrowserLifecycleHttpContract {
 
     // Every other owner route keeps bearer-only authority: a valid cookie and CSRF are no credential there.
     java.util.Map<String, MockHttpServletRequestBuilder> writes = new java.util.LinkedHashMap<>();
-    writes.put("export", post(ApiPaths.VAULT_EXPORT_PREVIEW).contentType("application/json").content("{}"));
-    writes.put("restore", post(ApiPaths.VAULT_RESTORE_APPLY).contentType("application/json").content("{}"));
     writes.put("policy", get("/api/v1/account/password-policy"));
     writes.put("explain", post(ApiPaths.AI_EXPLAIN).contentType("application/json").content("{}"));
     for (var write : writes.entrySet())
@@ -540,6 +538,133 @@ abstract class BrowserLifecycleHttpContract {
       assertThat(body(after).path(tool.getKey().equals("policy") ? "id" : "policyId").asText())
         .as(tool.getKey() + " after sign-out").isEqualTo("keynest.default.v1");
     }
+  }
+
+  private static final String BACKUP_PHRASE = "Synthetic browser backup phrase 42";
+
+  @Test
+  void exportAndRestoreUseTheBrowserSessionWithFreshChecksAndSessionBoundPlans() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    String bearer = "Bearer " + owner.token();
+    var created = send(json(post(ApiPaths.VAULT_ITEMS), "{\"label\":\"Export target\",\"generate\":true}")
+      .header("Authorization", bearer));
+    assertThat(created.getStatus()).isEqualTo(200);
+    String item = ApiPaths.VAULT_ITEMS + "/" + body(created).path("id").asText();
+    String secret = body(send(post(item + "/reveal").header("Authorization", bearer))).path("password").asText();
+    var session = signIn(owner.email(), PASSWORD);
+    var sibling = signIn(owner.email(), PASSWORD);
+    var stranger = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var foreign = signIn(stranger.email(), PASSWORD);
+    String all = "{\"destination\":\"keynest\",\"scope\":\"all\"}";
+
+    // Export preview: CSRF and Origin on every use; another owner previews only its own (empty) Vault.
+    for (String csrf : new String[]{null, sibling.csrf(), foreign.csrf(), "synthetic-not-a-presentation"})
+      assertThat(read(() -> json(post(ApiPaths.VAULT_EXPORT_PREVIEW), all), session, csrf).getStatus())
+        .as("preview csrf=" + csrf).isEqualTo(403);
+    assertThat(send(json(post(ApiPaths.VAULT_EXPORT_PREVIEW), all).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus()).as("preview without Origin").isEqualTo(403);
+    assertThat(read(() -> json(post(ApiPaths.VAULT_EXPORT_PREVIEW), all), foreign, foreign.csrf()).getStatus())
+      .isEqualTo(422);
+    var preview = read(() -> json(post(ApiPaths.VAULT_EXPORT_PREVIEW), all), session, session.csrf());
+    assertThat(preview.getStatus()).isEqualTo(200);
+    assertThat(preview.getHeader("Cache-Control")).isEqualTo("no-store");
+    String snapshot = body(preview).path("snapshot").asText();
+
+    // Download re-proves the account password for this exact session.
+    java.util.function.Function<String, String> download = password -> JSON.createObjectNode()
+      .put("destination", "keynest").put("scope", "all").put("snapshot", snapshot).put("accountPassword", password)
+      .put("backupPassphrase", BACKUP_PHRASE).toString();
+    var wrong = read(() -> json(post(ApiPaths.VAULT_EXPORT_DOWNLOAD), download.apply("wrong synthetic password")),
+      session, session.csrf());
+    assertThat(wrong.getStatus()).isEqualTo(403);
+    assertThat(body(wrong).path("code").asText()).isEqualTo("EXPORT_REAUTH_FAILED");
+    assertThat(
+      read(() -> json(post(ApiPaths.VAULT_EXPORT_DOWNLOAD), download.apply(PASSWORD)), session, null).getStatus())
+      .isEqualTo(403);
+    var file = read(() -> json(post(ApiPaths.VAULT_EXPORT_DOWNLOAD), download.apply(PASSWORD)), session,
+      session.csrf());
+    assertThat(file.getStatus()).isEqualTo(200);
+    assertThat(file.getHeader("Content-Disposition")).contains("keynest-vault.keynest");
+    assertThat(file.getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(file.getHeaders("Set-Cookie")).isEmpty();
+    byte[] backup = file.getContentAsByteArray();
+    assertThat(new String(backup, java.nio.charset.StandardCharsets.ISO_8859_1)).doesNotContain(secret);
+    String encoded = java.util.Base64.getEncoder().encodeToString(backup);
+
+    // Remove the item with the bearer, then restore it through the browser session.
+    assertThat(send(delete(item).header("Authorization", bearer)).getStatus()).isEqualTo(200);
+    String restoreBody = JSON.createObjectNode().put("file", encoded).put("backupPassphrase", BACKUP_PHRASE).toString();
+    for (String csrf : new String[]{null, sibling.csrf(), foreign.csrf()})
+      assertThat(read(() -> json(post(ApiPaths.VAULT_RESTORE_PREVIEW), restoreBody), session, csrf).getStatus())
+        .as("restore preview csrf=" + csrf).isEqualTo(403);
+    var ticket = read(() -> json(post(ApiPaths.VAULT_RESTORE_PREVIEW), restoreBody), session, session.csrf());
+    assertThat(ticket.getStatus()).isEqualTo(200);
+    String plan = body(ticket).path("planId").asText();
+    java.util.function.BiFunction<String, String, String> apply = (planId, password) -> JSON.createObjectNode()
+      .put("file", encoded).put("backupPassphrase", BACKUP_PHRASE).put("accountPassword", password)
+      .put("planId", planId).toString();
+
+    // The plan is bound to the session that previewed it: the same owner's sibling session or bearer cannot use it.
+    assertThat(
+      read(() -> json(post(ApiPaths.VAULT_RESTORE_APPLY), apply.apply(plan, PASSWORD)), sibling, sibling.csrf())
+        .getStatus())
+      .as("sibling session").isEqualTo(409);
+    assertThat(
+      send(json(post(ApiPaths.VAULT_RESTORE_APPLY), apply.apply(plan, PASSWORD)).header("Authorization", bearer))
+        .getStatus())
+      .as("bearer").isEqualTo(409);
+    assertThat(
+      read(() -> json(post(ApiPaths.VAULT_RESTORE_APPLY), apply.apply(plan, PASSWORD)), foreign, foreign.csrf())
+        .getStatus())
+      .as("another owner").isEqualTo(409);
+    var reauth = read(() -> json(post(ApiPaths.VAULT_RESTORE_APPLY), apply.apply(plan, "wrong synthetic password")),
+      session, session.csrf());
+    assertThat(reauth.getStatus()).isEqualTo(403);
+    assertThat(body(reauth).path("code").asText()).isEqualTo("RESTORE_REAUTH_FAILED");
+    assertThat(itemCount(bearer)).isZero();
+    var restored = read(() -> json(post(ApiPaths.VAULT_RESTORE_APPLY), apply.apply(plan, PASSWORD)), session,
+      session.csrf());
+    assertThat(restored.getStatus()).isEqualTo(200);
+    assertThat(itemCount(bearer)).isEqualTo(1);
+    assertThat(
+      read(() -> json(post(ApiPaths.VAULT_RESTORE_APPLY), apply.apply(plan, PASSWORD)), session, session.csrf())
+        .getStatus())
+      .as("a plan is single use").isEqualTo(409);
+    String back = body(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", bearer))).path(0).path("id").asText();
+    assertThat(body(send(post(ApiPaths.VAULT_ITEMS + "/" + back + "/reveal").header("Authorization", bearer)))
+      .path("password").asText()).isEqualTo(secret);
+
+    // A plan issued to a session that is then signed out cannot be applied; neither can a new preview.
+    assertThat(send(delete(ApiPaths.VAULT_ITEMS + "/" + back).header("Authorization", bearer)).getStatus())
+      .isEqualTo(200);
+    String orphan = body(read(() -> json(post(ApiPaths.VAULT_RESTORE_PREVIEW), restoreBody), session, session.csrf()))
+      .path("planId").asText();
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).content("{}")).getStatus()).isEqualTo(204);
+    assertThat(
+      read(() -> json(post(ApiPaths.VAULT_RESTORE_APPLY), apply.apply(orphan, PASSWORD)), session, session.csrf())
+        .getStatus())
+      .isEqualTo(401);
+    assertThat(read(() -> json(post(ApiPaths.VAULT_EXPORT_PREVIEW), all), session, session.csrf()).getStatus())
+      .isEqualTo(401);
+    assertThat(itemCount(bearer)).isZero();
+
+    // A password change after the preview: the previewing session's plan can no longer be applied.
+    String pending = body(read(() -> json(post(ApiPaths.VAULT_RESTORE_PREVIEW), restoreBody), sibling, sibling.csrf()))
+      .path("planId").asText();
+    String next = "Synthetic replacement passphrase!43";
+    assertThat(send(json(post(ApiPaths.AUTH_PASSWORD_CHANGE),
+      JSON.createObjectNode().put("currentPassword", PASSWORD).put("newPassword", next).toString())
+      .header("Authorization", bearer)).getStatus()).isEqualTo(200);
+    for (String password : new String[]{PASSWORD, next})
+      assertThat(
+        read(() -> json(post(ApiPaths.VAULT_RESTORE_APPLY), apply.apply(pending, password)), sibling, sibling.csrf())
+          .getStatus())
+        .as("after password change, " + (password.equals(next) ? "new" : "old")).isIn(401, 403, 409);
+    var fresh = signIn(owner.email(), next);
+    var listed = read(() -> get(ApiPaths.VAULT_ITEMS), fresh, fresh.csrf());
+    assertThat(listed.getStatus()).isEqualTo(200);
+    assertThat(body(listed).size()).as("nothing restored").isZero();
   }
 
   @Test

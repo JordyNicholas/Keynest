@@ -2,6 +2,7 @@ package dev.keynest.manager.api;
 
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.vault.VaultExportFailure;
 import dev.keynest.manager.vault.VaultExportSnapshots;
@@ -33,6 +34,12 @@ public class VaultExportController {
 
   @PostMapping(path = ApiPaths.VAULT_EXPORT_PREVIEW, produces = MediaType.APPLICATION_JSON_VALUE)
   public VaultExportSnapshots.Preview preview(HttpServletRequest request) {
+    // #413 slice 7: a CSRF-checked browser session uses the typed browser path with its own fresh session checks.
+    var browser = RequestOwner.browserSession(request);
+    if (browser != null)
+      try (var body = VaultExportRequest.read(request, false)) {
+        return exports.previewBrowser(browser, body.selection);
+      }
     String authorization = authorization(request);
     UserAccount owner = auth.requireUser(authorization);
     try (var body = VaultExportRequest.read(request, false)) {
@@ -42,16 +49,25 @@ public class VaultExportController {
 
   @PostMapping(ApiPaths.VAULT_EXPORT_DOWNLOAD)
   public void download(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    VaultExportService.Output output = file -> {
+      response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+      response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"keynest-vault.keynest\"");
+      response.setContentLengthLong(file.length);
+      response.getOutputStream().write(file);
+    };
+    var browser = RequestOwner.browserSession(request);
+    if (browser != null) {
+      try (var body = VaultExportRequest.read(request, true)) {
+        exports.downloadBrowser(browser, body.selection, body.snapshot, body.accountPassword, body.backupPassphrase,
+          output);
+      }
+      return;
+    }
     String authorization = authorization(request);
     UserAccount initial = auth.requireUser(authorization);
     try (var body = VaultExportRequest.read(request, true)) {
       exports.downloadBearer(authorization, initial, body.selection, body.snapshot, body.accountPassword,
-        body.backupPassphrase, file -> {
-          response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
-          response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"keynest-vault.keynest\"");
-          response.setContentLengthLong(file.length);
-          response.getOutputStream().write(file);
-        });
+        body.backupPassphrase, output);
     }
   }
 

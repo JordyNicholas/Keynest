@@ -3,8 +3,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { MatDialogRef } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
-import { AuthService } from '../../auth/auth.service';
-import { API_BASE_URL } from '../../injectionTokens';
+import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
+import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { VaultRestoreDialogComponent } from './vault-restore-dialog.component';
 
 const previewUrl = '/api/v1/vault/restores/preview', applyUrl = '/api/v1/vault/restores/apply';
@@ -223,5 +223,39 @@ describe('Vault encrypted restore dialog', () => {
     expect(component.preview()?.entries[0].label).toBe('🔑'.repeat(200));
     choose();component.review(new Event('submit'));finishRead();http.expectOne(previewUrl).flush({ ...ticket(), entries: [{ ...entry(0), label: '🔑'.repeat(201) }, entry(1)] });
     expect(component.preview()).toBeNull();
+  });
+});
+
+/** #413 slice 7: browser-cookie builds restore with the CSRF header and never a bearer. */
+describe('Vault encrypted restore dialog in browser-cookie builds', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
+      { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: jasmine.createSpy('close') } },
+    ] });
+    TestBed.inject(AuthService).setBrowserSession('sample@example.test', 'session-csrf');
+  });
+  afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+
+  it('previews and applies with the CSRF header', async () => {
+    const fixture = TestBed.createComponent(VaultRestoreDialogComponent);fixture.detectChanges();
+    const component = fixture.componentInstance, http = TestBed.inject(HttpTestingController);
+    const field = (id: string) => fixture.nativeElement.querySelector('#restore-' + id) as HTMLInputElement;
+    const choose = () => {
+      const transfer = new DataTransfer();transfer.items.add(new File([frame() as BlobPart], 'synthetic.keynest'));
+      field('file').files = transfer.files;field('file').dispatchEvent(new Event('change'));fixture.detectChanges();
+      field('passphrase').value = phrase;
+    };
+    const settle = () => new Promise(resolve => setTimeout(resolve, 50));
+    choose();component.review(new Event('submit'));await settle();
+    const preview = http.expectOne(previewUrl);
+    expect(preview.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(preview.request.headers.has('Authorization')).toBeFalse();
+    preview.flush(ticket());fixture.detectChanges();
+    field('account-password').value = account;component.apply(new Event('submit'));await settle();
+    const apply = http.expectOne(applyUrl);
+    expect(apply.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(apply.request.headers.has('Authorization')).toBeFalse();
+    apply.flush({ created: 2, updated: 0, skipped: 0 });fixture.destroy();
   });
 });
