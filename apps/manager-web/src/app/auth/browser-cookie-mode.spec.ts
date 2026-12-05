@@ -16,6 +16,8 @@ import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SIGN_
 import { ShellComponent } from '../layout/shell/shell.component';
 import { GeneratePasswordPageComponent } from '../pages/tools/generate-password.component';
 import { HomePageComponent } from '../pages/home/home.component';
+import { OverviewPageComponent } from '../pages/overview/overview.component';
+import { emptyOverview } from '../pages/overview/overview-test-data';
 
 const sample: VaultItem = { id: '00000000-0000-0000-0000-000000000001', label: 'Example account', username: 'demo-user', url: 'https://example.test/login', policyId: 'keynest.default.v1' };
 
@@ -230,6 +232,18 @@ describe('Browser-cookie builds', () => {
     const notice = host.querySelector('#browser-session-policy-notice')?.textContent ?? '';
     expect(notice).toContain('Using your account policy');expect(notice).toContain(BROWSER_SESSION_UNAVAILABLE);
     expect(host.querySelector('a[href="/account"]')).toBeNull();
+  });
+
+  it('the overview offers adding a first item but not the hidden policy settings', () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    const fixture = TestBed.createComponent(OverviewPageComponent);
+    const overview = TestBed.inject(HttpTestingController).expectOne('/api/v1/vault/overview');
+    expect(overview.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    overview.flush(emptyOverview());fixture.detectChanges();
+    const labels = [...(fixture.nativeElement as HTMLElement).querySelectorAll('a')].map(link => link.textContent?.trim());
+    expect(labels).toContain('Add Vault item');expect(labels).toContain('Add your first item');
+    expect(labels).not.toContain('Review your password rules');
+    fixture.destroy();
   });
 
   it('the home page offers sign-in rather than account creation', () => {

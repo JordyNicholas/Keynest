@@ -1,6 +1,6 @@
 # Browser cookie sessions (opt-in, partial)
 
-**Status:** off by default. These are slices 1 to 5 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI; the switch and rollback procedure for a real installation, with evidence from a real deployment, remains open. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
+**Status:** off by default. These are slices 1 to 6 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI; the switch and rollback procedure for a real installation, with evidence from a real deployment, remains open. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
 
 ## Settings
 
@@ -68,7 +68,7 @@ When enabled, these owner routes also accept the session cookie instead of `Auth
 | PUT | `/api/v1/vault/items/{id}` (edit and rotate) | slice 6 |
 | DELETE | `/api/v1/vault/items/{id}` | slice 6 |
 
-Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` header. It must also come from the configured origin: `Origin` is required on `POST` and, when present, must match on `GET`; when the browser sends Fetch Metadata it must describe a same-origin `fetch` (`Sec-Fetch-Site: same-origin`, mode `cors` or `same-origin`, destination `empty`, no `Sec-Fetch-User`). Central authentication resolves the session fresh on every request, so sign-out, `logout-all`, password change and expiry take effect on the next request. Results:
+Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` header. It must also come from the configured origin: `Origin` is required on every method other than `GET` and `HEAD` (`POST`, `PUT`, `DELETE`) and, when present, must match on `GET`; when the browser sends Fetch Metadata it must describe a same-origin `fetch` (`Sec-Fetch-Site: same-origin`, mode `cors` or `same-origin`, destination `empty`, no `Sec-Fetch-User`). Central authentication resolves the session fresh on every request, so sign-out, `logout-all`, password change and expiry take effect on the next request. Results:
 - a missing or foreign `Origin`, or cross-site Fetch Metadata: `403`, before the session is looked up;
 - no CSRF header, or a CSRF value from another session or from the old bootstrap: `403`, before any handler runs;
 - the session or CSRF store unavailable: `503`;
@@ -120,7 +120,7 @@ First-owner setup still works: after the owner is created, the page signs in thr
   - a recognized cookie together with an `Authorization` header;
   - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
-  Bearer-only requests behave exactly as before. A lone browser cookie on any other Vault, policy or account route, including export and restore, is no credential, so it gets `401`.
+  Bearer-only requests behave exactly as before. A lone browser cookie on any other Vault, account-policy or account route, including export and restore, is no credential, so it gets `401`.
 - **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it offers no Vault export, restore or account operations yet (see above). Every other build keeps bearer sessions.
 - **Switch procedure:** the installation switch and rollback walkthrough, with evidence from a real HTTPS deployment, is still open. The clear route below is a building block, not the procedure.
 
@@ -145,8 +145,8 @@ The Packaged Compose smoke job runs `apps/manager-web/scripts/verify-browser-ses
 - the public home page sets no cookie;
 - sign-in through the Web sets exactly one `__Host-keynest-session` cookie: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, host-only, no `Max-Age`; the bootstrap cookie is consumed; scripts cannot read either;
 - lifecycle and reveal responses are `no-store`; no cookie value issued during the run appears in any API body returned through the front, and no cookie or CSRF value is in either tab's browser storage after both sign-ins;
-- every Vault request from the Web carries the CSRF header and no `Authorization`;
-- hostile, `null`, sibling-port and `http` Origins get `403` on reveal and logout (mostly from CORS); an Origin that passes the general CORS allow-list is refused on reveal by Keynest's own browser Origin check; form content types get `415`; a real cross-site form POST reaches the front without the session cookie (`SameSite=Lax`), and the session stays live;
+- the Web adds an item, renames it and deletes it; each result is checked with a bearer, and every Vault request from the Web, writes included, carries the CSRF header and no `Authorization`;
+- hostile, `null`, sibling-port and `http` Origins get `403` on reveal, logout and item create (mostly from CORS); an Origin that passes the general CORS allow-list is refused on reveal by Keynest's own browser Origin check; form content types get `415`; a real cross-site form POST reaches the front without the session cookie (`SameSite=Lax`), and the session stays live;
 - `/browser/clear` with a live session gets `409` and keeps the session; after sign-out it returns `204` and leaves no Keynest cookie;
 - signing out in one tab returns the other tab to the home page, and the old cookie is refused by the server;
 - with a sign-in answer held back for three seconds after the API committed it, a second tab opened while it is held sends no discovery until that answer is delivered, then adopts the newer session;

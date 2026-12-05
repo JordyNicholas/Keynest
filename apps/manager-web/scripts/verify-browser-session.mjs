@@ -314,7 +314,8 @@ async function main() {
     await a.goto(`${ORIGIN}/vault/edit/${addedId}`, { waitUntil: 'networkidle0' });
     await a.waitForSelector('form input[name="label"]', { visible: true });
     await a.locator('form input[name="label"]').fill('Cookie-renamed item');
-    const updateResponse = a.waitForResponse(response => response.request().method() === 'PUT');
+    const updateResponse = a.waitForResponse(response => response.request().method() === 'PUT'
+      && new URL(response.url()).pathname === `/api/v1/vault/items/${addedId}`);
     await a.locator('form button[type="submit"]').click();
     assert.equal((await updateResponse).status(), 200, 'cookie update');
     await a.waitForFunction(() => location.pathname === '/vault');
@@ -324,7 +325,8 @@ async function main() {
     stage = 'VAULT_DELETE';
     await a.locator('.vault-card mat-expansion-panel-header ::-p-text(Cookie-renamed item)').click();
     a.once('dialog', dialog => dialog.accept());
-    const deleteResponse = a.waitForResponse(response => response.request().method() === 'DELETE');
+    const deleteResponse = a.waitForResponse(response => response.request().method() === 'DELETE'
+      && new URL(response.url()).pathname === `/api/v1/vault/items/${addedId}`);
     await a.locator('button[aria-label="Delete item Cookie-renamed item"]').click();
     assert.equal((await deleteResponse).status(), 200, 'cookie delete');
     const gone = await call('GET', `/api/v1/vault/items/${addedId}`, { headers: { Authorization: 'Bearer ' + bearer } });

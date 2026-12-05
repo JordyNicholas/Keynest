@@ -60,4 +60,26 @@ class BrowserCookieAuthorityTest {
     assertThat(response.getContentAsString()).isEqualTo("{\"error\":\"browser_unavailable\"}");
     assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
   }
+
+  /** #413 slice 6: a store failure on a write or an optional-owner tool is the same fixed 503, never anonymous. */
+  @Test
+  void storeFailureOnWritesAndPolicyToolsNeverReachesTheHandler() throws Exception {
+    when(sessions.resolve(any(), any())).thenThrow(new IllegalStateException("synthetic SQL detail digest=abc"));
+    var filter = new CentralAuthenticationFilter(accounts, new RouteAccessCatalog(), authority);
+    String item = ApiPaths.VAULT_ITEMS + "/" + java.util.UUID.randomUUID();
+    for (String[] route : new String[][]{{"POST", ApiPaths.VAULT_ITEMS}, {"PUT", item}, {"DELETE", item},
+      {"GET", ApiPaths.TOOLS_POLICY}, {"POST", ApiPaths.TOOLS_VALIDATE}, {"POST", ApiPaths.TOOLS_GENERATE}}) {
+      var request = new MockHttpServletRequest(route[0], route[1]);
+      request.addHeader("Origin", ORIGIN);
+      request.addHeader("Cookie", BrowserCredentialParser.SESSION_COOKIE + "=" + "A".repeat(43));
+      request.addHeader(BrowserCsrfComponents.HEADER, "synthetic-csrf");
+      var response = new MockHttpServletResponse();
+      filter.doFilter(request, response, (req, res) -> {
+        throw new AssertionError("handler reached after a store failure: " + route[0] + " " + route[1]);
+      });
+      assertThat(response.getStatus()).as(route[0] + " " + route[1]).isEqualTo(503);
+      assertThat(response.getContentAsString()).isEqualTo("{\"error\":\"browser_unavailable\"}");
+      assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+    }
+  }
 }

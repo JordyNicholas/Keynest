@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -406,9 +407,22 @@ abstract class BrowserLifecycleHttpContract {
     for (String csrf : new String[]{null, sibling.csrf(), foreign.csrf(), "synthetic-not-a-presentation"})
       assertThat(read(() -> json(put(item), rename), session, csrf).getStatus()).as("update csrf=" + csrf)
         .isEqualTo(403);
-    assertThat(send(json(put(item), rename).header("Origin", "https://attacker.example")
-      .header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus())
+    for (String origin : new String[]{null, "null", "https://attacker.example", "http://keynest.example"}) {
+      var attempt = json(put(item), rename).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER,
+        session.csrf());
+      if (origin != null)
+        attempt.header("Origin", origin);
+      assertThat(send(attempt).getStatus()).as("update Origin " + origin).isEqualTo(403);
+    }
+    // Cross-site Fetch Metadata alone refuses a write that carries a valid CSRF and Origin.
+    assertThat(send(json(put(item), rename).header("Origin", ORIGIN).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).header("Sec-Fetch-Site", "cross-site")).getStatus())
       .isEqualTo(403);
+    // Methods and shapes without a cookie-eligible route get no cookie authority.
+    assertThat(send(json(patch(item), rename).header("Origin", ORIGIN).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus()).as("PATCH").isEqualTo(401);
+    assertThat(send(delete(ApiPaths.VAULT_ITEMS).header("Origin", ORIGIN).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus()).as("collection DELETE").isEqualTo(401);
     assertThat(read(() -> json(put(item), rename), foreign, foreign.csrf()).getStatus()).isEqualTo(404);
     assertThat(body(send(get(item).header("Authorization", bearer))).path("label").asText())
       .isEqualTo("Cookie write target");
@@ -421,10 +435,13 @@ abstract class BrowserLifecycleHttpContract {
     // Delete: same refusals; another owner's cookie cannot delete it.
     for (String csrf : new String[]{null, sibling.csrf(), foreign.csrf(), "synthetic-not-a-presentation"})
       assertThat(read(() -> delete(item), session, csrf).getStatus()).as("delete csrf=" + csrf).isEqualTo(403);
-    assertThat(
-      send(delete(item).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
-        .getStatus())
-      .as("delete without Origin").isEqualTo(403);
+    for (String origin : new String[]{null, "null", "https://attacker.example", "http://keynest.example"}) {
+      var attempt = delete(item).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER,
+        session.csrf());
+      if (origin != null)
+        attempt.header("Origin", origin);
+      assertThat(send(attempt).getStatus()).as("delete Origin " + origin).isEqualTo(403);
+    }
     assertThat(read(() -> delete(item), foreign, foreign.csrf()).getStatus()).isEqualTo(404);
     assertThat(send(get(item).header("Authorization", bearer)).getStatus()).isEqualTo(200);
 
@@ -489,13 +506,40 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(body(read(() -> get(ApiPaths.TOOLS_POLICY), session, null)).path("id").asText())
       .isEqualTo("keynest.default.v1");
     assertThat(body(send(get(ApiPaths.TOOLS_POLICY))).path("id").asText()).isEqualTo("keynest.default.v1");
-    // A presented but wrong CSRF value, or a wrong Origin, is refused rather than silently downgraded.
-    for (String csrf : new String[]{foreign.csrf(), "synthetic-not-a-presentation"})
-      assertThat(read(() -> post(ApiPaths.TOOLS_GENERATE), session, csrf).getStatus()).as("csrf=" + csrf)
-        .isEqualTo(403);
-    assertThat(send(post(ApiPaths.TOOLS_GENERATE).header("Origin", "https://attacker.example")
-      .header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus())
-      .isEqualTo(403);
+    // A presented but wrong CSRF value, or a wrong or missing Origin, is refused rather than silently downgraded.
+    java.util.Map<String, java.util.function.Supplier<MockHttpServletRequestBuilder>> tools = new java.util.LinkedHashMap<>();
+    tools.put("policy", () -> get(ApiPaths.TOOLS_POLICY));
+    tools.put("validate", () -> json(post(ApiPaths.TOOLS_VALIDATE), "{\"password\":\"aabbccdd\"}"));
+    tools.put("generate", () -> post(ApiPaths.TOOLS_GENERATE));
+    for (var tool : tools.entrySet()) {
+      for (String csrf : new String[]{foreign.csrf(), "synthetic-not-a-presentation"})
+        assertThat(read(tool.getValue(), session, csrf).getStatus()).as(tool.getKey() + " csrf=" + csrf).isEqualTo(403);
+      assertThat(send(tool.getValue().get().header("Origin", "https://attacker.example")
+        .header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus())
+        .as(tool.getKey() + " hostile Origin").isEqualTo(403);
+    }
+    for (String tool : new String[]{"validate", "generate"})
+      assertThat(send(
+        tools.get(tool).get().header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+        .getStatus()).as(tool + " without Origin").isEqualTo(403);
+    // The CSRF header without a live session stays anonymous: no cookie, a bootstrap cookie, a signed-out session.
+    assertThat(
+      body(send(get(ApiPaths.TOOLS_POLICY).header(BrowserCsrfComponents.HEADER, session.csrf()))).path("id").asText())
+      .as("no cookie").isEqualTo("keynest.default.v1");
+    var boot = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}"));
+    var anonymous = new Signed(
+      BrowserCredentialParser.BOOTSTRAP_COOKIE + "=" + cookie(boot, BrowserCredentialParser.BOOTSTRAP_COOKIE, "300"),
+      body(boot).path("csrf").asText());
+    assertThat(body(read(() -> post(ApiPaths.TOOLS_GENERATE), anonymous, anonymous.csrf())).path("policyId").asText())
+      .as("bootstrap cookie").isEqualTo("keynest.default.v1");
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).content("{}")).getStatus()).isEqualTo(204);
+    for (var tool : tools.entrySet()) {
+      var after = read(tool.getValue(), session, session.csrf());
+      assertThat(after.getStatus()).as(tool.getKey() + " after sign-out").isEqualTo(200);
+      assertThat(body(after).path(tool.getKey().equals("policy") ? "id" : "policyId").asText())
+        .as(tool.getKey() + " after sign-out").isEqualTo("keynest.default.v1");
+    }
   }
 
   @Test
