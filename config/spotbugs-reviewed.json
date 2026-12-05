@@ -398,7 +398,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.tools.ToolsController",
-    "source_sha256": "514741982551d338c97e9605293a08e513847283b47b6c727c3ca6d1f308cbf8",
+    "source_sha256": "0c62d45d0ac3d348d083e5e581f04d597c3bb2b4c512dc69ab121f5400fcef91",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",
@@ -421,7 +421,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultController",
-    "source_sha256": "8af3aff717a5f192450e6a72444f79514a152438aa093c6cc9811ef5de94dfea",
+    "source_sha256": "6f969ba50184c6157d2d38f4601f390455e5734dcbdf1a5a6191802a765a2aaa",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

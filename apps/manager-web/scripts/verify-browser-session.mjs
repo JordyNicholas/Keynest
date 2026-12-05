@@ -207,7 +207,7 @@ async function main() {
     const email = `csp-${randomUUID()}@example.invalid`;
     execFileSync('python3', [join(REPO, 'scripts/disposable_accounts.py'), '--disposable', email],
       { cwd: REPO, stdio: 'ignore', timeout: 20000 });
-    // Bearer fixture data only (the cookie Web is read-only): one Vault item with a known synthetic secret.
+    // Bearer fixture data: one Vault item with a known synthetic secret (the cookie Web adds its own later).
     stage = 'SEED_LOGIN';
     const bearerLogin = await call('POST', '/api/v1/auth/login', { headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password: PASSWORD }) });
@@ -292,9 +292,49 @@ async function main() {
     await a.waitForFunction(value => document.querySelector('output.secret')?.textContent === value, {}, secret);
     await a.locator('.reveal-action').click();await a.waitForSelector('output.secret', { hidden: true });
 
+    // #413 slice 6: add, edit and delete a Vault item through the cookie Web, checked with the bearer.
+    stage = 'VAULT_CREATE';
+    // The default policy refuses ambiguous characters such as 0 and 1.
+    const typed = remember(`Synth-${randomUUID().replace(/[-01]/g, '')}-Aa7!`);
+    await a.locator('a[href="/vault/new"]').click();
+    await a.waitForSelector('form input[name="label"]', { visible: true });
+    await a.locator('form input[name="label"]').fill('Cookie-added item');
+    await a.locator('form input[type="password"]').fill(typed);
+    const createResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/vault/items'
+      && response.request().method() === 'POST');
+    await a.locator('form button[type="submit"]').click();
+    const createdByCookie = await createResponse;
+    assert.equal(createdByCookie.status(), 200, 'cookie create');
+    const addedId = JSON.parse(await createdByCookie.text()).id;
+    await a.waitForFunction(() => location.pathname === '/vault');
+    const addedReveal = await call('POST', `/api/v1/vault/items/${addedId}/reveal`, { headers: { Authorization: 'Bearer ' + bearer } });
+    assert.equal(JSON.parse(addedReveal.text).password, typed, 'the cookie-added secret is stored for its owner');
+
+    stage = 'VAULT_UPDATE';
+    await a.goto(`${ORIGIN}/vault/edit/${addedId}`, { waitUntil: 'networkidle0' });
+    await a.waitForSelector('form input[name="label"]', { visible: true });
+    await a.locator('form input[name="label"]').fill('Cookie-renamed item');
+    const updateResponse = a.waitForResponse(response => response.request().method() === 'PUT');
+    await a.locator('form button[type="submit"]').click();
+    assert.equal((await updateResponse).status(), 200, 'cookie update');
+    await a.waitForFunction(() => location.pathname === '/vault');
+    const renamed = await call('GET', `/api/v1/vault/items/${addedId}`, { headers: { Authorization: 'Bearer ' + bearer } });
+    assert.equal(JSON.parse(renamed.text).label, 'Cookie-renamed item', 'cookie rename persisted');
+
+    stage = 'VAULT_DELETE';
+    await a.locator('.vault-card mat-expansion-panel-header ::-p-text(Cookie-renamed item)').click();
+    a.once('dialog', dialog => dialog.accept());
+    const deleteResponse = a.waitForResponse(response => response.request().method() === 'DELETE');
+    await a.locator('button[aria-label="Delete item Cookie-renamed item"]').click();
+    assert.equal((await deleteResponse).status(), 200, 'cookie delete');
+    const gone = await call('GET', `/api/v1/vault/items/${addedId}`, { headers: { Authorization: 'Bearer ' + bearer } });
+    assert.equal(gone.status, 404, 'cookie delete persisted');
+
     stage = 'CSRF_EVERY_USE';
     const apiCalls = requests.filter(request => !request.path.startsWith('/api/v1/browser/'));
     assert.ok(apiCalls.length >= 2);
+    for (const method of ['POST', 'PUT', 'DELETE'])
+      assert.ok(apiCalls.some(request => request.method === method && request.path.startsWith('/api/v1/vault/items')), method + ' seen');
     for (const request of apiCalls) {
       assert.ok(request.headers['x-keynest-csrf'], 'CSRF header on ' + request.method);
       assert.equal(request.headers.authorization, undefined, 'no bearer from the cookie Web');
@@ -312,6 +352,9 @@ async function main() {
         headers: { Origin: origin, Cookie: cookie, 'X-Keynest-CSRF': csrf } });
       const logout = await call('POST', '/api/v1/browser/logout', { tls: true, body: '{}', headers: { Origin: origin,
         Cookie: cookie, 'X-Keynest-CSRF': csrf, 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' } });
+      const write = await call('POST', '/api/v1/vault/items', { tls: true, body: JSON.stringify({ label: 'Hostile' }),
+        headers: { Origin: origin, Cookie: cookie, 'X-Keynest-CSRF': csrf, 'Content-Type': 'application/json' } });
+      assert.equal(write.status, 403, 'hostile Origin write refused');
       for (const answer of [refused, logout]) {
         assert.equal(answer.status, 403, 'hostile Origin refused');
         // Lifecycle routes have their own CORS entry (configured origin only), so only reveal reaches the app check.

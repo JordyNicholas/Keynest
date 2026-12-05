@@ -57,6 +57,20 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
     }
     var headers = Collections.list(request.getHeaders(HttpHeaders.AUTHORIZATION));
     if (access == RouteAccessCatalog.Access.OPTIONAL_BEARER && headers.isEmpty()) {
+      // #413 slice 6: an optional-owner tool uses the browser session only when its CSRF header is sent; a cookie
+      // alone stays anonymous, exactly as before. A wrong CSRF value is refused rather than silently ignored.
+      if (cookies != null && request.getHeader(BrowserCsrfComponents.HEADER) != null
+        && catalog.cookieAuthority(request.getMethod(), path)) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        response.setHeader(HttpHeaders.PRAGMA, "no-cache");
+        var result = cookies.authenticate(request, response);
+        if (result.outcome() == BrowserCookieAuthority.Outcome.REFUSED)
+          return;
+        if (result.outcome() == BrowserCookieAuthority.Outcome.AUTHENTICATED) {
+          proceed(request, response, chain, result.account(), SessionTransport.BROWSER_COOKIE);
+          return;
+        }
+      }
       chain.doFilter(request, response);
       return;
     }

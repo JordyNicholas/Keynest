@@ -21,7 +21,7 @@ Request `Host`, `Origin` and forwarding headers never select the mode or the ori
 The browser routes have their own CORS entry, registered ahead of the general `/api/**` allow-list:
 - When enabled, it accepts only the configured origin, without credentials. A same-origin call still works behind a TLS-terminating proxy, where the API sees `http` while the browser sends its `https` Origin.
 - Every other origin, including those in `KEYNEST_CORS_ALLOWED_ORIGINS`, gets no grant on `/api/v1/browser/**`. When disabled, no origin gets one, except that `/api/v1/browser/clear` accepts the configured origin in [rollback mode](#clearing-browser-cookies-and-rollback).
-- Behind a TLS-terminating proxy the API sees every same-origin request as cross-origin. Vault reads with a browser session are then CORS requests to `/api/v1/vault/**`, so also list the Web origin in `KEYNEST_CORS_ALLOWED_ORIGINS` (the fixture does).
+- Behind a TLS-terminating proxy the API sees every same-origin request as cross-origin. Vault and password-tool calls with a browser session are then CORS requests to `/api/v1/vault/**` and `/api/v1/tools/**`, so also list the Web origin in `KEYNEST_CORS_ALLOWED_ORIGINS` (the fixture does).
 
 The [HTTPS fixture](#https-browser-fixture-ci) checks one TLS-terminating topology end to end; verify your own ingress with it in mind.
 
@@ -53,17 +53,20 @@ Refusal codes:
 
 Cookies use `Secure; HttpOnly; Path=/; SameSite=Lax` with no `Domain`. The session cookie has no persistent lifetime. The server-side expiry is the existing seven days.
 
-## Vault reads with a browser session
+## Vault items with a browser session
 
-When enabled, five owner routes also accept the session cookie instead of `Authorization`:
+When enabled, these owner routes also accept the session cookie instead of `Authorization`:
 
-| Method | Path |
-| --- | --- |
-| GET | `/api/v1/vault/items` |
-| GET | `/api/v1/vault/items/{id}` |
-| POST | `/api/v1/vault/items/{id}/reveal` |
-| GET | `/api/v1/vault/overview` |
-| POST | `/api/v1/vault/items/search` |
+| Method | Path | Since |
+| --- | --- | --- |
+| GET | `/api/v1/vault/items` | slice 3 |
+| GET | `/api/v1/vault/items/{id}` | slice 3 |
+| POST | `/api/v1/vault/items/{id}/reveal` | slice 3 |
+| GET | `/api/v1/vault/overview` | slice 3 |
+| POST | `/api/v1/vault/items/search` | slice 3 |
+| POST | `/api/v1/vault/items` (create) | slice 6 |
+| PUT | `/api/v1/vault/items/{id}` (edit and rotate) | slice 6 |
+| DELETE | `/api/v1/vault/items/{id}` | slice 6 |
 
 Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` header. It must also come from the configured origin: `Origin` is required on `POST` and, when present, must match on `GET`; when the browser sends Fetch Metadata it must describe a same-origin `fetch` (`Sec-Fetch-Site: same-origin`, mode `cors` or `same-origin`, destination `empty`, no `Sec-Fetch-User`). Central authentication resolves the session fresh on every request, so sign-out, `logout-all`, password change and expiry take effect on the next request. Results:
 - a missing or foreign `Origin`, or cross-site Fetch Metadata: `403`, before the session is looked up;
@@ -73,6 +76,13 @@ Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` head
 - an item of another owner: `404`, as with a bearer.
 
 Ownership and responses are the same as with a bearer; reveal stays `no-store`. Bearer requests to these routes behave exactly as before.
+
+### Password tools
+
+`GET /api/v1/tools/policy`, `POST /api/v1/tools/validate` and `POST /api/v1/tools/generate` select the account's password policy when an owner is known, and the built-in policy otherwise. With browser sessions enabled they also take the owner from the session cookie, but only when the request carries `X-Keynest-CSRF`:
+- with the CSRF header, the same Origin, Fetch Metadata and CSRF checks apply as above, and a wrong value gets `403` instead of a silent fallback to the built-in policy;
+- with a missing, expired or revoked session, or without the CSRF header, the request stays anonymous, exactly as before;
+- a bearer still selects the policy as before, and the seal, open and hash demo tools never read the cookie.
 
 ## Manager Web in browser-session mode
 
@@ -96,10 +106,10 @@ What the browser-session build does:
 
 Until the matching API routes accept browser sessions, the Web hides these features and shows "Not available in browser-session mode yet.":
 - account creation, email verification and activation links (a link opened in this mode is discarded);
-- adding, editing, rotating and deleting Vault items, export and restore;
+- Vault export and restore;
 - password change, signing out all devices, password policy settings and AI settings.
 
-Password tools use the built-in policy in this mode, because `/tools` resolves an account policy from a bearer only; the pages say so. The home page offers sign-in instead of account creation.
+Adding, editing, rotating and deleting Vault items work with the session (slice 6), and the password tools then use the account's policy; changing that policy is still bearer-only. The home page offers sign-in instead of account creation.
 
 First-owner setup still works: after the owner is created, the page signs in through the browser session. `/api/v1/auth` routes refuse browser cookies, so setup cannot run while the browser holds one. A five-minute bootstrap cookie is set by a sign-in attempt, by opening a workspace page while signed out, and by other tabs checking the server after a sign-out. The setup page then offers **Clear Keynest sign-in cookies**, which calls the clear route; if the browser is signed in, it says to sign out instead.
 
@@ -110,8 +120,8 @@ First-owner setup still works: after the owner is created, the page signs in thr
   - a recognized cookie together with an `Authorization` header;
   - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
-  Bearer-only requests behave exactly as before. A lone browser cookie on any other Vault, policy or account route, including create, update, delete, export and restore, is no credential, so it gets `401`.
-- **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it is read-only for the Vault (see above). Every other build keeps bearer sessions.
+  Bearer-only requests behave exactly as before. A lone browser cookie on any other Vault, policy or account route, including export and restore, is no credential, so it gets `401`.
+- **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it offers no Vault export, restore or account operations yet (see above). Every other build keeps bearer sessions.
 - **Switch procedure:** the installation switch and rollback walkthrough, with evidence from a real HTTPS deployment, is still open. The clear route below is a building block, not the procedure.
 
 ## Maintenance

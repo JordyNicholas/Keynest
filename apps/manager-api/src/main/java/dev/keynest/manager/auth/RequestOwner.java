@@ -33,6 +33,12 @@ public final class RequestOwner {
       && request.getAttribute(TRANSPORT) instanceof SessionTransport transport ? transport : null;
   }
 
+  /** The resolved owner on an optional-owner route, or {@code null} when the request is anonymous. */
+  public static UserAccount optional(HttpServletRequest request) {
+    return request.getAttribute(ATTRIBUTE) instanceof UserAccount account
+      && request.getAttribute(TRANSPORT) instanceof SessionTransport ? account : null;
+  }
+
   /** The resolved owner; 401 when central authentication did not resolve one for this request. */
   public static UserAccount require(HttpServletRequest request) {
     if (request.getAttribute(ATTRIBUTE) instanceof UserAccount account

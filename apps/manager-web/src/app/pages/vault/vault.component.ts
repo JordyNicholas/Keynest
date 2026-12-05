@@ -260,7 +260,6 @@ export class VaultPageComponent implements OnDestroy {
   }
 
   remove(id: string): void {
-    if (this.auth.browserCookie) return;
     if (this.pending() || !confirmVaultChange('delete')) return;
     const token = this.auth.token();if (!token) return;
     this.pending.set(true);this.error.set('');this.conceal(id);
