@@ -334,8 +334,8 @@ The integrated baseline `b8dc13974b0c9e3f7b1aa745acede65f59cdd76f` passed all se
 
 **Product direction review — December 2 (adopted by the maintainer on December 2, subject to the [§7 decisions](#7-honest-limitations-and-maintainer-decisions)):** the [review](../../design/2026-12-02-source-product-market-review.md) reconciles the November 25 findings with the December 2 archive and proposes: close M1 with the cookie-transport decision, first-owner bootstrap (C1), targeted-lockout mitigation and wider architecture rules; add Track C (Phase 7B); concentrate Track B on policy intelligence; treat agent credential access as standards-aligned table stakes, with a token-and-CLI path proposed ahead of MCP/OAuth. Review findings are reviewer-observed and **implemented/unverified as gaps** until reproduced on current `main` and opened as focused issues. Competitor statements are vendor claims to verify before citing. No capability, schema change or ADR amendment is approved by this notice.
 
-**Current continuation — December 5:** M1 closeout items (1)–(4) are delivered (see the M1 closeout above), and ADR-0024 is proposed. Next, in order:
-1. Accept ADR-0024 by maintainer decision (D12). Implementation starts with fixed-nonce Seal v1 known-answer vectors, as ADR-0024 requires.
+**Current continuation — December 5:** M1 closeout items (1)–(4) are delivered (see the M1 closeout above), and ADR-0024 is accepted (#432). Next, in order:
+1. ~~Accept ADR-0024 by maintainer decision (D12).~~ Done in #432. Implementation starts with fixed-nonce Seal v1 known-answer vectors, as ADR-0024 requires.
 2. The remaining browser-session owner routes (D12), one reviewed M-b slice each:
    - Vault writes (create, update, delete, rotate);
    - export and restore;

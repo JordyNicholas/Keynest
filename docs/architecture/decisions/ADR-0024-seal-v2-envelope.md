@@ -2,12 +2,12 @@
 
 ## Status
 
-**Accepted** — December 5, 2026 (America/Sao_Paulo), by the maintainer, under the owner's delegation D12(b) ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed December 3, 2026 (#415, #430). Roadmap M2 Track A "Seal v2 header decision" and maintainer decision D11.
+**Accepted** — December 5, 2026 (America/Sao_Paulo), by recorded maintainer decision on the PR that changed this status (#432, refs #415), under the owner's delegation D12(b) ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed December 3, 2026 (#415, #430). Roadmap M2 Track A "Seal v2 header decision" and maintainer decision D11.
 
 Acceptance fixes the format and migration design below. It does **not** switch anything on:
 - Seal v1, its API, its tests and every stored envelope stay as they are until implementation PRs land.
 - Implementation goes through focused major PRs (M-b, M-d; M-c where stored data is rewrapped), each with the evidence listed under "Required evidence". The first is the fixed-nonce Seal v1 known-answer vectors.
-- The Manager writes v2 only behind a switch whose default stays v1. The format floor is raised only by an operator.
+- The Manager writes v2 only behind a switch that defaults to v1 until the rollout evidence exists. The format floor is raised only by an operator.
 - The reserved suites `0x0101` and `0x0102` remain unusable until their own D11-compliant ADRs are accepted.
 
 ## Context
