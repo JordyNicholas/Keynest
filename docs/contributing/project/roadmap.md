@@ -207,7 +207,7 @@ The integrated baseline `b8dc13974b0c9e3f7b1aa745acede65f59cdd76f` passed all se
 **Post-release additions (proposed November 25):**
 - **Key resolution gap.** Envelopes already record a key id, but `VaultService` loads a single configured key and does not resolve by id, and `rewrap` in `keynest-seal` is not used by the Manager. The design must add keyring lookup by key id, an operator rotation command and a **rotation drill** (back up, rotate, restore, reveal) with rollback.
 - **Nonce volume as a design input.** With random 96-bit GCM nonces, NIST SP 800-38D bounds encryptions per key at 2^32. Rotation thresholds or per-user/per-item keys keep Keynest far inside that bound; record the chosen threshold in the ADR.
-- **Seal v2 candidate.** Seal v1 does not authenticate the header key id (documented in 0.1.1). Evaluate authenticating header fields in a v2 envelope with dual-read compatibility and golden vectors. Proposed in [ADR-0024](../../architecture/decisions/ADR-0024-seal-v2-envelope.md) (#415); not accepted.
+- **Seal v2 candidate.** Seal v1 does not authenticate the header key id (documented in 0.1.1). Evaluate authenticating header fields in a v2 envelope with dual-read compatibility and golden vectors. Accepted as [ADR-0024](../../architecture/decisions/ADR-0024-seal-v2-envelope.md) on December 5 (#415, D12); implementation not started.
 - **Be explicit about the trust model.** Until a separate zero-knowledge ADR is accepted, describe the Manager as server-managed, not zero knowledge.
 **Review additions (proposed December 2):**
 - **Unseal-at-boot option.** Evaluate an operator-supplied unlock secret at startup so that no usable Vault key sits in the environment or a database backup. Compare it with a KMS adapter on complexity, recovery and the existing retained-key backup/restore contract. This is a custody question for the keyring ADR, not an implementation approval.
@@ -334,8 +334,8 @@ The integrated baseline `b8dc13974b0c9e3f7b1aa745acede65f59cdd76f` passed all se
 
 **Product direction review — December 2 (adopted by the maintainer on December 2, subject to the [§7 decisions](#7-honest-limitations-and-maintainer-decisions)):** the [review](../../design/2026-12-02-source-product-market-review.md) reconciles the November 25 findings with the December 2 archive and proposes: close M1 with the cookie-transport decision, first-owner bootstrap (C1), targeted-lockout mitigation and wider architecture rules; add Track C (Phase 7B); concentrate Track B on policy intelligence; treat agent credential access as standards-aligned table stakes, with a token-and-CLI path proposed ahead of MCP/OAuth. Review findings are reviewer-observed and **implemented/unverified as gaps** until reproduced on current `main` and opened as focused issues. Competitor statements are vendor claims to verify before citing. No capability, schema change or ADR amendment is approved by this notice.
 
-**Current continuation — December 5:** M1 closeout items (1)–(4) are delivered (see the M1 closeout above), and ADR-0024 is proposed. Next, in order:
-1. Accept ADR-0024 by maintainer decision (D12). Implementation starts with fixed-nonce Seal v1 known-answer vectors, as ADR-0024 requires.
+**Current continuation — December 5:** M1 closeout items (1)–(4) are delivered (see the M1 closeout above), and ADR-0024 is accepted (#432). Next, in order:
+1. ~~Accept ADR-0024 by maintainer decision (D12).~~ Done in #432. Implementation starts with fixed-nonce Seal v1 known-answer vectors, as ADR-0024 requires.
 2. The remaining browser-session owner routes (D12), one reviewed M-b slice each:
    - Vault writes (create, update, delete, rotate);
    - export and restore;
