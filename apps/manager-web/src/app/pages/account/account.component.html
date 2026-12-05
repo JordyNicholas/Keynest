@@ -23,12 +23,6 @@
     }
   </section>
 
-  @if (browserCookie) {
-  <section class="panel" aria-labelledby="browser-session-settings-heading">
-    <h2 id="browser-session-settings-heading">Password policy and AI settings</h2>
-    <p id="browser-session-settings-notice">{{ unavailableMessage }}</p>
-  </section>
-  } @else {
   <section class="panel" aria-labelledby="password-policy-heading">
     <h2 id="password-policy-heading">Password policy</h2>
     <details #policySetup (toggle)="policyOpen.set(policySetup.open)">
@@ -54,7 +48,6 @@
       </div>
     </details>
   </section>
-  }
 }
 
 <section id="diagnostics-heading" class="panel" aria-labelledby="diagnostics-title">

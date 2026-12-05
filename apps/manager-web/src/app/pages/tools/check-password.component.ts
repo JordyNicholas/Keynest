@@ -6,7 +6,6 @@ import { MatButtonModule } from '@angular/material/button';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
-import { BROWSER_SESSION_UNAVAILABLE } from '../../auth/browser-session.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { InlineErrorComponent } from '../inline-error.component';
 import { BuiltInPolicy } from './built-in-policy';
@@ -28,9 +27,7 @@ export class CheckPasswordPageComponent implements OnDestroy {
 
   /** Browser-cookie builds (#413): /tools resolves the account policy from a bearer only, so the built-in one applies. */
 
-  readonly browserCookie = this.auth.browserCookie;
 
-  readonly unavailableMessage = BROWSER_SESSION_UNAVAILABLE;
   readonly signedIn = this.auth.signedIn;
   private readonly navigationInfo = inject(Router).currentNavigation()?.extras.info as { policyExplanation?: unknown } | undefined;
   readonly explanation = input(typeof this.navigationInfo?.policyExplanation === 'string' ? this.navigationInfo.policyExplanation : '');

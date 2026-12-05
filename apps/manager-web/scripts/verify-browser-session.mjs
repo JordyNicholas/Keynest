@@ -377,6 +377,17 @@ async function main() {
     assert.equal(afterRestore.status, 200, 'Vault readable after restore');
     assert.equal(JSON.parse(afterRestore.text).length, 1 + roundTrip.counts[0], 'restored items match the result');
 
+    // #413 slice 8a: the account password policy reads and saves with the browser session.
+    stage = 'ACCOUNT_POLICY';
+    const policyStatuses = await a.evaluate(async csrf => {
+      const headers = { 'Content-Type': 'application/json', 'X-Keynest-CSRF': csrf };
+      const url = '/api/v1/account/password-policy';
+      const read = await fetch(url, { headers: { 'X-Keynest-CSRF': csrf }, credentials: 'same-origin' });
+      const saved = await fetch(url, { method: 'PUT', headers, credentials: 'same-origin', body: JSON.stringify({ mode: 'default' }) });
+      return [read.status, saved.status];
+    }, csrf);
+    assert.deepEqual(policyStatuses, [200, 200], 'account policy with the browser session');
+
     stage = 'CSRF_EVERY_USE';
     const apiCalls = requests.filter(request => !request.path.startsWith('/api/v1/browser/'));
     assert.ok(apiCalls.length >= 2);

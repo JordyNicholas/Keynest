@@ -73,9 +73,9 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.VAULT_ITEMS + "/{id}/reveal", VaultController.class, "reveal", Access.AUTHENTICATED),
     new Route("GET", ApiPaths.VAULT_OVERVIEW, VaultQueryController.class, "overview", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_SEARCH, VaultQueryController.class, "search", Access.AUTHENTICATED),
-    new Route("GET", "/api/v1/account/password-policy", AccountPasswordPolicyController.class, "read",
+    new Route("GET", ApiPaths.ACCOUNT_PASSWORD_POLICY, AccountPasswordPolicyController.class, "read",
       Access.AUTHENTICATED),
-    new Route("PUT", "/api/v1/account/password-policy", AccountPasswordPolicyController.class, "update",
+    new Route("PUT", ApiPaths.ACCOUNT_PASSWORD_POLICY, AccountPasswordPolicyController.class, "update",
       Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_EXPORT_PREVIEW, VaultExportController.class, "preview", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_EXPORT_DOWNLOAD, VaultExportController.class, "download", Access.AUTHENTICATED),
@@ -92,7 +92,7 @@ public class RouteAccessCatalog {
 
   /**
    * Routes whose owner may be proven by a CSRF-checked browser cookie when browser sessions are enabled: Vault reads and
-   * reveal (#413 slice 3), Vault item writes and the optional-owner policy tools (slice 6), export and restore (slice 7). Every other authenticated route keeps bearer-only authority,
+   * reveal (#413 slice 3), Vault item writes and the optional-owner policy tools (slice 6), export and restore (slice 7), the account password policy and AI explanations (slice 8a). Every other authenticated route keeps bearer-only authority,
    * so a lone cookie there is no credential (401).
    */
   private static final Set<String> COOKIE_AUTHORITY = Set.of("GET " + ApiPaths.VAULT_ITEMS,
@@ -103,7 +103,10 @@ public class RouteAccessCatalog {
     "GET " + ApiPaths.TOOLS_POLICY, "POST " + ApiPaths.TOOLS_VALIDATE, "POST " + ApiPaths.TOOLS_GENERATE,
     // Export and restore (slice 7) use the typed browser paths with fresh per-step session and credential checks.
     "POST " + ApiPaths.VAULT_EXPORT_PREVIEW, "POST " + ApiPaths.VAULT_EXPORT_DOWNLOAD,
-    "POST " + ApiPaths.VAULT_RESTORE_PREVIEW, "POST " + ApiPaths.VAULT_RESTORE_APPLY);
+    "POST " + ApiPaths.VAULT_RESTORE_PREVIEW, "POST " + ApiPaths.VAULT_RESTORE_APPLY,
+    // Account password policy and AI explanations (slice 8a): plain owner routes, same per-use checks.
+    "GET " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "PUT " + ApiPaths.ACCOUNT_PASSWORD_POLICY,
+    "POST " + ApiPaths.AI_EXPLAIN);
 
   /**
    * Filter-side check before routing: eligible only when every catalog route this request could match is eligible, so
