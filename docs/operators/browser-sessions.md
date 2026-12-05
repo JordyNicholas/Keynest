@@ -84,7 +84,7 @@ Ownership and responses are the same as with a bearer; reveal stays `no-store`. 
 With a browser session, export and restore use the typed browser paths. Request bodies, limits, response codes and the `.keynest` file are the same as with a bearer:
 - **Export download** proves the account password for the acting session. The session and the credential are checked again, fresh, before the file is encrypted and again right before it is written. Once bytes are being sent they cannot be recalled.
 - **Restore preview** binds its plan to the exact session that previewed it and to the credential read fresh for it. The same owner's other sessions, a bearer or another owner get `409` (`RESTORE_PLAN_INVALID`).
-- **Restore apply** proves the account password for that session. Inside the writing transaction it checks again that the session is live and the credential unchanged. A session signed out, expired or revoked after the preview gets `401`. A plan from before a password change cannot be applied with either the old or the new password.
+- **Restore apply** proves the account password for that session. Inside the writing transaction it checks again that the session is live and the credential unchanged. A session signed out, expired or revoked after the preview gets `401`. A password change signs out the owner's other sessions, so a plan previewed in one of them cannot be applied (`401`); the plan's credential binding is a second check. If the credential changes while the session stays live, apply answers `401 RESTORE_SESSION_REQUIRED` (a bearer gets `403 RESTORE_REAUTH_FAILED` in that case).
 
 ### Password tools
 

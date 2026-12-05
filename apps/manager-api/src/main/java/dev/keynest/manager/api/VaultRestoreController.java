@@ -81,6 +81,9 @@ public class VaultRestoreController {
         verified = proof.verify(browser, body.accountPassword, hash -> hash);
       } catch (ResponseStatusException refused) {
         throw mapped(refused);
+      } catch (RuntimeException unavailable) {
+        // Store, SQL or timeout failures stay a fixed 503 without detail.
+        throw new VaultRestoreFailure(RESTORE_FAILED);
       }
       var plan = plans.consume(body.planId, VaultRestorePlans.browserBinding(browser, verified));
       if (!body.confirmUpdates && plan.decisions().stream()
@@ -100,6 +103,8 @@ public class VaultRestoreController {
       return proof.readCurrentHash(browser);
     } catch (ResponseStatusException refused) {
       throw mapped(refused);
+    } catch (RuntimeException unavailable) {
+      throw new VaultRestoreFailure(RESTORE_FAILED);
     }
   }
 

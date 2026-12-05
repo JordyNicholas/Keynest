@@ -361,14 +361,21 @@ async function main() {
       const planId = review.ok ? (await review.json()).planId : '';
       const wrong = await post('/vault/restores/apply', { file, backupPassphrase: phrase, accountPassword: password + 'x', planId });
       const apply = await post('/vault/restores/apply', { file, backupPassphrase: phrase, accountPassword: password, planId });
+      const result = apply.ok ? await apply.json() : {};
       return { statuses: [preview.status, download.status, review.status, wrong.status, apply.status],
+        counts: ['restoredCount', 'updatedCount', 'skippedCount'].map(key => typeof result[key] === 'number' ? result[key] : -1),
         disposition: download.headers.get('content-disposition'), cache: download.headers.get('cache-control'), size: bytes.length };
     }, { csrf, password: PASSWORD, phrase });
     assert.deepEqual(roundTrip.statuses, [200, 200, 200, 403, 200], 'cookie export and restore');
     assert.ok(roundTrip.size > 0 && roundTrip.cache === 'no-store' && /keynest-vault\.keynest/.test(roundTrip.disposition ?? ''),
       'encrypted no-store attachment');
+    // The file holds exactly the one seeded item; the result accounts for it once, and the Vault grows only by what
+    // the restore reports as restored.
+    assert.ok(roundTrip.counts.every(count => count >= 0) && roundTrip.counts.reduce((a, b) => a + b, 0) === 1,
+      'restore result counts');
     const afterRestore = await call('GET', '/api/v1/vault/items', { headers: { Authorization: 'Bearer ' + bearer } });
     assert.equal(afterRestore.status, 200, 'Vault readable after restore');
+    assert.equal(JSON.parse(afterRestore.text).length, 1 + roundTrip.counts[0], 'restored items match the result');
 
     stage = 'CSRF_EVERY_USE';
     const apiCalls = requests.filter(request => !request.path.startsWith('/api/v1/browser/'));

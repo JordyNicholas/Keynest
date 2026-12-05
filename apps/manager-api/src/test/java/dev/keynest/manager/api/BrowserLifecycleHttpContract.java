@@ -634,6 +634,25 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(body(send(post(ApiPaths.VAULT_ITEMS + "/" + back + "/reveal").header("Authorization", bearer)))
       .path("password").asText()).isEqualTo(secret);
 
+    // Origin is required on every export/restore step, and a cookie beside a bearer is ambiguous (400).
+    java.util.Map<String, java.util.function.Supplier<MockHttpServletRequestBuilder>> steps = new java.util.LinkedHashMap<>();
+    steps.put("export preview", () -> json(post(ApiPaths.VAULT_EXPORT_PREVIEW), all));
+    steps.put("export download", () -> json(post(ApiPaths.VAULT_EXPORT_DOWNLOAD), download.apply(PASSWORD)));
+    steps.put("restore preview", () -> json(post(ApiPaths.VAULT_RESTORE_PREVIEW), restoreBody));
+    steps.put("restore apply", () -> json(post(ApiPaths.VAULT_RESTORE_APPLY), apply.apply(plan, PASSWORD)));
+    for (var step : steps.entrySet()) {
+      for (String origin : new String[]{null, "https://attacker.example"}) {
+        var attempt = step.getValue().get().header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER,
+          session.csrf());
+        if (origin != null)
+          attempt.header("Origin", origin);
+        assertThat(send(attempt).getStatus()).as(step.getKey() + " Origin " + origin).isEqualTo(403);
+      }
+      assertThat(send(step.getValue().get().header("Origin", ORIGIN).header("Authorization", bearer)
+        .header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus())
+        .as(step.getKey() + " cookie and bearer").isEqualTo(400);
+    }
+
     // A plan issued to a session that is then signed out cannot be applied; neither can a new preview.
     assertThat(send(delete(ApiPaths.VAULT_ITEMS + "/" + back).header("Authorization", bearer)).getStatus())
       .isEqualTo(200);
@@ -647,6 +666,9 @@ abstract class BrowserLifecycleHttpContract {
       .isEqualTo(401);
     assertThat(read(() -> json(post(ApiPaths.VAULT_EXPORT_PREVIEW), all), session, session.csrf()).getStatus())
       .isEqualTo(401);
+    // A download with a snapshot previewed before sign-out is refused too.
+    assertThat(read(() -> json(post(ApiPaths.VAULT_EXPORT_DOWNLOAD), download.apply(PASSWORD)), session, session.csrf())
+      .getStatus()).isEqualTo(401);
     assertThat(itemCount(bearer)).isZero();
 
     // A password change after the preview: the previewing session's plan can no longer be applied.
@@ -656,11 +678,13 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(send(json(post(ApiPaths.AUTH_PASSWORD_CHANGE),
       JSON.createObjectNode().put("currentPassword", PASSWORD).put("newPassword", next).toString())
       .header("Authorization", bearer)).getStatus()).isEqualTo(200);
+    // The password change revokes the owner's other sessions, so central authentication refuses the stale plan first
+    // (401); the credential half of the plan binding is defence in depth (VaultRestorePlansTest).
     for (String password : new String[]{PASSWORD, next})
       assertThat(
         read(() -> json(post(ApiPaths.VAULT_RESTORE_APPLY), apply.apply(pending, password)), sibling, sibling.csrf())
           .getStatus())
-        .as("after password change, " + (password.equals(next) ? "new" : "old")).isIn(401, 403, 409);
+        .as("after password change, " + (password.equals(next) ? "new" : "old")).isEqualTo(401);
     var fresh = signIn(owner.email(), next);
     var listed = read(() -> get(ApiPaths.VAULT_ITEMS), fresh, fresh.csrf());
     assertThat(listed.getStatus()).isEqualTo(200);
