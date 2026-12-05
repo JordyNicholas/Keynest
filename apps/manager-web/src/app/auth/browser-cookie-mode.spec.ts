@@ -90,16 +90,25 @@ describe('Browser-cookie builds', () => {
     });
   });
 
-  it('account settings offer only sign-out and never call the bearer identity route', () => {
+  it('account settings offer the password policy and AI settings, and never call the bearer identity route', () => {
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
     const fixture = TestBed.createComponent(AccountPageComponent);fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
     TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/me');
-    for (const id of ['#open-change-password', '#open-sign-out-devices', '#request-email-verification', '#password-policy-heading', '#ai-settings'])
+    for (const id of ['#open-change-password', '#open-sign-out-devices', '#request-email-verification'])
       expect(host.querySelector(id)).withContext(id).toBeNull();
+    for (const id of ['#password-policy-heading', '#ai-settings']) expect(host.querySelector(id)).withContext(id).not.toBeNull();
     expect(host.querySelector('#browser-session-account-notice')?.textContent).toContain(BROWSER_SESSION_UNAVAILABLE);
-    expect(host.querySelector('#browser-session-settings-notice')?.textContent).toContain(BROWSER_SESSION_UNAVAILABLE);
+    expect(host.querySelector('#browser-session-settings-notice')).toBeNull();
     expect([...host.querySelectorAll('button')].map(button => button.textContent?.trim())).toContain('Sign out');
+    // #413 slice 8a: the policy settings load with the CSRF header and no bearer.
+    fixture.componentInstance.policyOpen.set(true);fixture.detectChanges();
+    const policy = TestBed.inject(HttpTestingController).expectOne('/api/v1/account/password-policy');
+    expect(policy.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(policy.request.headers.has('Authorization')).toBeFalse();
+    policy.flush({ id: 'keynest.default.v1', name: 'Default', mode: 'default', rules: {
+      minLength: 15, maxLength: 128, requiredGroups: [], minCategories: 0, excludeAmbiguous: false, bannedSubstrings: [], bannedRegexes: [] } });
+    fixture.destroy();
   });
 
   it('the Vault reads, reveals and deletes with the CSRF header and offers export and restore', () => {
@@ -215,7 +224,7 @@ describe('Browser-cookie builds', () => {
     http.expectNone('/api/v1/auth/bootstrap');
   });
 
-  it('the generator loads the account policy with the CSRF header and links to no hidden settings', () => {
+  it('the generator loads the account policy with the CSRF header and links to the account settings', () => {
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
     const fixture = TestBed.createComponent(GeneratePasswordPageComponent);
     const policy = TestBed.inject(HttpTestingController).expectOne('/api/v1/tools/policy');
@@ -225,12 +234,12 @@ describe('Browser-cookie builds', () => {
       minLength: 15, maxLength: 128, requiredGroups: [], minCategories: 0, excludeAmbiguous: false, bannedSubstrings: [], bannedRegexes: [] } });
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
-    const notice = host.querySelector('#browser-session-policy-notice')?.textContent ?? '';
-    expect(notice).toContain('Using your account policy');expect(notice).toContain(BROWSER_SESSION_UNAVAILABLE);
-    expect(host.querySelector('a[href="/account"]')).toBeNull();
+    expect(host.querySelector('#browser-session-policy-notice')).toBeNull();
+    expect(host.textContent).toContain('Using your account policy');
+    expect(host.querySelector('a[href="/account"]')).not.toBeNull();
   });
 
-  it('the overview offers adding a first item but not the hidden policy settings', () => {
+  it('the overview offers adding a first item and reviewing the password rules', () => {
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
     const fixture = TestBed.createComponent(OverviewPageComponent);
     const overview = TestBed.inject(HttpTestingController).expectOne('/api/v1/vault/overview');
@@ -238,7 +247,7 @@ describe('Browser-cookie builds', () => {
     overview.flush(emptyOverview());fixture.detectChanges();
     const labels = [...(fixture.nativeElement as HTMLElement).querySelectorAll('a')].map(link => link.textContent?.trim());
     expect(labels).toContain('Add Vault item');expect(labels).toContain('Add your first item');
-    expect(labels).not.toContain('Review your password rules');
+    expect(labels).toContain('Review your password rules');
     fixture.destroy();
   });
 

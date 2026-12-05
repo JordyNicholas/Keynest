@@ -258,4 +258,11 @@ describe('Vault encrypted restore dialog in browser-cookie builds', () => {
     expect(apply.request.headers.has('Authorization')).toBeFalse();
     apply.flush({ created: 2, updated: 0, skipped: 0 });fixture.destroy();
   });
+
+  it('closes and resets when the browser session marker changes (cross-tab sign-out)', () => {
+    const fixture = TestBed.createComponent(VaultRestoreDialogComponent);fixture.detectChanges();
+    TestBed.inject(AuthService).clearSession();TestBed.tick();
+    expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
+    fixture.destroy();
+  });
 });

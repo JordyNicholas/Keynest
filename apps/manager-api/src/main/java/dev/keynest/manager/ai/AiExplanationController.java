@@ -1,7 +1,7 @@
 package dev.keynest.manager.ai;
 
 import dev.keynest.manager.http.ApiPaths;
-import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.RequestOwner;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.CacheControl;
@@ -17,11 +17,9 @@ import java.util.Map;
 
 @RestController
 public class AiExplanationController {
-  private final AuthService auth;
   private final AiExplanationService explanations;
 
-  public AiExplanationController(AuthService auth, AiExplanationService explanations) {
-    this.auth = auth;
+  public AiExplanationController(AiExplanationService explanations) {
     this.explanations = explanations;
   }
 
@@ -29,7 +27,8 @@ public class AiExplanationController {
   public ResponseEntity<AiExplanationService.Explanation> explain(HttpServletRequest request,
     HttpServletResponse response) {
     response.setHeader("Cache-Control", "no-store");
-    var user = auth.requireUser(request.getHeader("Authorization"));
+    // Bearer or, when enabled, CSRF-checked browser cookie (#413 slice 8a); resolved before the body is read.
+    var user = RequestOwner.require(request);
     explanations.requireEnabled();
     try {
       if (request.getContentType() == null

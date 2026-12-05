@@ -6,7 +6,6 @@ import { BuiltInPolicy, generatorOptionsForPolicy } from './built-in-policy';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { AuthService } from '../../auth/auth.service';
-import { BROWSER_SESSION_UNAVAILABLE } from '../../auth/browser-session.service';
 import { InlineErrorComponent } from '../inline-error.component';
 import { PasswordGeneratorOptionsComponent } from './password-generator-options.component';
 
@@ -26,9 +25,6 @@ export class GeneratePasswordPageComponent implements OnDestroy {
     return policy ? generatorOptionsForPolicy(policy.rules) : null;
   });
   private readonly auth = inject(AuthService);
-  /** Browser-cookie builds (#413): /tools resolves the account policy from a bearer only, so the built-in one applies. */
-  readonly browserCookie = this.auth.browserCookie;
-  readonly unavailableMessage = BROWSER_SESSION_UNAVAILABLE;
   readonly copyStatus = signal('');
   readonly generated = signal('');
   readonly error = signal('');

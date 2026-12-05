@@ -141,4 +141,14 @@ describe('Vault encrypted export dialog in browser-cookie builds', () => {
     expect(download.request.headers.has('Authorization')).toBeFalse();
     download.flush(new Blob(['synthetic encrypted bytes'], { type: 'application/octet-stream' }));tick(1000);
   }));
+
+  it('cancels the preview and closes when the browser session marker changes (cross-tab sign-in)', () => {
+    const fixture = TestBed.createComponent(VaultExportDialogComponent);fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    fixture.componentInstance.review();
+    const pending = http.expectOne('/api/v1/vault/exports/preview');
+    TestBed.inject(AuthService).setBrowserSession('other@example.test', 'other-csrf');TestBed.tick();
+    expect(pending.cancelled).toBeTrue();
+    expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
+  });
 });

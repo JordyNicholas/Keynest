@@ -80,4 +80,34 @@ class VaultRestoreBrowserFailureTest {
     assertThat(response.getContentAsString()).isEqualTo("{\"code\":\"RESTORE_FAILED\"}");
     verify(restore, never()).restore(any(), any(), any(), any(), any(), any());
   }
+
+  /**
+   * #436 review follow-up: the controller's transaction guard refuses a session revoked after password proof with 401;
+   * the service runs this guard inside its transaction (bearer placement: VaultRestoreAuthorizationIntegrationTest).
+   */
+  @Test
+  void transactionGuardRefusesASessionRevokedAfterPasswordProof() throws Exception {
+    when(proof.readCurrentHash(any())).thenReturn("synthetic-current-hash");
+    when(proof.verify(any(), any(), any())).thenReturn("synthetic-current-hash");
+    when(proof.current(any(), any())).thenReturn(false);
+    when(restore.preview(any(), any(), any(), any())).thenReturn(
+      new VaultRestoreService.Preview(1, "a".repeat(64) + "." + "b".repeat(64), java.time.Instant.now(), true));
+    var guardRan = new java.util.concurrent.atomic.AtomicBoolean();
+    when(restore.restore(any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+      guardRan.set(true);
+      invocation.<Runnable>getArgument(5).run();
+      throw new AssertionError("writes after a refused guard");
+    });
+    String preview = mvc
+      .perform(browser(post(ApiPaths.VAULT_RESTORE_PREVIEW))
+        .content("{\"file\":\"" + file() + "\",\"backupPassphrase\":\"Synthetic backup phrase\"}"))
+      .andReturn().getResponse().getContentAsString();
+    String plan = new com.fasterxml.jackson.databind.ObjectMapper().readTree(preview).path("planId").asText();
+    var response = mvc.perform(browser(post(ApiPaths.VAULT_RESTORE_APPLY)).content("{\"file\":\"" + file()
+      + "\",\"backupPassphrase\":\"Synthetic backup phrase\",\"accountPassword\":\"Synthetic account password\","
+      + "\"planId\":\"" + plan + "\"}")).andReturn().getResponse();
+    assertThat(guardRan).isTrue();
+    assertThat(response.getStatus()).isEqualTo(401);
+    assertThat(response.getContentAsString()).isEqualTo("{\"code\":\"RESTORE_SESSION_REQUIRED\"}");
+  }
 }

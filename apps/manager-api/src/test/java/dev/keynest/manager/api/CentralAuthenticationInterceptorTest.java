@@ -73,16 +73,17 @@ class CentralAuthenticationInterceptorTest {
         new MockHttpServletResponse(), handler(write[3]))).as(write[3]).isTrue();
 
     // A cookie owner on a bearer-only route, a bearer marker without the header, or no owner at all: denied.
-    var policies = new dev.keynest.manager.policy.AccountPasswordPolicyController(auth,
-      mock(dev.keynest.manager.policy.AccountPasswordPolicyService.class));
-    HandlerMethod update = null;
-    for (var method : dev.keynest.manager.policy.AccountPasswordPolicyController.class.getDeclaredMethods())
-      if (method.getName().equals("update"))
-        update = new HandlerMethod(policies, method);
-    var policyUpdate = update;
-    assertThatThrownBy(() -> interceptor.preHandle(checked("PUT", "/api/v1/account/password-policy",
-      "/api/v1/account/password-policy", SessionTransport.BROWSER_COOKIE), new MockHttpServletResponse(), policyUpdate))
-      .isInstanceOf(ResponseStatusException.class).hasMessageContaining("401");
+    // Logout-all stays bearer-only (its /auth path also refuses cookies before authentication).
+    var revocations = new SessionRevocationController(mock(dev.keynest.manager.auth.SessionRevocationService.class));
+    HandlerMethod revoke = null;
+    for (var method : SessionRevocationController.class.getDeclaredMethods())
+      if (method.getName().equals("revoke"))
+        revoke = new HandlerMethod(revocations, method);
+    var logoutAll = revoke;
+    assertThatThrownBy(() -> interceptor.preHandle(
+      checked("POST", ApiPaths.AUTH_LOGOUT_ALL, ApiPaths.AUTH_LOGOUT_ALL, SessionTransport.BROWSER_COOKIE),
+      new MockHttpServletResponse(), logoutAll)).isInstanceOf(ResponseStatusException.class)
+      .hasMessageContaining("401");
     for (var transport : new SessionTransport[]{SessionTransport.BEARER, null})
       assertThatThrownBy(
         () -> interceptor.preHandle(checked("GET", ApiPaths.VAULT_ITEMS, ApiPaths.VAULT_ITEMS, transport),

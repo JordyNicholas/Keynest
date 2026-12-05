@@ -1,9 +1,9 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize } from 'rxjs';
+import { Subscription, finalize } from 'rxjs';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { BuiltInPolicy } from '../tools/built-in-policy';
@@ -68,32 +68,47 @@ export class PasswordPolicySettingsComponent {
     { key: 'requireDigit', label: 'Numbers' }, { key: 'requireSymbol', label: 'Symbols' },
   ] as const;
   rules: BuiltInPolicy['rules'] | null = null;
+  /** The session this form belongs to; a browser-session marker changes when another tab switches accounts. */
+  private readonly session = this.auth.token();
+  private load?: Subscription;
+  private write?: Subscription;
   mode = 'default';
   blocked = '';
   repetitions = false;
 
   constructor() {
-    this.http.get<BuiltInPolicy>(this.url, { headers: this.auth.authHeaders() })
+    // Never show or save one account's rules under another session (cross-tab sign-out and sign-in, #437 review).
+    effect(() => {
+      if (this.auth.token() === this.session) return;
+      this.load?.unsubscribe();this.write?.unsubscribe();
+      this.rules = null;this.blocked = '';this.repetitions = false;this.mode = 'default';
+      this.saving.set(false);this.status.set('');
+      this.error.set('Your session changed. Close this section and open it again.');
+    });
+    this.load = this.http.get<BuiltInPolicy>(this.url, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (policy) => this.accept(policy),
-        error: () => this.error.set('Could not load your password policy. Close this section and try again.'),
+        next: (policy) => { if (this.current()) this.accept(policy); },
+        error: () => { if (this.current()) this.error.set('Could not load your password policy. Close this section and try again.'); },
       });
   }
 
+  private current(): boolean { return !!this.session && this.auth.token() === this.session; }
+
   save(): void {
-    if (!this.rules || this.saving()) return;
+    if (!this.rules || this.saving() || !this.current()) return;
     this.error.set('');
     this.status.set('');
     this.saving.set(true);
     const rules = { ...this.rules, bannedSubstrings: this.blocked.split(',').map(word => word.trim()).filter(Boolean),
       bannedRegexes: this.repetitions ? ['(.)\\1{3,}'] : [] };
-    this.http.put<BuiltInPolicy>(this.url, { mode: this.mode, rules }, { headers: this.auth.authHeaders() })
+    this.write = this.http.put<BuiltInPolicy>(this.url, { mode: this.mode, rules }, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.saving.set(false)))
       .subscribe({
-        next: (policy) => { this.accept(policy); this.status.set('Password policy saved. Reload any open password forms.'); },
-        error: ({ status }) => this.error.set(status === 401 ? 'Your session expired. Sign in again.'
-          : 'Could not save the policy. Use lengths from 8 to 128 and at most 20 blocked strings of 64 characters each.'),
+        next: (policy) => { if (!this.current()) return;this.accept(policy); this.status.set('Password policy saved. Reload any open password forms.'); },
+        error: ({ status }) => { if (this.current()) this.error.set(status === 401 ? 'Your session expired. Sign in again.'
+          : status === 403 ? 'This request was refused. Reload the page and try again.'
+          : 'Could not save the policy. Use lengths from 8 to 128 and at most 20 blocked strings of 64 characters each.'); },
       });
   }
 

@@ -8,7 +8,7 @@ Open **AI settings → OpenAI setup** in Account settings, or follow **Explain t
 
 ## Contract
 
-`POST /api/v1/ai/policy/explain` requires the existing Manager session bearer in `Authorization` and a per-invocation provider key in `X-Keynest-AI-Key`. Its only JSON fields are:
+`POST /api/v1/ai/policy/explain` requires the existing Manager session bearer in `Authorization` (or, when [browser sessions](../operators/browser-sessions.md) are enabled, the CSRF-checked session cookie) and a per-invocation provider key in `X-Keynest-AI-Key`. Its only JSON fields are:
 
 ```json
 {"providerId":"openai","policyId":"keynest.default.v1"}

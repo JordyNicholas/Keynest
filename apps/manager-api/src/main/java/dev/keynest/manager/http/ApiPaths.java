@@ -50,6 +50,7 @@ public final class ApiPaths {
   public static final String VAULT_RESTORE_PREVIEW = VAULT_RESTORES + "/preview";
   public static final String VAULT_RESTORE_APPLY = VAULT_RESTORES + "/apply";
   public static final String AI_EXPLAIN = API_V1 + "/ai/policy/explain";
+  public static final String ACCOUNT_PASSWORD_POLICY = API_V1 + "/account/password-policy";
 
   /**
    * POST surfaces throttled for brute-force / oracle abuse (#17).

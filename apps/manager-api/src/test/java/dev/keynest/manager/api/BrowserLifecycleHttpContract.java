@@ -180,9 +180,9 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(send(post(ApiPaths.VAULT_ITEMS).header("Origin", ORIGIN).header("Cookie", session.cookie())
       .contentType("application/json").content("{}")).getStatus()).as("a cookie without CSRF on a Vault write")
       .isEqualTo(403);
-    assertThat(send(put("/api/v1/account/password-policy").header("Origin", ORIGIN).header("Cookie", session.cookie())
-      .contentType("application/json").content("{}")).getStatus()).as("a lone cookie on a bearer-only route")
-      .isEqualTo(401);
+    assertThat(send(put(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Origin", ORIGIN).header("Cookie", session.cookie())
+      .contentType("application/json").content("{}")).getStatus()).as("a cookie without CSRF on the account policy")
+      .isEqualTo(403);
     assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token()).header("Cookie",
       BrowserCredentialParser.SESSION_COOKIE + "=short")).getStatus()).as("malformed recognized cookie").isEqualTo(400);
     assertThat(
@@ -326,13 +326,6 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(read(reads.get("reveal"), foreign, foreign.csrf()).getStatus()).isEqualTo(404);
     assertThat(body(read(reads.get("list"), foreign, foreign.csrf())).size()).isZero();
 
-    // Every other owner route keeps bearer-only authority: a valid cookie and CSRF are no credential there.
-    java.util.Map<String, MockHttpServletRequestBuilder> writes = new java.util.LinkedHashMap<>();
-    writes.put("policy", get("/api/v1/account/password-policy"));
-    writes.put("explain", post(ApiPaths.AI_EXPLAIN).contentType("application/json").content("{}"));
-    for (var write : writes.entrySet())
-      assertThat(send(write.getValue().header("Origin", ORIGIN).header("Cookie", session.cookie())
-        .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus()).as(write.getKey()).isEqualTo(401);
     // /auth/** refuses any recognized cookie as ambiguous before authentication.
     for (String path : new String[]{ApiPaths.AUTH_LOGOUT_ALL, ApiPaths.AUTH_PASSWORD_CHANGE, ApiPaths.AUTH_ME})
       assertThat(send(post(path).header("Origin", ORIGIN).header("Cookie", session.cookie())
@@ -689,6 +682,107 @@ abstract class BrowserLifecycleHttpContract {
     var listed = read(() -> get(ApiPaths.VAULT_ITEMS), fresh, fresh.csrf());
     assertThat(listed.getStatus()).isEqualTo(200);
     assertThat(body(listed).size()).as("nothing restored").isZero();
+  }
+
+  @Test
+  void accountPolicyAndAiExplanationUseTheBrowserSession() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    String bearer = "Bearer " + owner.token();
+    var session = signIn(owner.email(), PASSWORD);
+    var sibling = signIn(owner.email(), PASSWORD);
+    var stranger = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var foreign = signIn(stranger.email(), PASSWORD);
+    String custom = """
+      {"mode":"custom","rules":{
+        "minLength":9,"maxLength":128,"minCategories":1,
+        "requireUpper":false,"requireLower":false,"requireDigit":false,"requireSymbol":false,
+        "excludeAmbiguous":false,"forbidWhitespace":false,"forbidUsernameSubstring":false,
+        "bannedSubstrings":[],"bannedRegexes":[]
+      }}
+      """;
+
+    // Read: CSRF on every use, no-store, own account only.
+    for (String csrf : new String[]{null, foreign.csrf(), "synthetic-not-a-presentation"})
+      assertThat(read(() -> get(ApiPaths.ACCOUNT_PASSWORD_POLICY), session, csrf).getStatus()).as("read csrf=" + csrf)
+        .isEqualTo(403);
+    var before = read(() -> get(ApiPaths.ACCOUNT_PASSWORD_POLICY), session, session.csrf());
+    assertThat(before.getStatus()).isEqualTo(200);
+    assertThat(before.getHeader("Cache-Control")).contains("no-store");
+    assertThat(before.getHeaders("Set-Cookie")).isEmpty();
+    assertThat(body(before).path("id").asText()).isEqualTo("keynest.default.v1");
+
+    // Update: CSRF and Origin refusals change nothing.
+    for (String csrf : new String[]{null, sibling.csrf(), foreign.csrf(), "synthetic-not-a-presentation"})
+      assertThat(read(() -> json(put(ApiPaths.ACCOUNT_PASSWORD_POLICY), custom), session, csrf).getStatus())
+        .as("update csrf=" + csrf).isEqualTo(403);
+    for (String origin : new String[]{null, "null", "https://attacker.example", "http://keynest.example"}) {
+      var attempt = json(put(ApiPaths.ACCOUNT_PASSWORD_POLICY), custom).header("Cookie", session.cookie())
+        .header(BrowserCsrfComponents.HEADER, session.csrf());
+      if (origin != null)
+        attempt.header("Origin", origin);
+      assertThat(send(attempt).getStatus()).as("update Origin " + origin).isEqualTo(403);
+    }
+    assertThat(body(send(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", bearer))).path("id").asText())
+      .isEqualTo("keynest.default.v1");
+    var updated = read(() -> json(put(ApiPaths.ACCOUNT_PASSWORD_POLICY), custom), session, session.csrf());
+    assertThat(updated.getStatus()).isEqualTo(200);
+    assertThat(updated.getHeaders("Set-Cookie")).isEmpty();
+    String policy = body(updated).path("id").asText();
+    assertThat(policy).isNotEqualTo("keynest.default.v1");
+    // The same owner sees it everywhere; another owner does not.
+    assertThat(body(send(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", bearer))).path("id").asText())
+      .isEqualTo(policy);
+    assertThat(body(read(() -> get(ApiPaths.TOOLS_POLICY), sibling, sibling.csrf())).path("id").asText())
+      .isEqualTo(policy);
+    assertThat(body(read(() -> get(ApiPaths.ACCOUNT_PASSWORD_POLICY), foreign, foreign.csrf())).path("id").asText())
+      .isEqualTo("keynest.default.v1");
+    assertThat(
+      send(json(put(ApiPaths.ACCOUNT_PASSWORD_POLICY), custom).header("Origin", ORIGIN).header("Authorization", bearer)
+        .header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus())
+      .as("cookie and bearer").isEqualTo(400);
+
+    // AI explanation: the cookie owner gets exactly what the bearer gets; refusals happen before the body is read.
+    String explain = "{\"providerId\":\"synthetic\",\"policyId\":\"" + policy + "\"}";
+    int bearerStatus = send(json(post(ApiPaths.AI_EXPLAIN), explain).header("Authorization", bearer)).getStatus();
+    assertThat(read(() -> json(post(ApiPaths.AI_EXPLAIN), explain), session, session.csrf()).getStatus())
+      .isEqualTo(bearerStatus).isNotEqualTo(401);
+    for (String csrf : new String[]{null, foreign.csrf()})
+      assertThat(read(() -> json(post(ApiPaths.AI_EXPLAIN), explain), session, csrf).getStatus())
+        .as("explain csrf=" + csrf).isEqualTo(403);
+    assertThat(send(json(post(ApiPaths.AI_EXPLAIN), explain).header("Origin", "https://attacker.example")
+      .header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus())
+      .isEqualTo(403);
+
+    // Refusals happen before the body is read: an oversized non-JSON body without CSRF is still a 403, not 400/413.
+    assertThat(send(post(ApiPaths.AI_EXPLAIN).header("Origin", ORIGIN).header("Cookie", session.cookie())
+      .contentType("text/plain").content("x".repeat(9000))).getStatus()).isEqualTo(403);
+    for (String csrf : new String[]{sibling.csrf(), "synthetic-not-a-presentation"})
+      assertThat(read(() -> json(post(ApiPaths.AI_EXPLAIN), explain), session, csrf).getStatus())
+        .as("explain csrf=" + csrf).isEqualTo(403);
+    for (String origin : new String[]{null, "null", "http://keynest.example"}) {
+      var attempt = json(post(ApiPaths.AI_EXPLAIN), explain).header("Cookie", session.cookie())
+        .header(BrowserCsrfComponents.HEADER, session.csrf());
+      if (origin != null)
+        attempt.header("Origin", origin);
+      assertThat(send(attempt).getStatus()).as("explain Origin " + origin).isEqualTo(403);
+    }
+    // Owner email verification keeps bearer-only authority: a valid cookie and CSRF are no credential there.
+    for (String path : new String[]{ApiPaths.OWNER_VERIFICATION_REQUEST, ApiPaths.OWNER_VERIFICATION_CONFIRM})
+      assertThat(send(json(post(path), "{}").header("Origin", ORIGIN).header("Cookie", session.cookie())
+        .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus()).as(path).isEqualTo(401);
+
+    // After sign-out the cookie reads and changes nothing.
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).content("{}")).getStatus()).isEqualTo(204);
+    assertThat(read(() -> get(ApiPaths.ACCOUNT_PASSWORD_POLICY), session, session.csrf()).getStatus()).isEqualTo(401);
+    assertThat(
+      read(() -> json(put(ApiPaths.ACCOUNT_PASSWORD_POLICY), "{\"mode\":\"default\"}"), session, session.csrf())
+        .getStatus())
+      .isEqualTo(401);
+    assertThat(read(() -> json(post(ApiPaths.AI_EXPLAIN), explain), session, session.csrf()).getStatus())
+      .isEqualTo(401);
+    assertThat(body(send(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", bearer))).path("id").asText())
+      .isEqualTo(policy);
   }
 
   @Test
