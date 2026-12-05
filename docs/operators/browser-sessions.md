@@ -1,6 +1,6 @@
 # Browser cookie sessions (opt-in, partial)
 
-**Status:** off by default. These are slices 1 to 8a of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI; the switch and rollback procedure for a real installation, with evidence from a real deployment, remains open. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
+**Status:** off by default. These are slices 1 to 8b of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI; the switch and rollback procedure for a real installation, with evidence from a real deployment, remains open. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
 
 ## Settings
 
@@ -71,6 +71,7 @@ When enabled, these owner routes also accept the session cookie instead of `Auth
 | POST | `/api/v1/vault/restores/preview` and `/apply` | slice 7 |
 | GET, PUT | `/api/v1/account/password-policy` | slice 8a |
 | POST | `/api/v1/ai/policy/explain` | slice 8a |
+| POST | `/api/v1/account/email-verification/request` and `/confirm` | slice 8b |
 
 Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` header. It must also come from the configured origin: `Origin` is required on every method other than `GET` and `HEAD` (`POST`, `PUT`, `DELETE`) and, when present, must match on `GET`; when the browser sends Fetch Metadata it must describe a same-origin `fetch` (`Sec-Fetch-Site: same-origin`, mode `cors` or `same-origin`, destination `empty`, no `Sec-Fetch-User`). Central authentication resolves the session fresh on every request, so sign-out, `logout-all`, password change and expiry take effect on the next request. Results:
 - a missing or foreign `Origin`, or cross-site Fetch Metadata: `403`, before the session is looked up;
@@ -87,6 +88,15 @@ With a browser session, export and restore use the typed browser paths. Request 
 - **Export download** proves the account password for the acting session. The session and the credential are checked again, fresh, before the file is encrypted and again right before it is written. Once bytes are being sent they cannot be recalled.
 - **Restore preview** binds its plan to the exact session that previewed it and to the credential read fresh for it. The same owner's other sessions, a bearer or another owner get `409` (`RESTORE_PLAN_INVALID`).
 - **Restore apply** proves the account password for that session. Inside the writing transaction it checks again that the session is live and the credential unchanged. A session signed out, expired or revoked after the preview gets `401`. A password change signs out the owner's other sessions, so a plan previewed in one of them cannot be applied (`401`); the plan's credential binding is a second check. If the credential changes while the session stays live, apply answers `401 RESTORE_SESSION_REQUIRED` (a bearer gets `403 RESTORE_REAUTH_FAILED` in that case).
+
+### Owner email verification
+
+With a browser session, `POST /account/email-verification/request` and `/confirm` use the typed browser path:
+- the request proves the current password, and the mailed proof is bound to the exact browser session that asked for it;
+- confirm succeeds only with that same session (every tab of the browser shares it) and its CSRF value; the same owner's other sessions, a bearer or another owner get `400 VERIFICATION_LINK_INVALID`, and a signed-out session gets `401`;
+- confirmation marks the mailbox verified and does not change the password, the sessions or the Vault.
+
+The Web opens a verification link in any tab of the signed-in browser. Account activation links (new accounts) stay unavailable in this mode.
 
 ### Password tools
 
@@ -116,10 +126,10 @@ What the browser-session build does:
 - Sign-out clears the tab only when the API confirms it (`204`, or `401` when the session is already gone). Otherwise the HttpOnly cookie may still be live, so the tab stays signed in and says "Sign-out could not be confirmed, so this browser may still be signed in. Choose Sign out again." It is not retried automatically. After a `403` (a stale CSRF value), the tab refreshes its presentation so the next explicit sign-out can work.
 
 Until the matching API routes accept browser sessions, the Web hides these features and shows "Not available in browser-session mode yet.":
-- account creation, email verification and activation links (a link opened in this mode is discarded);
+- account creation and account activation links (an activation link opened in this mode is discarded);
 - password change and signing out all devices.
 
-Adding, editing, rotating and deleting Vault items (slice 6), export and restore (slice 7), and the account password policy and AI explanations (slice 8a) work with the session, and the password tools use the account's policy. Email verification, password change and signing out all devices are still bearer-only. The home page offers sign-in instead of account creation.
+Adding, editing, rotating and deleting Vault items (slice 6), export and restore (slice 7), the account password policy and AI explanations (slice 8a), and owner email verification (slice 8b) work with the session, and the password tools use the account's policy. Password change and signing out all devices are still bearer-only. The home page offers sign-in instead of account creation.
 
 First-owner setup still works: after the owner is created, the page signs in through the browser session. `/api/v1/auth` routes refuse browser cookies, so setup cannot run while the browser holds one. A five-minute bootstrap cookie is set by a sign-in attempt, by opening a workspace page while signed out, and by other tabs checking the server after a sign-out. The setup page then offers **Clear Keynest sign-in cookies**, which calls the clear route; if the browser is signed in, it says to sign out instead.
 
@@ -130,8 +140,8 @@ First-owner setup still works: after the owner is created, the page signs in thr
   - a recognized cookie together with an `Authorization` header;
   - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
-  Bearer-only requests behave exactly as before. A lone browser cookie on any other authenticated route is no credential, so it gets `401`; owner email verification (`/api/v1/account/email-verification/*`) is such a route. Password change and signing out all devices live under `/api/v1/auth`, which refuses the cookie with `400` as above.
-- **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it does not yet offer email verification, password change or signing out all devices (see above). Every other build keeps bearer sessions.
+  Bearer-only requests behave exactly as before. A lone browser cookie on any other authenticated route is no credential, so it gets `401`; password change and signing out all devices live under `/api/v1/auth`, which refuses the cookie with `400` as above.
+- **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it does not yet offer password change or signing out all devices (see above). Every other build keeps bearer sessions.
 - **Switch procedure:** the installation switch and rollback walkthrough, with evidence from a real HTTPS deployment, is still open. The clear route below is a building block, not the procedure.
 
 ## Maintenance

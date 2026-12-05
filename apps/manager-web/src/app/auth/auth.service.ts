@@ -18,6 +18,8 @@ export class AuthService {
   /** Signed-in display email (not the login form field). */
   readonly email = signal(this.token() ? 'session' : '');
   readonly signedIn = computed(() => this.token().length > 0);
+  /** Browser-cookie mode: whether the server reports the signed-in owner's mailbox as verified (null = unknown). */
+  readonly emailVerified = signal<boolean | null>(null);
   /** Masked CSRF presentation for the cookie session; memory only, cleared with the session. */
   private csrf = '';
 
@@ -30,10 +32,11 @@ export class AuthService {
   }
 
   /** Browser-cookie mode only: the HttpOnly cookie is the credential; the tab keeps identity and CSRF in memory. */
-  setBrowserSession(email: string, csrf: string): void {
+  setBrowserSession(email: string, csrf: string, emailVerified?: boolean): void {
     if (!this.browserCookie) throw new Error('Browser sessions are not enabled in this build');
     this.csrf = csrf;
     this.email.set(email);
+    this.emailVerified.set(typeof emailVerified === 'boolean' ? emailVerified : null);
     this.token.set(`browser-session:${crypto.randomUUID()}`);
   }
 
@@ -41,13 +44,16 @@ export class AuthService {
    * Browser-cookie mode: the server presented the session this tab already shows (same email), so only the CSRF value
    * is replaced and the marker is kept; pages do not treat a re-check as a session change.
    */
-  refreshBrowserSession(email: string, csrf: string): void {
-    if (this.signedIn() && this.email() === email && this.csrf) this.csrf = csrf;
-    else this.setBrowserSession(email, csrf);
+  refreshBrowserSession(email: string, csrf: string, emailVerified?: boolean): void {
+    if (this.signedIn() && this.email() === email && this.csrf) {
+      this.csrf = csrf;
+      if (typeof emailVerified === 'boolean') this.emailVerified.set(emailVerified);
+    } else this.setBrowserSession(email, csrf, emailVerified);
   }
 
   clearSession(): void {
     this.csrf = '';
+    this.emailVerified.set(null);
     this.token.set('');
     this.email.set('');
     sessionStorage.removeItem(this.storageKey);

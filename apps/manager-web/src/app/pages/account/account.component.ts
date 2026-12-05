@@ -44,7 +44,8 @@ export class AccountPageComponent {
   readonly loggingOut = signal(false);
   private readonly verificationSession = this.auth.token();
   readonly emailVerified = signal<boolean | null>(null);
-  readonly verificationPending = computed(() => this.auth.token() === this.verificationSession && this.emailVerified() === false);
+  readonly verificationPending = computed(() => this.auth.token() === this.verificationSession
+    && (this.browserCookie ? this.auth.emailVerified() : this.emailVerified()) === false);
   readonly aiSetupRequested = this.route.snapshot.queryParamMap.get('ai') === 'policy-explanation';
   readonly aiSetupOpen = signal(this.aiSetupRequested);
 
@@ -95,7 +96,6 @@ export class AccountPageComponent {
   }
 
   requestVerification(): void {
-    if (this.browserCookie) return;
     if (this.loggingOut() || !this.verificationPending() || this.dialogs.getDialogById('request-email-verification')) return;
     this.dialogs.open(RequestVerificationDialogComponent, {
       id: 'request-email-verification', width: '32rem', maxWidth: 'calc(100vw - 2rem)', ariaLabel: 'Verify your email', autoFocus: 'first-tabbable', restoreFocus: true,

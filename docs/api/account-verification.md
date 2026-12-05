@@ -8,8 +8,10 @@ All paths use `/api/v1`, strict `application/json`, fixed no-store responses and
 | --- | --- | --- | --- | --- |
 | `/auth/registrations/request` | Public | `email` | 4096 | Generic 202 |
 | `/auth/registrations/activate` | Public | `token`, `newPassword` | 409600 | Empty 204; no bearer, cookie or account identifier |
-| `/account/email-verification/request` | Current bearer | `currentPassword` | 409600 | Generic 202 |
-| `/account/email-verification/confirm` | Same initiating bearer | `token` | 4096 | Empty 204; existing session retained |
+| `/account/email-verification/request` | Current bearer or browser session¹ | `currentPassword` | 409600 | Generic 202 |
+| `/account/email-verification/confirm` | Same initiating bearer or browser session¹ | `token` | 4096 | Empty 204; existing session retained |
+
+¹ When [browser sessions](../operators/browser-sessions.md) are enabled: the CSRF-checked session cookie, with the proof bound to the exact initiating browser session.
 
 The generic body is `{"message":"If this address can be used, a verification link will arrive. Check your inbox or try again later."}`. Known/unknown addresses and recipient suppression receive the same body; admission performs no synchronous account lookup or SMTP. No recipient cooldown or delivery result is returned. Client/global exhaustion is fixed 429 `VERIFICATION_BUSY`; capacity or unavailable/invalid mail is 503 `VERIFICATION_UNAVAILABLE`. Missing/invalid sessions are 401, failed current-password proof 403, unsupported stored owner address 422. Invalid/expired/used/replaced/wrong-purpose or wrong-session proof is fixed 400 `VERIFICATION_LINK_INVALID`. Input/password validation uses 400 `INVALID_REQUEST`; oversized bodies use 413 `REQUEST_TOO_LARGE`. Responses never include parser, provider or database causes. Route-level admission may refuse a request before the controller.
 
