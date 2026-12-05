@@ -2,6 +2,9 @@ package dev.keynest.manager.api;
 
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.AuthenticatedSession;
+import dev.keynest.manager.auth.OwnerSessionProof;
+import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.security.PasswordHashingService;
 import dev.keynest.manager.vault.VaultRestoreFailure;
@@ -25,8 +28,10 @@ public class VaultRestoreController {
   private final PasswordHashingService passwords;
   private final VaultRestoreService restore;
   private final VaultRestorePlans plans;
+  private final OwnerSessionProof proof;
   public VaultRestoreController(AuthService auth, PasswordHashingService passwords, VaultRestoreService restore,
-    VaultRestorePlans plans) {
+    VaultRestorePlans plans, OwnerSessionProof proof) {
+    this.proof = proof;
     this.auth = auth;
     this.passwords = passwords;
     this.restore = restore;
@@ -34,6 +39,13 @@ public class VaultRestoreController {
   }
   @PostMapping(ApiPaths.VAULT_RESTORE_PREVIEW)
   public VaultRestorePlans.Ticket preview(HttpServletRequest request) {
+    // #413 slice 7: a CSRF-checked browser session binds the plan to that exact session and credential version.
+    var browser = RequestOwner.browserSession(request);
+    if (browser != null)
+      try (var body = VaultRestoreRequest.read(request, false)) {
+        var preview = restore.preview(browser.ownerId(), body.file, body.passphrase, body.decisions);
+        return plans.issue(VaultRestorePlans.browserBinding(browser, currentHash(browser)), preview);
+      }
     String authorization = authorization(request);
     UserAccount initial = auth.requireUser(authorization);
     try (var body = VaultRestoreRequest.read(request, false)) {
@@ -43,6 +55,9 @@ public class VaultRestoreController {
   }
   @PostMapping(ApiPaths.VAULT_RESTORE_APPLY)
   public VaultRestoreService.Result apply(HttpServletRequest request) {
+    var browser = RequestOwner.browserSession(request);
+    if (browser != null)
+      return applyBrowser(request, browser);
     String authorization = authorization(request);
     UserAccount initial = auth.requireUser(authorization);
     try (var body = VaultRestoreRequest.read(request, true)) {
@@ -58,6 +73,50 @@ public class VaultRestoreController {
         () -> requireCurrent(authorization, initial));
     }
   }
+  private VaultRestoreService.Result applyBrowser(HttpServletRequest request, AuthenticatedSession browser) {
+    try (var body = VaultRestoreRequest.read(request, true)) {
+      String verified;
+      try {
+        // Consumes the account password on every exit; reads the current credential of this exact session.
+        verified = proof.verify(browser, body.accountPassword, hash -> hash);
+      } catch (ResponseStatusException refused) {
+        throw mapped(refused);
+      } catch (RuntimeException unavailable) {
+        // Store, SQL or timeout failures stay a fixed 503 without detail.
+        throw new VaultRestoreFailure(RESTORE_FAILED);
+      }
+      var plan = plans.consume(body.planId, VaultRestorePlans.browserBinding(browser, verified));
+      if (!body.confirmUpdates && plan.decisions().stream()
+        .anyMatch(decision -> decision.action() == dev.keynest.manager.vault.VaultRestoreDecision.Action.UPDATE))
+        throw new VaultRestoreFailure(RESTORE_SELECTION_INVALID);
+      // Inside the receiving transaction: a fresh persisted check of this session and the verified credential.
+      return restore.restore(browser.ownerId(), body.file, body.passphrase, plan.snapshot(), plan.decisions(), () -> {
+        if (!proof.current(browser, verified))
+          throw new VaultRestoreFailure(RESTORE_SESSION_REQUIRED);
+      });
+    }
+  }
+
+  /** Fresh read of this exact browser session's current credential; revoked or expired sessions fail closed. */
+  private String currentHash(AuthenticatedSession browser) {
+    try {
+      return proof.readCurrentHash(browser);
+    } catch (ResponseStatusException refused) {
+      throw mapped(refused);
+    } catch (RuntimeException unavailable) {
+      throw new VaultRestoreFailure(RESTORE_FAILED);
+    }
+  }
+
+  private static VaultRestoreFailure mapped(ResponseStatusException refused) {
+    return new VaultRestoreFailure(switch (refused.getStatusCode().value()) {
+      case 401 -> RESTORE_SESSION_REQUIRED;
+      case 403 -> RESTORE_REAUTH_FAILED;
+      case 400 -> RESTORE_INVALID_REQUEST;
+      default -> RESTORE_FAILED;
+    });
+  }
+
   private UserAccount requireCurrent(String authorization, UserAccount initial) {
     UserAccount current;
     try {

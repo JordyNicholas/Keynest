@@ -6,12 +6,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.AuthenticatedSession;
 import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.auth.SessionTransport;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.vault.VaultController;
-import dev.keynest.manager.vault.VaultExportService;
 import dev.keynest.manager.vault.VaultService;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -39,8 +39,18 @@ class CentralAuthenticationInterceptorTest {
     var request = new MockHttpServletRequest(verb, path);
     request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, pattern);
     request.setAttribute(CentralAuthenticationFilter.CHECKED, Boolean.TRUE);
-    if (transport != null)
-      RequestOwner.set(request, mock(UserAccount.class), transport);
+    if (transport != null) {
+      var owner = mock(UserAccount.class);
+      var id = UUID.randomUUID();
+      org.mockito.Mockito.when(owner.getId()).thenReturn(id);
+      AuthenticatedSession session = null;
+      if (transport == SessionTransport.BROWSER_COOKIE) {
+        session = mock(AuthenticatedSession.class);
+        org.mockito.Mockito.when(session.transport()).thenReturn(SessionTransport.BROWSER_COOKIE);
+        org.mockito.Mockito.when(session.ownerId()).thenReturn(id);
+      }
+      RequestOwner.set(request, owner, transport, session);
+    }
     return request;
   }
 
@@ -63,16 +73,16 @@ class CentralAuthenticationInterceptorTest {
         new MockHttpServletResponse(), handler(write[3]))).as(write[3]).isTrue();
 
     // A cookie owner on a bearer-only route, a bearer marker without the header, or no owner at all: denied.
-    var exports = new VaultExportController(auth, mock(VaultExportService.class));
-    HandlerMethod preview = null;
-    for (var method : VaultExportController.class.getDeclaredMethods())
-      if (method.getName().equals("preview"))
-        preview = new HandlerMethod(exports, method);
-    var exportPreview = preview;
-    assertThatThrownBy(() -> interceptor.preHandle(
-      checked("POST", ApiPaths.VAULT_EXPORT_PREVIEW, ApiPaths.VAULT_EXPORT_PREVIEW, SessionTransport.BROWSER_COOKIE),
-      new MockHttpServletResponse(), exportPreview)).isInstanceOf(ResponseStatusException.class)
-      .hasMessageContaining("401");
+    var policies = new dev.keynest.manager.policy.AccountPasswordPolicyController(auth,
+      mock(dev.keynest.manager.policy.AccountPasswordPolicyService.class));
+    HandlerMethod update = null;
+    for (var method : dev.keynest.manager.policy.AccountPasswordPolicyController.class.getDeclaredMethods())
+      if (method.getName().equals("update"))
+        update = new HandlerMethod(policies, method);
+    var policyUpdate = update;
+    assertThatThrownBy(() -> interceptor.preHandle(checked("PUT", "/api/v1/account/password-policy",
+      "/api/v1/account/password-policy", SessionTransport.BROWSER_COOKIE), new MockHttpServletResponse(), policyUpdate))
+      .isInstanceOf(ResponseStatusException.class).hasMessageContaining("401");
     for (var transport : new SessionTransport[]{SessionTransport.BEARER, null})
       assertThatThrownBy(
         () -> interceptor.preHandle(checked("GET", ApiPaths.VAULT_ITEMS, ApiPaths.VAULT_ITEMS, transport),

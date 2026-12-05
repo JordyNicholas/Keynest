@@ -1,6 +1,7 @@
 package dev.keynest.manager.api;
 
 import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.auth.AuthenticatedSession;
 import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.auth.SessionTransport;
@@ -67,7 +68,7 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
         if (result.outcome() == BrowserCookieAuthority.Outcome.REFUSED)
           return;
         if (result.outcome() == BrowserCookieAuthority.Outcome.AUTHENTICATED) {
-          proceed(request, response, chain, result.account(), SessionTransport.BROWSER_COOKIE);
+          proceed(request, response, chain, result.account(), SessionTransport.BROWSER_COOKIE, result.session());
           return;
         }
       }
@@ -82,7 +83,7 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
       if (result.outcome() == BrowserCookieAuthority.Outcome.REFUSED)
         return; // Fixed CSRF refusal already written.
       if (result.outcome() == BrowserCookieAuthority.Outcome.AUTHENTICATED) {
-        proceed(request, response, chain, result.account(), SessionTransport.BROWSER_COOKIE);
+        proceed(request, response, chain, result.account(), SessionTransport.BROWSER_COOKIE, result.session());
         return;
       }
       refuse(response, path.value());
@@ -101,13 +102,13 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
       refuse(response, path.value());
       return;
     }
-    proceed(request, response, chain, owner, SessionTransport.BEARER);
+    proceed(request, response, chain, owner, SessionTransport.BEARER, null);
   }
 
   private static void proceed(HttpServletRequest request, HttpServletResponse response, FilterChain chain,
-    UserAccount owner, SessionTransport transport) throws ServletException, IOException {
+    UserAccount owner, SessionTransport transport, AuthenticatedSession session) throws ServletException, IOException {
     request.setAttribute(CHECKED, Boolean.TRUE);
-    RequestOwner.set(request, owner, transport);
+    RequestOwner.set(request, owner, transport, session);
     try {
       chain.doFilter(request, response);
     } finally {

@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
+import { waitHitTestable } from './hit-test.mjs';
 import { policyFile, staticHeaders, validatePolicy } from './web-security.mjs';
 
 const ORIGIN = 'https://localhost:8443';
@@ -124,6 +125,13 @@ async function rollback() {
   assert.equal((await call('POST', '/api/v1/browser/clear', { headers: { ...browser, Origin: 'https://evil.example' },
     body: '{}' })).status, 403);
   return 'KEYNEST_BROWSER_SESSION_ROLLBACK_PASS';
+}
+
+/** Disclosures open with a clipped height transition: wait until a click at the centre reaches the control and no
+ * animation is still running, so the opened state is settled before the click (#328). */
+async function settled(page, selector) {
+  await waitHitTestable(page, selector);
+  await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
 }
 
 async function main() {
@@ -284,6 +292,9 @@ async function main() {
     await a.locator('nav a[href="/vault"]').click();
     await a.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
     await a.locator('.vault-card mat-expansion-panel-header').click();
+    // The disclosure opens with a clipped height transition: wait until a click at the centre reaches the button and
+    // every animation has finished, so the panel's opened state is committed before Reveal is pressed (#328).
+    await settled(a, '.reveal-action');
     const revealResponse = a.waitForResponse(response => /\/reveal$/.test(new URL(response.url()).pathname));
     await a.locator('.reveal-action').click();
     const reveal = await revealResponse;
@@ -325,12 +336,46 @@ async function main() {
     stage = 'VAULT_DELETE';
     await a.locator('.vault-card mat-expansion-panel-header ::-p-text(Cookie-renamed item)').click();
     a.once('dialog', dialog => dialog.accept());
+    await settled(a, 'button[aria-label="Delete item Cookie-renamed item"]');
     const deleteResponse = a.waitForResponse(response => response.request().method() === 'DELETE'
       && new URL(response.url()).pathname === `/api/v1/vault/items/${addedId}`);
     await a.locator('button[aria-label="Delete item Cookie-renamed item"]').click();
     assert.equal((await deleteResponse).status(), 200, 'cookie delete');
     const gone = await call('GET', `/api/v1/vault/items/${addedId}`, { headers: { Authorization: 'Bearer ' + bearer } });
     assert.equal(gone.status, 404, 'cookie delete persisted');
+
+    // #413 slice 7: export, then restore that file, from the page with the browser session (no bearer in the page).
+    stage = 'VAULT_EXPORT_RESTORE';
+    const phrase = remember(`Synthetic backup phrase ${randomUUID()}`);
+    const roundTrip = await a.evaluate(async ({ csrf, password, phrase }) => {
+      const headers = { 'Content-Type': 'application/json', 'X-Keynest-CSRF': csrf };
+      const post = (path, body) => fetch('/api/v1' + path, { method: 'POST', headers, body: JSON.stringify(body), credentials: 'same-origin' });
+      const all = { destination: 'keynest', scope: 'all' };
+      const preview = await post('/vault/exports/preview', all);
+      const snapshot = preview.ok ? (await preview.json()).snapshot : '';
+      const download = await post('/vault/exports/download', { ...all, snapshot, accountPassword: password, backupPassphrase: phrase });
+      const bytes = new Uint8Array(download.ok ? await download.arrayBuffer() : new ArrayBuffer(0));
+      let binary = '';for (const byte of bytes) binary += String.fromCharCode(byte);
+      const file = btoa(binary);
+      const review = await post('/vault/restores/preview', { file, backupPassphrase: phrase });
+      const planId = review.ok ? (await review.json()).planId : '';
+      const wrong = await post('/vault/restores/apply', { file, backupPassphrase: phrase, accountPassword: password + 'x', planId });
+      const apply = await post('/vault/restores/apply', { file, backupPassphrase: phrase, accountPassword: password, planId });
+      const result = apply.ok ? await apply.json() : {};
+      return { statuses: [preview.status, download.status, review.status, wrong.status, apply.status],
+        counts: ['restoredCount', 'updatedCount', 'skippedCount'].map(key => typeof result[key] === 'number' ? result[key] : -1),
+        disposition: download.headers.get('content-disposition'), cache: download.headers.get('cache-control'), size: bytes.length };
+    }, { csrf, password: PASSWORD, phrase });
+    assert.deepEqual(roundTrip.statuses, [200, 200, 200, 403, 200], 'cookie export and restore');
+    assert.ok(roundTrip.size > 0 && roundTrip.cache === 'no-store' && /keynest-vault\.keynest/.test(roundTrip.disposition ?? ''),
+      'encrypted no-store attachment');
+    // The file holds exactly the one seeded item; the result accounts for it once, and the Vault grows only by what
+    // the restore reports as restored.
+    assert.ok(roundTrip.counts.every(count => count >= 0) && roundTrip.counts.reduce((a, b) => a + b, 0) === 1,
+      'restore result counts');
+    const afterRestore = await call('GET', '/api/v1/vault/items', { headers: { Authorization: 'Bearer ' + bearer } });
+    assert.equal(afterRestore.status, 200, 'Vault readable after restore');
+    assert.equal(JSON.parse(afterRestore.text).length, 1 + roundTrip.counts[0], 'restored items match the result');
 
     stage = 'CSRF_EVERY_USE';
     const apiCalls = requests.filter(request => !request.path.startsWith('/api/v1/browser/'));

@@ -3,8 +3,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
-import { AuthService } from '../../auth/auth.service';
-import { API_BASE_URL } from '../../injectionTokens';
+import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
+import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { VaultExportDialogComponent } from './vault-export-dialog.component';
 
 const id = '00000000-0000-0000-0000-000000000001';
@@ -107,4 +107,38 @@ describe('Vault encrypted export dialog', () => {
     TestBed.inject(AuthService).setSession('different-session', 'other@example.test');fixture.detectChanges();
     expect(request.cancelled).toBeTrue();expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
   });
+});
+
+/** #413 slice 7: browser-cookie builds export with the CSRF header and never a bearer. */
+describe('Vault encrypted export dialog in browser-cookie builds', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
+      { provide: MAT_DIALOG_DATA, useValue: { ids: [] } },
+      { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: jasmine.createSpy('close') } },
+    ] });
+    TestBed.inject(AuthService).setBrowserSession('sample@example.test', 'session-csrf');
+  });
+  afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+
+  it('previews and downloads with the CSRF header', fakeAsync(() => {
+    const fixture = TestBed.createComponent(VaultExportDialogComponent);fixture.detectChanges();
+    const component = fixture.componentInstance, http = TestBed.inject(HttpTestingController);
+    component.review();
+    const review = http.expectOne('/api/v1/vault/exports/preview');
+    expect(review.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(review.request.headers.has('Authorization')).toBeFalse();
+    review.flush(preview);fixture.detectChanges();
+    const host: HTMLElement = fixture.nativeElement;
+    host.querySelector<HTMLInputElement>('#export-account-password')!.value = 'Synthetic current credential';
+    for (const id of ['#export-passphrase', '#export-passphrase-confirmation'])
+      host.querySelector<HTMLInputElement>(id)!.value = 'Synthetic separate export phrase';
+    spyOn(URL, 'createObjectURL').and.returnValue('blob:synthetic-export');spyOn(URL, 'revokeObjectURL');
+    spyOn(HTMLAnchorElement.prototype, 'click');
+    component.download(new Event('submit'));
+    const download = http.expectOne('/api/v1/vault/exports/download');
+    expect(download.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(download.request.headers.has('Authorization')).toBeFalse();
+    download.flush(new Blob(['synthetic encrypted bytes'], { type: 'application/octet-stream' }));tick(1000);
+  }));
 });
