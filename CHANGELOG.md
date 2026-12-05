@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- With browser sessions enabled, `POST /api/v1/browser/password` and `POST /api/v1/browser/logout-all` serve password change and signing out all devices for the cookie session (#413 slice 8c), as the cookie runtime contract defines.
+  - Both routes need the session cookie, its CSRF value, the exact Origin and the current password.
+  - Password change replaces the hash, revokes every prior session and issues a fresh session cookie with a new CSRF value.
+  - Logout-all revokes every session of the owner and expires the cookies.
+  - A wrong password gets `403` `browser_password_incorrect`.
+  - The browser-session Web build now offers both under the cross-tab lifecycle lock, so every owner operation except account creation now works in browser-session mode.
+  - The HTTPS fixture changes the password and signs out all devices with two tabs open.
+  - Bearer routes are unchanged.
+
 - With browser sessions enabled, owner email verification (`POST /account/email-verification/request` and `/confirm`) also accepts the CSRF-checked session cookie (#413 slice 8b). It uses the typed browser path: the request proves the current password, and the proof can be confirmed only by the exact browser session that requested it. The browser-session Web build now offers "Verify email" when the session reports an unverified mailbox, and it confirms owner links opened in any tab of that browser. Account activation links stay unavailable in this mode, and password change and signing out all devices stay bearer-only.
 
 - With browser sessions enabled, the account password policy (`GET`/`PUT /account/password-policy`) and AI explanations (`POST /ai/policy/explain`) also accept the CSRF-checked session cookie (#413 slice 8a). The controllers read the owner from central authentication, and bearer behaviour is unchanged. The browser-session Web build now shows the password policy and AI settings, and the password tools link to them. Email verification, password change and signing out all devices stay bearer-only.

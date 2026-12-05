@@ -90,16 +90,15 @@ describe('Browser-cookie builds', () => {
     });
   });
 
-  it('account settings offer the password policy and AI settings, and never call the bearer identity route', () => {
+  it('account settings offer every owner operation, and never call the bearer identity route', () => {
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
     const fixture = TestBed.createComponent(AccountPageComponent);fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
     TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/me');
-    for (const id of ['#open-change-password', '#open-sign-out-devices', '#request-email-verification'])
-      expect(host.querySelector(id)).withContext(id).toBeNull();
-    expect(host.querySelector('#browser-session-account-notice')?.textContent).not.toContain('verification');
+    for (const id of ['#open-change-password', '#open-sign-out-devices']) expect(host.querySelector(id)).withContext(id).not.toBeNull();
+    expect(host.querySelector('#request-email-verification')).withContext('verified or unknown mailbox').toBeNull();
+    expect(host.querySelector('#browser-session-account-notice')).toBeNull();
     for (const id of ['#password-policy-heading', '#ai-settings']) expect(host.querySelector(id)).withContext(id).not.toBeNull();
-    expect(host.querySelector('#browser-session-account-notice')?.textContent).toContain(BROWSER_SESSION_UNAVAILABLE);
     expect(host.querySelector('#browser-session-settings-notice')).toBeNull();
     expect([...host.querySelectorAll('button')].map(button => button.textContent?.trim())).toContain('Sign out');
     // #413 slice 8a: the policy settings load with the CSRF header and no bearer.

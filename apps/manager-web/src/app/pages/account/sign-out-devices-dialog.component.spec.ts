@@ -5,7 +5,9 @@ import { MatDialogRef } from '@angular/material/dialog';
 import { provideRouter, Router } from '@angular/router';
 import { Subject } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
-import { API_BASE_URL } from '../../injectionTokens';
+import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
+import { BrowserOwnerOperation, BrowserSessionService } from '../../auth/browser-session.service';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { SignOutDevicesDialogComponent } from './sign-out-devices-dialog.component';
 
 describe('Sign out all devices dialog', () => {
@@ -92,5 +94,65 @@ describe('Sign out all devices dialog', () => {
   it('treats closing submitted work as uncertain and cancels the transport', () => {
     const { http, submit } = open();submit();const request = http.expectOne('/api/v1/auth/logout-all');
     closing.next();expect(request.cancelled).toBeTrue();expect(TestBed.inject(AuthService).signedIn()).toBeFalse();
+  });
+});
+
+/** #413 slice 8c: browser-cookie builds go through the browser-session service, never the /auth bearer route. */
+describe('SignOutDevicesDialogComponent in browser-cookie builds', () => {
+  let operation: jasmine.Spy;
+  let answer: (result: BrowserOwnerOperation) => void;
+  beforeEach(() => {
+    operation = jasmine.createSpy('signOutEverywhere').and.callFake(() => new Promise<BrowserOwnerOperation>(resolve => { answer = resolve; }));
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
+      { provide: BrowserSessionService, useValue: { signOutEverywhere: operation } },
+      { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: jasmine.createSpy('close'), disableClose: false } },
+    ] });
+    TestBed.inject(AuthService).setBrowserSession('sample@example.invalid', 'session-csrf');
+    spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+  });
+  afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+  function submit() {
+    const fixture = TestBed.createComponent(SignOutDevicesDialogComponent);fixture.detectChanges();
+    const fields: HTMLInputElement[] = Array.from(fixture.nativeElement.querySelectorAll('input'));
+    fields[0].value = 'Synthetic current credential';
+    fixture.componentInstance.submit(new Event('submit'));
+    return { fixture, fields, component: fixture.componentInstance };
+  }
+
+  it('calls the browser-session operation with the typed values and clears the fields', async () => {
+    const { fixture, fields, component } = submit();
+    expect(operation).toHaveBeenCalledOnceWith('Synthetic current credential');
+    expect(fields.every(field => field.value === '')).toBeTrue();
+    expect(component.busy()).toBeTrue();
+    const snack = spyOn(fixture.debugElement.injector.get(MatSnackBar), 'open');
+    answer({ outcome: 'done' });await new Promise(resolve => setTimeout(resolve));
+    expect(component.busy()).toBeFalse();
+    expect(snack.calls.mostRecent().args[0]).toContain('Signed out on all devices');
+    expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
+    TestBed.inject(HttpTestingController).expectNone(() => true);
+  });
+
+  it('shows a wrong password as such and keeps the dialog open', async () => {
+    const { component } = submit();
+    answer({ outcome: 'refused', status: 403, error: 'browser_password_incorrect' });await new Promise(resolve => setTimeout(resolve));
+    expect(component.busy()).toBeFalse();
+    expect(component.error()).toContain('verification failed');
+    expect(TestBed.inject(MatDialogRef).close).not.toHaveBeenCalled();
+  });
+
+  it('tells a refused request (CSRF) apart from a wrong password', async () => {
+    const { component } = submit();
+    answer({ outcome: 'refused', status: 403, error: 'browser_request_forbidden' });await new Promise(resolve => setTimeout(resolve));
+    expect(component.error()).toContain('refused');
+  });
+
+  it('treats a lost answer as uncertain and leaves to sign-in without retrying', async () => {
+    const { fixture } = submit();
+    const snack = spyOn(fixture.debugElement.injector.get(MatSnackBar), 'open');
+    answer({ outcome: 'uncertain' });await new Promise(resolve => setTimeout(resolve));
+    expect(snack.calls.mostRecent().args[0]).toContain('may have completed');
+    expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/', { replaceUrl: true });
+    expect(operation).toHaveBeenCalledTimes(1);
   });
 });

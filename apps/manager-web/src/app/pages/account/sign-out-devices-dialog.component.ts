@@ -7,6 +7,7 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription, timeout } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
+import { BrowserSessionService } from '../../auth/browser-session.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { InlineErrorComponent } from '../inline-error.component';
 
@@ -24,6 +25,7 @@ export class SignOutDevicesDialogComponent {
   private readonly router = inject(Router);
   private readonly snack = inject(MatSnackBar);
   private readonly destroy = inject(DestroyRef);
+  private readonly browserSessions = inject(BrowserSessionService);
   private readonly session = this.auth.token();
   private readonly password = viewChild<ElementRef<HTMLInputElement>>('password');
   private request?: Subscription;
@@ -45,6 +47,7 @@ export class SignOutDevicesDialogComponent {
     if (!this.session || this.auth.token() !== this.session) return;
     if (!password || password.length > 32768) { this.error.set('Enter your current account password.');return; }
     this.busy.set(true);this.dialog.disableClose = true;
+    if (this.auth.browserCookie) { void this.signOutBrowser(password);return; }
     this.request = this.http.post<{ status: string }>(`${this.api}/auth/logout-all`, { accountPassword: password },
       { headers: this.auth.authHeaders() }).pipe(timeout(15000), takeUntilDestroyed(this.destroy)).subscribe({
         next: result => this.finish(result?.status === 'ok' ? 'success' : 'uncertain'),
@@ -62,6 +65,26 @@ export class SignOutDevicesDialogComponent {
           this.finish('uncertain');
         },
       });
+  }
+
+  /** #413 slice 8c: the browser session signs out everywhere through /browser/logout-all under the lifecycle lock. */
+  private async signOutBrowser(password: string): Promise<void> {
+    const result = await this.browserSessions.signOutEverywhere(password);
+    if (this.destroy.destroyed || !this.busy()) return;
+    if (result.outcome === 'done' || (result.outcome === 'refused' && result.status === 401)) {
+      // The service already cleared this tab and told the others.
+      this.busy.set(false);this.dialog.disableClose = false;this.clearPassword();
+      void this.router.navigateByUrl('/', { replaceUrl: true });
+      this.snack.open(result.outcome === 'done' ? 'Signed out on all devices.' : 'Your session ended. Sign in again.',
+        'Dismiss', { duration: 5000, politeness: 'polite' });
+      this.dialog.close();return;
+    }
+    if (result.outcome === 'uncertain' || result.status === 503) { this.finish('uncertain');return; }
+    this.busy.set(false);this.dialog.disableClose = false;
+    this.error.set(result.status === 403 && result.error === 'browser_password_incorrect' ? 'Account password verification failed. Try again.'
+      : result.status === 403 || result.status === 409 ? 'This request was refused. Close this dialog, reload the page and try again.'
+      : result.status === 429 ? 'Password operations are busy. Wait before trying again.'
+      : 'Enter your current account password and try again.');
   }
 
   @HostListener('document:visibilitychange')

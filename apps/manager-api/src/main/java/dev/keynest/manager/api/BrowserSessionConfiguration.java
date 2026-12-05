@@ -1,6 +1,8 @@
 package dev.keynest.manager.api;
 
 import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.PasswordChangeService;
+import dev.keynest.manager.auth.SessionRevocationService;
 import dev.keynest.manager.auth.AuthenticatedSessionResolver;
 import dev.keynest.manager.auth.BrowserSignInService;
 import dev.keynest.manager.auth.csrf.BrowserCsrfState;
@@ -23,7 +25,7 @@ public class BrowserSessionConfiguration {
   @Bean
   FilterRegistrationBean<BrowserLifecycleFilter> browserLifecycle(BrowserSessionProperties properties,
     BrowserCsrfState state, BrowserSignInService signIns, AuthenticatedSessionResolver sessions, AuthService accounts,
-    ClientIpResolver clients) {
+    ClientIpResolver clients, PasswordChangeService passwords, SessionRevocationService revocations) {
     BrowserHttpAdmission admission;
     try {
       admission = new BrowserHttpAdmission(properties.getOrigin());
@@ -33,7 +35,7 @@ public class BrowserSessionConfiguration {
     }
     var csrf = new BrowserCsrfComponents(state);
     var filter = new BrowserLifecycleFilter(admission, csrf, new BrowserSignInComponents(signIns, csrf, clients),
-      sessions, accounts, clients);
+      sessions, accounts, clients, passwords, revocations);
     var registration = new FilterRegistrationBean<>(filter);
     registration.setName("browserLifecycle");
     registration.addUrlPatterns(BrowserLifecycleFilter.PREFIX + "*");

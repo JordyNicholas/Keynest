@@ -1,6 +1,6 @@
 # Browser cookie sessions (opt-in, partial)
 
-**Status:** off by default. These are slices 1 to 8b of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI; the switch and rollback procedure for a real installation, with evidence from a real deployment, remains open. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
+**Status:** off by default. These are slices 1 to 8c of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI; the switch and rollback procedure for a real installation, with evidence from a real deployment, remains open. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
 
 ## Settings
 
@@ -44,12 +44,14 @@ Only after admission do CSRF comparison, the bounded body reader and the use cas
 | POST | `/api/v1/browser/login` | Needs the bootstrap cookie and its `X-Keynest-CSRF` header. Uses the same sign-in throttling (`429` with `Retry-After`) and password admission as `/auth/login`. It consumes the bootstrap, issues `__Host-keynest-session` and returns identity, expiry and a masked CSRF value. Results: <ul><li>wrong credentials: `401`;</li><li>a live session already present: `409`.</li></ul> |
 | GET | `/api/v1/browser/session` | Needs the session cookie and its CSRF header. Returns identity and expiry; it never creates or rotates state. |
 | POST | `/api/v1/browser/logout` | Needs the session cookie, its CSRF header and an empty JSON body. Revokes that session and its CSRF binding, then expires both cookies and returns `204`. |
+| POST | `/api/v1/browser/logout-all` | Needs the session cookie, its CSRF header and `{"currentPassword":…}`. Proves the password for this session, then revokes **every** session of the owner (browser and bearer) under fresh owner-locked checks, expires this browser's cookies and returns `204`. A wrong password gets `403` with `{"error":"browser_password_incorrect"}`; a malformed body `400`. An uncertain answer is never replayed automatically. |
+| POST | `/api/v1/browser/password` | Needs the session cookie, its CSRF header and `{"currentPassword":…,"newPassword":…}`. The new password follows the same rules as `/auth/password`. Atomically replaces the hash, revokes every prior session and CSRF binding, sets a fresh `__Host-keynest-session` cookie and returns identity, expiry and a new masked CSRF value (never a bearer). A wrong current password gets `403` `browser_password_incorrect`; an invalid new password `400`. A `503` after the change committed is recovered by discovery. |
 | POST | `/api/v1/browser/clear` | Empty JSON body and `X-Keynest-Browser: 1`; no CSRF value. Revokes a presented bootstrap, expires both cookie tuples and returns `204`, without allocating state or granting identity. A live session gets `409`: it must use logout. A database failure gets `503`. |
 
 Refusal codes:
 - `401`: the session is missing or expired.
 - `403`: CSRF, Origin or browser-marker refusal.
-- `404`: the operation is not in this slice. `logout-all` and `password` are reserved by the contract but not served yet.
+- `404`: an unknown browser route.
 
 Cookies use `Secure; HttpOnly; Path=/; SameSite=Lax` with no `Domain`. The session cookie has no persistent lifetime. The server-side expiry is the existing seven days.
 
@@ -125,11 +127,9 @@ What the browser-session build does:
 - A sign-in that gets no answer is reported as unknown, the tab's state is dropped, and nothing is retried automatically; reloading the page reconciles. If a session cookie was revoked elsewhere, sign-in renews the bootstrap once.
 - Sign-out clears the tab only when the API confirms it (`204`, or `401` when the session is already gone). Otherwise the HttpOnly cookie may still be live, so the tab stays signed in and says "Sign-out could not be confirmed, so this browser may still be signed in. Choose Sign out again." It is not retried automatically. After a `403` (a stale CSRF value), the tab refreshes its presentation so the next explicit sign-out can work.
 
-Until the matching API routes accept browser sessions, the Web hides these features and shows "Not available in browser-session mode yet.":
-- account creation and account activation links (an activation link opened in this mode is discarded);
-- password change and signing out all devices.
+Until the matching API routes accept browser sessions, the Web hides these features and shows "Not available in browser-session mode yet.": account creation and account activation links (an activation link opened in this mode is discarded). Both use public `/api/v1/auth` routes for new accounts, which never see browser cookies.
 
-Adding, editing, rotating and deleting Vault items (slice 6), export and restore (slice 7), the account password policy and AI explanations (slice 8a), and owner email verification (slice 8b) work with the session, and the password tools use the account's policy. Password change and signing out all devices are still bearer-only. The home page offers sign-in instead of account creation.
+Adding, editing, rotating and deleting Vault items (slice 6), export and restore (slice 7), the account password policy and AI explanations (slice 8a), owner email verification (slice 8b), and password change and signing out all devices (slice 8c, through the browser routes above) work with the session, and the password tools use the account's policy. Password change and signing out all devices run under the same cross-tab lifecycle lock as sign-in and sign-out; after a password change the tab adopts the fresh session and other tabs reconcile, and after signing out everywhere every tab returns to the home page. The home page offers sign-in instead of account creation.
 
 First-owner setup still works: after the owner is created, the page signs in through the browser session. `/api/v1/auth` routes refuse browser cookies, so setup cannot run while the browser holds one. A five-minute bootstrap cookie is set by a sign-in attempt, by opening a workspace page while signed out, and by other tabs checking the server after a sign-out. The setup page then offers **Clear Keynest sign-in cookies**, which calls the clear route; if the browser is signed in, it says to sign out instead.
 
@@ -140,8 +140,8 @@ First-owner setup still works: after the owner is created, the page signs in thr
   - a recognized cookie together with an `Authorization` header;
   - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
-  Bearer-only requests behave exactly as before. A lone browser cookie on any other authenticated route is no credential, so it gets `401`; password change and signing out all devices live under `/api/v1/auth`, which refuses the cookie with `400` as above.
-- **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it does not yet offer password change or signing out all devices (see above). Every other build keeps bearer sessions.
+  Bearer-only requests behave exactly as before. A lone browser cookie on any other authenticated route is no credential, so it gets `401`. The bearer `/api/v1/auth/password` and `/auth/logout-all` keep refusing the cookie with `400` as above; the browser equivalents are the `/api/v1/browser` routes.
+- **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it offers every owner operation except account creation (see above). Every other build keeps bearer sessions.
 - **Switch procedure:** the installation switch and rollback walkthrough, with evidence from a real HTTPS deployment, is still open. The clear route below is a building block, not the procedure.
 
 ## Maintenance
@@ -166,6 +166,7 @@ The Packaged Compose smoke job runs `apps/manager-web/scripts/verify-browser-ses
 - sign-in through the Web sets exactly one `__Host-keynest-session` cookie: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, host-only, no `Max-Age`; the bootstrap cookie is consumed; scripts cannot read either;
 - lifecycle and reveal responses are `no-store`; no cookie value issued during the run appears in any API body returned through the front, and no cookie or CSRF value is in either tab's browser storage after both sign-ins;
 - the page reads and saves the account password policy with the session;
+- the Web changes the password with two tabs signed in (both stay signed in on the fresh session; the old password and every prior bearer stop working), then signs out all devices (both tabs return home, the cookie is expired and bearers are revoked);
 - the Web adds an item, renames it and deletes it, then exports the Vault and restores that file from the page (a wrong account password on apply gets `403`); each result is checked with a bearer, and every Vault request from the Web, writes included, carries the CSRF header and no `Authorization`;
 - hostile, `null`, sibling-port and `http` Origins get `403` on reveal, logout and item create (mostly from CORS); an Origin that passes the general CORS allow-list is refused on reveal by Keynest's own browser Origin check; form content types get `415`; a real cross-site form POST reaches the front without the session cookie (`SameSite=Lax`), and the session stays live;
 - `/browser/clear` with a live session gets `409` and keeps the session; after sign-out it returns `204` and leaves no Keynest cookie;
