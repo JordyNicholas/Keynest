@@ -15,7 +15,3 @@ export const authGuard: CanActivateFn = () => {
   }
   return inject(BrowserSessionService).discover().then(found => found || router.createUrlTree(['/']));
 };
-
-/** Pages whose API routes still need a bearer session; browser-cookie builds return to the Vault (#413). */
-export const bearerOnlyGuard: CanActivateFn = () =>
-  inject(AuthService).browserCookie ? inject(Router).createUrlTree(['/vault']) : true;

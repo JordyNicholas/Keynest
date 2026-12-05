@@ -1,7 +1,6 @@
 package dev.keynest.manager.vault;
 
 import dev.keynest.manager.http.ApiPaths;
-import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.auth.UserAccount;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,7 +19,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -33,11 +31,9 @@ import java.util.UUID;
 @RequestMapping(path = ApiPaths.VAULT_ITEMS, produces = MediaType.APPLICATION_JSON_VALUE)
 public class VaultController {
 
-  private final AuthService authService;
   private final VaultService vaultService;
 
-  public VaultController(AuthService authService, VaultService vaultService) {
-    this.authService = authService;
+  public VaultController(VaultService vaultService) {
     this.vaultService = vaultService;
   }
 
@@ -77,26 +73,26 @@ public class VaultController {
   }
 
   @PostMapping
-  public VaultService.VaultItemView create(@RequestHeader("Authorization") String authorization,
-    @Valid @RequestBody CreateBody body) {
-    UserAccount user = authService.requireUser(authorization);
+  public VaultService.VaultItemView create(HttpServletRequest request, @Valid @RequestBody CreateBody body) {
+    // Bearer or, when enabled, CSRF-checked browser cookie (#413 slice 6).
+    UserAccount user = RequestOwner.require(request);
     return vaultService.create(user,
       new VaultService.CreateVaultItemRequest(body.label(), body.url(), body.username(), body.password(),
         body.generate(), body.policyId(), body.expiresInDays(), body.notifyBeforeDays(), body.expiresAt()));
   }
 
   @PutMapping("/{id}")
-  public VaultService.VaultItemView update(@RequestHeader("Authorization") String authorization, @PathVariable UUID id,
+  public VaultService.VaultItemView update(HttpServletRequest request, @PathVariable UUID id,
     @Valid @RequestBody UpdateBody body) {
-    UserAccount user = authService.requireUser(authorization);
+    UserAccount user = RequestOwner.require(request);
     return vaultService.update(user, id,
       new VaultService.UpdateVaultItemRequest(body.label(), body.url(), body.username(), body.password(),
         body.policyId(), body.expiresInDays(), body.notifyBeforeDays(), body.expiresAt()));
   }
 
   @DeleteMapping("/{id}")
-  public Map<String, String> delete(@RequestHeader("Authorization") String authorization, @PathVariable UUID id) {
-    UserAccount user = authService.requireUser(authorization);
+  public Map<String, String> delete(HttpServletRequest request, @PathVariable UUID id) {
+    UserAccount user = RequestOwner.require(request);
     vaultService.delete(user, id);
     return Map.of("status", "deleted");
   }

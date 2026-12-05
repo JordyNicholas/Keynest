@@ -11,6 +11,7 @@ import dev.keynest.manager.auth.SessionTransport;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.vault.VaultController;
+import dev.keynest.manager.vault.VaultExportService;
 import dev.keynest.manager.vault.VaultService;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ class CentralAuthenticationInterceptorTest {
   private final AuthService auth = mock(AuthService.class);
   private final CentralAuthenticationInterceptor interceptor = new CentralAuthenticationInterceptor(auth,
     new RouteAccessCatalog());
-  private final VaultController controller = new VaultController(auth, mock(VaultService.class));
+  private final VaultController controller = new VaultController(mock(VaultService.class));
 
   private HandlerMethod handler(String name) {
     for (var method : VaultController.class.getDeclaredMethods())
@@ -54,19 +55,24 @@ class CentralAuthenticationInterceptorTest {
         new MockHttpServletResponse(), handler("list")))
       .isTrue();
 
+    // #413 slice 6: item writes accept the cookie owner on their exact routes.
+    for (String[] write : new String[][]{{"PUT", item, ApiPaths.VAULT_ITEMS + "/{id}", "update"},
+      {"DELETE", item, ApiPaths.VAULT_ITEMS + "/{id}", "delete"},
+      {"POST", ApiPaths.VAULT_ITEMS, ApiPaths.VAULT_ITEMS, "create"}})
+      assertThat(interceptor.preHandle(checked(write[0], write[1], write[2], SessionTransport.BROWSER_COOKIE),
+        new MockHttpServletResponse(), handler(write[3]))).as(write[3]).isTrue();
+
     // A cookie owner on a bearer-only route, a bearer marker without the header, or no owner at all: denied.
-    for (var request : new MockHttpServletRequest[]{
-      checked("PUT", item, ApiPaths.VAULT_ITEMS + "/{id}", SessionTransport.BROWSER_COOKIE),
-      checked("DELETE", item, ApiPaths.VAULT_ITEMS + "/{id}", SessionTransport.BROWSER_COOKIE),
-      checked("POST", ApiPaths.VAULT_ITEMS, ApiPaths.VAULT_ITEMS, SessionTransport.BROWSER_COOKIE)}) {
-      String name = switch (request.getMethod()) {
-        case "PUT" -> "update";
-        case "DELETE" -> "delete";
-        default -> "create";
-      };
-      assertThatThrownBy(() -> interceptor.preHandle(request, new MockHttpServletResponse(), handler(name)))
-        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("401");
-    }
+    var exports = new VaultExportController(auth, mock(VaultExportService.class));
+    HandlerMethod preview = null;
+    for (var method : VaultExportController.class.getDeclaredMethods())
+      if (method.getName().equals("preview"))
+        preview = new HandlerMethod(exports, method);
+    var exportPreview = preview;
+    assertThatThrownBy(() -> interceptor.preHandle(
+      checked("POST", ApiPaths.VAULT_EXPORT_PREVIEW, ApiPaths.VAULT_EXPORT_PREVIEW, SessionTransport.BROWSER_COOKIE),
+      new MockHttpServletResponse(), exportPreview)).isInstanceOf(ResponseStatusException.class)
+      .hasMessageContaining("401");
     for (var transport : new SessionTransport[]{SessionTransport.BEARER, null})
       assertThatThrownBy(
         () -> interceptor.preHandle(checked("GET", ApiPaths.VAULT_ITEMS, ApiPaths.VAULT_ITEMS, transport),

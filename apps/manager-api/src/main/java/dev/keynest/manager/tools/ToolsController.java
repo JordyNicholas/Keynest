@@ -3,7 +3,7 @@ package dev.keynest.manager.tools;
 import dev.keynest.generate.PasswordGenerator;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.http.ClientIpResolver;
-import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
 import dev.keynest.policy.PasswordValidator;
 import dev.keynest.manager.config.ToolsDemoProperties;
@@ -23,7 +23,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -48,7 +47,6 @@ public class ToolsController {
     .compile("\\$argon2id\\$(?:v=(?:16|19)\\$)?m=([1-9][0-9]{0,4}),t=([1-9][0-9]?),p=([1-9][0-9]?)"
       + "\\$[A-Za-z0-9+/]{11,86}\\$[A-Za-z0-9+/]{6,86}");
 
-  private final AuthService auth;
   private final AccountPasswordPolicyService accountPolicies;
   private final PasswordPolicy defaultPolicy;
   private final PasswordGenerator generator;
@@ -59,10 +57,9 @@ public class ToolsController {
   private final byte[] demoKey;
 
   public ToolsController(PasswordPolicy defaultPolicy, PasswordGenerator generator, KeynestSeal seal,
-    PasswordHashingService passwords, ToolsDemoProperties demoProperties, AuthService auth,
-    AccountPasswordPolicyService accountPolicies, ClientIpResolver clients) {
+    PasswordHashingService passwords, ToolsDemoProperties demoProperties, AccountPasswordPolicyService accountPolicies,
+    ClientIpResolver clients) {
     this.clients = clients;
-    this.auth = auth;
     this.accountPolicies = accountPolicies;
     this.defaultPolicy = defaultPolicy;
     this.generator = generator;
@@ -80,9 +77,8 @@ public class ToolsController {
 
   @GetMapping("/policy")
   public org.springframework.http.ResponseEntity<Map<String, Object>> policy(
-    @RequestParam(name = "policyId", required = false) String policyId,
-    @RequestHeader(value = "Authorization", required = false) String bearer) {
-    PasswordPolicy policy = effectivePolicy(bearer, policyId);
+    @RequestParam(name = "policyId", required = false) String policyId, HttpServletRequest http) {
+    PasswordPolicy policy = effectivePolicy(http, policyId);
     var view = accountPolicies.view(policy);
     return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
       .body(Map.of("id", view.id(), "version", 1, "description", "Selected password policy", "appliesTo",
@@ -91,10 +87,9 @@ public class ToolsController {
 
   @PostMapping("/validate")
   public Map<String, Object> validate(@RequestBody ValidateRequest request,
-    @RequestParam(name = "operation", defaultValue = "update") String operation,
-    @RequestHeader(value = "Authorization", required = false) String bearer) {
+    @RequestParam(name = "operation", defaultValue = "update") String operation, HttpServletRequest http) {
     PolicyOperation op = PolicyOperation.fromWire(operation);
-    PasswordPolicy policy = effectivePolicy(bearer, request.policyId());
+    PasswordPolicy policy = effectivePolicy(http, request.policyId());
     ValidationResult result = PasswordValidator.validate(request.password(), policy, request.usernameOrEmail());
     return Map.of("valid", result.valid(), "violations", result.violations(), "policyId", policy.id(), "operation",
       op.wireValue());
@@ -102,15 +97,16 @@ public class ToolsController {
 
   @PostMapping("/generate")
   public Map<String, Object> generate(@RequestParam(name = "policyId", required = false) String policyId,
-    @RequestHeader(value = "Authorization", required = false) String bearer) {
-    PasswordPolicy policy = effectivePolicy(bearer, policyId);
+    HttpServletRequest http) {
+    PasswordPolicy policy = effectivePolicy(http, policyId);
     String password = generator.generate(policy);
     return Map.of("password", password, "valid", PasswordValidator.validate(password, policy).valid(), "policyId",
       policy.id());
   }
 
-  private PasswordPolicy effectivePolicy(String bearer, String requestedId) {
-    PasswordPolicy policy = accountPolicies.effective(bearer == null ? null : auth.requireUser(bearer));
+  private PasswordPolicy effectivePolicy(HttpServletRequest http, String requestedId) {
+    // Central authentication resolved the optional owner (bearer, or a CSRF-checked browser session); null = anonymous.
+    PasswordPolicy policy = accountPolicies.effective(RequestOwner.optional(http));
     if (requestedId != null && !requestedId.isBlank() && !policy.id().equals(requestedId)) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "Password policy changed. Reload the form.");
     }

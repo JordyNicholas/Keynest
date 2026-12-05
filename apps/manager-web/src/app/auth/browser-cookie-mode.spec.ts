@@ -7,12 +7,17 @@ import { AccountPageComponent } from '../pages/account/account.component';
 import { SetupComponent } from '../pages/setup/setup.component';
 import { VaultPageComponent } from '../pages/vault/vault.component';
 import { VaultItem } from '../pages/vault/vault-item';
+import { VaultCreatePageComponent } from '../pages/vault/vault-create.component';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { routes } from '../app.routes';
 import { AuthFormComponent } from './auth-form.component';
 import { AuthService, BROWSER_CSRF_HEADER } from './auth.service';
 import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from './browser-session.service';
 import { ShellComponent } from '../layout/shell/shell.component';
 import { GeneratePasswordPageComponent } from '../pages/tools/generate-password.component';
 import { HomePageComponent } from '../pages/home/home.component';
+import { OverviewPageComponent } from '../pages/overview/overview.component';
+import { emptyOverview } from '../pages/overview/overview-test-data';
 
 const sample: VaultItem = { id: '00000000-0000-0000-0000-000000000001', label: 'Example account', username: 'demo-user', url: 'https://example.test/login', policyId: 'keynest.default.v1' };
 
@@ -97,7 +102,7 @@ describe('Browser-cookie builds', () => {
     expect([...host.querySelectorAll('button')].map(button => button.textContent?.trim())).toContain('Sign out');
   });
 
-  it('the Vault reads and reveals with the CSRF header and offers no write actions', () => {
+  it('the Vault reads, reveals and deletes with the CSRF header and offers no export or restore', () => {
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
     const fixture = TestBed.createComponent(VaultPageComponent);
     const http = TestBed.inject(HttpTestingController);
@@ -109,19 +114,44 @@ describe('Browser-cookie builds', () => {
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
     const labels = () => [...host.querySelectorAll('button, a')].map(control => control.textContent?.trim() ?? '');
-    for (const absent of ['Restore', 'Export', 'Add Vault item']) expect(labels()).not.toContain(absent);
+    for (const absent of ['Restore', 'Export']) expect(labels()).not.toContain(absent);
+    expect(labels()).toContain('Add Vault item');
     expect(host.querySelector('input[type=checkbox]')).toBeNull();
-    expect(host.querySelector('#browser-session-vault-notice')?.textContent).toContain(BROWSER_SESSION_UNAVAILABLE);
+    const notice = host.querySelector('#browser-session-vault-notice')?.textContent ?? '';
+    expect(notice).toContain(BROWSER_SESSION_UNAVAILABLE);expect(notice).toContain('Export and restore');expect(notice).not.toContain('Adding');
     fixture.componentInstance.expandedId.set(sample.id);fixture.detectChanges();
     expect(labels().some(label => label.includes('Reveal'))).toBeTrue();
-    for (const absent of ['Edit details', 'Rotate', 'Delete']) expect(labels().some(label => label.includes(absent))).withContext(absent).toBeFalse();
+    for (const present of ['Edit details', 'Rotate', 'Delete']) expect(labels().some(label => label.includes(present))).withContext(present).toBeTrue();
     fixture.componentInstance.reveal(sample.id);
     const reveal = http.expectOne(`/api/v1/vault/items/${sample.id}/reveal`);
     expect(reveal.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
     reveal.flush({ password: 'synthetic secret' });
-    fixture.componentInstance.remove(sample.id);fixture.componentInstance.openExport();fixture.componentInstance.openRestore();
-    http.expectNone(request => request.method === 'DELETE');
+    fixture.componentInstance.openExport();fixture.componentInstance.openRestore();
+    http.expectNone(request => request.url.includes('/vault/exports') || request.url.includes('/vault/restores'));
+    spyOn(window, 'confirm').and.returnValue(true);
+    fixture.componentInstance.remove(sample.id);
+    const removal = http.expectOne(request => request.method === 'DELETE' && request.url === `/api/v1/vault/items/${sample.id}`);
+    expect(removal.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(removal.request.headers.has('Authorization')).toBeFalse();
+    removal.flush({ status: 'deleted' });
+    http.expectOne('/api/v1/vault/items/search').flush({ asOf: '2026-12-03T12:00:00Z', items: [], totalMatches: 0, page: 0, size: 10,
+      totalPages: 0, counts: { total: 0, expired: 0, soon: 0, upcoming: 0, later: 0, unset: 0 } });
     fixture.destroy();
+  });
+
+  it('adds a Vault item with the CSRF header and never a bearer', () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    const fixture = TestBed.createComponent(VaultCreatePageComponent);fixture.detectChanges();
+    const router = TestBed.inject(Router);spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    fixture.componentInstance.label.set('Cookie example');
+    const password = document.createElement('input');password.value = 'Synthetic password!42';
+    fixture.componentInstance.save(new Event('submit'), password);
+    expect(password.value).toBe('');
+    const create = TestBed.inject(HttpTestingController).expectOne(request => request.method === 'POST' && request.url === '/api/v1/vault/items');
+    expect(create.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(create.request.headers.has('Authorization')).toBeFalse();
+    create.flush({ id: sample.id });
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/vault');
   });
 
   it('first-owner setup signs in through the browser session after creating the owner', async () => {
@@ -189,15 +219,31 @@ describe('Browser-cookie builds', () => {
     http.expectNone('/api/v1/auth/bootstrap');
   });
 
-  it('the generator says it uses the built-in policy and links to no hidden settings', () => {
+  it('the generator loads the account policy with the CSRF header and links to no hidden settings', () => {
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
     const fixture = TestBed.createComponent(GeneratePasswordPageComponent);
-    TestBed.inject(HttpTestingController).expectOne('/api/v1/tools/policy').flush({ id: 'keynest.default.v1', name: 'Default', rules: {
+    const policy = TestBed.inject(HttpTestingController).expectOne('/api/v1/tools/policy');
+    expect(policy.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(policy.request.headers.has('Authorization')).toBeFalse();
+    policy.flush({ id: 'keynest.default.v1', name: 'Default', rules: {
       minLength: 15, maxLength: 128, requiredGroups: [], minCategories: 0, excludeAmbiguous: false, bannedSubstrings: [], bannedRegexes: [] } });
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
-    expect(host.querySelector('#browser-session-policy-notice')?.textContent).toContain('built-in policy');
-    expect(host.textContent).not.toContain('Using your account policy');
+    const notice = host.querySelector('#browser-session-policy-notice')?.textContent ?? '';
+    expect(notice).toContain('Using your account policy');expect(notice).toContain(BROWSER_SESSION_UNAVAILABLE);
+    expect(host.querySelector('a[href="/account"]')).toBeNull();
+  });
+
+  it('the overview offers adding a first item but not the hidden policy settings', () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    const fixture = TestBed.createComponent(OverviewPageComponent);
+    const overview = TestBed.inject(HttpTestingController).expectOne('/api/v1/vault/overview');
+    expect(overview.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    overview.flush(emptyOverview());fixture.detectChanges();
+    const labels = [...(fixture.nativeElement as HTMLElement).querySelectorAll('a')].map(link => link.textContent?.trim());
+    expect(labels).toContain('Add Vault item');expect(labels).toContain('Add your first item');
+    expect(labels).not.toContain('Review your password rules');
+    fixture.destroy();
   });
 
   it('the home page offers sign-in rather than account creation', () => {
@@ -205,5 +251,46 @@ describe('Browser-cookie builds', () => {
     const labels = [...(fixture.nativeElement as HTMLElement).querySelectorAll('a')].map(link => link.textContent?.trim());
     expect(labels).not.toContain('Start your vault');
     expect(labels).toContain('Sign in');
+  });
+});
+
+/** #413 slice 6: editing and rotation routes open in browser-cookie builds and save with the CSRF header. */
+describe('Browser-cookie Vault editing', () => {
+  const item = { id: 'item-1', policyId: 'keynest.default.v1', label: 'Example login', username: 'demo', notifyBeforeDays: 14 };
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting(),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
+      { provide: BrowserSessionService, useValue: { enabled: true, supported: () => true, discover: () => Promise.resolve(false) } }] });
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+  });
+  afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+
+  it('edits an item with the CSRF header and never a bearer', async () => {
+    const harness = await RouterTestingHarness.create('/vault/edit/item-1');
+    const http = TestBed.inject(HttpTestingController);
+    const load = http.expectOne('/api/v1/vault/items/item-1');
+    expect(load.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    load.flush(item);harness.detectChanges();await harness.fixture.whenStable();
+    const content = harness.routeNativeElement!;
+    expect(content.querySelector('h1')?.textContent).toContain('Edit vault item');
+    const label = content.querySelector<HTMLInputElement>('input[name=label]')!;
+    label.value = 'Renamed in the browser';label.dispatchEvent(new Event('input'));
+    spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    content.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    const save = http.expectOne(request => request.method === 'PUT' && request.url === '/api/v1/vault/items/item-1');
+    expect(save.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(save.request.headers.has('Authorization')).toBeFalse();
+    expect(save.request.body.label).toBe('Renamed in the browser');
+    save.flush({});
+  });
+
+  it('opens rotation rather than returning to the Vault', async () => {
+    const harness = await RouterTestingHarness.create('/vault/rotate/item-1');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/vault/items/item-1').flush(item);harness.detectChanges();
+    expect(TestBed.inject(Router).url).toBe('/vault/rotate/item-1');
+    for (const pending of http.match(() => true)) pending.flush({ id: 'keynest.default.v1', name: 'Default', rules: {
+      minLength: 15, maxLength: 128, requiredGroups: [], minCategories: 0, excludeAmbiguous: false, bannedSubstrings: [], bannedRegexes: [] } });
   });
 });

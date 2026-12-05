@@ -19,7 +19,8 @@ import org.springframework.web.util.pattern.PathPatternParser;
  * (#413, COOKIE_RUNTIME_CONTRACT "Operator selection and credentials"): duplicate or malformed recognized cookies,
  * a recognized cookie together with an Authorization header, or a recognized cookie on the bearer {@code /auth}
  * issuance and session routes are refused with a fixed HTTP 400 before authentication or any handler. Cookie authority
- * is still accepted nowhere outside {@code /api/v1/browser}; a lone cookie elsewhere is simply not a credential.
+ * outside {@code /api/v1/browser} exists only on the routes {@link RouteAccessCatalog} marks cookie-eligible, and only
+ * with a CSRF header; a lone cookie elsewhere is simply not a credential.
  */
 final class BrowserCredentialBoundaryFilter extends OncePerRequestFilter {
   // Matched like routing does (decoded, path parameters ignored), so encoded or ";x" variants cannot slip past.

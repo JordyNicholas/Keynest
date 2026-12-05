@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, provideRouter, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
-import { authGuard, bearerOnlyGuard } from './auth.guard';
+import { authGuard } from './auth.guard';
 import { BrowserSessionService } from './browser-session.service';
 import { SESSION_TRANSPORT } from '../injectionTokens';
 import { AuthService } from './auth.service';
@@ -87,17 +87,5 @@ describe('authGuard in browser-cookie mode (#413)', () => {
     expect(activate()).toBeTrue();
     expect(discover).not.toHaveBeenCalled();
   });
-
-  it('sends editing pages back to the Vault, which bearer builds keep', () => {
-    configure(true);
-    const result = TestBed.runInInjectionContext(() => bearerOnlyGuard({} as ActivatedRouteSnapshot, { url: '/vault/new' } as RouterStateSnapshot));
-    expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe('/vault');
-  });
 });
 
-describe('bearerOnlyGuard in bearer builds', () => {
-  it('admits editing pages', () => {
-    TestBed.configureTestingModule({ providers: [provideRouter([])] });
-    expect(TestBed.runInInjectionContext(() => bearerOnlyGuard({} as ActivatedRouteSnapshot, { url: '/vault/new' } as RouterStateSnapshot))).toBeTrue();
-  });
-});

@@ -1,10 +1,8 @@
 <div class="page-heading">
   <div><h1 class="page-title">Your vault</h1><p class="page-lede">A dedicated place for your saved accounts and passwords.</p></div>
-  @if (!auth.browserCookie) {
-  <div class="row"><button mat-stroked-button type="button" (click)="openRestore()" [disabled]="pending()">Restore</button><button mat-stroked-button type="button" (click)="openExport()">Export</button><a mat-flat-button routerLink="/vault/new">Add Vault item</a></div>
-  }
+  <div class="row">@if (!auth.browserCookie) {<button mat-stroked-button type="button" (click)="openRestore()" [disabled]="pending()">Restore</button><button mat-stroked-button type="button" (click)="openExport()">Export</button>}<a mat-flat-button routerLink="/vault/new">Add Vault item</a></div>
 </div>
-@if (auth.browserCookie) { <p class="scope-note" id="browser-session-vault-notice">Adding, editing, rotating, deleting, export and restore: {{ unavailableMessage }}</p> }
+@if (auth.browserCookie) { <p class="scope-note" id="browser-session-vault-notice">Export and restore: {{ unavailableMessage }}</p> }
 <kn-inline-error [(message)]="error" />
 <kn-inline-error [(message)]="selectionError" />
 @if (restoreStatus()) { <p role="status">{{ restoreStatus() }}</p> }
@@ -74,7 +72,7 @@
             <ng-template matExpansionPanelContent>
               <kn-vault-item-details [knPreserveDisclosureSize]="expandedId() === item.id"
                                      [item]="item" [secret]="revealed()[item.id] ?? ''" [remaining]="remainingSeconds()[item.id] ?? 0"
-                                     [pending]="pending()" [revealSeconds]="revealDurationSeconds" [revealing]="revealingId() === item.id" [editable]="!auth.browserCookie"
+                                     [pending]="pending()" [revealSeconds]="revealDurationSeconds" [revealing]="revealingId() === item.id"
                                      (reveal)="reveal(item.id)" (conceal)="conceal(item.id)" (remove)="remove(item.id)" />
             </ng-template>
           </mat-expansion-panel>
@@ -84,7 +82,7 @@
     } @else {
       <div class="browse-state">
         @if (selectedItem()) { <h3>No item in this view</h3><p>The selected item is unavailable or does not match this expiry group.</p> }
-        @else if (counts()?.total === 0) { <h3>Your Vault is ready for its first item.</h3><p>Save a password to keep its details and expiry together.</p>@if (!auth.browserCookie) { <a mat-flat-button routerLink="/vault/new">Add your first item</a> } }
+        @else if (counts()?.total === 0) { <h3>Your Vault is ready for its first item.</h3><p>Save a password to keep its details and expiry together.</p><a mat-flat-button routerLink="/vault/new">Add your first item</a> }
         @else { <h3>No matching items</h3><p>Try another search or expiry group.</p> }
         @if (query() || expiry() !== 'all' || selectedItem()) { <button mat-stroked-button type="button" (click)="clearFilters()">Clear filters</button> }
       </div>

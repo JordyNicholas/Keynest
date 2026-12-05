@@ -18,19 +18,23 @@ class CentralAuthenticationFilterTest {
   private final CentralAuthenticationFilter filter = new CentralAuthenticationFilter(auth, new RouteAccessCatalog());
 
   @Test
-  void cookieAuthorityIsOfferedOnlyForVaultReadsAndReveal() {
+  void cookieAuthorityIsOfferedOnlyForVaultItemsAndThePolicyTools() {
     var catalog = new RouteAccessCatalog();
     String item = ApiPaths.VAULT_ITEMS + "/" + java.util.UUID.randomUUID();
     for (String[] allowed : new String[][]{{"GET", ApiPaths.VAULT_ITEMS}, {"HEAD", ApiPaths.VAULT_ITEMS}, {"GET", item},
-      {"POST", item + "/reveal"}, {"GET", ApiPaths.VAULT_OVERVIEW}, {"POST", ApiPaths.VAULT_SEARCH}})
+      {"POST", item + "/reveal"}, {"GET", ApiPaths.VAULT_OVERVIEW}, {"POST", ApiPaths.VAULT_SEARCH},
+      {"POST", ApiPaths.VAULT_ITEMS}, {"PUT", item}, {"DELETE", item}, {"GET", ApiPaths.TOOLS_POLICY},
+      {"POST", ApiPaths.TOOLS_VALIDATE}, {"POST", ApiPaths.TOOLS_GENERATE}})
       assertThat(
         catalog.cookieAuthority(allowed[0], org.springframework.http.server.PathContainer.parsePath(allowed[1])))
         .as(allowed[0] + " " + allowed[1]).isTrue();
-    for (String[] refused : new String[][]{{"POST", ApiPaths.VAULT_ITEMS}, {"PUT", item}, {"DELETE", item},
-      {"GET", item + "/reveal"}, {"POST", ApiPaths.VAULT_EXPORT_DOWNLOAD}, {"POST", ApiPaths.VAULT_RESTORE_APPLY},
-      {"POST", ApiPaths.AUTH_LOGOUT_ALL}, {"POST", ApiPaths.AUTH_PASSWORD_CHANGE}, {"POST", ApiPaths.AUTH_ME},
-      {"GET", "/api/v1/account/password-policy"}, {"POST", ApiPaths.AI_EXPLAIN}, {"GET", "/api/v1/unclassified"},
-      {"GET", ApiPaths.TOOLS_POLICY}})
+    for (String[] refused : new String[][]{{"PATCH", item}, {"PUT", ApiPaths.VAULT_ITEMS},
+      {"DELETE", ApiPaths.VAULT_ITEMS}, {"GET", item + "/reveal"}, {"POST", ApiPaths.VAULT_EXPORT_PREVIEW},
+      {"POST", ApiPaths.VAULT_RESTORE_PREVIEW}, {"POST", "/api/v1/tools/seal"}, {"POST", "/api/v1/tools/open"},
+      {"POST", "/api/v1/tools/hash-password"}, {"POST", ApiPaths.VAULT_EXPORT_DOWNLOAD},
+      {"POST", ApiPaths.VAULT_RESTORE_APPLY}, {"POST", ApiPaths.AUTH_LOGOUT_ALL},
+      {"POST", ApiPaths.AUTH_PASSWORD_CHANGE}, {"POST", ApiPaths.AUTH_ME}, {"GET", "/api/v1/account/password-policy"},
+      {"POST", ApiPaths.AI_EXPLAIN}, {"GET", "/api/v1/unclassified"}})
       assertThat(
         catalog.cookieAuthority(refused[0], org.springframework.http.server.PathContainer.parsePath(refused[1])))
         .as(refused[0] + " " + refused[1]).isFalse();
