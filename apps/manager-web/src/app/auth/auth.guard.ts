@@ -23,5 +23,5 @@ export const authGuard: CanActivateFn = () => {
 export const discoverSessionGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
   if (!auth.browserCookie || auth.signedIn()) return true;
-  return inject(BrowserSessionService).discover().then(() => true);
+  return inject(BrowserSessionService).discover().then(() => true, () => true);
 };

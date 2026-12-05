@@ -235,4 +235,83 @@ abstract class BrowserOwnerVerificationHttpContract {
     // A signed-out session also cannot start a new request.
     assertThat(request(session, session.csrf(), ORIGIN, PASSWORD).getStatus()).isEqualTo(401);
   }
+
+  private MockHttpServletResponse confirmFrom(Signed session, String csrf, String origin, String token)
+    throws Exception {
+    var request = post(ApiPaths.OWNER_VERIFICATION_CONFIRM).contentType("application/json")
+      .content(JSON.createObjectNode().put("token", token).toString()).header("Cookie", session.cookie());
+    if (csrf != null)
+      request.header(BrowserCsrfComponents.HEADER, csrf);
+    if (origin != null)
+      request.header("Origin", origin);
+    return send(request);
+  }
+
+  private String claimedToken() {
+    try (var delivery = store.claimNext().orElseThrow()) {
+      return token(delivery);
+    }
+  }
+
+  /** #438 review: confirm needs CSRF and Origin like every cookie use; refusals keep the proof. */
+  @Test
+  void confirmRefusesForeignCsrfAndOriginWithoutConsumingTheProof() throws Exception {
+    String email = unverifiedOwner();
+    var session = signIn(email);
+    var sibling = signIn(email);
+    var foreign = signIn(unverifiedOwner());
+    assertThat(request(session, session.csrf(), ORIGIN, PASSWORD).getStatus()).isEqualTo(202);
+    String token = claimedToken();
+    for (String csrf : new String[]{sibling.csrf(), foreign.csrf(), "synthetic-not-a-presentation"})
+      assertThat(confirmFrom(session, csrf, ORIGIN, token).getStatus()).as("confirm csrf=" + csrf).isEqualTo(403);
+    for (String origin : new String[]{null, "null", "https://attacker.example", "http://keynest.example"})
+      assertThat(confirmFrom(session, session.csrf(), origin, token).getStatus()).as("confirm Origin " + origin)
+        .isEqualTo(403);
+    assertThat(verified(session)).isFalse();
+    assertThat(confirmFrom(session, session.csrf(), ORIGIN, token).getStatus()).isEqualTo(204);
+  }
+
+  /** #438 review: a bearer-requested proof cannot be confirmed by the same owner's cookie session, and vice versa. */
+  @Test
+  void proofsDoNotCrossTransportsInEitherDirection() throws Exception {
+    String email = unverifiedOwner();
+    var session = signIn(email);
+    String bearer = "Bearer " + auth.login(email, PASSWORD).token();
+    var byBearer = send(
+      post(ApiPaths.OWNER_VERIFICATION_REQUEST).contentType("application/json").header("Origin", ORIGIN)
+        .header("Authorization", bearer).content(JSON.createObjectNode().put("currentPassword", PASSWORD).toString()));
+    assertThat(byBearer.getStatus()).as("bearer request with the flag on").isEqualTo(202);
+    String token = claimedToken();
+    var crossed = confirm(session, session.csrf(), token);
+    assertThat(crossed.getStatus()).isEqualTo(400);
+    assertThat(body(crossed).path("code").asText()).isEqualTo("VERIFICATION_LINK_INVALID");
+    assertThat(send(post(ApiPaths.OWNER_VERIFICATION_CONFIRM).contentType("application/json").header("Origin", ORIGIN)
+      .header("Authorization", bearer).content(JSON.createObjectNode().put("token", token).toString())).getStatus())
+      .as("the initiating bearer still confirms").isEqualTo(204);
+    assertThat(verified(session)).isTrue();
+    // Without any credential the routes stay 401 with the flag on.
+    for (String path : new String[]{ApiPaths.OWNER_VERIFICATION_REQUEST, ApiPaths.OWNER_VERIFICATION_CONFIRM})
+      assertThat(send(post(path).contentType("application/json").header("Origin", ORIGIN).content("{}")).getStatus())
+        .as(path).isEqualTo(401);
+  }
+
+  /**
+   * #438 review: an immediate second request from a sibling session gets the same generic answer and issues nothing,
+   * and a rejected resend keeps the earlier proof (generation replacement is covered by the store contracts).
+   */
+  @Test
+  void anImmediateSiblingResendIsGenericAndKeepsTheEarlierProof() throws Exception {
+    String email = unverifiedOwner();
+    var session = signIn(email);
+    var sibling = signIn(email);
+    assertThat(request(session, session.csrf(), ORIGIN, PASSWORD).getStatus()).isEqualTo(202);
+    String first = claimedToken();
+    var resend = request(sibling, sibling.csrf(), ORIGIN, PASSWORD);
+    assertThat(resend.getStatus()).isEqualTo(202);
+    assertThat(store.claimNext()).as("no second delivery inside the recipient limit").isEmpty();
+    assertThat(confirm(sibling, sibling.csrf(), first).getStatus()).as("still bound to the initiating session")
+      .isEqualTo(400);
+    assertThat(confirm(session, session.csrf(), first).getStatus()).isEqualTo(204);
+    assertThat(verified(sibling)).isTrue();
+  }
 }

@@ -3,8 +3,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { MatDialogRef } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
-import { AuthService } from '../../auth/auth.service';
-import { API_BASE_URL } from '../../injectionTokens';
+import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
+import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { RequestVerificationDialogComponent } from './request-verification-dialog.component';
 
 describe('Owner email verification request', () => {
@@ -58,4 +58,39 @@ describe('Owner email verification request', () => {
     expect(request.cancelled).toBeTrue();expect(component.error()).toContain('may have been accepted');
     tick(20000);http.expectNone(() => true);fixture.destroy();
   }));
+});
+
+/** #438 review follow-up: the request dialog in browser-cookie builds. */
+describe('Owner email verification request in browser-cookie builds', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
+      { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: jasmine.createSpy('close') } },
+    ] });
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf', false);
+  });
+  afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+  function submitted() {
+    const fixture = TestBed.createComponent(RequestVerificationDialogComponent);fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('in this browser');
+    fixture.nativeElement.querySelector('input').value = 'Synthetic current credential';
+    fixture.componentInstance.submit(new Event('submit'));
+    const request = TestBed.inject(HttpTestingController).expectOne('/api/v1/account/email-verification/request');
+    return { component: fixture.componentInstance, request };
+  }
+  it('sends the CSRF header and no bearer, and says where to open the link', () => {
+    const { component, request } = submitted();
+    expect(request.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(request.request.headers.has('Authorization')).toBeFalse();
+    request.flush({}, { status: 202, statusText: 'Accepted' });
+    expect(component.notice()).toContain('in this browser while signed in');
+  });
+  it('tells a refused request apart from a wrong password', () => {
+    let { component, request } = submitted();
+    request.flush({ error: 'browser_request_forbidden' }, { status: 403, statusText: 'Forbidden' });
+    expect(component.error()).toContain('refused');
+    ({ component, request } = submitted());
+    request.flush({ code: 'PASSWORD_VERIFICATION_FAILED' }, { status: 403, statusText: 'Forbidden' });
+    expect(component.error()).toContain('could not be verified');
+  });
 });
