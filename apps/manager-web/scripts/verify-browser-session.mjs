@@ -379,14 +379,24 @@ async function main() {
 
     // #413 slice 8a: the account password policy reads and saves with the browser session.
     stage = 'ACCOUNT_POLICY';
-    const policyStatuses = await a.evaluate(async csrf => {
-      const headers = { 'Content-Type': 'application/json', 'X-Keynest-CSRF': csrf };
+    const custom = { mode: 'custom', rules: { minLength: 9, maxLength: 128, minCategories: 1, requireUpper: false, requireLower: false,
+      requireDigit: false, requireSymbol: false, excludeAmbiguous: false, forbidWhitespace: false, forbidUsernameSubstring: false,
+      bannedSubstrings: [], bannedRegexes: [] } };
+    const policyResults = await a.evaluate(async ({ csrf, custom }) => {
       const url = '/api/v1/account/password-policy';
       const read = await fetch(url, { headers: { 'X-Keynest-CSRF': csrf }, credentials: 'same-origin' });
-      const saved = await fetch(url, { method: 'PUT', headers, credentials: 'same-origin', body: JSON.stringify({ mode: 'default' }) });
-      return [read.status, saved.status];
-    }, csrf);
-    assert.deepEqual(policyStatuses, [200, 200], 'account policy with the browser session');
+      const saved = await fetch(url, { method: 'PUT', credentials: 'same-origin', body: JSON.stringify(custom),
+        headers: { 'Content-Type': 'application/json', 'X-Keynest-CSRF': csrf } });
+      const id = saved.ok ? (await saved.json()).id : '';
+      return { statuses: [read.status, saved.status], id };
+    }, { csrf, custom });
+    assert.deepEqual(policyResults.statuses, [200, 200], 'account policy with the browser session');
+    assert.notEqual(policyResults.id, 'keynest.default.v1', 'a custom policy was saved');
+    const policyByBearer = await call('GET', '/api/v1/account/password-policy', { headers: { Authorization: 'Bearer ' + bearer } });
+    assert.equal(JSON.parse(policyByBearer.text).id, policyResults.id, 'cookie-saved policy is the owner policy');
+    const reset = await call('PUT', '/api/v1/account/password-policy', { body: '{"mode":"default"}',
+      headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' } });
+    assert.equal(reset.status, 200, 'policy reset with the bearer');
 
     stage = 'CSRF_EVERY_USE';
     const apiCalls = requests.filter(request => !request.path.startsWith('/api/v1/browser/'));

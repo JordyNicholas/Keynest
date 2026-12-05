@@ -1,6 +1,7 @@
 package dev.keynest.manager.policy;
 
 import dev.keynest.manager.auth.RequestOwner;
+import dev.keynest.manager.http.ApiPaths;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
@@ -8,7 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/v1/account/password-policy")
+@RequestMapping(ApiPaths.ACCOUNT_PASSWORD_POLICY)
 public class AccountPasswordPolicyController {
   private final AccountPasswordPolicyService policies;
 

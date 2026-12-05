@@ -753,6 +753,24 @@ abstract class BrowserLifecycleHttpContract {
       .header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus())
       .isEqualTo(403);
 
+    // Refusals happen before the body is read: an oversized non-JSON body without CSRF is still a 403, not 400/413.
+    assertThat(send(post(ApiPaths.AI_EXPLAIN).header("Origin", ORIGIN).header("Cookie", session.cookie())
+      .contentType("text/plain").content("x".repeat(9000))).getStatus()).isEqualTo(403);
+    for (String csrf : new String[]{sibling.csrf(), "synthetic-not-a-presentation"})
+      assertThat(read(() -> json(post(ApiPaths.AI_EXPLAIN), explain), session, csrf).getStatus())
+        .as("explain csrf=" + csrf).isEqualTo(403);
+    for (String origin : new String[]{null, "null", "http://keynest.example"}) {
+      var attempt = json(post(ApiPaths.AI_EXPLAIN), explain).header("Cookie", session.cookie())
+        .header(BrowserCsrfComponents.HEADER, session.csrf());
+      if (origin != null)
+        attempt.header("Origin", origin);
+      assertThat(send(attempt).getStatus()).as("explain Origin " + origin).isEqualTo(403);
+    }
+    // Owner email verification keeps bearer-only authority: a valid cookie and CSRF are no credential there.
+    for (String path : new String[]{ApiPaths.OWNER_VERIFICATION_REQUEST, ApiPaths.OWNER_VERIFICATION_CONFIRM})
+      assertThat(send(json(post(path), "{}").header("Origin", ORIGIN).header("Cookie", session.cookie())
+        .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus()).as(path).isEqualTo(401);
+
     // After sign-out the cookie reads and changes nothing.
     assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", session.cookie())
       .header(BrowserCsrfComponents.HEADER, session.csrf()).content("{}")).getStatus()).isEqualTo(204);
@@ -760,6 +778,8 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(
       read(() -> json(put(ApiPaths.ACCOUNT_PASSWORD_POLICY), "{\"mode\":\"default\"}"), session, session.csrf())
         .getStatus())
+      .isEqualTo(401);
+    assertThat(read(() -> json(post(ApiPaths.AI_EXPLAIN), explain), session, session.csrf()).getStatus())
       .isEqualTo(401);
     assertThat(body(send(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", bearer))).path("id").asText())
       .isEqualTo(policy);

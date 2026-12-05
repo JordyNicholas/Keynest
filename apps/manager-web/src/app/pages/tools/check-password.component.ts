@@ -25,9 +25,6 @@ export class CheckPasswordPageComponent implements OnDestroy {
 
   private readonly auth = inject(AuthService);
 
-  /** Browser-cookie builds (#413): /tools resolves the account policy from a bearer only, so the built-in one applies. */
-
-
   readonly signedIn = this.auth.signedIn;
   private readonly navigationInfo = inject(Router).currentNavigation()?.extras.info as { policyExplanation?: unknown } | undefined;
   readonly explanation = input(typeof this.navigationInfo?.policyExplanation === 'string' ? this.navigationInfo.policyExplanation : '');

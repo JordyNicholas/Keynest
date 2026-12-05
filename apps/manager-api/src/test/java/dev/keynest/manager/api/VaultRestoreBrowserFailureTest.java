@@ -81,9 +81,12 @@ class VaultRestoreBrowserFailureTest {
     verify(restore, never()).restore(any(), any(), any(), any(), any(), any());
   }
 
-  /** #436 review follow-up: a session revoked between password proof and the in-transaction check restores nothing. */
+  /**
+   * #436 review follow-up: the controller's transaction guard refuses a session revoked after password proof with 401;
+   * the service runs this guard inside its transaction (bearer placement: VaultRestoreAuthorizationIntegrationTest).
+   */
   @Test
-  void sessionRevokedBeforeTheWriteIsRefusedInsideTheTransaction() throws Exception {
+  void transactionGuardRefusesASessionRevokedAfterPasswordProof() throws Exception {
     when(proof.readCurrentHash(any())).thenReturn("synthetic-current-hash");
     when(proof.verify(any(), any(), any())).thenReturn("synthetic-current-hash");
     when(proof.current(any(), any())).thenReturn(false);

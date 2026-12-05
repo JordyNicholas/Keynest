@@ -117,7 +117,7 @@ What the browser-session build does:
 
 Until the matching API routes accept browser sessions, the Web hides these features and shows "Not available in browser-session mode yet.":
 - account creation, email verification and activation links (a link opened in this mode is discarded);
-- password change, signing out all devices, password policy settings and AI settings.
+- password change and signing out all devices.
 
 Adding, editing, rotating and deleting Vault items (slice 6), export and restore (slice 7), and the account password policy and AI explanations (slice 8a) work with the session, and the password tools use the account's policy. Email verification, password change and signing out all devices are still bearer-only. The home page offers sign-in instead of account creation.
 
@@ -130,7 +130,7 @@ First-owner setup still works: after the owner is created, the page signs in thr
   - a recognized cookie together with an `Authorization` header;
   - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
-  Bearer-only requests behave exactly as before. A lone browser cookie on any other authenticated route is no credential, so it gets `401`; the remaining account operations live under `/api/v1/auth`, which refuses the cookie with `400` as above.
+  Bearer-only requests behave exactly as before. A lone browser cookie on any other authenticated route is no credential, so it gets `401`; owner email verification (`/api/v1/account/email-verification/*`) is such a route. Password change and signing out all devices live under `/api/v1/auth`, which refuses the cookie with `400` as above.
 - **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it does not yet offer email verification, password change or signing out all devices (see above). Every other build keeps bearer sessions.
 - **Switch procedure:** the installation switch and rollback walkthrough, with evidence from a real HTTPS deployment, is still open. The clear route below is a building block, not the procedure.
 

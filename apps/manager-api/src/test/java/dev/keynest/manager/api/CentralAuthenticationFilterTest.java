@@ -36,7 +36,8 @@ class CentralAuthenticationFilterTest {
       {"GET", ApiPaths.VAULT_RESTORE_APPLY}, {"POST", "/api/v1/tools/seal"}, {"POST", "/api/v1/tools/open"},
       {"POST", "/api/v1/tools/hash-password"}, {"POST", ApiPaths.ACCOUNT_PASSWORD_POLICY},
       {"POST", ApiPaths.AUTH_LOGOUT_ALL}, {"POST", ApiPaths.AUTH_PASSWORD_CHANGE}, {"POST", ApiPaths.AUTH_ME},
-      {"GET", ApiPaths.AI_EXPLAIN}, {"GET", "/api/v1/unclassified"}})
+      {"GET", ApiPaths.AI_EXPLAIN}, {"POST", ApiPaths.OWNER_VERIFICATION_REQUEST},
+      {"POST", ApiPaths.OWNER_VERIFICATION_CONFIRM}, {"GET", "/api/v1/unclassified"}})
       assertThat(
         catalog.cookieAuthority(refused[0], org.springframework.http.server.PathContainer.parsePath(refused[1])))
         .as(refused[0] + " " + refused[1]).isFalse();

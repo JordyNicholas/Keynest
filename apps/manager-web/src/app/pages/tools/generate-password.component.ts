@@ -25,7 +25,6 @@ export class GeneratePasswordPageComponent implements OnDestroy {
     return policy ? generatorOptionsForPolicy(policy.rules) : null;
   });
   private readonly auth = inject(AuthService);
-  /** Browser-cookie builds (#413): /tools resolves the account policy from a bearer only, so the built-in one applies. */
   readonly copyStatus = signal('');
   readonly generated = signal('');
   readonly error = signal('');

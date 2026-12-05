@@ -2,8 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { AuthService } from '../../auth/auth.service';
-import { API_BASE_URL } from '../../injectionTokens';
+import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
+import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { PolicyExplanationComponent } from './policy-explanation.component';
 
 describe('PolicyExplanationComponent', () => {
@@ -75,5 +75,27 @@ describe('PolicyExplanationComponent', () => {
     const { fixture, request } = submit();
     fixture.destroy();
     expect(request.cancelled).toBeTrue();
+  });
+});
+
+/** #413 slice 8a: browser-cookie builds send the CSRF header and the key header, never a bearer. */
+describe('PolicyExplanationComponent in browser-cookie builds', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' }] });
+    TestBed.inject(AuthService).setBrowserSession('owner@example.test', 'session-csrf');
+  });
+  afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+
+  it('explains with the CSRF header and the key header only', () => {
+    const fixture = TestBed.createComponent(PolicyExplanationComponent);fixture.detectChanges();
+    const host: HTMLElement = fixture.nativeElement;
+    host.querySelector('input')!.value = 'synthetic-provider-key';
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    const request = TestBed.inject(HttpTestingController).expectOne('/api/v1/ai/policy/explain');
+    expect(request.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(request.request.headers.get('X-Keynest-AI-Key')).toBe('synthetic-provider-key');
+    expect(request.request.headers.has('Authorization')).toBeFalse();
+    request.flush({ code: 'AI_DISABLED' }, { status: 503, statusText: 'Service Unavailable' });
   });
 });
