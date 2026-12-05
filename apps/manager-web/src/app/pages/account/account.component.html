@@ -11,11 +11,11 @@
       </dl>
     }
     @if (verificationPending()) {
-      <p role="status" id="email-verification-pending">Your email has not been verified. You can continue using your account and Vault. Request a verification link using your current password, then open it in this same tab and session.</p>
+      <p role="status" id="email-verification-pending">Your email has not been verified. You can continue using your account and Vault. Request a verification link using your current password, then open it {{ browserCookie ? 'in this browser while this session is signed in' : 'in this same tab and session' }}.</p>
     }
     @if (verificationPending()) { <button mat-stroked-button id="request-email-verification" type="button" [disabled]="loggingOut()" (click)="requestVerification()">Verify email</button> }
     @if (browserCookie) {
-      <p id="browser-session-account-notice">Email verification, password change and signing out all devices: {{ unavailableMessage }}</p>
+      <p id="browser-session-account-notice">Password change and signing out all devices: {{ unavailableMessage }}</p>
       <div class="row"><button mat-stroked-button type="button" [disabled]="loggingOut()" (click)="logout()">{{ loggingOut() ? 'Signing out…' : 'Sign out' }}</button></div>
     } @else {
     <div class="row"><button mat-stroked-button id="open-change-password" type="button" [disabled]="loggingOut()" (click)="changePassword()">Change password</button><button mat-stroked-button type="button" [disabled]="loggingOut()" (click)="logout()">{{ loggingOut() ? 'Signing out…' : 'Sign out' }}</button>

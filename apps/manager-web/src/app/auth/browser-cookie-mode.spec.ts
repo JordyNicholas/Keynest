@@ -97,6 +97,7 @@ describe('Browser-cookie builds', () => {
     TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/me');
     for (const id of ['#open-change-password', '#open-sign-out-devices', '#request-email-verification'])
       expect(host.querySelector(id)).withContext(id).toBeNull();
+    expect(host.querySelector('#browser-session-account-notice')?.textContent).not.toContain('verification');
     for (const id of ['#password-policy-heading', '#ai-settings']) expect(host.querySelector(id)).withContext(id).not.toBeNull();
     expect(host.querySelector('#browser-session-account-notice')?.textContent).toContain(BROWSER_SESSION_UNAVAILABLE);
     expect(host.querySelector('#browser-session-settings-notice')).toBeNull();
@@ -108,6 +109,18 @@ describe('Browser-cookie builds', () => {
     expect(policy.request.headers.has('Authorization')).toBeFalse();
     policy.flush({ id: 'keynest.default.v1', name: 'Default', mode: 'default', rules: {
       minLength: 15, maxLength: 128, requiredGroups: [], minCategories: 0, excludeAmbiguous: false, bannedSubstrings: [], bannedRegexes: [] } });
+    fixture.destroy();
+  });
+
+  it('account settings offer email verification when the session reports an unverified mailbox', () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf', false);
+    const fixture = TestBed.createComponent(AccountPageComponent);fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/me');
+    expect(host.querySelector('#request-email-verification')).not.toBeNull();
+    expect(host.querySelector('#email-verification-pending')?.textContent).toContain('in this browser');
+    TestBed.inject(AuthService).emailVerified.set(true);fixture.detectChanges();
+    expect(host.querySelector('#request-email-verification')).toBeNull();
     fixture.destroy();
   });
 

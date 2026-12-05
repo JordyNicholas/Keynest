@@ -28,7 +28,7 @@ export type BrowserSignOut = 'signed-out' | 'uncertain';
 export const BROWSER_SIGN_OUT_UNCERTAIN =
   'Sign-out could not be confirmed, so this browser may still be signed in. Choose Sign out again. It is not retried automatically.';
 
-interface Presentation { authenticated: boolean; email?: string; csrf: string }
+interface Presentation { authenticated: boolean; email?: string; emailVerified?: boolean; csrf: string }
 
 /**
  * Browser-cookie session lifecycle for builds made with KEYNEST_SESSION_TRANSPORT=browser-cookie (#413 slice 4).
@@ -69,7 +69,7 @@ export class BrowserSessionService implements OnDestroy {
       try {
         const presentation = await this.bootstrap();
         if (!presentation.authenticated) return false;
-        this.auth.setBrowserSession(presentation.email ?? '', presentation.csrf);
+        this.auth.setBrowserSession(presentation.email ?? '', presentation.csrf, presentation.emailVerified);
         return true;
       } catch {
         return false;
@@ -86,7 +86,7 @@ export class BrowserSessionService implements OnDestroy {
         const presentation = await this.bootstrapOrRenew();
         if (presentation.authenticated) {
           // Another tab already signed in; adopt that session rather than requesting a second one (409).
-          this.auth.setBrowserSession(presentation.email ?? '', presentation.csrf);
+          this.auth.setBrowserSession(presentation.email ?? '', presentation.csrf, presentation.emailVerified);
           return { outcome: 'signed-in' };
         }
         csrf = presentation.csrf;
@@ -96,7 +96,7 @@ export class BrowserSessionService implements OnDestroy {
       try {
         const body = await firstValueFrom(this.http.post<Presentation>(`${this.api}/browser/login`, { email, password },
           { headers: this.control(csrf) }).pipe(timeout(20000)));
-        this.auth.setBrowserSession(body.email ?? email, body.csrf);
+        this.auth.setBrowserSession(body.email ?? email, body.csrf, body.emailVerified);
         this.announce('signed-in');
         return { outcome: 'signed-in' };
       } catch (failure) {
@@ -151,7 +151,7 @@ export class BrowserSessionService implements OnDestroy {
   private async reconcile(): Promise<void> {
     try {
       const presentation = await this.bootstrap();
-      if (presentation.authenticated) this.auth.refreshBrowserSession(presentation.email ?? '', presentation.csrf);
+      if (presentation.authenticated) this.auth.refreshBrowserSession(presentation.email ?? '', presentation.csrf, presentation.emailVerified);
       else this.auth.clearSession();
     } catch (failure) {
       if ((failure as { status?: unknown } | null)?.status === 401) this.auth.clearSession();

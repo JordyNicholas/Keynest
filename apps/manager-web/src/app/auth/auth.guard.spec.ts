@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, provideRouter, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
-import { authGuard } from './auth.guard';
+import { authGuard, discoverSessionGuard } from './auth.guard';
 import { BrowserSessionService } from './browser-session.service';
 import { SESSION_TRANSPORT } from '../injectionTokens';
 import { AuthService } from './auth.service';
@@ -89,3 +89,29 @@ describe('authGuard in browser-cookie mode (#413)', () => {
   });
 });
 
+describe('discoverSessionGuard', () => {
+  const run = () => TestBed.runInInjectionContext(() => discoverSessionGuard({} as ActivatedRouteSnapshot, { url: '/verify-email' } as RouterStateSnapshot));
+
+  it('never redirects and does not discover in bearer builds', () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    expect(run()).toBeTrue();
+  });
+
+  it('reconciles with the server first in browser-cookie builds and still allows a signed-out visitor', async () => {
+    const discover = jasmine.createSpy('discover').and.resolveTo(false);
+    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
+      { provide: BrowserSessionService, useValue: { discover } }] });
+    expect(await run()).toBeTrue();
+    expect(discover).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips discovery when the tab is already signed in', () => {
+    const discover = jasmine.createSpy('discover');
+    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
+      { provide: BrowserSessionService, useValue: { discover } }] });
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    expect(run()).toBeTrue();
+    expect(discover).not.toHaveBeenCalled();
+    TestBed.inject(AuthService).clearSession();
+  });
+});

@@ -2,10 +2,10 @@ import { inject } from '@angular/core';
 import { AuthService } from './auth/auth.service';
 import { Router, Routes } from '@angular/router';
 import { ShellComponent } from './layout/shell/shell.component';
-import { authGuard } from './auth/auth.guard';
+import { authGuard, discoverSessionGuard } from './auth/auth.guard';
 
 export const routes: Routes = [
-  { path: 'verify-email', loadComponent: () => import('./pages/account/verify-email.component').then(page => page.VerifyEmailComponent) },
+  { path: 'verify-email', canActivate: [discoverSessionGuard], loadComponent: () => import('./pages/account/verify-email.component').then(page => page.VerifyEmailComponent) },
   { path: 'setup', loadComponent: () => import('./pages/setup/setup.component').then(page => page.SetupComponent) },
   {
     path: '',

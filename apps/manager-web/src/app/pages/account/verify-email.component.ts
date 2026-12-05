@@ -49,9 +49,12 @@ export class VerifyEmailComponent {
     const link = takeVerificationLink();
     if (link) {
       this.purpose.set(link.purpose);
-      if (this.auth.browserCookie) {
-        // Activation and owner confirmation still need the bearer API routes (#413); the link is dropped, not kept.
-        this.notice.set(`Email verification links: ${BROWSER_SESSION_UNAVAILABLE}`);
+      if (this.auth.browserCookie && link.purpose === 'NEW_ACCOUNT') {
+        // Account activation still needs the /auth routes, which refuse browser cookies (#413); the link is dropped.
+        this.notice.set(`Account activation links: ${BROWSER_SESSION_UNAVAILABLE}`);
+      } else if (link.purpose === 'EXISTING_OWNER' && !this.session && this.auth.browserCookie) {
+        // #413 slice 8b: the proof is bound to the browser session that requested it, which every tab shares.
+        this.notice.set('Sign in to Keynest in this browser with the session that requested this link, then open the link again. If that session is gone, request a new link from Account settings.');
       } else if (link.purpose === 'EXISTING_OWNER' && !this.session) {
         this.notice.set('Return to the same tab and session that requested this link. If that session is gone, sign in and request a new link from Account settings.');
       } else {
@@ -79,6 +82,7 @@ export class VerifyEmailComponent {
       .pipe(timeout(20000)).subscribe({
         next: () => {
           if (attempt !== this.attempt || this.auth.token() !== this.session) return;
+          if (owner && this.auth.browserCookie) this.auth.emailVerified.set(true);
           this.discard(owner ? 'Your email is verified. Return to Account settings.'
             : 'Your account is activated. Sign in normally with the password you chose.');
         },

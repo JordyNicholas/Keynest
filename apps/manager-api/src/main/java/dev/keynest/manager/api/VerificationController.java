@@ -3,6 +3,7 @@ package dev.keynest.manager.api;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.http.ClientIpResolver;
 import dev.keynest.manager.auth.AccountVerificationService;
+import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.auth.verification.VerificationStore;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
@@ -39,17 +40,25 @@ public class VerificationController {
     }
   }
   @PostMapping(path = ApiPaths.OWNER_VERIFICATION_REQUEST, produces = "application/json")
-  public ResponseEntity<Map<String, String>> requestOwner(@RequestHeader("Authorization") String authorization,
-    HttpServletRequest request) {
+  public ResponseEntity<Map<String, String>> requestOwner(
+    @RequestHeader(value = "Authorization", required = false) String authorization, HttpServletRequest request) {
+    // #413 slice 8b: a CSRF-checked browser session uses the typed browser path, bound to that exact session.
+    var browser = RequestOwner.browserSession(request);
     try (var input = VerificationHttpInput.read(request, VerificationHttpInput.Operation.OWNER_REQUEST)) {
-      return admission(accounts.requestOwner(authorization, input.password, clients.resolve(request)));
+      return admission(browser != null
+        ? accounts.requestOwnerBrowser(browser, input.password, clients.resolve(request))
+        : accounts.requestOwner(authorization, input.password, clients.resolve(request)));
     }
   }
   @PostMapping(path = ApiPaths.OWNER_VERIFICATION_CONFIRM, produces = "application/json")
-  public ResponseEntity<Void> confirmOwner(@RequestHeader("Authorization") String authorization,
-    HttpServletRequest request) {
+  public ResponseEntity<Void> confirmOwner(
+    @RequestHeader(value = "Authorization", required = false) String authorization, HttpServletRequest request) {
+    var browser = RequestOwner.browserSession(request);
     try (var input = VerificationHttpInput.read(request, VerificationHttpInput.Operation.CONFIRM)) {
-      accounts.confirmOwner(authorization, input.token);
+      if (browser != null)
+        accounts.confirmOwnerBrowser(browser, input.token);
+      else
+        accounts.confirmOwner(authorization, input.token);
       return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
   }

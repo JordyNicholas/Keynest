@@ -2,10 +2,10 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { AuthService } from '../../auth/auth.service';
+import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
 import { captureVerificationFragment, clearVerificationLink } from '../../auth/verification-fragment';
 import { proofToken } from '../../auth/verification-test-data';
-import { API_BASE_URL } from '../../injectionTokens';
+import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { VerifyEmailComponent } from './verify-email.component';
 
 describe('Explicit verification landing', () => {
@@ -84,5 +84,46 @@ describe('Explicit verification landing', () => {
     const { fixture, component, http } = setup();passwords(fixture.nativeElement, 'Valid chosen password!42');component.submit(new Event('submit'));
     const request = http.expectOne('/api/v1/auth/registrations/activate');component.leave();expect(request.cancelled).toBeTrue();expect(component.available()).toBeFalse();
     fixture.destroy();
+  });
+});
+
+/** #413 slice 8b: owner verification with the browser session; account activation links stay unavailable. */
+describe('Explicit verification landing in browser-cookie builds', () => {
+  beforeEach(() => {
+    sessionStorage.clear();TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' }] });
+  });
+  afterEach(() => { TestBed.inject(HttpTestingController).verify();clearVerificationLink();TestBed.inject(AuthService).clearSession(); });
+  function open(purpose: string, signedIn: boolean) {
+    const auth = TestBed.inject(AuthService);
+    if (signedIn) auth.setBrowserSession('owner@example.invalid', 'session-csrf', false);
+    const token = proofToken();captureVerificationFragment({ pathname: '/verify-email', search: '', hash: '#purpose=' + purpose + '&token=' + token }, { replaceState: () => {} });
+    const fixture = TestBed.createComponent(VerifyEmailComponent);fixture.detectChanges();
+    return { fixture, component: fixture.componentInstance, token, http: TestBed.inject(HttpTestingController), auth };
+  }
+  it('confirms an owner link with the CSRF header and no bearer, then reports the mailbox verified', () => {
+    const { component, token, http, auth } = open('EXISTING_OWNER', true);
+    expect(component.available()).toBeTrue();
+    component.submit(new Event('submit'));
+    const request = http.expectOne('/api/v1/account/email-verification/confirm');
+    expect(Object.keys(request.request.body)).toEqual(['token']);expect(request.request.body.token === token).toBeTrue();
+    expect(request.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(request.request.headers.has('Authorization')).toBeFalse();
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    expect(auth.emailVerified()).toBeTrue();expect(component.notice()).toContain('verified');
+  });
+  it('asks to sign in in this browser when no session is present, without keeping the proof', () => {
+    const { component, http } = open('EXISTING_OWNER', false);
+    expect(component.available()).toBeFalse();expect(component.notice()).toContain('in this browser');http.expectNone(() => true);
+  });
+  it('drops account activation links', () => {
+    const { component, http } = open('NEW_ACCOUNT', true);
+    expect(component.available()).toBeFalse();expect(component.notice()).toContain('Account activation links');http.expectNone(() => true);
+  });
+  it('discards an owner proof when another tab switches accounts', () => {
+    const { fixture, component, http, auth } = open('EXISTING_OWNER', true);
+    component.submit(new Event('submit'));const request = http.expectOne('/api/v1/account/email-verification/confirm');
+    auth.setBrowserSession('other@example.invalid', 'other-csrf');fixture.detectChanges();
+    expect(request.cancelled).toBeTrue();expect(component.available()).toBeFalse();
   });
 });

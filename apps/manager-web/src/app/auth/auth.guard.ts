@@ -15,3 +15,13 @@ export const authGuard: CanActivateFn = () => {
   }
   return inject(BrowserSessionService).discover().then(found => found || router.createUrlTree(['/']));
 };
+
+/**
+ * Pages open to everyone that still need to know the current session (verification links opened in a new tab):
+ * browser-cookie builds reconcile with the server first, and never redirect.
+ */
+export const discoverSessionGuard: CanActivateFn = () => {
+  const auth = inject(AuthService);
+  if (!auth.browserCookie || auth.signedIn()) return true;
+  return inject(BrowserSessionService).discover().then(() => true);
+};
