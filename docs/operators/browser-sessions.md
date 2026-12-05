@@ -1,6 +1,6 @@
 # Browser cookie sessions (opt-in, partial)
 
-**Status:** off by default. These are slices 1 to 6 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI; the switch and rollback procedure for a real installation, with evidence from a real deployment, remains open. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
+**Status:** off by default. These are slices 1 to 7 of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI; the switch and rollback procedure for a real installation, with evidence from a real deployment, remains open. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
 
 ## Settings
 
@@ -67,6 +67,8 @@ When enabled, these owner routes also accept the session cookie instead of `Auth
 | POST | `/api/v1/vault/items` (create) | slice 6 |
 | PUT | `/api/v1/vault/items/{id}` (edit and rotate) | slice 6 |
 | DELETE | `/api/v1/vault/items/{id}` | slice 6 |
+| POST | `/api/v1/vault/exports/preview` and `/download` | slice 7 |
+| POST | `/api/v1/vault/restores/preview` and `/apply` | slice 7 |
 
 Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` header. It must also come from the configured origin: `Origin` is required on every method other than `GET` and `HEAD` (`POST`, `PUT`, `DELETE`) and, when present, must match on `GET`; when the browser sends Fetch Metadata it must describe a same-origin `fetch` (`Sec-Fetch-Site: same-origin`, mode `cors` or `same-origin`, destination `empty`, no `Sec-Fetch-User`). Central authentication resolves the session fresh on every request, so sign-out, `logout-all`, password change and expiry take effect on the next request. Results:
 - a missing or foreign `Origin`, or cross-site Fetch Metadata: `403`, before the session is looked up;
@@ -76,6 +78,13 @@ Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` head
 - an item of another owner: `404`, as with a bearer.
 
 Ownership and responses are the same as with a bearer; reveal stays `no-store`. Bearer requests to these routes behave exactly as before.
+
+### Export and restore
+
+With a browser session, export and restore use the typed browser paths. Request bodies, limits, response codes and the `.keynest` file are the same as with a bearer:
+- **Export download** proves the account password for the acting session. The session and the credential are checked again, fresh, before the file is encrypted and again right before it is written. Once bytes are being sent they cannot be recalled.
+- **Restore preview** binds its plan to the exact session that previewed it and to the credential read fresh for it. The same owner's other sessions, a bearer or another owner get `409` (`RESTORE_PLAN_INVALID`).
+- **Restore apply** proves the account password for that session. Inside the writing transaction it checks again that the session is live and the credential unchanged. A session signed out, expired or revoked after the preview gets `401`. A plan from before a password change cannot be applied with either the old or the new password.
 
 ### Password tools
 
@@ -106,10 +115,9 @@ What the browser-session build does:
 
 Until the matching API routes accept browser sessions, the Web hides these features and shows "Not available in browser-session mode yet.":
 - account creation, email verification and activation links (a link opened in this mode is discarded);
-- Vault export and restore;
 - password change, signing out all devices, password policy settings and AI settings.
 
-Adding, editing, rotating and deleting Vault items work with the session (slice 6), and the password tools then use the account's policy; changing that policy is still bearer-only. The home page offers sign-in instead of account creation.
+Adding, editing, rotating and deleting Vault items (slice 6), and export and restore (slice 7), work with the session, and the password tools then use the account's policy; changing that policy is still bearer-only. The home page offers sign-in instead of account creation.
 
 First-owner setup still works: after the owner is created, the page signs in through the browser session. `/api/v1/auth` routes refuse browser cookies, so setup cannot run while the browser holds one. A five-minute bootstrap cookie is set by a sign-in attempt, by opening a workspace page while signed out, and by other tabs checking the server after a sign-out. The setup page then offers **Clear Keynest sign-in cookies**, which calls the clear route; if the browser is signed in, it says to sign out instead.
 
@@ -120,8 +128,8 @@ First-owner setup still works: after the owner is created, the page signs in thr
   - a recognized cookie together with an `Authorization` header;
   - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
-  Bearer-only requests behave exactly as before. A lone browser cookie on any other Vault, account-policy or account route, including export and restore, is no credential, so it gets `401`.
-- **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it offers no Vault export, restore or account operations yet (see above). Every other build keeps bearer sessions.
+  Bearer-only requests behave exactly as before. A lone browser cookie on any other Vault, account-policy or account route, is no credential, so it gets `401`.
+- **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it offers no account operations yet (see above). Every other build keeps bearer sessions.
 - **Switch procedure:** the installation switch and rollback walkthrough, with evidence from a real HTTPS deployment, is still open. The clear route below is a building block, not the procedure.
 
 ## Maintenance
@@ -145,7 +153,7 @@ The Packaged Compose smoke job runs `apps/manager-web/scripts/verify-browser-ses
 - the public home page sets no cookie;
 - sign-in through the Web sets exactly one `__Host-keynest-session` cookie: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, host-only, no `Max-Age`; the bootstrap cookie is consumed; scripts cannot read either;
 - lifecycle and reveal responses are `no-store`; no cookie value issued during the run appears in any API body returned through the front, and no cookie or CSRF value is in either tab's browser storage after both sign-ins;
-- the Web adds an item, renames it and deletes it; each result is checked with a bearer, and every Vault request from the Web, writes included, carries the CSRF header and no `Authorization`;
+- the Web adds an item, renames it and deletes it, then exports the Vault and restores that file from the page (a wrong account password on apply gets `403`); each result is checked with a bearer, and every Vault request from the Web, writes included, carries the CSRF header and no `Authorization`;
 - hostile, `null`, sibling-port and `http` Origins get `403` on reveal, logout and item create (mostly from CORS); an Origin that passes the general CORS allow-list is refused on reveal by Keynest's own browser Origin check; form content types get `415`; a real cross-site form POST reaches the front without the session cookie (`SameSite=Lax`), and the session stays live;
 - `/browser/clear` with a live session gets `409` and keeps the session; after sign-out it returns `204` and leaves no Keynest cookie;
 - signing out in one tab returns the other tab to the home page, and the old cookie is refused by the server;

@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.auth.AuthenticatedSession;
 import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.auth.AuthenticatedSessionResolver;
 import dev.keynest.manager.auth.UserAccount;
@@ -21,7 +22,7 @@ final class BrowserCookieAuthority {
     NONE, REFUSED, AUTHENTICATED
   }
 
-  record Result(Outcome outcome, UserAccount account) {
+  record Result(Outcome outcome, UserAccount account, AuthenticatedSession session) {
   }
 
   private final String origin;
@@ -43,10 +44,10 @@ final class BrowserCookieAuthority {
     try {
       candidate = BrowserCredentialParser.parse(List.of(), Collections.list(request.getHeaders("Cookie")));
     } catch (IllegalArgumentException ambiguous) {
-      return new Result(Outcome.NONE, null);
+      return new Result(Outcome.NONE, null, null);
     }
     if (candidate.isEmpty() || candidate.orElseThrow().channel() != BrowserCredentialParser.Channel.BROWSER_COOKIE)
-      return new Result(Outcome.NONE, null);
+      return new Result(Outcome.NONE, null, null);
     // Contract: every cookie use must come from the configured origin (required on unsafe methods) and, when Fetch
     // Metadata is present, from a same-origin fetch. Checked before any state is read.
     if (!sameOrigin(request))
@@ -54,11 +55,12 @@ final class BrowserCookieAuthority {
     try {
       var session = BrowserSessionResolver.resolve(candidate.orElseThrow(), sessions);
       if (session.isEmpty())
-        return new Result(Outcome.NONE, null);
+        return new Result(Outcome.NONE, null, null);
       if (!csrf.verify(request, response, candidate.orElseThrow()))
-        return new Result(Outcome.REFUSED, null);
+        return new Result(Outcome.REFUSED, null, null);
       return accounts.account(session.orElseThrow().ownerId()).filter(UserAccount::isActivationEligible)
-        .map(account -> new Result(Outcome.AUTHENTICATED, account)).orElse(new Result(Outcome.NONE, null));
+        .map(account -> new Result(Outcome.AUTHENTICATED, account, session.orElseThrow()))
+        .orElse(new Result(Outcome.NONE, null, null));
     } catch (RuntimeException unavailable) {
       // No framework, SQL or credential diagnostic escapes this boundary.
       return refuse(response, 503);
@@ -92,6 +94,6 @@ final class BrowserCookieAuthority {
     response.setContentType("application/json");
     response.getWriter()
       .write(status == 403 ? "{\"error\":\"browser_request_forbidden\"}" : "{\"error\":\"browser_unavailable\"}");
-    return new Result(Outcome.REFUSED, null);
+    return new Result(Outcome.REFUSED, null, null);
   }
 }

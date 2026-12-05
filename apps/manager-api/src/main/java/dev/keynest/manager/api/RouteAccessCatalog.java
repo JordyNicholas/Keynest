@@ -92,7 +92,7 @@ public class RouteAccessCatalog {
 
   /**
    * Routes whose owner may be proven by a CSRF-checked browser cookie when browser sessions are enabled: Vault reads and
-   * reveal (#413 slice 3), Vault item writes and the optional-owner policy tools (slice 6). Every other authenticated route keeps bearer-only authority,
+   * reveal (#413 slice 3), Vault item writes and the optional-owner policy tools (slice 6), export and restore (slice 7). Every other authenticated route keeps bearer-only authority,
    * so a lone cookie there is no credential (401).
    */
   private static final Set<String> COOKIE_AUTHORITY = Set.of("GET " + ApiPaths.VAULT_ITEMS,
@@ -100,7 +100,10 @@ public class RouteAccessCatalog {
     "GET " + ApiPaths.VAULT_OVERVIEW, "POST " + ApiPaths.VAULT_SEARCH, "POST " + ApiPaths.VAULT_ITEMS,
     "PUT " + ApiPaths.VAULT_ITEMS + "/{id}", "DELETE " + ApiPaths.VAULT_ITEMS + "/{id}",
     // Optional-owner tools: with a CSRF header the cookie selects the account policy; without one they stay anonymous.
-    "GET " + ApiPaths.TOOLS_POLICY, "POST " + ApiPaths.TOOLS_VALIDATE, "POST " + ApiPaths.TOOLS_GENERATE);
+    "GET " + ApiPaths.TOOLS_POLICY, "POST " + ApiPaths.TOOLS_VALIDATE, "POST " + ApiPaths.TOOLS_GENERATE,
+    // Export and restore (slice 7) use the typed browser paths with fresh per-step session and credential checks.
+    "POST " + ApiPaths.VAULT_EXPORT_PREVIEW, "POST " + ApiPaths.VAULT_EXPORT_DOWNLOAD,
+    "POST " + ApiPaths.VAULT_RESTORE_PREVIEW, "POST " + ApiPaths.VAULT_RESTORE_APPLY);
 
   /**
    * Filter-side check before routing: eligible only when every catalog route this request could match is eligible, so
