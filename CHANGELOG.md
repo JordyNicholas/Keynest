@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Seal v2 migration and format floor (ADR-0024 slice 4, #450), both off by default.
+  - `keynest.vault.seal-migration.enabled` (`KEYNEST_VAULT_SEAL_MIGRATION_ENABLED`, requires the v2 writer) moves every vault row to Seal v2 with item AAD v1 in bounded batches. Each row is a transaction of its own under the owner lock, and legacy policy-ID rows move to item AAD v1. Progress lives in the rows (new column `vault_items.seal_version`, Flyway V14), so restarts continue where they stopped. Rows that fail are counted, kept unchanged and retried.
+  - `keynest.vault.seal-floor=v2` (`KEYNEST_VAULT_SEAL_FLOOR`) refuses v1 envelopes on every read, requires the v2 writer, and stops startup while rows are pending.
+  - Export and restore suites also run with the v2 writer.
+  - `VaultSealRolloutRehearsalTest` rehearses the rollout and the database-backup restore with a raised floor across real API starts.
+  - [Seal format rollout](docs/operators/seal-format.md) has the operator procedure.
+
 - Manager reads Seal v1 and v2 vault rows and can write v2 behind `keynest.vault.seal-format` (`KEYNEST_VAULT_SEAL_FORMAT`), which defaults to `v1` (ADR-0024 slice 3, #447).
   - With `v2`, startup requires a key ID of 1 to 255 UTF-8 bytes without NUL.
   - New items, password updates and restored items follow the setting. Existing rows keep their format until their password changes.

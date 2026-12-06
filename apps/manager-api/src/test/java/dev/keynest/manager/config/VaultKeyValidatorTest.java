@@ -85,6 +85,43 @@ class VaultKeyValidatorTest {
       .hasMessageContaining("seal-format");
   }
 
+  @Test
+  void theFloorAndTheMigrationNeedTheV2Writer() {
+    VaultKeyProperties floor = properties("ab".repeat(32), false);
+    floor.setSealFloor(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatThrownBy(() -> validator(floor).validate()).isInstanceOf(IllegalStateException.class)
+      .hasMessageContaining("seal-floor=v2 requires keynest.vault.seal-format=v2");
+    floor.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatCode(() -> validator(floor).validate()).doesNotThrowAnyException();
+    floor.setSealFloor(null);
+    assertThatThrownBy(() -> validator(floor).validate()).hasMessageContaining("seal-floor must be v1 or v2");
+
+    VaultKeyProperties migration = properties("ab".repeat(32), false);
+    migration.getSealMigration().setEnabled(true);
+    assertThatThrownBy(() -> validator(migration).validate()).isInstanceOf(IllegalStateException.class)
+      .hasMessageContaining("seal-migration.enabled requires keynest.vault.seal-format=v2");
+    migration.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatCode(() -> validator(migration).validate()).doesNotThrowAnyException();
+  }
+
+  @Test
+  void migrationBatchesAndIntervalsAreBounded() {
+    for (int size : new int[]{0, -1, 1001}) {
+      VaultKeyProperties properties = properties("ab".repeat(32), false);
+      properties.getSealMigration().setBatchSize(size);
+      assertThatThrownBy(() -> validator(properties).validate()).hasMessageContaining("batch-size must be 1 to 1000");
+    }
+    for (long interval : new long[]{99, 3_600_001}) {
+      VaultKeyProperties properties = properties("ab".repeat(32), false);
+      properties.getSealMigration().setIntervalMillis(interval);
+      assertThatThrownBy(() -> validator(properties).validate()).hasMessageContaining("interval-millis");
+    }
+    VaultKeyProperties edges = properties("ab".repeat(32), false);
+    edges.getSealMigration().setBatchSize(1000);
+    edges.getSealMigration().setIntervalMillis(100);
+    assertThatCode(() -> validator(edges).validate()).doesNotThrowAnyException();
+  }
+
   private static VaultKeyValidator validator(VaultKeyProperties properties) {
     return new VaultKeyValidator(properties, new MockEnvironment());
   }

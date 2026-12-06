@@ -61,6 +61,8 @@ services:
       KEYNEST_VAULT_KEY_HEX: ${KEYNEST_VAULT_KEY_HEX:?Set a distinct vault key for this environment}
       KEYNEST_VAULT_KEY_ID: ${KEYNEST_VAULT_KEY_ID:?Set the stable ID for this environment's vault key}
       KEYNEST_VAULT_SEAL_FORMAT: ${KEYNEST_VAULT_SEAL_FORMAT:-v1}
+      KEYNEST_VAULT_SEAL_FLOOR: ${KEYNEST_VAULT_SEAL_FLOOR:-v1}
+      KEYNEST_VAULT_SEAL_MIGRATION_ENABLED: ${KEYNEST_VAULT_SEAL_MIGRATION_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy

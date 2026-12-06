@@ -1,0 +1,214 @@
+package dev.keynest.manager.vault;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.UserAccount;
+import dev.keynest.manager.config.VaultKeyProperties;
+import dev.keynest.manager.policy.AccountPasswordPolicyService;
+import dev.keynest.manager.testing.TestAccounts;
+import dev.keynest.seal.KeynestSeal;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * ADR-0024 §5 migration: legacy {@code policyId} rows and item AAD v1 rows move to Seal v2 with item AAD v1 in bounded
+ * batches, progress survives a restart, failures are counted and retried, and migrated rows still reveal. The
+ * scheduler stays off: batches are driven directly. A database of its own keeps the pending counts exact.
+ */
+@SpringBootTest(properties = {"keynest.rate-limit.enabled=false", "keynest.vault.seal-format=v2",
+  "keynest.vault.seal-migration.batch-size=2",
+  "spring.datasource.url=jdbc:h2:mem:seal-migration;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"})
+class VaultSealMigrationIntegrationTest {
+  private static final String ACCOUNT = "Synthetic master passphrase!42";
+  @Autowired
+  TestAccounts accounts;
+  @Autowired
+  AuthService auth;
+  @Autowired
+  VaultService vault;
+  @Autowired
+  VaultItemRepository items;
+  @Autowired
+  VaultKeyProperties keys;
+  @Autowired
+  AccountPasswordPolicyService policies;
+  @Autowired
+  VaultSealMigrator migrator;
+  @Autowired
+  JdbcTemplate jdbc;
+  private final KeynestSeal seal = new KeynestSeal();
+  private UserAccount owner;
+
+  @BeforeEach
+  void clean() {
+    items.deleteAll();
+    owner = auth
+      .requireUser("Bearer " + accounts.register("migrate-" + UUID.randomUUID() + "@example.invalid", ACCOUNT).token());
+  }
+
+  private byte[] key() {
+    return HexFormat.of().parseHex(keys.getKeyHex());
+  }
+
+  private UUID legacy(String secret) {
+    String policy = "keynest.default.v1";
+    return save(UUID.randomUUID(),
+      seal
+        .seal(secret.getBytes(StandardCharsets.UTF_8), key(), keys.getKeyId(), policy.getBytes(StandardCharsets.UTF_8))
+        .toBytes(),
+      policy, null);
+  }
+
+  private UUID itemV1(String secret, boolean v2) {
+    UUID id = UUID.randomUUID();
+    String policy = policies.effective(owner).id();
+    byte[] aad = VaultItemAad.itemV1(owner.getId(), id, policy);
+    byte[] plaintext = secret.getBytes(StandardCharsets.UTF_8);
+    return save(id,
+      v2
+        ? seal.sealV2(plaintext, key(), keys.getKeyId(), aad).toBytes()
+        : seal.seal(plaintext, key(), keys.getKeyId(), aad).toBytes(),
+      policy, VaultItemAad.VERSION_ITEM_V1);
+  }
+
+  private UUID save(UUID id, byte[] envelope, String policy, Integer aadVersion) {
+    Instant now = Instant.now();
+    items.save(new VaultItem(id, owner.getId(), "Synthetic " + id, null, null, envelope, policy, aadVersion, null, now,
+      14, now, now));
+    return id;
+  }
+
+  private VaultSealMigration freshRunner() {
+    // A new instance has no in-memory cursor, like a restarted API.
+    return new VaultSealMigration(items, migrator, keys);
+  }
+
+  private List<VaultSealMigration.Batch> runPass(VaultSealMigration runner) {
+    List<VaultSealMigration.Batch> batches = new ArrayList<>();
+    VaultSealMigration.Batch batch;
+    do {
+      batch = runner.runBatch();
+      batches.add(batch);
+    } while (!batch.passComplete());
+    return batches;
+  }
+
+  @Test
+  void legacyAndItemV1RowsMoveToV2WithItemAadV1AndStillReveal() {
+    UUID legacy = legacy("legacy-Secret-1!");
+    UUID v1 = itemV1("itemv1-Secret-2@", false);
+    UUID v2 = itemV1("itemv2-Secret-3#", true);
+    assertThat(items.countSealMigrationPending()).isEqualTo(2);
+
+    var batches = runPass(freshRunner());
+    assertThat(batches).allSatisfy(batch -> assertThat(batch.visited()).isLessThanOrEqualTo(2));
+    assertThat(batches.stream().mapToInt(VaultSealMigration.Batch::migrated).sum()).isEqualTo(2);
+    assertThat(batches.getLast().remaining()).isZero();
+    assertThat(items.countSealMigrationPending()).isZero();
+
+    for (UUID id : List.of(legacy, v1, v2)) {
+      VaultItem row = items.findById(id).orElseThrow();
+      assertThat(row.getEnvelopeBytes()[0]).isEqualTo((byte) 2);
+      assertThat(row.getSealVersion()).isEqualTo((short) 2);
+      assertThat(row.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V1);
+    }
+    assertThat(vault.reveal(owner, legacy).password()).isEqualTo("legacy-Secret-1!");
+    assertThat(vault.reveal(owner, v1).password()).isEqualTo("itemv1-Secret-2@");
+    assertThat(vault.reveal(owner, v2).password()).isEqualTo("itemv2-Secret-3#");
+    // The migrated legacy row is now bound to its item: moved to another item it no longer opens.
+    UUID other = itemV1("other-Secret-4$", true);
+    VaultItem target = items.findById(other).orElseThrow();
+    target.setEnvelopeBytes(items.findById(legacy).orElseThrow().getEnvelopeBytes());
+    items.save(target);
+    assertThatThrownBy(() -> vault.reveal(owner, other)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void progressLivesInTheRowsSoARestartContinuesWithoutRedoingWork() {
+    List<UUID> ids = new ArrayList<>();
+    for (int i = 0; i < 5; i++)
+      ids.add(legacy("restart-Secret-" + i + "!"));
+    VaultSealMigration first = freshRunner();
+    var batch = first.runBatch();
+    assertThat(batch.migrated()).isEqualTo(2);
+    assertThat(batch.passComplete()).isFalse();
+    assertThat(items.countSealMigrationPending()).isEqualTo(3);
+
+    // "Restart": a new runner starts from the beginning of the pending set, which no longer holds migrated rows.
+    var batches = runPass(freshRunner());
+    assertThat(batches.stream().mapToInt(VaultSealMigration.Batch::migrated).sum()).isEqualTo(3);
+    assertThat(batches.stream().mapToInt(VaultSealMigration.Batch::visited).sum()).isEqualTo(3);
+    assertThat(items.countSealMigrationPending()).isZero();
+    for (int i = 0; i < ids.size(); i++)
+      assertThat(vault.reveal(owner, ids.get(i)).password()).isEqualTo("restart-Secret-" + i + "!");
+  }
+
+  @Test
+  void aRowThatDoesNotOpenIsCountedSkippedAndRetried() {
+    UUID good = legacy("good-Secret-1!");
+    byte[] wrongKey = new byte[32];
+    UUID broken = save(UUID.randomUUID(),
+      seal.seal("x".getBytes(StandardCharsets.UTF_8), wrongKey, keys.getKeyId(), new byte[0]).toBytes(),
+      "keynest.default.v1", null);
+    byte[] before = items.findById(broken).orElseThrow().getEnvelopeBytes().clone();
+
+    var batches = runPass(freshRunner());
+    assertThat(batches.stream().mapToInt(VaultSealMigration.Batch::failed).sum()).isEqualTo(1);
+    assertThat(batches.getLast().remaining()).isEqualTo(1);
+    assertThat(items.findById(good).orElseThrow().getSealVersion()).isEqualTo((short) 2);
+    VaultItem stillBroken = items.findById(broken).orElseThrow();
+    assertThat(stillBroken.getEnvelopeBytes()).isEqualTo(before);
+    assertThat(stillBroken.getAadVersion()).isNull();
+
+    // A later pass retries it and fails the same way, without touching it.
+    var retry = runPass(freshRunner());
+    assertThat(retry.stream().mapToInt(VaultSealMigration.Batch::failed).sum()).isEqualTo(1);
+    assertThat(items.findById(broken).orElseThrow().getEnvelopeBytes()).isEqualTo(before);
+  }
+
+  @Test
+  void rowsWithoutARecordedFormatAreClassifiedFromTheirBytes() {
+    UUID v2 = itemV1("recorded-Secret-1!", true);
+    jdbc.update("update vault_items set seal_version = null where id = ?", v2);
+    assertThat(items.countSealMigrationPending()).isEqualTo(1);
+    byte[] before = items.findById(v2).orElseThrow().getEnvelopeBytes().clone();
+    var batches = runPass(freshRunner());
+    assertThat(batches.stream().mapToInt(VaultSealMigration.Batch::migrated).sum()).isZero();
+    VaultItem row = items.findById(v2).orElseThrow();
+    assertThat(row.getSealVersion()).isEqualTo((short) 2);
+    // Already v2 on item AAD v1: recorded, not re-encrypted.
+    assertThat(row.getEnvelopeBytes()).isEqualTo(before);
+    assertThat(items.countSealMigrationPending()).isZero();
+  }
+
+  @Test
+  void aUserEditAfterMigrationKeepsTheRowCurrent() {
+    UUID id = legacy("edit-Secret-1!");
+    runPass(freshRunner());
+    vault.update(owner, id,
+      new VaultService.UpdateVaultItemRequest(null, null, null, "aB2#mangoC3$deF4%", null, null, null, null));
+    VaultItem row = items.findById(id).orElseThrow();
+    assertThat(row.getSealVersion()).isEqualTo((short) 2);
+    assertThat(row.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V1);
+    assertThat(items.countSealMigrationPending()).isZero();
+    assertThat(vault.reveal(owner, id).password()).isEqualTo("aB2#mangoC3$deF4%");
+  }
+
+  @Test
+  void aDeletedRowIsGone() {
+    UUID id = legacy("gone-Secret-1!");
+    items.deleteById(id);
+    assertThat(migrator.migrate(id)).isEqualTo(VaultSealMigrator.Outcome.GONE);
+  }
+}

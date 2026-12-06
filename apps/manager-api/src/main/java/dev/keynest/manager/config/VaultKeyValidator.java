@@ -53,6 +53,23 @@ public class VaultKeyValidator {
     if (properties.getSealFormat() == null) {
       throw new IllegalStateException("keynest.vault.seal-format must be v1 or v2");
     }
+    if (properties.getSealFloor() == null) {
+      throw new IllegalStateException("keynest.vault.seal-floor must be v1 or v2");
+    }
+    boolean v2Writer = properties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2;
+    if (properties.getSealFloor() == VaultKeyProperties.SealWriteFormat.V2 && !v2Writer) {
+      throw new IllegalStateException("keynest.vault.seal-floor=v2 requires keynest.vault.seal-format=v2");
+    }
+    var migration = properties.getSealMigration();
+    if (migration.isEnabled() && !v2Writer) {
+      throw new IllegalStateException("keynest.vault.seal-migration.enabled requires keynest.vault.seal-format=v2");
+    }
+    if (migration.getBatchSize() < 1 || migration.getBatchSize() > 1000) {
+      throw new IllegalStateException("keynest.vault.seal-migration.batch-size must be 1 to 1000");
+    }
+    if (migration.getIntervalMillis() < 100 || migration.getIntervalMillis() > 3_600_000) {
+      throw new IllegalStateException("keynest.vault.seal-migration.interval-millis must be 100 to 3600000");
+    }
     if (properties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2 && !sealV2KeyId(keyId)) {
       throw new IllegalStateException(
         "keynest.vault.key-id must be 1 to 255 UTF-8 bytes without NUL when keynest.vault.seal-format=v2");

@@ -344,7 +344,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyValidator",
-    "source_sha256": "1a45a427fb0d16da7409498469e10b8014821a731f534a81c04f8ca0534872be",
+    "source_sha256": "2ef3ec5940adc13436a962c38f5e30c971e518fe820f5898b0351a5d17b2eaf7",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -474,7 +474,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultItem",
-    "source_sha256": "2dca87acb4f4dbbe9c4a9d9267ebe3c3e5dd4a4e439033212890837270d63825",
+    "source_sha256": "10b91c098257bd1759c3e0ab7f65d0ff83599aa0a73e30579590a9bf1c451688",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -628,7 +628,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultService",
-    "source_sha256": "a9cf403f18b9159cf8e38333cb42d547898fd3dfa2ff19b633ebabb33fd2c66b",
+    "source_sha256": "7ca3096254a7d91ac294612b956aa2e98ee5ff63bf1a132e11dd23a7f7876ca8",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",
@@ -675,6 +675,36 @@
         "field": "appliesTo",
         "count": 1,
         "reason": "mutable-policy-document"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.config.VaultKeyProperties",
+    "source_sha256": "e20991a519f691dd4ec57bb30c8b65dcbc8bc700fb0d1638388760a86eaf53ef",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "getSealMigration",
+        "field": "sealMigration",
+        "count": 1,
+        "reason": "operator-configuration-binding"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultSealMigrator",
+    "source_sha256": "ef835c2089bb0a154e6ffc0bf9fc5c6f337ce1532afd377b9dee93ec6871319b",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "vault",
+        "count": 1,
+        "reason": "managed-dependency"
       }
     ]
   }

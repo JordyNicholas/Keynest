@@ -39,6 +39,10 @@ public class VaultItem {
   @Column(name = "aad_version")
   private Integer aadVersion;
 
+  /** Seal format of {@link #envelopeBytes} (ADR-0024), derived whenever the envelope is set. Bookkeeping only. */
+  @Column(name = "seal_version")
+  private Short sealVersion;
+
   @Column(name = "expires_at")
   private Instant expiresAt;
 
@@ -66,6 +70,7 @@ public class VaultItem {
     this.url = url;
     this.username = username;
     this.envelopeBytes = envelopeBytes;
+    this.sealVersion = sealVersionOf(envelopeBytes);
     this.policyId = policyId;
     this.aadVersion = aadVersion;
     this.expiresAt = expiresAt;
@@ -113,6 +118,18 @@ public class VaultItem {
 
   public void setEnvelopeBytes(byte[] envelopeBytes) {
     this.envelopeBytes = envelopeBytes;
+    this.sealVersion = sealVersionOf(envelopeBytes);
+  }
+
+  public Short getSealVersion() {
+    return sealVersion;
+  }
+
+  /** 1 or 2 for a Seal v1 or v2 first byte, otherwise null (the read path refuses such bytes anyway). */
+  static Short sealVersionOf(byte[] envelope) {
+    if (envelope == null || envelope.length == 0)
+      return null;
+    return envelope[0] == 1 || envelope[0] == 2 ? (short) envelope[0] : null;
   }
 
   public String getPolicyId() {
