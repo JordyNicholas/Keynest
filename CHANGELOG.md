@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Seal v1 now has fixed-nonce known-answer vectors (ADR-0024 slice 1, #443). Six synthetic vectors, written by the independent `scripts/generate-seal-v1-vectors.py` (Python `cryptography`, no Java), are checked byte for byte through the `KeynestSeal(SecureRandom)` seam: envelope bytes, fingerprint, parsing, opening and refusal of a wrong key, AAD, nonce, ciphertext or tag. They cover no AAD, empty AAD, a legacy `policyId` AAD, binary item-style AAD, multi-block Unicode plaintext and a 255-byte key ID, and must stay byte-identical through the Seal v2 rollout. Seal v1 code and format are unchanged; run `python3 scripts/generate-seal-v1-vectors.py --check` to re-verify the file.
+
 - With browser sessions enabled, `POST /api/v1/browser/password` and `POST /api/v1/browser/logout-all` serve password change and signing out all devices for the cookie session (#413 slice 8c), as the cookie runtime contract defines.
   - Both routes need the session cookie, its CSRF value, the exact Origin and the current password.
   - Password change replaces the hash, revokes every prior session and issues a fresh session cookie with a new CSRF value.
