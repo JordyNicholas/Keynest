@@ -9,6 +9,7 @@ import dev.keynest.manager.auth.AuthenticatedSessionResolver;
 import dev.keynest.manager.auth.SessionTokenDigest;
 import dev.keynest.manager.auth.csrf.BrowserCsrfState;
 import dev.keynest.manager.http.ClientIpResolver;
+import dev.keynest.manager.security.PasswordHashingService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -363,14 +364,17 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
   /**
    * Fixed bodies for the refusals a password operation itself raises before anything commits: a failed current-password
    * proof (told apart from a CSRF/Origin refusal) and password-hashing capacity (told apart from an uncertain 503).
+   * Only the hashing service's own capacity refusal is "busy"; any other 503 may follow a commit and stays
+   * {@code browser_unavailable}.
    */
   private static boolean passwordRefused(HttpServletResponse response, ResponseStatusException refused)
     throws IOException {
     int status = refused.getStatusCode().value();
-    if ((status != 403 && status != 503) || response.isCommitted())
+    boolean busy = PasswordHashingService.isBusy(refused);
+    if ((status != 403 && !busy) || response.isCommitted())
       return false;
     response.resetBuffer();
-    write(response, status, Map.of("error", status == 403 ? "browser_password_incorrect" : "browser_password_busy"));
+    write(response, status, Map.of("error", busy ? "browser_password_busy" : "browser_password_incorrect"));
     return true;
   }
 
