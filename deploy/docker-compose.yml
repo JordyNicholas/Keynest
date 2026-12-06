@@ -63,6 +63,12 @@ services:
       KEYNEST_VAULT_KEY_ID: vault-v1
       # Explicit local-only opt-in; omit this in deployed environments.
       KEYNEST_ALLOW_DEMO_VAULT_KEY: "true"
+      # Seal v2 rollout settings (docs/operators/seal-format.md); defaults keep v1.
+      KEYNEST_VAULT_SEAL_FORMAT: ${KEYNEST_VAULT_SEAL_FORMAT:-v1}
+      KEYNEST_VAULT_SEAL_FLOOR: ${KEYNEST_VAULT_SEAL_FLOOR:-v1}
+      KEYNEST_VAULT_SEAL_MIGRATION_ENABLED: ${KEYNEST_VAULT_SEAL_MIGRATION_ENABLED:-false}
+      KEYNEST_VAULT_SEAL_MIGRATION_BATCH_SIZE: ${KEYNEST_VAULT_SEAL_MIGRATION_BATCH_SIZE:-100}
+      KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS: ${KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS:-5000}
     depends_on:
       postgres:
         condition: service_healthy
