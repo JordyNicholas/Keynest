@@ -28,12 +28,14 @@ CASES = [
   ('empty-aad-equals-no-aad', KEY_A, 'vault-v1', bytes(range(1, 13)), b'keynest-golden-secret', b''),
   ('legacy-policy-id-aad', KEY_A, 'vault-v1', bytes(range(16, 28)), b'alpha-bravo-charlie',
    b'keynest.default.v1'),
-  ('item-style-binary-aad', KEY_A, 'kid-1', bytes(range(0xa0, 0xac)),
+  ('opaque-binary-aad', KEY_A, 'kid-1', bytes(range(0xa0, 0xac)),
    'synthetic 雪 \U0001f511 value'.encode('utf-8'),
    b'keynest:vault-item\x00\x01' + bytes(range(16)) + b'\x00synthetic-owner'),
   ('multi-block-key-b', KEY_B, 'kéy-雪', bytes([0xff] * 12), bytes(range(256)) * 2 + b'tail',
    b'aad-for-key-b'),
-  ('max-u8-keyid', KEY_B, 'x' * 255, bytes(range(100, 112)), b'0123456789abcdef', None),
+  ('keyid-255-bytes', KEY_B, 'x' * 255, bytes(range(100, 112)), b'0123456789abcdef', None),
+  ('keyid-empty', KEY_A, '', bytes(range(200, 212)), b'empty key id is valid in v1', b'aad'),
+  ('keyid-300-bytes', KEY_A, 'k' * 300, bytes(range(50, 62)), b'two-byte key id length', None),
 ]
 
 

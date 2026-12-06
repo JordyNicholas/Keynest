@@ -76,7 +76,7 @@ class SealV1KnownAnswerTest {
   void theVectorSetIsPinned() throws IOException {
     var names = vectors().map(Vector::name).toList();
     assertEquals(List.of("empty-plaintext-no-aad", "empty-aad-equals-no-aad", "legacy-policy-id-aad",
-      "item-style-binary-aad", "multi-block-key-b", "max-u8-keyid"), names);
+      "opaque-binary-aad", "multi-block-key-b", "keyid-255-bytes", "keyid-empty", "keyid-300-bytes"), names);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -119,6 +119,11 @@ class SealV1KnownAnswerTest {
       otherAad[otherAad.length - 1] ^= 0x01;
     byte[] finalAad = otherAad;
     assertThrows(IllegalArgumentException.class, () -> seal.open(parsed, vector.key(), finalAad));
+    // A bound AAD is required: neither null nor empty opens it.
+    if (vector.aad() != null && vector.aad().length > 0) {
+      assertThrows(IllegalArgumentException.class, () -> seal.open(parsed, vector.key(), null));
+      assertThrows(IllegalArgumentException.class, () -> seal.open(parsed, vector.key(), new byte[0]));
+    }
     // Flip one bit in the nonce, the ciphertext (when present) and the tag.
     int nonceAt = 4 + vector.keyId().getBytes(StandardCharsets.UTF_8).length;
     List<Integer> positions = new ArrayList<>(List.of(nonceAt, vector.envelope().length - 1));
