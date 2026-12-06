@@ -17,8 +17,8 @@ import java.util.Objects;
  *
  * <p>
  * Only suite {@code 0x0001} (AES-256-GCM, empty {@code ext}) is implemented. The parser reads exactly the declared
- * lengths and refuses everything else with a {@link SealFormatException} that echoes no input. This class is
- * provisional library API until the published shape is decided (D6).
+ * lengths and refuses everything else with a {@link SealFormatException} that echoes no input. Provisional library
+ * API until the published shape is decided (D6). Manager does not write or read v2 yet.
  */
 public final class SealV2Envelope {
   public static final byte VERSION_V2 = 2;
@@ -63,7 +63,11 @@ public final class SealV2Envelope {
     return tag.clone();
   }
 
-  /** Header bytes from {@code version} through {@code ext}, exactly as serialized. */
+  /**
+   * Header bytes from {@code version} through {@code ext}, exactly as serialized. Rebuilding them from the fields is
+   * correct only because a suite {@code 0x0001} header has one canonical form; a suite that allows {@code ext} entries
+   * must authenticate the parsed header bytes instead.
+   */
   byte[] header() {
     return header(suite, keyId);
   }
@@ -131,23 +135,32 @@ public final class SealV2Envelope {
     if (keyIdLen == 0 || in.remaining() < keyIdLen + 2)
       throw new SealFormatException();
     byte[] keyId = new byte[keyIdLen];
-    in.get(keyId);
-    requireKeyId(keyId);
-    int extLen = Short.toUnsignedInt(in.getShort());
-    if (in.remaining() < extLen)
-      throw new SealFormatException();
-    byte[] ext = new byte[extLen];
-    in.get(ext);
-    requireExt(suite, ext);
-    if (in.remaining() < NONCE_LEN + TAG_LEN)
-      throw new SealFormatException();
-    byte[] nonce = new byte[NONCE_LEN];
-    in.get(nonce);
-    byte[] ciphertext = new byte[in.remaining() - TAG_LEN];
-    in.get(ciphertext);
-    byte[] tag = new byte[TAG_LEN];
-    in.get(tag);
-    return new SealV2Envelope(suite, keyId, nonce, ciphertext, tag);
+    byte[] ext = null;
+    byte[] nonce = null;
+    byte[] ciphertext = null;
+    byte[] tag = null;
+    try {
+      in.get(keyId);
+      requireKeyId(keyId);
+      int extLen = Short.toUnsignedInt(in.getShort());
+      if (in.remaining() < extLen)
+        throw new SealFormatException();
+      ext = new byte[extLen];
+      in.get(ext);
+      requireExt(suite, ext);
+      if (in.remaining() < NONCE_LEN + TAG_LEN)
+        throw new SealFormatException();
+      nonce = new byte[NONCE_LEN];
+      in.get(nonce);
+      ciphertext = new byte[in.remaining() - TAG_LEN];
+      in.get(ciphertext);
+      tag = new byte[TAG_LEN];
+      in.get(tag);
+      // The constructor keeps its own copies.
+      return new SealV2Envelope(suite, keyId, nonce, ciphertext, tag);
+    } finally {
+      SensitiveBuffers.clear(keyId, ext, nonce, ciphertext, tag);
+    }
   }
 
   /**

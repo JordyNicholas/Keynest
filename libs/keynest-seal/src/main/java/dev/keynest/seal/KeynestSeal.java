@@ -160,13 +160,13 @@ public final class KeynestSeal {
     } catch (GeneralSecurityException e) {
       throw new IllegalStateException("seal failed", e);
     } finally {
-      SensitiveBuffers.clear(sealed, ciphertext, tag, nonce, fullAad);
+      SensitiveBuffers.clear(sealed, ciphertext, tag, nonce, fullAad, keyIdBytes, header);
     }
   }
 
   /**
    * Opens a Seal v2 envelope. A wrong key, a wrong caller AAD and any tampered byte all give the same
-   * {@link SealAuthenticationException}.
+   * {@link SealAuthenticationException}. Provisional library API until D6.
    */
   public byte[] openV2(SealV2Envelope envelope, byte[] key, byte[] aad) {
     Objects.requireNonNull(envelope, "envelope");
@@ -196,7 +196,8 @@ public final class KeynestSeal {
   /**
    * Opens serialized envelope bytes, detecting the version from the first byte and accepting only the versions in
    * {@code allowed}. A version that is unknown or not allowed is a {@link SealFormatException}. The v1 path is the
-   * unchanged {@link #open(SealEnvelope, byte[], byte[])}.
+   * unchanged {@link #open(SealEnvelope, byte[], byte[])}, so v1 failures stay plain {@link IllegalArgumentException}s
+   * with the v1 messages. Provisional library API until D6.
    */
   public byte[] open(byte[] raw, byte[] key, byte[] aad, Set<SealFormat> allowed) {
     Objects.requireNonNull(raw, "raw");
@@ -210,9 +211,10 @@ public final class KeynestSeal {
 
   /**
    * Migrates a v1 envelope to v2 (ADR-0024 §5): opens it as v1 and seals the same plaintext as v2 under the same
-   * caller AAD. Neither the plaintext nor the caller AAD changes.
+   * caller AAD. Neither the plaintext nor the caller AAD changes. Provisional library API until D6.
    */
   public SealV2Envelope rewrapToV2(SealEnvelope envelope, byte[] oldKey, byte[] newKey, String newKeyId, byte[] aad) {
+    SensitiveBuffers.clear(SealV2Envelope.keyIdBytes(newKeyId));
     byte[] plaintext = open(envelope, oldKey, aad);
     try {
       return sealV2(plaintext, newKey, newKeyId, aad);
@@ -221,8 +223,12 @@ public final class KeynestSeal {
     }
   }
 
-  /** Re-encrypts a v2 envelope under a new key and key ID; plaintext and caller AAD are unchanged. */
+  /**
+   * Re-encrypts a v2 envelope under a new key and key ID; plaintext and caller AAD are unchanged. Provisional library
+   * API until D6.
+   */
   public SealV2Envelope rewrapV2(SealV2Envelope envelope, byte[] oldKey, byte[] newKey, String newKeyId, byte[] aad) {
+    SensitiveBuffers.clear(SealV2Envelope.keyIdBytes(newKeyId));
     byte[] plaintext = openV2(envelope, oldKey, aad);
     try {
       return sealV2(plaintext, newKey, newKeyId, aad);
@@ -231,7 +237,7 @@ public final class KeynestSeal {
     }
   }
 
-  /** Fingerprint of a v2 envelope; it covers the authenticated header. */
+  /** Fingerprint of a v2 envelope; it covers the authenticated header. Provisional library API until D6. */
   public String fingerprint(SealV2Envelope envelope) {
     return fingerprintOf(envelope.toBytes());
   }

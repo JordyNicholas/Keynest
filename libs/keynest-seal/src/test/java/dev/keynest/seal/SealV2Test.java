@@ -146,7 +146,7 @@ class SealV2Test {
     var seal = new KeynestSeal();
     int headerLength = 5 + vector.keyId().getBytes(StandardCharsets.UTF_8).length + 2;
     for (int at = 0; at < vector.envelope().length; at++) {
-      for (int bit : new int[]{0x01, 0x80}) {
+      for (int bit = 0x01; bit <= 0x80; bit <<= 1) {
         byte[] tampered = vector.envelope().clone();
         tampered[at] ^= (byte) bit;
         try {
@@ -243,7 +243,7 @@ class SealV2Test {
   void formatErrorsEchoNoInput() {
     var refused = assertThrows(SealFormatException.class, () -> SealV2Envelope
       .fromBytes(withBody(v2Header(0x4142, 0, "secret-kid".getBytes(StandardCharsets.UTF_8), new byte[0]))));
-    assertEquals("malformed Seal v2 envelope", refused.getMessage());
+    assertEquals("envelope format refused", refused.getMessage());
   }
 
   private static void assertFormat(byte[] raw) {
@@ -328,6 +328,17 @@ class SealV2Test {
     }
     SealEnvelope v1 = seal.seal(SECRET, KEY, "old", AAD);
     assertThrows(IllegalArgumentException.class, () -> seal.rewrapToV2(v1, OTHER_KEY, KEY, "new", AAD));
+  }
+
+  @Test
+  void rewrapChecksTheNewKeyIdBeforeDecrypting() {
+    var seal = new KeynestSeal();
+    SealEnvelope v1 = seal.seal(SECRET, KEY, "old", AAD);
+    SealV2Envelope v2 = seal.sealV2(SECRET, KEY, "old", AAD);
+    // With the wrong old key, a key-ID refusal (not an authentication failure) proves the check runs first.
+    assertThrows(SealFormatException.class, () -> seal.rewrapToV2(v1, OTHER_KEY, KEY, "", AAD));
+    assertThrows(SealFormatException.class, () -> seal.rewrapV2(v2, OTHER_KEY, KEY, "a\u0000b", AAD));
+    assertThrows(NullPointerException.class, () -> seal.rewrapToV2(v1, KEY, KEY, null, AAD));
   }
 
   @Test

@@ -1,6 +1,6 @@
 package dev.keynest.seal;
 
-/** Envelope format versions a caller may allow when opening serialized bytes. */
+/** Envelope format versions a caller may allow when opening serialized bytes. Provisional library API until D6. */
 public enum SealFormat {
   /** Seal v1 (ADR-0003): unauthenticated header. */
   V1,
