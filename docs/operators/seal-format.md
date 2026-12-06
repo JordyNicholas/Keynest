@@ -20,9 +20,13 @@ The Manager stores each vault password in a Seal envelope. [ADR-0024](../archite
 
 - **Writer.** Set the format back to `v1` and restart. v2 rows written in the meantime stay v2 and still open, because reads accept both formats.
 - **Binary.** A build without v2 support cannot open v2 rows. Do not roll back to such a build after any v2 write, unless you also restore a database backup taken before v2 writes began. Items changed after that backup are lost.
+- **Portable export.** A `.keynest` export made on a v2-capable build stays on Seal v1, and restoring it on another build reseals each item under that build's writer setting. Owners can use it to carry items back, but it is per owner and needs each owner's file passphrase.
 
 ## Not yet covered
 
 - **No v1 refusal (format floor).** Until every row is migrated and an operator-held floor refuses v1, a database writer can still replace a v2 envelope with an older v1 envelope of the same item.
 - **Same-format rollback.** Replacing an envelope with an older envelope of the same format and item is not detected. This is an open T05 residual risk.
-- **Legacy AAD evidence.** Before item AAD v1, Manager resolved every item policy through the bundled registry. That registry held only the schema-validated `keynest.default.v1` (commits 74f40228 to 03c9a6c5, #68). A legacy policy ID therefore never contains `/` or NUL. Every v2 AAD starts with `keynest-seal/v2` and contains a NUL byte (the v2.0 flags), so a v2 envelope moved into a legacy row cannot authenticate. `LegacyPolicyIdSealPrefixTest` pins this.
+- **Legacy AAD evidence.** A legacy row's caller AAD is its bare policy ID.
+  - Before item AAD v1, Manager resolved every item policy through the bundled registry. That registry held only the schema-validated `keynest.default.v1` (commits 74f40228 to 03c9a6c5, #68), and unknown IDs were refused. So no policy ID Manager wrote contains `/`.
+  - Every v2 AAD starts with `keynest-seal/v2` and contains NUL bytes (the suite high byte and the v2.0 flags). `policy_id` is a PostgreSQL `VARCHAR`, which cannot hold NUL, so even a database writer cannot make a legacy policy ID equal a v2 AAD.
+  - Therefore a v2 body re-encoded as a v1 envelope in a legacy row cannot authenticate. `LegacyPolicyIdSealPrefixTest` pins this.
