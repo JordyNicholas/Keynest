@@ -11,6 +11,7 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Keynest Seal toolkit: seal/open envelopes and Argon2id password hash/verify.
@@ -129,13 +130,121 @@ public final class KeynestSeal {
     }
   }
 
+  /**
+   * Seals as Seal v2 suite {@code 0x0001} (ADR-0024): the header, including {@code keyId}, is authenticated. Provisional
+   * library API until D6; v1 {@link #seal} is unchanged and remains the default.
+   *
+   * @throws SealFormatException if {@code keyId} is not 1–255 bytes of UTF-8 without NUL
+   */
+  public SealV2Envelope sealV2(byte[] plaintext, byte[] key, String keyId, byte[] aad) {
+    Objects.requireNonNull(plaintext, "plaintext");
+    Objects.requireNonNull(key, "key");
+    requireKeyLength(key);
+    byte[] keyIdBytes = SealV2Envelope.keyIdBytes(keyId);
+    byte[] header = SealV2Envelope.header(SealV2Envelope.SUITE_AES_256_GCM, keyIdBytes);
+    byte[] fullAad = SealV2Envelope.aad(header, aad);
+    byte[] nonce = new byte[NONCE_LEN];
+    random.nextBytes(nonce);
+    byte[] sealed = null;
+    byte[] ciphertext = null;
+    byte[] tag = null;
+    try {
+      Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+      cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(GCM_TAG_BITS, nonce));
+      cipher.updateAAD(fullAad);
+      sealed = cipher.doFinal(plaintext);
+      int ctLen = sealed.length - SealV2Envelope.TAG_LEN;
+      ciphertext = Arrays.copyOfRange(sealed, 0, ctLen);
+      tag = Arrays.copyOfRange(sealed, ctLen, sealed.length);
+      return new SealV2Envelope(SealV2Envelope.SUITE_AES_256_GCM, keyIdBytes, nonce, ciphertext, tag);
+    } catch (GeneralSecurityException e) {
+      throw new IllegalStateException("seal failed", e);
+    } finally {
+      SensitiveBuffers.clear(sealed, ciphertext, tag, nonce, fullAad);
+    }
+  }
+
+  /**
+   * Opens a Seal v2 envelope. A wrong key, a wrong caller AAD and any tampered byte all give the same
+   * {@link SealAuthenticationException}.
+   */
+  public byte[] openV2(SealV2Envelope envelope, byte[] key, byte[] aad) {
+    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(key, "key");
+    requireKeyLength(key);
+    byte[] fullAad = SealV2Envelope.aad(envelope.header(), aad);
+    byte[] ciphertext = envelope.ciphertext();
+    byte[] tag = envelope.tag();
+    byte[] sealed = new byte[ciphertext.length + tag.length];
+    System.arraycopy(ciphertext, 0, sealed, 0, ciphertext.length);
+    System.arraycopy(tag, 0, sealed, ciphertext.length, tag.length);
+    try {
+      Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+      cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
+        new GCMParameterSpec(GCM_TAG_BITS, envelope.nonce()));
+      cipher.updateAAD(fullAad);
+      return cipher.doFinal(sealed);
+    } catch (javax.crypto.AEADBadTagException e) {
+      throw new SealAuthenticationException();
+    } catch (GeneralSecurityException e) {
+      throw new IllegalStateException("open failed", e);
+    } finally {
+      SensitiveBuffers.clear(ciphertext, tag, sealed, fullAad);
+    }
+  }
+
+  /**
+   * Opens serialized envelope bytes, detecting the version from the first byte and accepting only the versions in
+   * {@code allowed}. A version that is unknown or not allowed is a {@link SealFormatException}. The v1 path is the
+   * unchanged {@link #open(SealEnvelope, byte[], byte[])}.
+   */
+  public byte[] open(byte[] raw, byte[] key, byte[] aad, Set<SealFormat> allowed) {
+    Objects.requireNonNull(raw, "raw");
+    Objects.requireNonNull(allowed, "allowed");
+    if (raw.length > 0 && raw[0] == SealEnvelope.VERSION_V1 && allowed.contains(SealFormat.V1))
+      return open(SealEnvelope.fromBytes(raw), key, aad);
+    if (raw.length > 0 && raw[0] == SealV2Envelope.VERSION_V2 && allowed.contains(SealFormat.V2))
+      return openV2(SealV2Envelope.fromBytes(raw), key, aad);
+    throw new SealFormatException();
+  }
+
+  /**
+   * Migrates a v1 envelope to v2 (ADR-0024 §5): opens it as v1 and seals the same plaintext as v2 under the same
+   * caller AAD. Neither the plaintext nor the caller AAD changes.
+   */
+  public SealV2Envelope rewrapToV2(SealEnvelope envelope, byte[] oldKey, byte[] newKey, String newKeyId, byte[] aad) {
+    byte[] plaintext = open(envelope, oldKey, aad);
+    try {
+      return sealV2(plaintext, newKey, newKeyId, aad);
+    } finally {
+      SensitiveBuffers.clear(plaintext);
+    }
+  }
+
+  /** Re-encrypts a v2 envelope under a new key and key ID; plaintext and caller AAD are unchanged. */
+  public SealV2Envelope rewrapV2(SealV2Envelope envelope, byte[] oldKey, byte[] newKey, String newKeyId, byte[] aad) {
+    byte[] plaintext = openV2(envelope, oldKey, aad);
+    try {
+      return sealV2(plaintext, newKey, newKeyId, aad);
+    } finally {
+      SensitiveBuffers.clear(plaintext);
+    }
+  }
+
+  /** Fingerprint of a v2 envelope; it covers the authenticated header. */
+  public String fingerprint(SealV2Envelope envelope) {
+    return fingerprintOf(envelope.toBytes());
+  }
+
   public String fingerprint(SealEnvelope envelope) {
-    byte[] raw = null;
+    return fingerprintOf(envelope.toBytes());
+  }
+
+  private static String fingerprintOf(byte[] raw) {
     byte[] hash = null;
     byte[] truncated = null;
     try {
       MessageDigest digest = MessageDigest.getInstance("SHA-256");
-      raw = envelope.toBytes();
       hash = digest.digest(raw);
       truncated = Arrays.copyOf(hash, 16);
       return Base64.getUrlEncoder().withoutPadding().encodeToString(truncated);
