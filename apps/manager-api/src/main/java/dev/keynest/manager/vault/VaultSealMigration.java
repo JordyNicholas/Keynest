@@ -1,0 +1,80 @@
+package dev.keynest.manager.vault;
+
+import dev.keynest.manager.config.VaultKeyProperties;
+import java.util.List;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Limit;
+import org.springframework.stereotype.Component;
+
+/**
+ * Bounded batches of the Seal v2 migration (ADR-0024 §5). Progress lives in the rows themselves (migrated rows leave
+ * the pending set), so it survives restarts and needs no cursor in the database. The in-memory cursor only keeps one
+ * pass moving past rows that fail; a later pass retries them.
+ */
+@Component
+public class VaultSealMigration {
+  private static final Logger LOG = LoggerFactory.getLogger(VaultSealMigration.class);
+  private final VaultItemRepository items;
+  private final VaultSealMigrator migrator;
+  private final int batchSize;
+  private UUID cursor;
+  private long migratedThisPass;
+  private long failedThisPass;
+  private long lastReportedFailures = -1;
+
+  /** What one batch did; {@code passComplete} means the pending set was walked to its end. */
+  public record Batch(int visited, int migrated, int failed, boolean passComplete, long remaining) {
+  }
+
+  public VaultSealMigration(VaultItemRepository items, VaultSealMigrator migrator, VaultKeyProperties properties) {
+    this.items = items;
+    this.migrator = migrator;
+    this.batchSize = properties.getSealMigration().getBatchSize();
+  }
+
+  /** Runs one batch. Synchronized so a slow batch and the next scheduled tick never overlap in this instance. */
+  public synchronized Batch runBatch() {
+    List<UUID> ids = cursor == null
+      ? items.findSealMigrationCandidates(Limit.of(batchSize))
+      : items.findSealMigrationCandidatesAfter(cursor, Limit.of(batchSize));
+    int migrated = 0;
+    int failed = 0;
+    for (UUID id : ids) {
+      try {
+        if (migrator.migrate(id) == VaultSealMigrator.Outcome.MIGRATED)
+          migrated++;
+      } catch (RuntimeException failure) {
+        // Never log the exception: it may name envelope details. The row stays pending for a later pass.
+        failed++;
+      }
+      cursor = id;
+    }
+    migratedThisPass += migrated;
+    failedThisPass += failed;
+    boolean passComplete = ids.size() < batchSize;
+    long remaining = -1;
+    if (passComplete) {
+      remaining = items.countSealMigrationPending();
+      report(remaining);
+      cursor = null;
+      migratedThisPass = 0;
+      failedThisPass = 0;
+    }
+    return new Batch(ids.size(), migrated, failed, passComplete, remaining);
+  }
+
+  private void report(long remaining) {
+    if (migratedThisPass == 0 && failedThisPass == lastReportedFailures)
+      return;
+    lastReportedFailures = failedThisPass;
+    if (remaining == 0) {
+      LOG.info("Seal v2 migration complete: {} rows migrated in the last pass, none pending. "
+        + "The operator may now raise keynest.vault.seal-floor=v2.", migratedThisPass);
+    } else {
+      LOG.warn("Seal v2 migration pass: {} rows migrated, {} rows could not be migrated, {} rows pending.",
+        migratedThisPass, failedThisPass, remaining);
+    }
+  }
+}

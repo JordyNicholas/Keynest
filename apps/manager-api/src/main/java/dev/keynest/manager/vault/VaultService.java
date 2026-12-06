@@ -30,7 +30,6 @@ import java.util.UUID;
 @Service
 public class VaultService {
 
-  private static final Set<SealFormat> READABLE = EnumSet.allOf(SealFormat.class);
   private static final Instant MAX_CALENDAR_EXPIRY = Instant.parse("+10000-01-02T00:00:00Z");
   private final VaultItemRepository items;
   private final AccountPasswordPolicyService accountPolicies;
@@ -39,6 +38,7 @@ public class VaultService {
   private final byte[] vaultKey;
   private final String vaultKeyId;
   private final boolean writeSealV2;
+  private final Set<SealFormat> readable;
   private final UserAccountRepository users;
 
   public VaultService(VaultItemRepository items, PasswordGenerator passwordGenerator, KeynestSeal seal,
@@ -54,6 +54,10 @@ public class VaultService {
     }
     this.vaultKeyId = vaultKeyProperties.getKeyId();
     this.writeSealV2 = vaultKeyProperties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2;
+    // ADR-0024 format floor: with v2, v1 envelopes are refused on every read path (reveal, export, restore, duplicates).
+    this.readable = vaultKeyProperties.getSealFloor() == VaultKeyProperties.SealWriteFormat.V2
+      ? EnumSet.of(SealFormat.V2)
+      : EnumSet.allOf(SealFormat.class);
   }
 
   @Transactional(readOnly = true)
@@ -253,8 +257,31 @@ public class VaultService {
       case VaultItemAad.VERSION_ITEM_V1 -> VaultItemAad.itemV1(item.getUserId(), item.getId(), item.getPolicyId());
       default -> throw new IllegalStateException("unsupported vault item AAD version: " + item.getAadVersion());
     };
-    // Dual read (ADR-0024 §5): v1 and v2 rows open whichever format new writes use.
-    return seal.open(item.getEnvelopeBytes(), vaultKey, aad, READABLE);
+    // Dual read (ADR-0024 §5): v1 and v2 rows open whichever format new writes use, down to the operator floor.
+    return seal.open(item.getEnvelopeBytes(), vaultKey, aad, readable);
+  }
+
+  /** Whether the Seal v2 migration still has to rewrite this row: not v2, or not on item AAD v1. */
+  static boolean needsSealMigration(VaultItem item) {
+    byte[] envelope = item.getEnvelopeBytes();
+    return envelope.length == 0 || envelope[0] != 2 || item.getAadVersion() == null
+      || item.getAadVersion() != VaultItemAad.VERSION_ITEM_V1;
+  }
+
+  /**
+   * ADR-0024 §5 migration step: opens with the row's recorded AAD (legacy {@code policyId} or item AAD v1) and seals the
+   * same plaintext as Seal v2 under item AAD v1. The caller sets {@code aad_version} in the same transaction.
+   */
+  byte[] resealForMigration(VaultItem item) {
+    if (!writeSealV2)
+      throw new IllegalStateException("the Seal v2 migration requires keynest.vault.seal-format=v2");
+    byte[] plaintext = openPasswordBytes(item);
+    try {
+      return seal.sealV2(plaintext, vaultKey, vaultKeyId,
+        VaultItemAad.itemV1(item.getUserId(), item.getId(), item.getPolicyId())).toBytes();
+    } finally {
+      Arrays.fill(plaintext, (byte) 0);
+    }
   }
 
   private VaultItem requireOwned(UserAccount user, UUID id) {

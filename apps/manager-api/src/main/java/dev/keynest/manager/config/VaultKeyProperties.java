@@ -16,8 +16,14 @@ public class VaultKeyProperties {
    * accept both formats either way.
    */
   private SealWriteFormat sealFormat = SealWriteFormat.V1;
+  /**
+   * Lowest Seal format Manager accepts when reading vault envelopes (ADR-0024 §5). Operator configuration only, so a
+   * database writer cannot lower it. {@code v2} refuses v1 envelopes and needs the v2 writer and a finished migration.
+   */
+  private SealWriteFormat sealFloor = SealWriteFormat.V1;
+  private final SealMigration sealMigration = new SealMigration();
 
-  /** Formats Manager can write. */
+  /** Seal formats Manager can write or require. */
   public enum SealWriteFormat {
     V1, V2
   }
@@ -44,6 +50,49 @@ public class VaultKeyProperties {
 
   public void setSealFormat(SealWriteFormat sealFormat) {
     this.sealFormat = sealFormat;
+  }
+
+  public SealWriteFormat getSealFloor() {
+    return sealFloor;
+  }
+
+  public void setSealFloor(SealWriteFormat sealFloor) {
+    this.sealFloor = sealFloor;
+  }
+
+  public SealMigration getSealMigration() {
+    return sealMigration;
+  }
+
+  /** Operator-enabled bulk migration to Seal v2 with item AAD v1 (ADR-0024 §5). Off by default. */
+  public static class SealMigration {
+    private boolean enabled;
+    private int batchSize = 100;
+    private long intervalMillis = 5000;
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    public int getBatchSize() {
+      return batchSize;
+    }
+
+    public void setBatchSize(int batchSize) {
+      this.batchSize = batchSize;
+    }
+
+    public long getIntervalMillis() {
+      return intervalMillis;
+    }
+
+    public void setIntervalMillis(long intervalMillis) {
+      this.intervalMillis = intervalMillis;
+    }
   }
 
   public boolean isAllowDemoKey() {
