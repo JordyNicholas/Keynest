@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `keynest-seal` implements Seal v2 suite `0x0001` (ADR-0024 slice 2, #445). It is provisional library API until D6 and not used by Manager, and `seal` still writes v1.
+  - The new methods are `sealV2`, `openV2`, `rewrapToV2`, `rewrapV2`, `fingerprint(SealV2Envelope)` and a version-detecting `open(bytes, key, aad, allowedFormats)`.
+  - The header (version, suite, flags, key ID and extensions) is authenticated together with the length-framed caller AAD.
+  - Malformed input, a version the caller did not allow, or a key ID outside the format gets one fixed `SealFormatException`. A wrong key, AAD or tampered byte gives one `SealAuthenticationException`.
+  - Six fixed-nonce v2 known answers come from the independent `scripts/generate-seal-v2-vectors.py`.
+  - Negative tests flip each of the 8 bits in every byte of every vector, refuse each malformed header the ADR lists, and check that substitution between versions fails authentication.
+  - The v1 known answers are unchanged.
+
 - Seal v1 now has fixed-nonce known-answer vectors (ADR-0024 slice 1, #443). Eight synthetic vectors, written by the independent `scripts/generate-seal-v1-vectors.py` (Python `cryptography`, no Java), are checked byte for byte through the `KeynestSeal(SecureRandom)` seam: envelope bytes, fingerprint, parsing, opening and refusal of a wrong key, AAD, nonce, ciphertext or tag. They cover no AAD, empty AAD, a legacy `policyId` AAD, opaque binary AAD, multi-block Unicode plaintext, and empty, 255-byte and 300-byte key IDs (both bytes of the 16-bit length), and must stay byte-identical through the Seal v2 rollout. Seal v1 code and format are unchanged; run `python3 scripts/generate-seal-v1-vectors.py --check` to re-verify the file.
 
 - With browser sessions enabled, `POST /api/v1/browser/password` and `POST /api/v1/browser/logout-all` serve password change and signing out all devices for the cookie session (#413 slice 8c), as the cookie runtime contract defines.
