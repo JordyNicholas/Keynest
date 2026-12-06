@@ -306,8 +306,8 @@ The integrated baseline `b8dc13974b0c9e3f7b1aa745acede65f59cdd76f` passed all se
     - the real-ingress switch and rollback evidence and T02 acceptance (#278);
     - the human browser walkthrough for the remaining H1–H7 evidence, including browsers other than Chrome before a real installation enables the mode.
   - M1 exit is **not** claimed until these are closed or explicitly accepted; accepting the first-run evidence does not close M1.
-- **Closeout progress — December 5, later (verified on `main` 624db99d):**
-  - **Owner routes under browser-session authority: delivered (D12 (c)).** #413 slices 6–8c are merged as M-b PRs, each with negative tests: Vault writes and password tools (#433), native export and restore (#436), account password policy and AI explanation (#437), email verification (#438), and password change and sign out of every device (#440). Every owner operation in the Web now works in the opt-in browser-session mode. The isolated HTTPS fixture covers each stage in CI. The flag stays off by default.
+- **Closeout progress — December 5, later, UTC−3 (verified on `main` 624db99d):**
+  - **Owner routes under browser-session authority: delivered (D12 (c)).** #413 slices 6–8c are merged as M-b PRs, each with negative tests: Vault writes and password tools (#433), native export and restore (#436), account password policy and AI explanation (#437), email verification (#438), and password change and sign out of every device (#440). Every owner operation except account creation and activation now works in the opt-in browser-session mode. In CI the isolated HTTPS fixture covers Vault writes, export and restore, the account password policy, password change and sign out of every device; email verification and AI explanation are covered by HTTP contract tests only (the fixture has no mailbox and no AI provider). The flag stays off by default.
   - Deferred failure-path tests for #440 are tracked in #441. Stale-CSRF UX is tracked in #435, and the hash-password NPE in #434.
   - Dependency matching on `main` fails on new Web development-package advisories (#439). Remediation needs npm registry access; PRs that change no manifest merge under the known-failing-gate rule.
   - **Still open for M1:**
@@ -344,12 +344,7 @@ The integrated baseline `b8dc13974b0c9e3f7b1aa745acede65f59cdd76f` passed all se
 
 **Current continuation — December 5:** M1 closeout items (1)–(4) are delivered (see the M1 closeout above), and ADR-0024 is accepted (#432). Next, in order:
 1. ~~Accept ADR-0024 by maintainer decision (D12).~~ Done in #432. Implementation starts with fixed-nonce Seal v1 known-answer vectors, as ADR-0024 requires.
-2. The remaining browser-session owner routes (D12), one reviewed M-b slice each:
-   - Vault writes (create, update, delete, rotate);
-   - export and restore;
-   - account operations (password change, sign out all devices, owner verification, password policy and AI settings).
-
-   Each slice carries the same CSRF, Origin, CORS and fixture evidence as #422, and the Web cookie build shows a feature only once its route accepts the session.
+2. ~~The remaining browser-session owner routes (D12), one reviewed M-b slice each.~~ Done in #433, #436, #437, #438 and #440 (see the M1 closeout above); deferred tests are tracked in #441.
 3. M2 design drafts, starting with the keyring and rotation ADR (Phase 8; D5).
 
 **Earlier continuation — December 3 (historical; superseded by December 5):**
