@@ -561,9 +561,15 @@ async function main() {
     const oldLogin = await call('POST', '/api/v1/auth/login', { body: JSON.stringify({ email, password: PASSWORD }),
       headers: { 'Content-Type': 'application/json' } });
     assert.equal(oldLogin.status, 401, 'old password refused');
-    // The other tab reconciles to the fresh session the change issued (one cookie per browser).
+    // The other tab reconciles to the fresh session the change issued (one cookie per browser): a new in-app
+    // navigation makes it send its in-memory CSRF value, which must be the fresh one.
     await b.bringToFront();
+    await b.locator('nav a[href="/account"]').click();
+    await b.waitForFunction(() => location.pathname === '/account');
+    const reconciledList = b.waitForResponse(response => new URL(response.url()).pathname.startsWith('/api/v1/vault/')
+      && response.request().method() !== 'OPTIONS');
     await b.locator('nav a[href="/vault"]').click();
+    assert.equal((await reconciledList).status(), 200, 'other tab uses the fresh CSRF value');
     await b.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
 
     stage = 'OWNER_LOGOUT_ALL';

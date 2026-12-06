@@ -851,6 +851,55 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(loginStatus(owner.email(), PASSWORD)).as("the password is unchanged").isEqualTo(200);
   }
 
+  /** #440 review: refusal precedence and shapes on both owner lifecycle routes; no password oracle without a session. */
+  @Test
+  void ownerLifecycleRoutesRefuseBeforeAnyPasswordWork() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var session = signIn(owner.email(), PASSWORD);
+    var dead = signIn(owner.email(), PASSWORD);
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", dead.cookie())
+      .header(BrowserCsrfComponents.HEADER, dead.csrf()).content("{}")).getStatus()).isEqualTo(204);
+    String next = "Synthetic replacement passphrase!43";
+    java.util.Map<String, String[]> bodies = new java.util.LinkedHashMap<>();
+    bodies.put(ApiPaths.BROWSER_LOGOUT_ALL,
+      new String[]{JSON.createObjectNode().put("currentPassword", "wrong synthetic password").toString(),
+        JSON.createObjectNode().put("currentPassword", PASSWORD).put("extra", 1).toString()});
+    bodies.put(ApiPaths.BROWSER_PASSWORD,
+      new String[]{
+        JSON.createObjectNode().put("currentPassword", "wrong synthetic password").put("newPassword", next).toString(),
+        JSON.createObjectNode().put("currentPassword", PASSWORD).put("newPassword", next).put("extra", 1).toString()});
+    for (var route : bodies.entrySet()) {
+      String path = route.getKey(), wrong = route.getValue()[0], extra = route.getValue()[1];
+      // A signed-out or unknown session gets 401 even with a wrong password: no password oracle.
+      assertThat(lifecycle(path, dead, dead.csrf(), ORIGIN, wrong).getStatus()).as(path + " dead").isEqualTo(401);
+      assertThat(lifecycle(path, new Signed(BrowserCredentialParser.SESSION_COOKIE + "=" + "A".repeat(43), "x"), "x",
+        ORIGIN, wrong).getStatus()).as(path + " unknown").isEqualTo(401);
+      // CSRF and Origin refusals never look like a password failure.
+      for (var refused : new MockHttpServletResponse[]{lifecycle(path, session, null, ORIGIN, wrong),
+        lifecycle(path, session, session.csrf(), "https://attacker.example", wrong)}) {
+        assertThat(refused.getStatus()).as(path).isEqualTo(403);
+        assertThat(refused.getContentAsString()).as(path).doesNotContain("browser_password_incorrect");
+      }
+      // Fetch Metadata must describe a same-origin fetch.
+      assertThat(send(post(path).header("X-Keynest-Browser", "1").header("Origin", ORIGIN)
+        .header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())
+        .header("Sec-Fetch-Site", "cross-site").contentType("application/json").content(wrong)).getStatus())
+        .as(path + " cross-site").isEqualTo(403);
+      // Bounded shapes: unknown fields 400, a form content type 415; a bearer alone is no browser credential.
+      assertThat(lifecycle(path, session, session.csrf(), ORIGIN, extra).getStatus()).as(path + " extra")
+        .isEqualTo(400);
+      assertThat(send(post(path).header("X-Keynest-Browser", "1").header("Origin", ORIGIN)
+        .header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())
+        .contentType("application/x-www-form-urlencoded").content("currentPassword=x")).getStatus()).as(path + " form")
+        .isEqualTo(415);
+      assertThat(send(post(path).header("X-Keynest-Browser", "1").header("Origin", ORIGIN)
+        .header("Authorization", "Bearer " + owner.token()).contentType("application/json").content(wrong)).getStatus())
+        .as(path + " bearer alone").isEqualTo(400);
+    }
+    assertThat(discover(session)).isEqualTo(200);
+    assertThat(loginStatus(owner.email(), PASSWORD)).as("nothing changed").isEqualTo(200);
+  }
+
   @Test
   void passwordChangeReplacesTheHashRevokesSessionsAndIssuesAFreshBrowserSession() throws Exception {
     var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);

@@ -183,4 +183,22 @@ describe('ChangePasswordDialogComponent in browser-cookie builds', () => {
     expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/', { replaceUrl: true });
     expect(operation).toHaveBeenCalledTimes(1);
   });
+
+  it('reports password capacity as busy, not as an uncertain outcome', async () => {
+    const { component } = submit();
+    answer({ outcome: 'refused', status: 503, error: 'browser_password_busy' });await new Promise(resolve => setTimeout(resolve));
+    expect(component.error()).toContain('busy');
+    expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
+    expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+  });
+
+  it('keeps waiting for the locked operation when the tab is hidden while busy', async () => {
+    const { component } = submit();
+    spyOnProperty(document, 'hidden').and.returnValue(true);
+    component.onVisibilityChange();
+    expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+    expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
+    answer({ outcome: 'refused', status: 403, error: 'browser_password_incorrect' });await new Promise(resolve => setTimeout(resolve));
+    expect(component.error()).toContain('verification failed');
+  });
 });

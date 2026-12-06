@@ -127,7 +127,9 @@ class OpenAiProviderTest {
     ProxySelector.setDefault(new ProxySelector() {
       @Override
       public List<Proxy> select(URI uri) {
-        selected.incrementAndGet();
+        // The selector is JVM-wide; count only lookups for this provider's endpoint, not unrelated threads (#440 CI).
+        if (uri.getPort() == endpoint.getPort() && "127.0.0.1".equals(uri.getHost()))
+          selected.incrementAndGet();
         return List.of(Proxy.NO_PROXY);
       }
       @Override

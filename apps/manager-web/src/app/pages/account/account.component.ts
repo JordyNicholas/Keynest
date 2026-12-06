@@ -35,7 +35,7 @@ export class AccountPageComponent {
   private readonly browserSessions = inject(BrowserSessionService);
 
   private readonly route = inject(ActivatedRoute);
-  /** Browser-cookie builds (#413): owner operations whose API routes still need a bearer are not offered. */
+  /** Browser-cookie builds (#413): the mailbox state comes from the session presentation, not /auth/me. */
   readonly browserCookie = this.auth.browserCookie;
   readonly policyOpen = signal(false);
   readonly healthOpen = signal(false);

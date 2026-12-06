@@ -28,7 +28,7 @@ import org.springframework.web.server.ResponseStatusException;
  * the operator enables browser sessions. Every request passes the accepted admission (exact path/method, Origin,
  * Fetch Metadata, framing, strict credential parsing) before CSRF comparison, bounded body reading and use-case work.
  * Responses never contain a cookie credential; identity responses are no-store and carry only a masked CSRF value.
- * Logout-all and password replacement are not part of this slice and refuse with 404. In clear-only mode (issuance
+ * Logout-all and password replacement (#413 slice 8c) need the session, CSRF and the current password. In clear-only mode (issuance
  * disabled, rollback origin still configured) the filter is registered for {@code /clear} alone.
  */
 final class BrowserLifecycleFilter extends OncePerRequestFilter {
@@ -360,13 +360,17 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
     write(response, 200, body);
   }
 
-  /** A failed current-password proof is told apart from a CSRF/Origin refusal, with a fixed body and no detail. */
+  /**
+   * Fixed bodies for the refusals a password operation itself raises before anything commits: a failed current-password
+   * proof (told apart from a CSRF/Origin refusal) and password-hashing capacity (told apart from an uncertain 503).
+   */
   private static boolean passwordRefused(HttpServletResponse response, ResponseStatusException refused)
     throws IOException {
-    if (refused.getStatusCode().value() != 403 || response.isCommitted())
+    int status = refused.getStatusCode().value();
+    if ((status != 403 && status != 503) || response.isCommitted())
       return false;
     response.resetBuffer();
-    write(response, 403, Map.of("error", "browser_password_incorrect"));
+    write(response, status, Map.of("error", status == 403 ? "browser_password_incorrect" : "browser_password_busy"));
     return true;
   }
 

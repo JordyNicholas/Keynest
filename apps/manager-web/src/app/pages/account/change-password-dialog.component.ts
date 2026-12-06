@@ -79,26 +79,28 @@ export class ChangePasswordDialogComponent {
   /** #413 slice 8c: the browser session replaces the password through /browser/password under the lifecycle lock. */
   private async changeBrowser(currentPassword: string, newPassword: string): Promise<void> {
     const result = await this.browserSessions.changePassword(currentPassword, newPassword);
-    if (this.destroy.destroyed || !this.busy()) return;
     if (result.outcome === 'done') {
+      // The adopted session may already have closed the dialog (its marker changed); the change is still confirmed.
       this.busy.set(false);this.dialog.disableClose = false;
       this.snack.open('Password changed. Other sessions have been signed out.', 'Dismiss', { duration: 5000, politeness: 'polite' });
       this.dialog.close();return;
     }
-    if (result.outcome === 'uncertain' || result.status === 503) { this.uncertain();return; }
+    if (this.destroy.destroyed || !this.busy()) return;
+    if (result.outcome === 'uncertain' || (result.status === 503 && result.error !== 'browser_password_busy')) { this.uncertain();return; }
     if (result.status === 401) { this.leave('Your session ended. Sign in again.');return; }
     this.busy.set(false);this.dialog.disableClose = false;
     this.error.set(result.status === 403 && result.error === 'browser_password_incorrect' ? 'Current password verification failed. Try again.'
       : result.status === 403 || result.status === 409 ? 'This request was refused. Close this dialog, reload the page and try again.'
-      : result.status === 429 ? 'Password operations are busy. Wait before trying again.'
+      : result.status === 429 || result.error === 'browser_password_busy' ? 'Password operations are busy. Wait before trying again.'
       : 'Enter your current password and matching, nonblank new passwords of at least 15 characters.');
   }
 
   @HostListener('document:visibilitychange')
   onVisibilityChange(): void {
     if (document.hidden) {
-      if (this.busy()) this.uncertain();
-      else this.clearPasswords();
+      // A browser-session operation keeps running under the cross-tab lock; its own answer decides the outcome.
+      if (this.busy() && !this.auth.browserCookie) this.uncertain();
+      else if (!this.busy()) this.clearPasswords();
     }
   }
 
