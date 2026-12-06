@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Manager reads Seal v1 and v2 vault rows and can write v2 behind `keynest.vault.seal-format` (`KEYNEST_VAULT_SEAL_FORMAT`), which defaults to `v1` (ADR-0024 slice 3, #447).
+  - With `v2`, startup requires a key ID of 1 to 255 UTF-8 bytes without NUL.
+  - New items, password updates and restored items follow the setting. Existing rows keep their format until their password changes.
+  - Portable backups and the tools demo stay on v1.
+  - Tests cover mixed v1/v2/legacy rows under both writer settings, a tampered v2 header, a v2 envelope moved between items, the key-ID rule and the legacy `policyId` prefix evidence.
+  - [Seal format rollout](docs/operators/seal-format.md) documents rollout order, rollback limits and what is not yet covered (migration, format floor).
+
 - `keynest-seal` implements Seal v2 suite `0x0001` (ADR-0024 slice 2, #445). It is provisional library API until D6 and not used by Manager, and `seal` still writes v1.
   - The new methods are `sealV2`, `openV2`, `rewrapToV2`, `rewrapV2`, `fingerprint(SealV2Envelope)` and a version-detecting `open(bytes, key, aad, allowedFormats)`.
   - The header (version, suite, flags, key ID and extensions) is authenticated together with the length-framed caller AAD.

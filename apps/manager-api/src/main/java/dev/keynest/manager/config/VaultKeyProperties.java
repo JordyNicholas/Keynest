@@ -11,6 +11,16 @@ public class VaultKeyProperties {
   private String keyHex = DEMO_KEY_HEX;
   private String keyId = "vault-v1";
   private boolean allowDemoKey;
+  /**
+   * Seal format for new vault writes (ADR-0024). {@code v1} stays the default until the rollout evidence exists; reads
+   * accept both formats either way.
+   */
+  private SealWriteFormat sealFormat = SealWriteFormat.V1;
+
+  /** Formats Manager can write. */
+  public enum SealWriteFormat {
+    V1, V2
+  }
 
   public String getKeyHex() {
     return keyHex;
@@ -26,6 +36,14 @@ public class VaultKeyProperties {
 
   public void setKeyId(String keyId) {
     this.keyId = keyId;
+  }
+
+  public SealWriteFormat getSealFormat() {
+    return sealFormat;
+  }
+
+  public void setSealFormat(SealWriteFormat sealFormat) {
+    this.sealFormat = sealFormat;
   }
 
   public boolean isAllowDemoKey() {

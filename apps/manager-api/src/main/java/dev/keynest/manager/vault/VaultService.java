@@ -9,7 +9,7 @@ import dev.keynest.policy.PasswordValidator;
 import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.ValidationResult;
 import dev.keynest.seal.KeynestSeal;
-import dev.keynest.seal.SealEnvelope;
+import dev.keynest.seal.SealFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,14 +20,17 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class VaultService {
 
+  private static final Set<SealFormat> READABLE = EnumSet.allOf(SealFormat.class);
   private static final Instant MAX_CALENDAR_EXPIRY = Instant.parse("+10000-01-02T00:00:00Z");
   private final VaultItemRepository items;
   private final AccountPasswordPolicyService accountPolicies;
@@ -35,6 +38,7 @@ public class VaultService {
   private final KeynestSeal seal;
   private final byte[] vaultKey;
   private final String vaultKeyId;
+  private final boolean writeSealV2;
   private final UserAccountRepository users;
 
   public VaultService(VaultItemRepository items, PasswordGenerator passwordGenerator, KeynestSeal seal,
@@ -49,6 +53,7 @@ public class VaultService {
       throw new IllegalStateException("keynest.vault.key-hex must decode to 32 bytes");
     }
     this.vaultKeyId = vaultKeyProperties.getKeyId();
+    this.writeSealV2 = vaultKeyProperties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2;
   }
 
   @Transactional(readOnly = true)
@@ -223,7 +228,10 @@ public class VaultService {
     byte[] aad = VaultItemAad.itemV1(userId, itemId, policyId);
     byte[] plaintext = password.getBytes(StandardCharsets.UTF_8);
     try {
-      return seal.seal(plaintext, vaultKey, vaultKeyId, aad).toBytes();
+      // ADR-0024 writer switch: v1 unless the operator selected v2. The caller AAD is item AAD v1 either way.
+      return writeSealV2
+        ? seal.sealV2(plaintext, vaultKey, vaultKeyId, aad).toBytes()
+        : seal.seal(plaintext, vaultKey, vaultKeyId, aad).toBytes();
     } finally {
       Arrays.fill(plaintext, (byte) 0);
     }
@@ -240,13 +248,13 @@ public class VaultService {
   }
 
   private byte[] openPasswordBytes(VaultItem item) {
-    SealEnvelope envelope = SealEnvelope.fromBytes(item.getEnvelopeBytes());
     byte[] aad = switch (item.getAadVersion() == null ? 0 : item.getAadVersion()) {
       case 0 -> item.getPolicyId().getBytes(StandardCharsets.UTF_8);
       case VaultItemAad.VERSION_ITEM_V1 -> VaultItemAad.itemV1(item.getUserId(), item.getId(), item.getPolicyId());
       default -> throw new IllegalStateException("unsupported vault item AAD version: " + item.getAadVersion());
     };
-    return seal.open(envelope, vaultKey, aad);
+    // Dual read (ADR-0024 §5): v1 and v2 rows open whichever format new writes use.
+    return seal.open(item.getEnvelopeBytes(), vaultKey, aad, READABLE);
   }
 
   private VaultItem requireOwned(UserAccount user, UUID id) {

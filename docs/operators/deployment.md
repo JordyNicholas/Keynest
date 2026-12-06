@@ -39,6 +39,8 @@ Use a clean shell and an environment file stored privately on the Docker host. C
 | `KEYNEST_VAULT_KEY_HEX` | Test vault key | Production vault key |
 | `KEYNEST_VAULT_KEY_ID` | Stable test key ID | Stable production key ID |
 
+Optional: `KEYNEST_VAULT_SEAL_FORMAT` selects the Seal format for new vault writes, `v1` (default) or `v2`. Read [Seal format rollout](seal-format.md) before changing it.
+
 From the repository root on the Docker host, use the Compose project and environment file for test. PowerShell example with a private file under the current user's profile.
 
 ```powershell
