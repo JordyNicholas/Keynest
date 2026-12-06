@@ -59,7 +59,7 @@ V12 adds `verification_challenges.session_transport`. Every pre-existing `EXISTI
 
 V13 adds `installation_bootstrap` for first-owner setup (ADR-0023). An installation that already has users gets a single closed row, with no owner relabelled as bootstrapped. No other data changes.
 
-V14 adds the nullable `vault_items.seal_version` (1 or 2), which records each envelope's Seal format for the [Seal v2 migration and format floor](seal-format.md). Existing rows stay NULL until a V14-aware build rewrites them or the migration records them. Envelopes are not rewritten by Flyway. **Run a V14-aware build on every instance before enabling the Seal migration or the floor.** An older build that updates a row does not maintain the column. The migration repairs such rows, and reads always parse the envelope itself.
+V14 adds the nullable `vault_items.seal_version` (1 or 2), which records each envelope's Seal format for the [Seal v2 migration and format floor](seal-format.md). Existing rows stay NULL until a V14-aware build rewrites them or the migration records them. Envelopes are not rewritten by Flyway. **Run a V14-aware build on every instance before enabling the Seal migration or the floor.** An older build that updates a row does not maintain the column. The migration repairs stale rows it visits (rows still pending by their recorded format or AAD version). A row recorded as v2 whose bytes are v1 is not visited, so the startup check passes, but every read refuses that row once the floor is raised. Reads always parse the envelope itself.
 
 ## Rollback
 
