@@ -47,7 +47,8 @@ class BrowserClearOnlyHttpIntegrationTest {
     assertThat(cleared.getHeaders("Set-Cookie")).hasSize(2)
       .allSatisfy(header -> assertThat(header).contains("Max-Age=0", "Path=/", "Secure", "HttpOnly"));
     var unknown = send(post(ApiPaths.API_V1 + "/not-a-route"));
-    for (String path : List.of(ApiPaths.BROWSER_BOOTSTRAP, ApiPaths.BROWSER_LOGIN, ApiPaths.BROWSER_LOGOUT)) {
+    for (String path : List.of(ApiPaths.BROWSER_BOOTSTRAP, ApiPaths.BROWSER_LOGIN, ApiPaths.BROWSER_LOGOUT,
+      ApiPaths.BROWSER_LOGOUT_ALL, ApiPaths.BROWSER_PASSWORD)) {
       var response = send(post(path));
       assertThat(response.getStatus()).as(path).isEqualTo(unknown.getStatus());
       assertThat(response.getHeaders("Set-Cookie")).as(path).isEmpty();

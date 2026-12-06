@@ -109,3 +109,25 @@ describe('AuthService', () => {
     });
   });
 });
+
+/** #438 review follow-up: the browser session's emailVerified lifecycle. */
+describe('AuthService emailVerified in browser-cookie builds', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [{ provide: SESSION_TRANSPORT, useValue: 'browser-cookie' }] }));
+  it('is set by the presentation, kept or updated on a same-account refresh, replaced on another account and cleared', () => {
+    const auth = TestBed.inject(AuthService);
+    expect(auth.emailVerified()).toBeNull();
+    auth.setBrowserSession('owner@example.invalid', 'csrf-a', false);
+    const marker = auth.token();
+    expect(auth.emailVerified()).toBeFalse();
+    auth.refreshBrowserSession('owner@example.invalid', 'csrf-b');
+    expect(auth.emailVerified()).withContext('absent value keeps the known one').toBeFalse();
+    expect(auth.token()).toBe(marker);
+    auth.refreshBrowserSession('owner@example.invalid', 'csrf-c', true);
+    expect(auth.emailVerified()).toBeTrue();expect(auth.token()).toBe(marker);
+    auth.refreshBrowserSession('other@example.invalid', 'csrf-d');
+    expect(auth.token()).not.toBe(marker);
+    expect(auth.emailVerified()).withContext('another account starts unknown').toBeNull();
+    auth.clearSession();
+    expect(auth.emailVerified()).toBeNull();
+  });
+});

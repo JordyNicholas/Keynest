@@ -12,7 +12,7 @@ import { InlineErrorComponent } from '../inline-error.component';
   selector: 'kn-request-verification-dialog',
   imports: [MatButtonModule, MatDialogModule, InlineErrorComponent],
   template: `<h2 mat-dialog-title>Verify your email</h2><mat-dialog-content>
-    <p>We use the email already stored on your account. Return to this same tab and session to open the link. Your account and Vault remain available.</p>
+    <p>We use the email already stored on your account. {{ auth.browserCookie ? 'Open the link in this browser while this session is signed in.' : 'Return to this same tab and session to open the link.' }} Your account and Vault remain available.</p>
     <kn-inline-error [(message)]="error" />
     @if (notice()) { <p role="status">{{ notice() }}</p> }
     <form id="owner-verification-form" (submit)="submit($event)" [attr.aria-busy]="busy()">
@@ -29,7 +29,7 @@ import { InlineErrorComponent } from '../inline-error.component';
 })
 export class RequestVerificationDialogComponent {
   readonly dialog = inject<MatDialogRef<RequestVerificationDialogComponent>>(MatDialogRef);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
   private readonly session = this.auth.token();
@@ -52,11 +52,14 @@ export class RequestVerificationDialogComponent {
       .pipe(timeout(20000)).subscribe({
         next: () => {
           if (attempt !== this.attempt || this.auth.token() !== this.session) return;
-          this.busy.set(false);this.notice.set('If verification can be requested, a link will arrive. Open it in this same tab/session. Check your inbox before explicitly resending; requests are limited.');
+          this.busy.set(false);this.notice.set('If verification can be requested, a link will arrive. Open it ' + (this.auth.browserCookie ? 'in this browser while signed in' : 'in this same tab/session') + '. Check your inbox before explicitly resending; requests are limited.');
         },
-        error: ({status}) => {
+        error: ({status, error}) => {
           if (attempt !== this.attempt || this.auth.token() !== this.session) return;
-          this.busy.set(false);this.error.set(status === 403 ? 'The current password could not be verified.'
+          // A browser-session CSRF/Origin refusal is also a 403, but it never checked the password.
+          this.busy.set(false);this.error.set(status === 403 && error?.code !== 'PASSWORD_VERIFICATION_FAILED' && this.auth.browserCookie
+            ? 'This request was refused. Reload the page and try again.'
+            : status === 403 ? 'The current password could not be verified.'
             : status === 401 ? 'This session is unavailable. Sign in and request a new link.'
             : status === 422 ? 'Verification is unavailable for the stored address. You can keep using your account; the address has not been changed.'
             : status === 429 ? 'Too many requests. Wait before explicitly requesting another link.'

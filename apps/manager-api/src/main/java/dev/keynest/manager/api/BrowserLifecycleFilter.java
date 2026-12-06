@@ -2,11 +2,14 @@ package dev.keynest.manager.api;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.PasswordChangeService;
+import dev.keynest.manager.auth.SessionRevocationService;
 import dev.keynest.manager.auth.AuthenticatedSession;
 import dev.keynest.manager.auth.AuthenticatedSessionResolver;
 import dev.keynest.manager.auth.SessionTokenDigest;
 import dev.keynest.manager.auth.csrf.BrowserCsrfState;
 import dev.keynest.manager.http.ClientIpResolver;
+import dev.keynest.manager.security.PasswordHashingService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,7 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
  * the operator enables browser sessions. Every request passes the accepted admission (exact path/method, Origin,
  * Fetch Metadata, framing, strict credential parsing) before CSRF comparison, bounded body reading and use-case work.
  * Responses never contain a cookie credential; identity responses are no-store and carry only a masked CSRF value.
- * Logout-all and password replacement are not part of this slice and refuse with 404. In clear-only mode (issuance
+ * Logout-all and password replacement (#413 slice 8c) need the session, CSRF and the current password. In clear-only mode (issuance
  * disabled, rollback origin still configured) the filter is registered for {@code /clear} alone.
  */
 final class BrowserLifecycleFilter extends OncePerRequestFilter {
@@ -40,9 +43,20 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
   private final AuthenticatedSessionResolver sessions;
   private final AuthService accounts;
   private final ClientIpResolver clients;
+  private final PasswordChangeService passwords;
+  private final SessionRevocationService revocations;
 
   BrowserLifecycleFilter(BrowserHttpAdmission admission, BrowserCsrfComponents csrf, BrowserSignInComponents signIns,
     AuthenticatedSessionResolver sessions, AuthService accounts, ClientIpResolver clients) {
+    this(admission, csrf, signIns, sessions, accounts, clients, null, null);
+  }
+
+  /** Full lifecycle (#413 slice 8c): also password replacement and sign-out of every session. */
+  BrowserLifecycleFilter(BrowserHttpAdmission admission, BrowserCsrfComponents csrf, BrowserSignInComponents signIns,
+    AuthenticatedSessionResolver sessions, AuthService accounts, ClientIpResolver clients,
+    PasswordChangeService passwords, SessionRevocationService revocations) {
+    this.passwords = passwords;
+    this.revocations = revocations;
     this.admission = admission;
     this.csrf = csrf;
     this.signIns = signIns;
@@ -74,7 +88,18 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
         case SESSION -> session(request, response, admitted.credential().orElseThrow());
         case LOGOUT -> logout(request, response, admitted.credential().orElseThrow());
         case CLEAR -> clear(request, response, admitted.credential());
-        default -> refuse(response, 404);
+        case LOGOUT_ALL -> {
+          if (revocations == null)
+            refuse(response, 404);
+          else
+            logoutAll(request, response, admitted.credential().orElseThrow());
+        }
+        case PASSWORD -> {
+          if (passwords == null)
+            refuse(response, 404);
+          else
+            password(request, response, admitted.credential().orElseThrow());
+        }
       }
     } catch (ResponseStatusException refused) {
       int status = refused.getStatusCode().value();
@@ -209,6 +234,66 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
   }
 
   /**
+   * Sign out every session of the owner (#413 slice 8c): current session, CSRF and exact Origin (admission), plus the
+   * current password. Revokes all transports under fresh owner-locked checks, then expires this browser's cookies.
+   * An uncertain outcome is never replayed automatically.
+   */
+  private void logoutAll(HttpServletRequest request, HttpServletResponse response,
+    BrowserCredentialParser.Candidate credential) throws IOException {
+    var live = BrowserSessionResolver.resolve(credential, sessions);
+    if (live.isEmpty()) {
+      refuse(response, 401);
+      return;
+    }
+    if (!csrf.verify(request, response, credential))
+      return;
+    try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.REVOKE)) {
+      // Consumes and clears the password on every exit.
+      revocations.revokeAuthenticated(live.orElseThrow(), input.value("currentPassword"));
+    } catch (ResponseStatusException refused) {
+      if (passwordRefused(response, refused))
+        return;
+      throw refused;
+    }
+    BrowserCookieWriter.expire(response);
+    response.setStatus(204);
+  }
+
+  /**
+   * Replace the password (#413 slice 8c): current session, CSRF, exact Origin, current and new password. Atomically
+   * replaces the hash, revokes every prior session and binding, and issues a fresh cookie session with a new CSRF
+   * binding; the response carries identity and CSRF metadata only, never a bearer.
+   */
+  private void password(HttpServletRequest request, HttpServletResponse response,
+    BrowserCredentialParser.Candidate credential) throws IOException {
+    var live = BrowserSessionResolver.resolve(credential, sessions);
+    if (live.isEmpty()) {
+      refuse(response, 401);
+      return;
+    }
+    if (!csrf.verify(request, response, credential))
+      return;
+    AuthenticatedSession issued;
+    try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.PASSWORD)) {
+      var grant = passwords.changeBrowser(live.orElseThrow(), input.value("currentPassword"),
+        input.value("newPassword"), () -> csrf.sessionNonce(request));
+      issued = BrowserCookieWriter.session(response, grant);
+    } catch (ResponseStatusException refused) {
+      if (passwordRefused(response, refused))
+        return;
+      throw refused;
+    }
+    var masked = csrf.presentation(request, response,
+      new BrowserCredentialParser.Candidate(BrowserCredentialParser.Channel.BROWSER_COOKIE, issued.digest()));
+    if (masked.isEmpty()) {
+      // The replacement committed; discovery through bootstrap recovers the presentation.
+      refuse(response, 503);
+      return;
+    }
+    identity(response, issued, masked.orElseThrow());
+  }
+
+  /**
    * Clear-only cleanup (#413 slice 5): revokes a presented bootstrap and expires both exact cookie tuples. It never
    * allocates state or grants identity, and it refuses a live session (409), which must use CSRF-protected logout.
    */
@@ -274,6 +359,23 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
     if (masked != null)
       body.put("csrf", masked);
     write(response, 200, body);
+  }
+
+  /**
+   * Fixed bodies for the refusals a password operation itself raises before anything commits: a failed current-password
+   * proof (told apart from a CSRF/Origin refusal) and password-hashing capacity (told apart from an uncertain 503).
+   * Only the hashing service's own capacity refusal is "busy"; any other 503 may follow a commit and stays
+   * {@code browser_unavailable}.
+   */
+  private static boolean passwordRefused(HttpServletResponse response, ResponseStatusException refused)
+    throws IOException {
+    int status = refused.getStatusCode().value();
+    boolean busy = PasswordHashingService.isBusy(refused);
+    if ((status != 403 && !busy) || response.isCommitted())
+      return false;
+    response.resetBuffer();
+    write(response, status, Map.of("error", busy ? "browser_password_busy" : "browser_password_incorrect"));
+    return true;
   }
 
   private static void refuse(HttpServletResponse response, int status) throws IOException {

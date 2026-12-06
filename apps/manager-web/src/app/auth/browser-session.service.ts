@@ -23,6 +23,9 @@ export type BrowserSignIn = { outcome: 'signed-in' } | { outcome: 'refused'; sta
 
 /** `uncertain`: the server did not confirm revocation, so this browser may still be signed in. */
 export type BrowserSignOut = 'signed-out' | 'uncertain';
+/** Owner operations on the browser session (#413 slice 8c). `refused` carries the HTTP status; no answer is `uncertain`. */
+export type BrowserOwnerOperation = { outcome: 'done' } | { outcome: 'refused'; status: number; error?: string }
+  | { outcome: 'uncertain' };
 
 /** Shown when sign-out was not confirmed. */
 export const BROWSER_SIGN_OUT_UNCERTAIN =
@@ -135,6 +138,57 @@ export class BrowserSessionService implements OnDestroy {
       return this.auth.signedIn() ? 'uncertain' : 'signed-out';
     };
     return this.supported() ? this.locked(revoke) : revoke();
+  }
+
+  /**
+   * Sign out every session of this owner (`POST /browser/logout-all`, current password). Only a 204 confirms it; the tab
+   * is then cleared and other tabs are told. A 401 also clears the tab. Nothing is retried automatically.
+   */
+  signOutEverywhere(currentPassword: string): Promise<BrowserOwnerOperation> {
+    return this.ownerOperation(async headers => {
+      await firstValueFrom(this.http.post(`${this.api}/browser/logout-all`, { currentPassword }, { headers }).pipe(timeout(15000)));
+      this.auth.clearSession();
+      this.announce('signed-out');
+    });
+  }
+
+  /**
+   * Replace the password (`POST /browser/password`). The server revokes every prior session and sets a fresh session
+   * cookie; this tab adopts the returned identity and CSRF value as a new session, and other tabs reconcile.
+   */
+  changePassword(currentPassword: string, newPassword: string): Promise<BrowserOwnerOperation> {
+    return this.ownerOperation(async headers => {
+      const body = await firstValueFrom(this.http.post<Presentation>(`${this.api}/browser/password`,
+        { currentPassword, newPassword }, { headers }).pipe(timeout(20000)));
+      if (!body?.authenticated || typeof body.csrf !== 'string' || !body.csrf) throw { status: 0 };
+      this.auth.setBrowserSession(body.email ?? '', body.csrf, body.emailVerified);
+      this.announce('signed-in');
+    });
+  }
+
+  private async ownerOperation(work: (headers: HttpHeaders) => Promise<void>): Promise<BrowserOwnerOperation> {
+    if (!this.enabled) return { outcome: 'refused', status: 404 };
+    const session = this.auth.token();
+    if (!session) return { outcome: 'refused', status: 401 };
+    const run = async (): Promise<BrowserOwnerOperation> => {
+      // Another lifecycle change while this one waited for the lock: its CSRF value no longer applies.
+      if (this.auth.token() !== session) return { outcome: 'refused', status: 409 };
+      try {
+        await work(this.control(this.auth.authHeaders().get(BROWSER_CSRF_HEADER) ?? undefined));
+        return { outcome: 'done' };
+      } catch (failure) {
+        const response = failure as { status?: unknown; error?: { error?: unknown } } | null;
+        const status = typeof response?.status === 'number' ? response.status : 0;
+        if (status === 401) {
+          if (this.auth.token() === session) this.auth.clearSession();
+          this.announce('signed-out');
+        }
+        if (status <= 0) return { outcome: 'uncertain' };
+        const error = typeof response?.error?.error === 'string' ? response.error.error : undefined;
+        return { outcome: 'refused', status, error };
+      }
+    };
+    return this.supported() ? this.locked(run) : run();
   }
 
   /** A revoked session cookie gets 401 and is expired by that answer; one fresh bootstrap then presents anonymously. */

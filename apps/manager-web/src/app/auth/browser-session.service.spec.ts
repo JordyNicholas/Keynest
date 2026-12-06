@@ -297,4 +297,74 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       if (locks) expect(typeof navigator.locks.request).toBe('function');
     }
   });
+
+  /** #413 slice 8c: owner operations on the browser session. */
+  describe('owner operations', () => {
+    const LOGOUT_ALL = '/api/v1/browser/logout-all';
+    const CHANGE = '/api/v1/browser/password';
+
+    it('signs out everywhere with CSRF and the password, then clears the tab and tells other tabs', async () => {
+      configure();
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+      const told: unknown[] = [];const channel = new BroadcastChannel(BROWSER_SESSION_CHANNEL);channel.onmessage = event => told.push(event.data);
+      const result = sessions.signOutEverywhere(PASSWORD);
+      const request = await next(LOGOUT_ALL);
+      control(request, 'session-csrf');
+      expect(request.request.body).toEqual({ currentPassword: PASSWORD });
+      request.flush(null, { status: 204, statusText: 'No Content' });
+      expect(await result).toEqual({ outcome: 'done' });
+      expect(auth.signedIn()).toBeFalse();
+      await new Promise(resolve => setTimeout(resolve, 20));channel.close();
+      expect(told.length).toBe(1);
+    });
+
+    it('keeps the tab signed in on a wrong password and reports the fixed error', async () => {
+      configure();
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+      const result = sessions.signOutEverywhere('wrong');
+      (await next(LOGOUT_ALL)).flush({ error: 'browser_password_incorrect' }, { status: 403, statusText: 'Forbidden' });
+      expect(await result).toEqual({ outcome: 'refused', status: 403, error: 'browser_password_incorrect' });
+      expect(auth.signedIn()).toBeTrue();
+    });
+
+    it('clears the tab when the session is already gone (401) and reports a lost answer as uncertain', async () => {
+      configure();
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+      let result = sessions.signOutEverywhere(PASSWORD);
+      (await next(LOGOUT_ALL)).flush({}, { status: 401, statusText: 'Unauthorized' });
+      expect(await result).toEqual({ outcome: 'refused', status: 401, error: undefined });
+      expect(auth.signedIn()).toBeFalse();
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+      result = sessions.signOutEverywhere(PASSWORD);
+      (await next(LOGOUT_ALL)).error(new ProgressEvent('error'));
+      expect(await result).toEqual({ outcome: 'uncertain' });
+      expect(auth.signedIn()).toBeTrue();
+    });
+
+    it('changes the password and adopts the fresh session and CSRF value as a new session', async () => {
+      configure();
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf', true);
+      const before = auth.token();
+      const result = sessions.changePassword(PASSWORD, 'Synthetic replacement passphrase!43');
+      const request = await next(CHANGE);
+      control(request, 'session-csrf');
+      expect(request.request.body).toEqual({ currentPassword: PASSWORD, newPassword: 'Synthetic replacement passphrase!43' });
+      request.flush({ authenticated: true, email: 'owner@example.invalid', emailVerified: true, csrf: 'fresh-csrf' });
+      expect(await result).toEqual({ outcome: 'done' });
+      expect(auth.token()).not.toBe(before);
+      expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('fresh-csrf');
+      expect(auth.emailVerified()).toBeTrue();
+    });
+
+    it('treats a malformed success as uncertain and does not run once another lifecycle change took over', async () => {
+      configure();
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+      const result = sessions.changePassword(PASSWORD, 'Synthetic replacement passphrase!43');
+      (await next(CHANGE)).flush({ authenticated: true, email: 'owner@example.invalid' });
+      expect(await result).toEqual({ outcome: 'uncertain' });
+      auth.clearSession();
+      expect(await sessions.changePassword(PASSWORD, 'x')).toEqual({ outcome: 'refused', status: 401 });
+      http.expectNone(CHANGE);
+    });
+  });
 });

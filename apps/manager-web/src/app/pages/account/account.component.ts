@@ -17,7 +17,7 @@ import { PasswordPolicySettingsComponent } from './password-policy-settings.comp
 import { ApiHealthPageComponent } from '../tools/api-health.component';
 
 import { logoutSession } from '../../auth/logout-session';
-import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from '../../auth/browser-session.service';
+import { BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from '../../auth/browser-session.service';
 
 @Component({
   selector: 'kn-account-page',
@@ -35,9 +35,8 @@ export class AccountPageComponent {
   private readonly browserSessions = inject(BrowserSessionService);
 
   private readonly route = inject(ActivatedRoute);
-  /** Browser-cookie builds (#413): owner operations whose API routes still need a bearer are not offered. */
+  /** Browser-cookie builds (#413): the mailbox state comes from the session presentation, not /auth/me. */
   readonly browserCookie = this.auth.browserCookie;
-  readonly unavailableMessage = BROWSER_SESSION_UNAVAILABLE;
   readonly policyOpen = signal(false);
   readonly healthOpen = signal(false);
   readonly error = signal('');
@@ -78,7 +77,6 @@ export class AccountPageComponent {
   }
 
   changePassword(): void {
-    if (this.browserCookie) return;
     if (!this.auth.signedIn() || this.loggingOut() || this.dialogs.getDialogById('change-password')) return;
     this.dialogs.open(ChangePasswordDialogComponent, {
       id: 'change-password', width: 'min(36rem, 94vw)', maxWidth: '94vw',
@@ -87,7 +85,6 @@ export class AccountPageComponent {
   }
 
   signOutDevices(): void {
-    if (this.browserCookie) return;
     if (!this.auth.signedIn() || this.loggingOut() || this.dialogs.getDialogById('sign-out-devices')) return;
     this.dialogs.open(SignOutDevicesDialogComponent, {
       id: 'sign-out-devices', width: 'min(36rem, 94vw)', maxWidth: '94vw',

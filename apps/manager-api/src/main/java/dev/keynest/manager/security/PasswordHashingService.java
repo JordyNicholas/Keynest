@@ -131,8 +131,19 @@ public final class PasswordHashingService {
     }
   }
 
+  /** Reason of the capacity refusal; raised before any password work starts, so nothing has changed. */
+  public static final String BUSY_REASON = "password operations are busy";
+
   private static ResponseStatusException busy() {
-    return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "password operations are busy");
+    return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, BUSY_REASON);
+  }
+
+  /**
+   * Whether a refusal is exactly this service's capacity refusal. Every other 503 (including the wrapped failures of a
+   * password replacement or revocation that may already have committed) must stay an uncertain answer.
+   */
+  public static boolean isBusy(ResponseStatusException refused) {
+    return refused.getStatusCode().value() == 503 && BUSY_REASON.equals(refused.getReason());
   }
 
   /** The budget a piece of password work draws from. */

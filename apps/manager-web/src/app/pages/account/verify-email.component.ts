@@ -92,6 +92,10 @@ export class VerifyEmailComponent {
           if (!owner && status === 400 && error?.code === 'INVALID_REQUEST') {
             this.error.set('Check the password requirements and enter matching passwords again.');return;
           }
+          if (owner && status === 403 && this.auth.browserCookie) {
+            // Refused before the proof was looked at (CSRF/Origin); the mailed link still works after a reload.
+            this.discard('This request was refused before the link was used. Reload the page and open the link again.');return;
+          }
           this.discard(status === 400 || status === 401 ? 'This link cannot confirm this request. It may be expired, used, replaced or bound to another session. Request a new link.'
             : owner ? 'Confirmation may have completed. Check Account settings before requesting another link. It will not be retried automatically.'
             : 'Activation may have completed. Try ordinary sign-in with your chosen password before requesting another link. It will not be retried automatically.');

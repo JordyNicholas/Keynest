@@ -528,6 +528,70 @@ async function main() {
     assert.equal(cleared, 204);
     assert.deepEqual(await cookies(), [], 'clear leaves no Keynest cookie');
 
+    // #413 slice 8c: change the password and sign out every device from the Web, with two tabs signed in.
+    stage = 'OWNER_PASSWORD';
+    const replacement = remember(`Synth-${randomUUID().replace(/[-01]/g, '')}-Bb8!`);
+    await a.bringToFront();
+    await a.locator('kn-public-header a[href*="auth=signin"]').click();
+    await a.waitForSelector('#auth-email', { visible: true });
+    await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
+    await a.locator('[role="dialog"] button[type="submit"]').click();
+    await a.waitForSelector('.shell.authenticated', { visible: true });
+    await b.bringToFront();
+    await b.goto(ORIGIN + '/vault', { waitUntil: 'networkidle0' });
+    await b.waitForSelector('.shell.authenticated', { visible: true });
+    const freshBearer = JSON.parse((await call('POST', '/api/v1/auth/login', { body: JSON.stringify({ email, password: PASSWORD }),
+      headers: { 'Content-Type': 'application/json' } })).text).token;
+    remember(freshBearer);
+    await a.bringToFront();
+    await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
+    await a.locator('#open-change-password').click();
+    await a.waitForSelector('#change-current-password', { visible: true });
+    await a.locator('#change-current-password').fill(PASSWORD);
+    await a.locator('#change-new-password').fill(replacement);
+    await a.locator('#change-confirm-password').fill(replacement);
+    const changeResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/password');
+    await a.locator('button[form="change-password-form"]').click();
+    assert.equal((await changeResponse).status(), 200, 'cookie password change');
+    await a.waitForSelector('#change-current-password', { hidden: true });
+    await a.waitForSelector('.shell.authenticated', { visible: true });
+    for (const entry of await cookies()) remember(entry.value);
+    const oldBearer = await call('POST', '/api/v1/auth/me', { headers: { Authorization: 'Bearer ' + freshBearer } });
+    assert.equal(oldBearer.status, 401, 'password change revokes bearer sessions');
+    const oldLogin = await call('POST', '/api/v1/auth/login', { body: JSON.stringify({ email, password: PASSWORD }),
+      headers: { 'Content-Type': 'application/json' } });
+    assert.equal(oldLogin.status, 401, 'old password refused');
+    // The other tab reconciles to the fresh session the change issued (one cookie per browser): a new in-app
+    // navigation makes it send its in-memory CSRF value, which must be the fresh one.
+    await b.bringToFront();
+    await b.locator('nav a[href="/account"]').click();
+    await b.waitForFunction(() => location.pathname === '/account');
+    const reconciledList = b.waitForResponse(response => new URL(response.url()).pathname.startsWith('/api/v1/vault/')
+      && response.request().method() !== 'OPTIONS');
+    await b.locator('nav a[href="/vault"]').click();
+    assert.equal((await reconciledList).status(), 200, 'other tab uses the fresh CSRF value');
+    await b.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
+
+    stage = 'OWNER_LOGOUT_ALL';
+    const newBearer = JSON.parse((await call('POST', '/api/v1/auth/login', { body: JSON.stringify({ email, password: replacement }),
+      headers: { 'Content-Type': 'application/json' } })).text).token;
+    remember(newBearer);
+    await a.bringToFront();
+    await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
+    await a.locator('#open-sign-out-devices').click();
+    await a.waitForSelector('#sign-out-devices-password', { visible: true });
+    await a.locator('#sign-out-devices-password').fill(replacement);
+    const revokeResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/logout-all');
+    await a.locator('button[form="sign-out-devices-form"]').click();
+    assert.equal((await revokeResponse).status(), 204, 'cookie logout-all');
+    await a.waitForSelector('#home-heading', { visible: true });
+    await b.bringToFront();
+    await b.waitForSelector('#home-heading', { visible: true });
+    await a.bringToFront();
+    assert.ok(!(await cookies()).some(entry => entry.name === SESSION), 'session cookie expired');
+    const afterAll = await call('POST', '/api/v1/auth/me', { headers: { Authorization: 'Bearer ' + newBearer } });
+    assert.equal(afterAll.status, 401, 'logout-all revokes bearer sessions');
+
     stage = 'MAINTENANCE';
     const rows = Array.from({ length: 250 }, () => `('fixture-${randomBytes(28).toString('hex')}', 'fixture', `
       + `now() - interval '10 minutes', now() - interval '5 minutes')`);

@@ -7,6 +7,7 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription, timeout } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
+import { BrowserSessionService } from '../../auth/browser-session.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { InlineErrorComponent } from '../inline-error.component';
 
@@ -26,6 +27,7 @@ export class ChangePasswordDialogComponent {
   private readonly router = inject(Router);
   private readonly snack = inject(MatSnackBar);
   private readonly destroy = inject(DestroyRef);
+  private readonly browserSessions = inject(BrowserSessionService);
   private readonly session = this.auth.token();
   private readonly current = viewChild<ElementRef<HTMLInputElement>>('current');
   private readonly next = viewChild<ElementRef<HTMLInputElement>>('next');
@@ -54,6 +56,7 @@ export class ChangePasswordDialogComponent {
       this.error.set('Enter your current password and matching new passwords of at least 15 characters.');return;
     }
     this.busy.set(true);this.dialog.disableClose = true;
+    if (this.auth.browserCookie) { void this.changeBrowser(currentPassword, newPassword);return; }
     this.request = this.http.post<Replacement>(`${this.api}/auth/password`, { currentPassword, newPassword },
       { headers: this.auth.authHeaders() }).pipe(timeout(20000), takeUntilDestroyed(this.destroy)).subscribe({
         next: result => this.accept(result),
@@ -73,11 +76,31 @@ export class ChangePasswordDialogComponent {
       });
   }
 
+  /** #413 slice 8c: the browser session replaces the password through /browser/password under the lifecycle lock. */
+  private async changeBrowser(currentPassword: string, newPassword: string): Promise<void> {
+    const result = await this.browserSessions.changePassword(currentPassword, newPassword);
+    if (result.outcome === 'done') {
+      // The adopted session may already have closed the dialog (its marker changed); the change is still confirmed.
+      this.busy.set(false);this.dialog.disableClose = false;
+      this.snack.open('Password changed. Other sessions have been signed out.', 'Dismiss', { duration: 5000, politeness: 'polite' });
+      this.dialog.close();return;
+    }
+    if (this.destroy.destroyed || !this.busy()) return;
+    if (result.outcome === 'uncertain' || (result.status === 503 && result.error !== 'browser_password_busy')) { this.uncertain();return; }
+    if (result.status === 401) { this.leave('Your session ended. Sign in again.');return; }
+    this.busy.set(false);this.dialog.disableClose = false;
+    this.error.set(result.status === 403 && result.error === 'browser_password_incorrect' ? 'Current password verification failed. Try again.'
+      : result.status === 403 || result.status === 409 ? 'This request was refused. Close this dialog, reload the page and try again.'
+      : result.status === 429 || result.error === 'browser_password_busy' ? 'Password operations are busy. Wait before trying again.'
+      : 'Enter your current password and matching, nonblank new passwords of at least 15 characters.');
+  }
+
   @HostListener('document:visibilitychange')
   onVisibilityChange(): void {
     if (document.hidden) {
-      if (this.busy()) this.uncertain();
-      else this.clearPasswords();
+      // A browser-session operation keeps running under the cross-tab lock; its own answer decides the outcome.
+      if (this.busy() && !this.auth.browserCookie) this.uncertain();
+      else if (!this.busy()) this.clearPasswords();
     }
   }
 
