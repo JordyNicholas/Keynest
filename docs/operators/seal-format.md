@@ -6,7 +6,8 @@ The Manager stores each vault password in a Seal envelope. [ADR-0024](../archite
 | --- | --- | --- |
 | `keynest.vault.seal-format` (`KEYNEST_VAULT_SEAL_FORMAT`) | `v1` | Format of new writes: new items, password updates, restored items and migrated rows. |
 | `keynest.vault.seal-migration.enabled` (`KEYNEST_VAULT_SEAL_MIGRATION_ENABLED`) | `false` | Runs the migration to v2 in the background. Requires `seal-format=v2`. |
-| `keynest.vault.seal-migration.batch-size` (`KEYNEST_VAULT_SEAL_MIGRATION_BATCH_SIZE`) | `100` | Rows per batch, 1 to 1000. `keynest.vault.seal-migration.interval-millis` (default 5000, 100 to 3,600,000) sets the pause between batches. |
+| `keynest.vault.seal-migration.batch-size` (`KEYNEST_VAULT_SEAL_MIGRATION_BATCH_SIZE`) | `100` | Rows per batch, 1 to 1000. |
+| `keynest.vault.seal-migration.interval-millis` (`KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS`) | `5000` | Pause between batches, 100 to 3,600,000 ms. |
 | `keynest.vault.seal-floor` (`KEYNEST_VAULT_SEAL_FLOOR`) | `v1` | Lowest format any read accepts. `v2` refuses v1 envelopes. Requires `seal-format=v2` and a finished migration. |
 
 Invalid values or combinations stop startup.
@@ -25,7 +26,7 @@ Invalid values or combinations stop startup.
 - **Failures** (for example an envelope that does not open with the configured key) roll back that row only. The row stays pending and is retried on the next pass. The log reports counts only:
   - `Seal v2 migration pass: … rows migrated, … rows could not be migrated, … rows pending.`
   - `Seal v2 migration complete: … none pending.` once nothing is left.
-- **Startup with `seal-floor=v2`** refuses while any row is still pending, and names how many.
+- **Startup with `seal-floor=v2`** refuses while any row is still pending by its recorded format and AAD version, and names how many. It is an operator safety check; the read-time refusal is the security control.
 - **What stays on v1.**
   - Portable `.keynest` backups stay on Seal v1 (container profile 1), and restoring one reseals each item under the receiving build's writer.
   - The public tools demo stays on v1.
@@ -33,7 +34,7 @@ Invalid values or combinations stop startup.
 
 ## Rollout
 
-1. Every API instance that shares the database must run a build that reads v2 before any instance writes v2. Older builds fail on v2 rows.
+1. Every API instance that shares the database must run a build that reads v2 before any instance writes v2; older builds fail on v2 rows. Before enabling the migration or the floor, every instance must also run a V14-aware build (this release or later). Older builds do not maintain `seal_version`.
 2. Back up the database. Keep the vault key and key ID separately ([database migrations](database-migrations.md)).
 3. Set `KEYNEST_VAULT_SEAL_FORMAT=v2` and `KEYNEST_VAULT_SEAL_MIGRATION_ENABLED=true`, then restart.
 4. Wait for `Seal v2 migration complete`. If rows could not be migrated, find them, fix or delete them, and let the next pass retry them. To find them, use `SELECT id FROM vault_items WHERE seal_version IS DISTINCT FROM 2 OR aad_version IS DISTINCT FROM 1`. The usual cause is a wrong vault key.
@@ -59,7 +60,7 @@ A database backup taken before the floor was raised brings back v1 rows. The API
 
 - **Downgrade before the floor.** Until the floor is raised, a database writer can replace a v2 envelope with an older v1 envelope of the same item.
 - **Same-format rollback.** Replacing an envelope with an older envelope of the same format and item is not detected, even with the floor raised. This is an open T05 residual risk and needs a separate design.
-- **Export snapshots.** A migration that rewrites a row between an export preview and its download changes the snapshot. The download is then refused and must be previewed again.
+- **Export and restore snapshots.** A migration that rewrites a row between an export preview and its download, or between a restore preview and its confirmation, changes the snapshot. The download is then refused, or the restore answers `RESTORE_CHANGED`, and the preview must be repeated.
 - **Legacy AAD evidence.** A legacy row's caller AAD is its bare policy ID.
   - Before item AAD v1, Manager resolved every item policy through the bundled registry. That registry held only the schema-validated `keynest.default.v1` (commits 74f40228 to 03c9a6c5, #68), and it refused unknown IDs. So no policy ID Manager wrote contains `/`.
   - Every v2 AAD starts with `keynest-seal/v2` and contains NUL bytes (the suite high byte and the v2.0 flags). `policy_id` is a PostgreSQL `VARCHAR`, which cannot hold NUL, so even a database writer cannot make a legacy policy ID equal a v2 AAD.

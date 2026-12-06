@@ -40,7 +40,9 @@ public class VaultSealMigrator {
     if (item == null || !owner.equals(item.getUserId()))
       return Outcome.GONE;
     if (!VaultService.needsSealMigration(item)) {
-      if (item.getSealVersion() == null)
+      // Re-record whenever the stored value disagrees with the bytes (NULL, or left stale by a pre-V14 build or a
+      // database writer), so the row leaves the pending set.
+      if (!java.util.Objects.equals(item.getSealVersion(), VaultItem.sealVersionOf(item.getEnvelopeBytes())))
         item.setEnvelopeBytes(item.getEnvelopeBytes());
       return Outcome.ALREADY_CURRENT;
     }

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.auth.UserAccount;
+import dev.keynest.manager.auth.UserAccountRepository;
 import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
 import dev.keynest.manager.testing.TestAccounts;
@@ -15,11 +16,16 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * ADR-0024 §5 migration: legacy {@code policyId} rows and item AAD v1 rows move to Seal v2 with item AAD v1 in bounded
@@ -47,6 +53,10 @@ class VaultSealMigrationIntegrationTest {
   VaultSealMigrator migrator;
   @Autowired
   JdbcTemplate jdbc;
+  @Autowired
+  UserAccountRepository users;
+  @Autowired
+  TransactionTemplate transactions;
   private final KeynestSeal seal = new KeynestSeal();
   private UserAccount owner;
 
@@ -61,13 +71,13 @@ class VaultSealMigrationIntegrationTest {
     return HexFormat.of().parseHex(keys.getKeyHex());
   }
 
+  private byte[] legacyEnvelope(String secret) {
+    return seal.seal(secret.getBytes(StandardCharsets.UTF_8), key(), keys.getKeyId(),
+      "keynest.default.v1".getBytes(StandardCharsets.UTF_8)).toBytes();
+  }
+
   private UUID legacy(String secret) {
-    String policy = "keynest.default.v1";
-    return save(UUID.randomUUID(),
-      seal
-        .seal(secret.getBytes(StandardCharsets.UTF_8), key(), keys.getKeyId(), policy.getBytes(StandardCharsets.UTF_8))
-        .toBytes(),
-      policy, null);
+    return save(UUID.randomUUID(), legacyEnvelope(secret), "keynest.default.v1", null);
   }
 
   private UUID itemV1(String secret, boolean v2) {
@@ -100,6 +110,7 @@ class VaultSealMigrationIntegrationTest {
     do {
       batch = runner.runBatch();
       batches.add(batch);
+      assertThat(batches).as("a pass must end").hasSizeLessThan(100);
     } while (!batch.passComplete());
     return batches;
   }
@@ -156,9 +167,11 @@ class VaultSealMigrationIntegrationTest {
 
   @Test
   void aRowThatDoesNotOpenIsCountedSkippedAndRetried() {
-    UUID good = legacy("good-Secret-1!");
+    // Pinned IDs: the broken row sorts first, so the pass must move past a failure to reach the good row.
+    UUID good = save(UUID.fromString("ffffffff-0000-4000-8000-000000000002"), legacyEnvelope("good-Secret-1!"),
+      "keynest.default.v1", null);
     byte[] wrongKey = new byte[32];
-    UUID broken = save(UUID.randomUUID(),
+    UUID broken = save(UUID.fromString("00000000-0000-4000-8000-000000000001"),
       seal.seal("x".getBytes(StandardCharsets.UTF_8), wrongKey, keys.getKeyId(), new byte[0]).toBytes(),
       "keynest.default.v1", null);
     byte[] before = items.findById(broken).orElseThrow().getEnvelopeBytes().clone();
@@ -210,5 +223,46 @@ class VaultSealMigrationIntegrationTest {
     UUID id = legacy("gone-Secret-1!");
     items.deleteById(id);
     assertThat(migrator.migrate(id)).isEqualTo(VaultSealMigrator.Outcome.GONE);
+  }
+
+  @Test
+  void aStaleRecordedFormatIsRepairedSoTheRowLeavesThePendingSet() {
+    UUID v2 = itemV1("stale-Secret-1!", true);
+    jdbc.update("update vault_items set seal_version = 1 where id = ?", v2);
+    byte[] before = items.findById(v2).orElseThrow().getEnvelopeBytes().clone();
+    assertThat(items.countSealMigrationPending()).isEqualTo(1);
+    runPass(freshRunner());
+    VaultItem row = items.findById(v2).orElseThrow();
+    assertThat(row.getSealVersion()).isEqualTo((short) 2);
+    assertThat(row.getEnvelopeBytes()).isEqualTo(before);
+    assertThat(items.countSealMigrationPending()).isZero();
+  }
+
+  @Test
+  void aConcurrentEditHoldingTheOwnerLockIsNeverOverwritten() throws Exception {
+    UUID id = legacy("old-Secret-1!");
+    var locked = new CountDownLatch(1);
+    var editor = Executors.newSingleThreadExecutor();
+    try {
+      Future<?> edit = editor.submit(() -> transactions.executeWithoutResult(status -> {
+        users.findForPolicyUpdate(owner.getId()).orElseThrow();
+        locked.countDown();
+        try {
+          Thread.sleep(500);
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+        }
+        vault.update(owner, id,
+          new VaultService.UpdateVaultItemRequest(null, null, null, "aB2#kiwiC3$deF4%", null, null, null, null));
+      }));
+      assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+      // Blocks on the owner lock until the edit commits, then sees the edited row.
+      assertThat(migrator.migrate(id)).isEqualTo(VaultSealMigrator.Outcome.ALREADY_CURRENT);
+      edit.get(10, TimeUnit.SECONDS);
+    } finally {
+      editor.shutdownNow();
+    }
+    assertThat(vault.reveal(owner, id).password()).isEqualTo("aB2#kiwiC3$deF4%");
+    assertThat(items.findById(id).orElseThrow().getSealVersion()).isEqualTo((short) 2);
   }
 }

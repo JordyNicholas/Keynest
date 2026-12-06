@@ -696,7 +696,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultSealMigrator",
-    "source_sha256": "ef835c2089bb0a154e6ffc0bf9fc5c6f337ce1532afd377b9dee93ec6871319b",
+    "source_sha256": "ffafb9ff75d50b450675c795737f3d45292f7b366dff6f309f4712c0ae647254",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

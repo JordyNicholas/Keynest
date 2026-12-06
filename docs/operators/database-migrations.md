@@ -26,7 +26,7 @@ This upgrade changes the physical session column from `token` to `token_digest` 
    WHERE u.id IS NULL;
    ```
 
-6. Start exactly one upgraded API instance. Flyway baselines the non-empty schema at V1 and applies all subsequent migrations. The current schema ends at V12; V8 introduced eligibility while retaining existing-owner access; the merged activation journey requires configured mail for new onboarding. See [account activation](account-activation.md) before upgrading. Do not start the rest of the fleet until this instance is healthy.
+6. Start exactly one upgraded API instance. Flyway baselines the non-empty schema at V1 and applies all subsequent migrations. The current schema ends at V14; V8 introduced eligibility while retaining existing-owner access; the merged activation journey requires configured mail for new onboarding. See [account activation](account-activation.md) before upgrading. Do not start the rest of the fleet until this instance is healthy.
 7. Verify migration history and column state:
 
    ```sql
@@ -40,7 +40,7 @@ This upgrade changes the physical session column from `token` to `token_digest` 
      AND column_name IN ('token', 'token_digest', 'transport_kind');
    ```
 
-   Expected: successful V1 baseline and V2 through V12 migration records; `token_digest` and `transport_kind` exist and `token` does not. All pre-V10 sessions have transport `BEARER`.
+   Expected: successful V1 baseline and V2 through V14 migration records; `token_digest` and `transport_kind` exist and `token` does not. All pre-V10 sessions have transport `BEARER`.
 8. Verify that direct signup returns the documented fixed HTTP 410 and an existing owner can sign in, list, create and reveal with non-production test data. Fresh installs onboard through the explicit email activation journey only when mail is configured; do not revive direct signup as a workaround. Restore normal instance capacity only after the matching API/Web transition checks pass.
 
 If any preflight result is non-zero or migration fails, keep writers stopped and investigate. Do not delete orphaned or encrypted rows merely to make the migration pass.
@@ -56,6 +56,10 @@ V11 adds initially empty bootstrap/CSRF binding, client and admission-event tabl
 V12 adds `verification_challenges.session_transport`. Every pre-existing `EXISTING_OWNER` challenge is explicitly labelled `BEARER`, including one whose parent has a reserved cookie label; migration never promotes old proof to cookie authority. Signup challenges remain null/session-independent. Queued/claimed state, proof digest/TTL, recipient/client quotas, users, sessions and Vault data are preserved. Future owner-bound writes must explicitly supply one of the two supported transport labels; purpose/transport constraints refuse absent or unknown labels. The [internal binding implementation](../design/browser-transport/VERIFICATION_TRANSPORT.md) repeats exact live parent checks, while all current HTTP verification paths remain bearer-only.
 
 **Stop every old API/worker writer before V12.** Old verification writers omit the new owner-proof field and will fail the constraint; a mixed V11/V12 verification fleet is unsupported. The column population/check can lock the challenge table: assess installation size, retain the backup/matching key and migrate with one compatible instance before restoring capacity. No actual deployment is performed by the PR. The original #362 populated H2 rehearsal used the application-style pool; the driver follow-up restores short-lived migration connections. An older H2 IN-check/closed-migration-connection behavior is tracked in [#361](https://github.com/JordyNicholas/Keynest/issues/361); physical pool-retirement failure is confirmed in an isolated running Manager. See the [accepted H2 driver fix and compatibility limits](h2-connection-lifecycle.md). The new V12 check uses CASE; old applied migrations are not rewritten.
+
+V13 adds `installation_bootstrap` for first-owner setup (ADR-0023). An installation that already has users gets a single closed row, with no owner relabelled as bootstrapped. No other data changes.
+
+V14 adds the nullable `vault_items.seal_version` (1 or 2), which records each envelope's Seal format for the [Seal v2 migration and format floor](seal-format.md). Existing rows stay NULL until a V14-aware build rewrites them or the migration records them. Envelopes are not rewritten by Flyway. **Run a V14-aware build on every instance before enabling the Seal migration or the floor.** An older build that updates a row does not maintain the column. The migration repairs such rows, and reads always parse the envelope itself.
 
 ## Rollback
 
