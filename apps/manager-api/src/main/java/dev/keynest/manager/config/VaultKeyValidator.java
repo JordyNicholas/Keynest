@@ -5,6 +5,11 @@ import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
 
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HexFormat;
 
@@ -45,11 +50,30 @@ public class VaultKeyValidator {
     if (keyId == null || keyId.isBlank()) {
       throw new IllegalStateException("keynest.vault.key-id is required");
     }
+    if (properties.getSealFormat() == null) {
+      throw new IllegalStateException("keynest.vault.seal-format must be v1 or v2");
+    }
+    if (properties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2 && !sealV2KeyId(keyId)) {
+      throw new IllegalStateException(
+        "keynest.vault.key-id must be 1 to 255 UTF-8 bytes without NUL when keynest.vault.seal-format=v2");
+    }
 
     boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
     boolean demoKey = VaultKeyProperties.DEMO_KEY_HEX.equalsIgnoreCase(keyHex);
     if (demoKey && (production || !properties.isAllowDemoKey())) {
       throw new IllegalStateException("the documented demo vault key is forbidden; configure KEYNEST_VAULT_KEY_HEX");
+    }
+  }
+
+  /** Seal v2 key IDs (ADR-0024 §1): 1 to 255 bytes of strict UTF-8 without NUL. */
+  static boolean sealV2KeyId(String keyId) {
+    try {
+      ByteBuffer encoded = StandardCharsets.UTF_8.newEncoder().onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT).encode(CharBuffer.wrap(keyId));
+      int length = encoded.remaining();
+      return length >= 1 && length <= 255 && keyId.indexOf('\0') < 0;
+    } catch (CharacterCodingException e) {
+      return false;
     }
   }
 }
