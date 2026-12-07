@@ -51,11 +51,15 @@ A database backup taken before the floor was raised brings back v1 rows. The API
 
 ## Local smoke run (development Compose)
 
-This run exercises the rollout on your own machine with the local Compose stack (`deploy/docker-compose.yml`, PostgreSQL and the demo vault key). It is a manual check, and it touches no deployed environment. Run the commands from the repository root. `C` is shorthand for the Compose file.
+This run exercises the rollout on your own machine with the local Compose stack (`deploy/docker-compose.yml`, PostgreSQL and the demo vault key). It is a manual check, and it touches no deployed environment. Run the commands from the repository root.
+
+`C` is shorthand for a Compose project of its own (`keynest-smoke`). It is separate from your normal local stack (`keynest-local`), so step 6 cannot delete that stack's data. Both use ports 8080 and 5432, so first stop any running local stack: `docker compose -p keynest-local -f deploy/docker-compose.yml stop`.
 
 ```bash
-C="docker compose -f deploy/docker-compose.yml"
+C="docker compose -p keynest-smoke -f deploy/docker-compose.yml"
 ```
+
+Startup failures take 10 to 30 seconds to appear in the log. Steps 2 and 5 therefore wait before searching it.
 
 1. **v1 era.** Start the stack with defaults and the Web app (`npm start`, then <http://localhost:4200>).
 
@@ -63,7 +67,7 @@ C="docker compose -f deploy/docker-compose.yml"
    $C up --build -d
    ```
 
-   Create the first owner (see the README quickstart), then add three or four Vault items. Reveal one to confirm it opens. Then check the database: every row should show `seal_version` 1 and `aad_version` 1.
+   Create the first owner with the setup token from `$C logs manager-api | grep "KEYNEST SETUP TOKEN"` (see the README quickstart for the rest). Then add three or four Vault items. Reveal one to confirm it opens. Then check the database: every row should show `seal_version` 1 and `aad_version` 1.
 
    ```bash
    $C exec postgres psql -U keynest -d keynest -c "SELECT seal_version, aad_version, count(*) FROM vault_items GROUP BY 1, 2"
@@ -72,6 +76,7 @@ C="docker compose -f deploy/docker-compose.yml"
 
    ```bash
    KEYNEST_VAULT_SEAL_FLOOR=v2 $C up -d
+   sleep 30
    $C logs manager-api | grep "seal-floor=v2 requires"
    ```
 3. **v2 writer and migration.**
@@ -89,14 +94,15 @@ C="docker compose -f deploy/docker-compose.yml"
    ```
 
    The API starts. Every item still reveals, and export and restore still work.
-5. **Floor with pending rows.** Plant a pending row by marking one item as unrecorded. Restarting with the floor raised must then fail and name one pending item. Finish by running step 3 again, then step 4.
+5. **Floor with pending rows.** Plant a pending row by marking one item as unrecorded. Restarting with the floor raised must then fail and report a count of one pending item. Finish by running step 3 again, then step 4. That rerun logs `0 rows migrated in the last pass, none pending.`, because a row that is already v2 is only re-recorded, not re-encrypted.
 
    ```bash
    $C exec postgres psql -U keynest -d keynest -c "UPDATE vault_items SET seal_version = NULL WHERE id = (SELECT id FROM vault_items LIMIT 1)"
    $C restart manager-api
+   sleep 30
    $C logs manager-api | grep "seal-floor=v2 refused: 1 vault items"
    ```
-6. **Clean up.** This deletes the local database volume and everything in it.
+6. **Clean up.** This deletes the `keynest-smoke` database volume and everything in it. Your `keynest-local` stack is untouched.
 
    ```bash
    $C down -v
