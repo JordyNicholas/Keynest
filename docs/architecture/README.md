@@ -29,6 +29,6 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 - an operator-held, HMAC-authenticated anchor in a dedicated Keynest state directory, checked on every read and at startup;
 - an optional browser-side check.
 
-It also describes re-anchoring after a database-backup restore. The owner placed the anchor in M2 on December 7.
+It also describes re-anchoring after a database-backup restore. The owner placed the anchor in M2 on December 7 and settled its design questions the same day (D13): on by default, per-user append-only logs with scheduled compaction, item details covered, and the administrator level designed later.
 
 Proposed ADRs record designs under review. They authorize no implementation until a maintainer decision accepts them. ADR-0025 is the only one open.
