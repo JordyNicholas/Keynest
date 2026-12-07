@@ -50,7 +50,7 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
 
   A Seal v1 envelope resolves **only** to the legacy key, because its key ID is not authenticated.
 
-  All of these are far inside Seal v2's 255-byte limit.
+  Master and data key IDs are far inside Seal v2's 255-byte limit. The legacy ID is checked against that limit by the ADR-0024 startup validation once v2 writes are enabled.
 - **Wrapping.** A data key is wrapped as a Seal v2 envelope (suite `0x0001`) under the master key. The envelope's authenticated key ID names the master key, and the caller AAD is:
 
   ```
@@ -91,7 +91,7 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
 
   A SHA-256 checksum detects corruption. A bad checksum refuses startup and never regenerates the file. An attacker who can write to the state directory remains out of scope, as in ADR-0025. The file has mode `0600`.
 - **New installations.** When there is no keyring file, no vault rows and no `user_data_keys` rows, the first start generates the first master key and writes the keyring file. There is no setup.
-- **New installation with an environment key.** If `KEYNEST_VAULT_KEY_HEX` is set on a new installation (Compose sets the demo key), it is imported as the legacy key but never used for writes, which use data keys from the start.
+- **New installation with an environment key.** If `KEYNEST_VAULT_KEY_HEX` is set on a new installation (Compose sets the demo key), it is imported as the legacy key but never used for writes, which use data keys from the start. Because nothing refers to it, the operator can raise the legacy floor at once. It is then removed after the retention period.
 - **Missing keyring, existing data: fail closed.** If the keyring file is missing while `user_data_keys` rows exist, or any item envelope names a `dk:` key, startup refuses. It does not generate a new master key, even when `KEYNEST_VAULT_KEY_HEX` is still set. The operator restores the keyring backup (part 5). Vault rows with no keyring file, no environment key and no `user_data_keys` rows also refuse startup.
 - **Unlock at startup (opt-in, D5).** With `keynest.keyring.unlock=passphrase`, the keyring file is stored as a Seal v2 envelope under a key derived with Argon2id from an operator unlock secret. The secret is read once at startup from `KEYNEST_KEYRING_UNLOCK_FILE`, for example a container secret. A terminal prompt is offered only when one is attached.
   - The keyring file at rest is then useless without the secret.
@@ -110,6 +110,7 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
 - It re-wraps data keys without changing them.
 - A leaked master key together with any copy of the database (current or old) still decrypts every item after a rotation.
 - Scheduled master-key rotation therefore limits how long one master key is in use. It does **not** recover from a leaked key. Part 3's compromise procedure does.
+- Every state-directory backup also contains the pending key (below). A leaked state-directory backup therefore reveals the next master key too, and a later scheduled rotation gives no protection against that leak. Only the compromise procedure does.
 
 **Master key rotation.**
 1. Activate the **pending** master key, mark the previous active key `retiring`, and generate a new pending key. The keyring file is written atomically.
@@ -132,9 +133,9 @@ Items are not re-encrypted.
   - Default: `0 0 4 1 1,7 *`, which is 04:00 on January 1 and July 1.
   - `-` disables it.
   - A 5-field expression fails startup.
-- **Backup gate (owner-confirmed).** A scheduled rotation is skipped, with a warning logged on every skipped run, until the operator has confirmed a backup of the state directory taken since the last rotation. The confirmation is a one-time code (below), recorded in the keyring file.
+- **Backup gate (owner-confirmed).** A scheduled rotation is skipped, with a warning logged on every skipped run, until the operator has confirmed a backup of the state directory taken since the last rotation. Before the first rotation, "since the last rotation" means since the keyring was created. The confirmation is a one-time code (below), recorded in the keyring file.
 - **Why the gate exists.** After a rotation, the database needs the newly active master key. Because that key was the **pending** key, every state-directory backup taken since the previous rotation already contains it. The gate requires such a backup, so after a gated rotation at least one confirmed backup holds every key the database needs. Without the pending key, a backup taken before a rotation would hold only the old key, and losing the state directory after the rotation would lose the vault.
-- **Manual rotation and the compromise procedure bypass the gate.** Manual rotation also activates the pending key, so a recent confirmed backup still covers it, and the start prints how old the last confirmed backup is. The compromise procedure cannot reuse the pending key, because it may have leaked with the rest. It generates fresh keys and tells the operator to back up the state directory immediately.
+- **Manual rotation and the compromise procedure bypass the gate.** Manual rotation also activates the pending key. If no confirmed backup contains that key, for example after an earlier manual rotation with no backup since, the request start says so plainly. Performing the rotation then needs a separate code for that acknowledgement. The compromise procedure cannot reuse the pending key, because it may have leaked with the rest. It generates fresh keys and tells the operator to back up the state directory immediately.
 - **Missed runs.** A run missed while the server was down is not caught up; the next run follows the schedule. The operator page says that a long outage around January 1 or July 1 can delay a rotation by six months.
 - **Mutual exclusion.** Rotation, ADR-0025 compaction (default 03:30) and the migration jobs never run at the same time. Each takes the writer lock and yields to a running job.
 - A scheduled rotation records a security event.
