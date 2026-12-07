@@ -49,6 +49,67 @@ A database backup taken before the floor was raised brings back v1 rows. The API
 3. Enable the migration, and wait for `Seal v2 migration complete`.
 4. Raise the floor again and restart.
 
+## Local smoke run (development Compose)
+
+This run exercises the rollout on your own machine with the local Compose stack (`deploy/docker-compose.yml`, PostgreSQL and the demo vault key). It is a manual check, and it touches no deployed environment. Run the commands from the repository root.
+
+`C` is shorthand for a Compose project of its own (`keynest-smoke`). It is separate from your normal local stack (`keynest-local`), so step 6 cannot delete that stack's data. Both use ports 8080 and 5432, so first stop any running local stack: `docker compose -p keynest-local -f deploy/docker-compose.yml stop`.
+
+```bash
+C="docker compose -p keynest-smoke -f deploy/docker-compose.yml"
+```
+
+Startup failures take 10 to 30 seconds to appear in the log. Steps 2 and 5 therefore wait before searching it.
+
+1. **v1 era.** Start the stack with defaults and the Web app (`npm start`, then <http://localhost:4200>).
+
+   ```bash
+   $C up --build -d
+   ```
+
+   Create the first owner with the setup token from `$C logs manager-api | grep "KEYNEST SETUP TOKEN"` (see the README quickstart for the rest). Then add three or four Vault items. Reveal one to confirm it opens. Then check the database: every row should show `seal_version` 1 and `aad_version` 1.
+
+   ```bash
+   $C exec postgres psql -U keynest -d keynest -c "SELECT seal_version, aad_version, count(*) FROM vault_items GROUP BY 1, 2"
+   ```
+2. **A refused combination.** The floor without the v2 writer must stop startup.
+
+   ```bash
+   KEYNEST_VAULT_SEAL_FLOOR=v2 $C up -d
+   sleep 30
+   $C logs manager-api | grep "seal-floor=v2 requires"
+   ```
+3. **v2 writer and migration.**
+
+   ```bash
+   KEYNEST_VAULT_SEAL_FORMAT=v2 KEYNEST_VAULT_SEAL_MIGRATION_ENABLED=true $C up -d
+   $C logs -f manager-api | grep "Seal v2 migration"
+   ```
+
+   Within a few seconds the log should show `Seal v2 migration complete: N rows migrated in the last pass, none pending.` Press Ctrl+C to stop following it. Rerun the query from step 1: every row should now show `seal_version` 2 and `aad_version` 1. Reveal every item in the Web app and add one more item.
+4. **Raise the floor.**
+
+   ```bash
+   KEYNEST_VAULT_SEAL_FORMAT=v2 KEYNEST_VAULT_SEAL_FLOOR=v2 $C up -d
+   ```
+
+   The API starts. Every item still reveals, and export and restore still work.
+5. **Floor with pending rows.** Plant a pending row by marking one item as unrecorded. Restarting with the floor raised must then fail and report a count of one pending item. Finish by running step 3 again, then step 4. That rerun logs `0 rows migrated in the last pass, none pending.`, because a row that is already v2 is only re-recorded, not re-encrypted.
+
+   ```bash
+   $C exec postgres psql -U keynest -d keynest -c "UPDATE vault_items SET seal_version = NULL WHERE id = (SELECT id FROM vault_items LIMIT 1)"
+   $C restart manager-api
+   sleep 30
+   $C logs manager-api | grep "seal-floor=v2 refused: 1 vault items"
+   ```
+6. **Clean up.** This deletes the `keynest-smoke` database volume and everything in it. Your `keynest-local` stack is untouched.
+
+   ```bash
+   $C down -v
+   ```
+
+Report what you saw in the issue that tracks the smoke run.
+
 ## Going back
 
 - **Floor.** Set `KEYNEST_VAULT_SEAL_FLOOR=v1` and restart. v1 envelopes open again, which also re-opens the downgrade risk below.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The local development Compose file passes the Seal v2 rollout settings through (`KEYNEST_VAULT_SEAL_FORMAT`, `_FLOOR`, `_MIGRATION_ENABLED`, `_MIGRATION_BATCH_SIZE`, `_MIGRATION_INTERVAL_MILLIS`). All default to today's behavior. [Seal format rollout](docs/operators/seal-format.md#local-smoke-run-development-compose) has a step-by-step local smoke run (#449).
+
 - Seal v2 migration and format floor (ADR-0024 slice 4, #450), both off by default.
   - `keynest.vault.seal-migration.enabled` (`KEYNEST_VAULT_SEAL_MIGRATION_ENABLED`, requires the v2 writer) moves every vault row to Seal v2 with item AAD v1 in bounded batches. Each row is a transaction of its own under the owner lock, and legacy policy-ID rows move to item AAD v1. Progress lives in the rows (new column `vault_items.seal_version`, Flyway V14), so restarts continue where they stopped. Rows that fail are counted, kept unchanged and retried.
   - `keynest.vault.seal-floor=v2` (`KEYNEST_VAULT_SEAL_FLOOR`) refuses v1 envelopes on every read, requires the v2 writer, and stops startup while rows are pending.
