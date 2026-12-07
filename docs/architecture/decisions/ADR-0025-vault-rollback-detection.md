@@ -2,134 +2,201 @@
 
 ## Status
 
-**Proposed** — December 7, 2026 (America/Sao_Paulo), #453. It is not accepted, and nothing here is implemented or approved by inference. Acceptance needs a recorded maintainer decision on the PR that changes this status. Implementation then goes through focused major PRs with the evidence listed below.
+**Proposed** — December 7, 2026 (America/Sao_Paulo), #453.
 
-The owner set the direction on December 7, 2026 (recorded in the [roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)):
+This ADR is not accepted. Nothing in it is implemented, and nothing is approved by inference. Acceptance needs a recorded maintainer decision on the PR that changes this status, after the [questions below](#questions-to-settle-before-acceptance) are settled. Implementation then goes through focused major PRs, each carrying the evidence listed below.
+
+The owner set the direction on December 7, 2026 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions), D13):
 - the operator-held anchor belongs in M2, because hardening security is a priority;
 - the initial setup should be as simple as possible, while every security topic is covered and the setup design is explicit and easy to understand;
 - Keynest gets a dedicated file location and a safe way to store this state.
 
 ## Context
 
-[ADR-0024](ADR-0024-seal-v2-envelope.md) authenticates the Seal header. With the migration and the format floor it closes envelope substitution across items and across formats. One case stays open (threat model T05): **same-format rollback**.
+[ADR-0024](ADR-0024-seal-v2-envelope.md) authenticates the Seal header. With its migration and format floor, it closes envelope substitution across items and across formats. One case stays open (threat model T05): **same-format rollback**.
 
-- **The attack.** Someone who can write to the database replaces an item's envelope with an **older envelope of the same item**, for example from a database backup or an earlier snapshot of the row. The old envelope still authenticates: same key, same item AAD, same format. The Manager shows the old password and nothing notices.
-- **Why it matters.** It can silently bring back a password the owner rotated after a compromise, or undo a change the owner relies on. It also needs no key: only write access to the database or its backups.
-- **Why the database cannot detect it alone.** Any counter, digest or log kept only in the database can be rolled back together with the row. Detection therefore needs state that the database writer cannot rewind. That state lives outside the database, under the operator's control.
-- **Out of scope.** Whole-system rollback, where the database and that outside state are rolled back together, cannot be detected by the server alone. Only a party that remembers what it saw can detect it, such as the owner's browser (part 3).
+- **The attack.** A database writer replaces an item's envelope with an **older envelope of the same item**, for example from a database backup or an earlier snapshot of the row. The old envelope still authenticates: same key, same item AAD, same format. The Manager shows the old password, and nothing notices. The writer controls every column of the row, including any version or counter column.
+- **Why it matters.**
+  - It can silently bring back a password the owner rotated after a compromise.
+  - It can undo a change the owner relies on.
+  - It needs no key, only write access to the database or its backups.
+- **Why the database cannot detect it alone.** Any counter, digest or log kept only in the database can be rolled back together with the row. Detection needs state that the database writer cannot rewind, kept outside the database and under the operator's control.
+- **Out of scope.** If the database and that outside state are rolled back together, the server alone cannot detect it. Only a party that remembers what it saw can, such as the owner's browser (part 3).
 
 ## Decision
 
-### 1. Item generation, bound in the encryption
+### 1. Item generation, authenticated by item AAD v2
 
-- **New column.** Every vault row gets a `generation` (64-bit, starting at 1). Each write that seals a new envelope for the item increments it in the same transaction: a password change, a restore overwrite, or a migration reseal. Label-only edits do not change the envelope and do not increment it.
-- **Item AAD v2.** The generation joins the caller AAD:
+- **The counter.** Every vault row gets a `generation` (64-bit, starting at 1). Every write that seals a new envelope for the item increments it in the same transaction:
+  - a password change;
+  - a native-restore overwrite;
+  - a migration reseal.
+
+  A new item starts at 1. Edits that do not reseal the envelope, such as label-only edits, do not increment it.
+- **Item AAD v2.** The generation joins the caller AAD, and `aad_version = 2` marks such rows:
 
   ```
   "keynest:vault-item" || 0x02 || userId (16) || itemId (16) || policyIdLen (4, BE) || policyId || generation (8, BE)
   ```
 
-  `aad_version = 2` marks such rows. Item AAD v1 rows move to v2 through the existing ADR-0024 migration mechanism, with the same restart-safe progress, the same owner lock and the same floor pattern. Seal v2 itself does not change: the generation lives in the caller AAD, not the envelope header.
-- **What this catches on its own.** It does **not** detect a rollback of the whole row. A copied old envelope still fits its old generation. What it does:
-  - stops an old envelope from being combined with the current generation (a partial rollback);
-  - gives every envelope a number that the anchor (part 2) and the browser (part 3) can check without decrypting.
+  Seal v2 itself does not change: the generation lives in the caller AAD, not in the envelope header.
+- **What item AAD v2 adds, and what it does not.**
+  - **Not a rollback defence on its own.** A database writer who puts back an old envelope also puts back the old generation and the old `aad_version`. The row then opens as it did then.
+  - **The generation becomes authenticated.** A reveal proves which generation the envelope was sealed for. A writer cannot raise the generation column to hide a rollback from a browser that checks revealed generations (part 3).
+  - Crash recovery does not depend on it: the anchor's pending entries handle that (part 2).
+- **AAD floor.** Rows move from item AAD v1 (and legacy) to v2 through the ADR-0024 migration mechanism: restart-safe progress, the owner lock, and failures counted and retried. That mechanism must learn that v2 is the target, because today it treats every `aad_version` other than 1 as pending.
+  - A separate operator setting, `keynest.vault.aad-floor=v2`, then refuses rows whose AAD version is lower.
+  - Without this floor, a writer could set `aad_version = 1` and put back an envelope from before the migration.
+  - The ADR-0024 format floor and this AAD floor are both operator configuration, so a database writer cannot lower them.
 
-### 2. The operator-held anchor in the Keynest state directory
+### 2. The Keynest state directory and the anchor
 
-**The state directory.** Keynest gets one dedicated, explicit location for security state that must not live in the database: `keynest.state-dir` (environment variable `KEYNEST_STATE_DIR`).
+**The state directory.** Keynest gets one dedicated, explicit location for security state that must not live in the database: `keynest.state-dir`, set with the environment variable `KEYNEST_STATE_DIR`.
 
-- **Startup checks.** The directory must exist. It must be owned by the API's user, with no access for group or others (`0700` on POSIX). It must not be inside the database's data directory. Startup refuses otherwise and says which check failed.
-- **Docker layout.** The Compose files mount it as a named volume of its own (`keynest_state`), separate from `keynest_pg`. A database backup then never contains it.
-- **What it holds.** The anchor (this ADR), plus anything the keyring work (M2, [D5](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)) later decides to keep there, such as a sealed keyring or an unseal-at-boot artifact. Each kind of file gets its own subdirectory and format version.
-- **How it is handled.** Files are written atomically (write a temporary file, `fsync`, rename, `fsync` the directory). No secret is ever logged. The operator page explains what is in the directory, why it is kept apart from the database, and how to back it up.
+- **Startup checks** (any failure refuses startup and names which check failed):
+  - the directory exists and is owned by the API's user;
+  - on POSIX file systems, it has no group or other permissions (`0700`);
+  - non-POSIX file systems (Windows, some network file systems) are not supported in the first version, and startup refuses on them;
+  - as a best-effort check, the path is not inside a database data directory the API can see; when PostgreSQL runs elsewhere, the operator page covers this instead.
+- **Docker.**
+  - The API image creates `/var/lib/keynest/state`, owned by its user (uid 10001) with mode `0700`. Docker copies that ownership into a new named volume on its first mount.
+  - The Compose files mount a named volume of its own (`keynest_state`), separate from `keynest_pg`, so a database backup never contains it. The container root file system stays read-only.
+  - For a bind mount, the operator page gives the commands to create the directory as uid 10001 with mode `0700`.
+- **One writer.** At startup the API takes an operating-system advisory lock on `state.lock` (`FileChannel.tryLock`). The lock is released when the process dies, so a killed container leaves no stale lock. A second instance against the same directory refuses to start. Consequences, documented on the operator page:
+  - rolling deployments must use stop-then-start (`Recreate`), not overlapping updates;
+  - NFS and other shared network file systems are not supported.
+- **Contents.**
+  - The anchor (this ADR).
+  - Possibly other security state, such as a keyring or an unseal-at-boot artifact. Whether that state lives here is decided in the keyring ADR (D5), not here.
+  - Each kind of file gets its own subdirectory and format version.
+- **Writes.** Atomic: write a temporary file, `fsync` it, rename it, `fsync` the directory. A partial temporary file is never read as state. No secret is ever logged.
 
-**The anchor.** `anchor/vault-anchor.v1` records, for every vault row:
-- the item ID;
-- its generation;
-- a SHA-256 digest of its envelope bytes.
+**The anchor.** `anchor/vault-anchor.v1` holds:
+- for every vault row: its item ID, its committed generation, and a SHA-256 digest of its envelope bytes;
+- optionally, one *pending* entry per item: the next generation and digest (see "Write order");
+- a sequence number, incremented on every rewrite.
 
-It also records a monotonically increasing anchor sequence number. The whole file is authenticated with HMAC-SHA-256 under an anchor key. The key is derived from the vault key with HKDF-SHA-256 and the label `keynest-anchor/v1`, so no new secret has to be set up. When the M2 keyring lands, the derivation follows the keyring's root key instead.
+The whole file is authenticated with HMAC-SHA-256 under an anchor key derived with HKDF-SHA-256:
+- input key: the vault key (reusing it as HKDF input next to its AES-GCM use is acceptable, because the HKDF label separates the two uses);
+- salt: the constant `keynest-state/v1`;
+- info: `keynest-anchor/v1`.
 
-**When it is written.** The anchor is updated synchronously, as part of each vault write:
-1. the database transaction commits;
-2. the anchor file is rewritten atomically;
-3. the API only then reports success.
+No new secret has to be set up. When the M2 keyring lands, the input key changes to whatever the keyring ADR decides, and a key rotation re-signs the anchor atomically. The anchor uses no public-key cryptography, so D11 does not apply.
 
-The anchor-rewrite step has a known failure mode. If it fails after the commit, the API reports the write as uncertain, the same way browser sessions already report uncertain outcomes. It also marks the anchor *stale*. A stale anchor refuses reads of that item until an operator re-anchors (part 4). An anchor can therefore only ever be behind the database for items the operator has explicitly accepted, never silently.
+The sequence number is **not** a defence against an older anchor file: nothing else holds its expected value. An older anchor paired with the current database already shows up as row mismatches. The sequence number exists to bind re-anchor confirmations (part 4) and to make operator reports unambiguous.
 
-**What is checked, and when.**
-- **On every read of an envelope** (reveal, export, restore comparison, the duplicate check): the row's generation and envelope digest must match the anchor entry. If not, the read is refused with a fixed error, and a security event records the item ID and the kind of mismatch, never content.
-- **At startup:** the anchor's HMAC and sequence number are verified, and every row is compared with it. On any mismatch startup is refused, naming counts only, unless the operator passes the explicit re-anchor command (part 4).
-- **Missing anchor:** a missing anchor file with existing vault rows is a mismatch, not a fresh start.
+**Write order** (intent first, under one process-wide writer lock for vault writes). Every write that changes a row's envelope or its existence goes through it: create, password update, delete, native restore (new rows and overwrites), and migration reseals. A future account deletion, which cascades to `vault_items`, will too.
+1. Rewrite the anchor with a pending entry for the item (the next generation and digest, or a pending deletion).
+2. Commit the database transaction.
+3. Rewrite the anchor again, promoting the pending entry to committed. Only then does the API report success.
 
-**Opt-in, then default.** The anchor is off by default at first (`keynest.vault.anchor.enabled=false`), like the ADR-0024 floor. It becomes the default for new installations only after the rollout evidence exists; that switch is a separate recorded decision. An installation turns it on in this order:
+If the process crashes between steps, the next start or read finds the row either at the committed entry (step 2 never happened) or at the pending entry (step 3 never happened). Either is accepted, and step 3 is completed. Nothing else is accepted. If step 3 fails while the process keeps running, the API reports the write as uncertain, the way browser sessions already do, and the pending entry keeps the item readable. Reads never see a false mismatch, because a row being written is covered by its pending entry.
+
+For multi-row writes (restore, a migration batch), the pending entries for all rows go in one anchor rewrite, and so do their promotions. The anchor is rewritten once per transaction, not once per row.
+
+**When it is checked.**
+- **On every read of an envelope** (reveal, export, restore comparison, the duplicate check): the row's generation and envelope digest must match its committed or pending entry. If they do not, the read is refused with a fixed error. A security event records the item ID and the kind of mismatch (older, newer, unknown row, missing row), never content.
+  - Because one mismatched row also blocks the duplicate check, creating an item with the same username and URL is refused with the same fixed error until the operator acts.
+- **At startup:** the anchor's HMAC is verified, then every row is compared with the anchor. Any mismatch refuses startup, naming counts per kind only.
+- **A missing anchor file** while the database has vault rows is a mismatch, not a fresh start.
+
+**Turning it on.** The anchor is off by default at first (`keynest.vault.anchor.enabled=false`), like the ADR-0024 floor. In order:
 1. set the state directory;
-2. run the generation migration;
-3. enable the anchor, which creates the first anchor from the current rows with an explicit operator confirmation.
+2. run the AAD v2 migration and raise the AAD floor;
+3. enable the anchor.
+
+The first anchor is built from the database as it is at that moment, with an explicit operator confirmation, so that state is trusted as the starting point. Whether the anchor becomes the default for new installations is a separate, later decision (see the questions).
 
 ### 3. Optional browser check
 
-- **What the browser remembers.** The Web client keeps the highest generation it has seen for each item, per account, in the browser's local storage.
-- **What it does.** When a reveal or list returns a lower generation for an item, it warns the owner and never auto-repairs. It stores generations and item IDs only, never labels or secrets.
-- **Limits.** Clearing site data clears it. It protects only items already seen on that device. It is a cheap second signal, and the only one that can notice a whole-system rollback.
+- The Web client keeps, per account, the highest **revealed** generation it has seen for each item, in the browser's local storage. Revealed generations are authenticated by item AAD v2. Generations in list responses are not, because lists do not decrypt.
+- When a reveal returns a lower generation, the client warns the owner and never repairs anything automatically.
+- It stores item IDs and generations only, never labels or secrets.
+- **Limits:**
+  - clearing site data clears it;
+  - it protects only items already revealed on that device;
+  - it is a cheap second signal, and the only one that can notice a rollback of the whole system.
 
 ### 4. Database-backup restore and re-anchoring
 
-Restoring a database backup legitimately rolls rows back. After a restore the anchor no longer matches the rows, so startup refuses. The operator then runs an explicit, logged command, `keynest.vault.anchor.reanchor=confirm`, for one start. It:
-1. reports how many rows differ and how (older generation, unknown row, missing row);
-2. rebuilds the anchor from the database as it is now;
-3. increments the anchor sequence number;
-4. records a security event.
+Restoring a database backup legitimately rolls rows back, so startup refuses afterwards. The refused start prints a mismatch summary:
+- counts of older, newer, unknown and missing rows;
+- a short **confirmation code**, derived from the anchor's sequence number and a digest of that summary.
 
-The operator page frames re-anchoring as *accepting the current database as the truth*. It is done only after a deliberate restore, never to silence an unexplained mismatch.
+The operator then starts once with `keynest.vault.anchor.reanchor=<that code>`.
+- **Code matches.** The start reports the counts again, rebuilds the anchor from the database as it is now, increments the sequence number, records a security event and continues.
+- **Code does not match** the current mismatch, or nothing mismatches. Startup is refused. A value left behind in an environment file therefore cannot silently turn detection off.
 
-### 5. Multiple API instances
+The operator page frames re-anchoring as *accepting the current database as the truth*, to do only after a deliberate restore. In the ADR-0024 database-backup procedure, re-anchoring happens right after the restore. The full order is:
+1. lower the floors;
+2. restore;
+3. re-anchor with the code;
+4. migrate;
+5. raise the floors.
 
-The anchor file assumes one writing API instance per state directory, which matches D7 (self-hosted). Before multi-replica deployment becomes a supported statement, the anchor must move to a store that serializes writers across instances, such as a shared state service decided with the M2 shared-state work (E3). Until then, startup records the instance's ownership of the state directory with a lock file. A second instance refuses to start against the same directory.
+### 5. Exports and multiple instances
+
+- **Export snapshots** already digest the envelope bytes, so a new generation changes the snapshot without format changes. If the generation is ever added to the snapshot explicitly, the snapshot label version is increased.
+- **Multiple API instances.** The advisory lock limits each state directory to one writing instance. D7 excludes a hosted instance, but self-hosters may still run several replicas. Before running several replicas becomes a supported statement, the anchor must move to a store that serializes writers across instances, decided with the M2 shared-state work (E3).
 
 ## Consequences
 
 - **Benefits.**
-  - A database-only rollback of any single item, of many items or of the whole database is detected and refused, provided the state directory was not rolled back with it.
-  - Partial rollbacks are caught by the AAD even without the anchor.
-  - The state directory gives later key-custody work a defined, checked home instead of environment variables only.
+  - A database-only rollback of any single item, of many items or of the whole database is detected and refused, unless the state directory was rolled back with it.
+  - Revealed generations are authenticated, so the browser check can be trusted.
+  - Security state gets one defined, checked home.
 - **Costs.**
-  - One more volume to provision and back up.
-  - One extra synchronous file write per vault write.
-  - A new failure mode (stale anchor), which fails closed.
+  - Another volume to provision and back up.
+  - Two anchor rewrites per vault write, serialized by one writer lock.
+  - A second full reseal migration (AAD v2), plus an AAD floor.
   - Re-anchoring after restores becomes part of the operator procedure.
+  - Single-instance operation until shared state exists.
 - **Residual risks.**
-  - Rolling back the database and the state directory together stays undetected by the server; only the browser check sees it.
-  - A party holding both the vault key and write access to the state directory can forge an anchor. That party can already decrypt everything.
+  - A rollback of the database and the state directory together is undetected by the server; only the browser check can notice it.
+  - A party holding the vault key and write access to the state directory can forge an anchor. That party can already decrypt everything.
 
 ## Alternatives considered
 
-- **Counter only (part 1 without part 2).** Too weak: a whole-row rollback carries its own old counter. It is kept as the base layer.
-- **Browser memory only.** No setup, but it covers only items already seen on one device, and it cannot protect a fresh device or an unattended export.
-- **Periodic signed snapshot instead of a synchronous anchor.** Simpler to write, but every change since the last snapshot is unprotected. That window conflicts with the owner's priority on hardening.
-- **Anchor kept in the database, signed.** A signature proves who wrote the anchor, not that it is current. An older signed anchor rolls back with the rows.
-- **External transparency log or KMS-backed counter.** Strong, but it adds a service dependency to every self-hosted installation. It can be offered later as an alternative anchor store behind the same interface.
+- **Counter only (part 1 without part 2).** Too weak, because a whole-row rollback carries its own old counter. Kept so that revealed generations are authenticated.
+- **Browser memory only.** No setup, but it covers only items already revealed on one device. It cannot protect a fresh device or an unattended export.
+- **Periodic signed snapshot instead of a synchronous anchor.** Simpler, but every change since the last snapshot is unprotected. That conflicts with the owner's priority on hardening.
+- **Anchor kept in the database, signed.** A signature proves who wrote an anchor, not that it is current. An older signed anchor rolls back with the rows.
+- **External transparency log or KMS-backed counter.** Strong, but it adds a service dependency to every self-hosted installation. It can be offered later as another anchor store behind the same interface.
 - **Accept the risk.** Rejected by the owner's December 7 direction.
 
 ## Required evidence before an implementation is accepted
 
-1. **Item AAD v2.** Known-answer vectors from an independent generator. Negative tests show that an old envelope with the current generation, the current envelope with an old generation, and a cross-item move all fail. The ADR-0024 migration mechanism moves item AAD v1 rows to v2, with restart and concurrency tests.
-2. **State directory.** Startup refusal tests for a missing directory, wrong owner, group or world access, a location inside the database directory, and a second instance holding the lock. Atomic write and crash tests: a partial temporary file is never read as the anchor.
-3. **Anchor.** Tests for:
-   - HMAC tampering;
-   - a lower sequence number;
-   - a missing file with existing rows;
-   - a single-row rollback, a multi-row rollback and a whole-database rollback, each detected at read and at startup;
-   - the stale path after a failed anchor write;
-   - re-anchoring with its counts and security event.
+1. **Item AAD v2.**
+   - Known-answer vectors from an independent generator.
+   - Negative tests: an old envelope with the current generation, the current envelope with an old generation, and a move across items all fail.
+   - The migration targets v2 and never downgrades.
+   - The AAD floor refuses v1 and legacy rows, including when `aad_version` has been rewritten.
+   - Restart and concurrency tests.
+2. **State directory.** Startup refusal tests for:
+   - a missing directory, a wrong owner, group or other permissions;
+   - a non-POSIX file system;
+   - a second instance holding the lock.
 
-   All failure messages are fixed and carry no content.
-4. **Rehearsal.** A test with real API starts: database backup, restore, refusal, re-anchor and reveal. This mirrors the ADR-0024 rehearsal.
-5. **Browser check.** Web specs for the warning, plus storage tests showing that only IDs and generations are stored.
-6. **Docs.** An operator page for the state directory (permissions, volumes, backup) and for the anchor, re-anchoring and restore. Updates to T05 and to the database-migrations page.
+   The Docker image's directory and the named volume start with the right owner and mode, and the root file system stays read-only. Atomic-write tests show a partial temporary file is never read.
+3. **Anchor.**
+   - Detection of HMAC tampering and of a missing file while rows exist.
+   - Detection of a single-row rollback, a multi-row rollback and a whole-database rollback, each at read time and at startup.
+   - A crash injected after each write step leads to an accepted roll-forward and nothing else.
+   - A newer-than-pending row is refused.
+   - A failed step 3 reports the write as uncertain while the item stays readable.
+   - Re-anchoring with a correct code, a wrong code, and a code left set when nothing mismatches.
+   - Every failure message is fixed and carries no content.
+4. **Rehearsal.** Real API starts: back up the database, restore it, see the refusal, re-anchor with the code, migrate, raise the floors, reveal. This mirrors the ADR-0024 rehearsal.
+5. **Browser check.** Web specs for the warning on revealed generations, and storage tests showing only IDs and generations are stored.
+6. **Docs.**
+   - An operator page for the state directory: permissions, named volume versus bind mount, backups, one-instance deployment.
+   - The anchor and re-anchoring.
+   - The updated database-backup procedure.
+   - T05 and the database-migrations page.
 
 ## Questions to settle before acceptance
 
 - **Default.** Should the anchor become default-on for new installations in M2, once the evidence above exists?
-- **Synchronous writes.** Is one synchronous anchor write per vault write acceptable, or is a small bounded batch with a clearly documented window preferred?
-- **Metadata.** Should the anchor also cover item metadata (label, username, URL, expiry), so that rolling back those fields is detected too? This ADR covers envelopes only. A deleted item that reappears is already caught as an unknown row.
+- **Write cost and file format.** Two rewrites of a full map per write is simple. At roughly 60 to 100 bytes per item, 10,000 items means about 1 MB per rewrite. Should the first version instead use an HMAC-chained append-only log with periodic compaction, or one file per owner? Or should it accept the full map up to a documented item count?
+- **Is item AAD v2 worth a second full reseal?** It authenticates revealed generations, which makes the browser check trustworthy. An anchor-only design would skip a migration but lose that, and with it the only signal for a whole-system rollback.
+- **Metadata.** Should the anchor also cover item metadata (label, username, URL, expiry), so a rollback of those fields is detected too? This ADR covers envelopes only. A deleted item that reappears is already caught as an unknown row.

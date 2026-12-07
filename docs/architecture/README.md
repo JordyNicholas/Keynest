@@ -20,7 +20,7 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 
 [0023 First-owner bootstrap](decisions/ADR-0023-first-owner-bootstrap.md) was **accepted** on December 2, 2026 (#399/#402): a one-time setup token from the log creates the first owner once per installation (recorded in a single-row claim table), plus a development-only log mail transport. Implementation follows in focused PRs with the evidence the ADR requires.
 
-[0024 Seal v2 envelope](decisions/ADR-0024-seal-v2-envelope.md) was **accepted** on December 5, 2026 by the maintainer under the owner's delegation (D12, #432, refs #415): an authenticated header (key ID, suite, extensions), a suite registry with reserved post-quantum and hybrid key-wrapping suites, dual read, a migration that also strengthens legacy item AAD, and an operator-held format floor. Implemented and merged December 5–7 (#444, #446, #448, #451, #452). The v2 writer, the migration and the floor are operator settings that default off.
+[0024 Seal v2 envelope](decisions/ADR-0024-seal-v2-envelope.md) was **accepted** on December 5, 2026 by the maintainer under the owner's delegation (D12, #432, refs #415): an authenticated header (key ID, suite, extensions), a suite registry with reserved post-quantum and hybrid key-wrapping suites, dual read, a migration that also strengthens legacy item AAD, and an operator-held format floor. Implemented and merged December 6–7 (#444, #446, #448, #451, #452), with the owner's smoke run and evidence follow-ups open in #449. The v2 writer, the migration and the floor are operator settings that default off.
 
 ## Proposed decisions
 
@@ -31,4 +31,4 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 
 It also describes re-anchoring after a database-backup restore. The owner placed the anchor in M2 on December 7.
 
-Proposed ADRs record designs under review. They authorize no implementation until a maintainer decision accepts them. None is open.
+Proposed ADRs record designs under review. They authorize no implementation until a maintainer decision accepts them. ADR-0025 is the only one open.
