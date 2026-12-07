@@ -43,10 +43,12 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
   - the state (`active` or `retiring`);
   - an encryption counter;
   - timestamps.
-- **Key IDs.** Every key ID is strict ASCII:
+- **Key IDs.** Master and data key IDs are strict ASCII:
   - master keys: `mk:` + 32 lowercase hex characters;
   - data keys: `dk:` + 32 lowercase hex characters;
-  - the imported legacy key keeps its existing ID, which must not start with `mk:` or `dk:`, or startup refuses.
+  - the imported legacy key keeps its existing ID, which may be any UTF-8 text ADR-0006 allows. It must not start with `mk:` or `dk:`, or startup refuses.
+
+  A Seal v1 envelope resolves **only** to the legacy key, because its key ID is not authenticated.
 
   All of these are far inside Seal v2's 255-byte limit.
 - **Wrapping.** A data key is wrapped as a Seal v2 envelope (suite `0x0001`) under the master key. The envelope's authenticated key ID names the master key, and the caller AAD is:
@@ -83,11 +85,14 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
   - a format version;
   - an **operation counter**, which increases with every keyring operation;
   - the date of the last confirmed backup (part 3);
-  - the master keys, each with its ID, state (`active`, `retiring`, `retired`, `legacy`), creation time and key bytes.
+  - the master keys, each with its ID, state (`pending`, `active`, `retiring`, `retired`, `legacy`), creation time and key bytes.
+
+  There is always exactly one **pending** master key: the key the next rotation will activate. It is generated when the keyring is created and again after every rotation, so every backup of the state directory already contains the key the next rotation will use.
 
   A SHA-256 checksum detects corruption. A bad checksum refuses startup and never regenerates the file. An attacker who can write to the state directory remains out of scope, as in ADR-0025. The file has mode `0600`.
 - **New installations.** When there is no keyring file, no vault rows and no `user_data_keys` rows, the first start generates the first master key and writes the keyring file. There is no setup.
-- **Missing keyring, existing data: fail closed.** If the keyring file is missing while `user_data_keys` rows exist, startup refuses. It does not generate a new master key, even when `KEYNEST_VAULT_KEY_HEX` is still set. The operator restores the keyring backup (part 5).
+- **New installation with an environment key.** If `KEYNEST_VAULT_KEY_HEX` is set on a new installation (Compose sets the demo key), it is imported as the legacy key but never used for writes, which use data keys from the start.
+- **Missing keyring, existing data: fail closed.** If the keyring file is missing while `user_data_keys` rows exist, or any item envelope names a `dk:` key, startup refuses. It does not generate a new master key, even when `KEYNEST_VAULT_KEY_HEX` is still set. The operator restores the keyring backup (part 5). Vault rows with no keyring file, no environment key and no `user_data_keys` rows also refuse startup.
 - **Unlock at startup (opt-in, D5).** With `keynest.keyring.unlock=passphrase`, the keyring file is stored as a Seal v2 envelope under a key derived with Argon2id from an operator unlock secret. The secret is read once at startup from `KEYNEST_KEYRING_UNLOCK_FILE`, for example a container secret. A terminal prompt is offered only when one is attached.
   - The keyring file at rest is then useless without the secret.
   - The secret file itself must not live on the same disk as the state directory backup. The operator page explains this.
@@ -107,14 +112,18 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
 - Scheduled master-key rotation therefore limits how long one master key is in use. It does **not** recover from a leaked key. Part 3's compromise procedure does.
 
 **Master key rotation.**
-1. Add a new master key as `active` and mark the previous one `retiring`. The keyring file is written atomically.
+1. Activate the **pending** master key, mark the previous active key `retiring`, and generate a new pending key. The keyring file is written atomically.
 2. Re-wrap every data key under the new master key, in bounded batches, one database transaction per batch. Progress is judged by the authenticated key ID **inside each wrapped envelope**, never by the bookkeeping `master_key_id` column. A database writer who edits that column cannot make a row look finished. A restart resumes where it left off.
 3. Re-sign the anchor logs (part 2).
 4. Before marking the retiring key `retired`, check that every `user_data_keys` row unwraps under the new key and that no anchor log refers to the old key. Only then is it marked `retired`.
 
 Items are not re-encrypted.
 
-**Retention.** Retired keys stay in the keyring file for `keynest.keyring.retired-retention`, default 12 months (owner-confirmed). During that time an older database backup can still be restored. After it, the key bytes are removed from the current file, leaving only the key's ID and dates.
+**Retention.** Retired keys stay in the keyring file for `keynest.keyring.retired-retention`, default 12 months (owner-confirmed). During that time an older database backup can still be restored.
+
+- **Removal after retention.** After the retention period, the key bytes are removed from the current file, leaving only the key's ID and dates.
+- **Removal waits while anything refers to the key.** Bytes are never removed while any `user_data_keys` row, item envelope or anchor log still refers to the key, judged by envelope key IDs.
+- **Restored rows are re-wrapped.** At startup and before every rotation, a sweep re-wraps any data key whose envelope does not name the active master key, and re-seals items still under the legacy key once migration is enabled. A retired or legacy key that restored rows still reference goes back to `retiring` until the sweep has moved them.
 - Removal does not reach older disk blocks, file-system snapshots or earlier state-directory backups.
 - Database backups older than the retention period need a keyring backup from their own time (part 5).
 
@@ -124,7 +133,8 @@ Items are not re-encrypted.
   - `-` disables it.
   - A 5-field expression fails startup.
 - **Backup gate (owner-confirmed).** A scheduled rotation is skipped, with a warning logged on every skipped run, until the operator has confirmed a backup of the state directory taken since the last rotation. The confirmation is a one-time code (below), recorded in the keyring file.
-- **Why the gate exists.** After any rotation, the current database needs the new master key. If the state directory is then lost, every state-directory or keyring backup taken before that rotation is useless: the vault is lost. The gate makes sure a backup exists after each rotation. Manual rotation stays available at any time.
+- **Why the gate exists.** After a rotation, the database needs the newly active master key. Because that key was the **pending** key, every state-directory backup taken since the previous rotation already contains it. The gate requires such a backup, so after a gated rotation at least one confirmed backup holds every key the database needs. Without the pending key, a backup taken before a rotation would hold only the old key, and losing the state directory after the rotation would lose the vault.
+- **Manual rotation and the compromise procedure bypass the gate.** Manual rotation also activates the pending key, so a recent confirmed backup still covers it, and the start prints how old the last confirmed backup is. The compromise procedure cannot reuse the pending key, because it may have leaked with the rest. It generates fresh keys and tells the operator to back up the state directory immediately.
 - **Missed runs.** A run missed while the server was down is not caught up; the next run follows the schedule. The operator page says that a long outage around January 1 or July 1 can delay a rotation by six months.
 - **Mutual exclusion.** Rotation, ADR-0025 compaction (default 03:30) and the migration jobs never run at the same time. Each takes the writer lock and yields to a running job.
 - A scheduled rotation records a security event.
@@ -142,6 +152,7 @@ The MAC input is the action's scope (all users, or one user ID) and the keyring'
 - A code left set in the configuration therefore no longer matches, and refuses startup.
 - A code for one action or scope never works for another.
 - A database writer sees none of the inputs that matter and does not know the key.
+- **Where codes are printed.** Printing codes (here and in ADR-0025) to the API log needs a recorded exception in `AGENTS.md`, like the first-owner setup token, or a separate output channel. That is decided before implementation.
 
 **Data key rotation.**
 - A data key rotates automatically at the 2^28 threshold, or by code for one user or all users.
@@ -151,14 +162,16 @@ The MAC input is the action's scope (all users, or one user ID) and the keyring'
 **Compromise procedure.** This is used when a master key may have leaked. The `compromise` code:
 1. rotates the master key;
 2. rotates **every** data key, which reseals every item;
-3. removes the compromised key's bytes from the current keyring file immediately, with no retention period.
+3. removes the compromised key's bytes from the current keyring file, with no retention period, as soon as the check before retirement passes.
+
+Database backups taken before the procedure then need a keyring backup from their own time to be restored, and that keyring backup contains the compromised key.
 
 The operator page lists this as the only response to a suspected leak. It also says what remains exposed: database backups and state-directory backups taken before the procedure.
 
 ### 4. Migrating from the server-wide key
 
-- **First start of an upgraded installation.** When there are vault rows, `KEYNEST_VAULT_KEY_HEX` is set, and there is no keyring file **and no `user_data_keys` rows**, the first start:
-  - generates a master key;
+- **First start of an upgraded installation.** When there are vault rows and `KEYNEST_VAULT_KEY_HEX` is set, but there is no keyring file, **no `user_data_keys` rows and no item envelope naming a `dk:` key**, the first start:
+  - generates a master key (and the pending key);
   - writes the keyring file;
   - imports the environment key as a **legacy key** with its existing ID and state `legacy`, used only for reading and for writes until migration (below).
 
@@ -271,6 +284,8 @@ A rollback variant restores the keyring backup as well. The drill runs in CI, li
      - a code left set;
      - a code for the wrong action or scope.
    - Data key rotation at the threshold and by code.
+   - The pending key is present in every keyring, activated by rotation and regenerated after it.
+   - The sweep re-wraps restored rows, and removal waits while anything still refers to a key.
    - The compromise procedure, with immediate removal of the old key.
 4. **Migration.**
    - Legacy import on upgrade.
@@ -294,7 +309,7 @@ A rollback variant restores the keyring backup as well. The drill runs in CI, li
 
 Restoring the keyring must be settled before acceptance; the rest can be settled during implementation review.
 
-- **Keyring restore.** The restore must **merge** keys and never drop a key that rows or anchors still reference. The restore code cannot depend on the active master key when the keyring is lost, which is the main reason to restore. Proposal: derive the code from the backup's passphrase-derived key. Also define how, in the rollback variant, anchors signed under a newer master key are handled.
+- **Keyring restore.** Restoring a keyring backup also rolls back the operation counter, which would make codes already used valid again. The restore must move the counter forward past both values. The restore must also **merge** keys and never drop a key that rows or anchors still reference. The restore code cannot depend on the active master key when the keyring is lost, which is the main reason to restore. Proposal: derive the code from the backup's passphrase-derived key. Also define how, in the rollback variant, anchors signed under a newer master key are handled.
 - **Unlock at startup.**
   - Minimum Argon2id parameters, for example the ADR-0012 floor.
   - The keyring envelope's AAD, binding a label, the format version and the KDF parameters.
