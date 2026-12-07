@@ -207,7 +207,20 @@ The integrated baseline `b8dc13974b0c9e3f7b1aa745acede65f59cdd76f` passed all se
 **Post-release additions (proposed November 25):**
 - **Key resolution gap.** Envelopes already record a key id, but `VaultService` loads a single configured key and does not resolve by id, and `rewrap` in `keynest-seal` is not used by the Manager. The design must add keyring lookup by key id, an operator rotation command and a **rotation drill** (back up, rotate, restore, reveal) with rollback.
 - **Nonce volume as a design input.** With random 96-bit GCM nonces, NIST SP 800-38D bounds encryptions per key at 2^32. Rotation thresholds or per-user/per-item keys keep Keynest far inside that bound; record the chosen threshold in the ADR.
-- **Seal v2 candidate.** Seal v1 does not authenticate the header key id (documented in 0.1.1). Evaluate authenticating header fields in a v2 envelope with dual-read compatibility and golden vectors. Accepted as [ADR-0024](../../architecture/decisions/ADR-0024-seal-v2-envelope.md) on December 5 (#415, D12); implementation not started.
+- **Seal v2 candidate.** Seal v1 does not authenticate the header key id (documented in 0.1.1). Evaluate authenticating header fields in a v2 envelope with dual-read compatibility and golden vectors. Accepted as [ADR-0024](../../architecture/decisions/ADR-0024-seal-v2-envelope.md) on December 5 (#415, D12). Implemented December 5–7:
+  - v1 known answers (#444);
+  - the v2 library (#446);
+  - dual read and the writer switch (#448);
+  - migration, format floor and rehearsal (#451);
+  - the local smoke guide (#452).
+
+  The v2 writer, the migration and the floor are operator settings that default off. The owner's manual Docker smoke run and the remaining evidence follow-ups are tracked in #449.
+- **Same-format rollback (T05 residual risk).** A database writer can put back an older envelope of the same item. [ADR-0025](../../architecture/decisions/ADR-0025-vault-rollback-detection.md) (proposed, #453) adds three layers:
+  - an item generation bound in the item AAD;
+  - an operator-held anchor in a dedicated Keynest state directory;
+  - an optional browser check.
+
+  The owner placed the anchor in M2 (D13).
 - **Be explicit about the trust model.** Until a separate zero-knowledge ADR is accepted, describe the Manager as server-managed, not zero knowledge.
 **Review additions (proposed December 2):**
 - **Unseal-at-boot option.** Evaluate an operator-supplied unlock secret at startup so that no usable Vault key sits in the environment or a database backup. Compare it with a KMS adapter on complexity, recovery and the existing retained-key backup/restore contract. This is a custody question for the keyring ADR, not an implementation approval.
@@ -317,7 +330,7 @@ The integrated baseline `b8dc13974b0c9e3f7b1aa745acede65f59cdd76f` passed all se
 - **Track B (design only):** ADR-0019 and ADR-0020 are accepted through #327/#330 and the standards spike is recorded. Later implementation/enablement still requires the listed foundation gates and focused review.
 - **Exit:** H1–H7 fixed with negative tests or explicitly accepted in the threat model (T02 included); CI quality gates active; both ADRs reviewed; **and** a new self-hosted user can create the first owner and store a first Vault item in about ten minutes without editing the database.
 ### M2 — Trust (and adoption, proposed December 2)
-- **Track A:** Phase 8 first slice (keyring resolution by key id, rotation command, rotation drill, migration from the server-wide key with rollback); unseal-at-boot evaluation; shared limiter and audit storage; Seal v2 header decision, made crypto-agile so a post-quantum or hybrid key-wrapping mode fits without another format break (#415); Manager TOTP/recovery codes if promoted (C5). Account password change is already delivered under H4.
+- **Track A:** Phase 8 first slice (keyring resolution by key id, rotation command, rotation drill, migration from the server-wide key with rollback); unseal-at-boot evaluation; shared limiter and audit storage; Seal v2 header decision, made crypto-agile so a post-quantum or hybrid key-wrapping mode fits without another format break (#415; accepted as ADR-0024 and implemented, default off); vault rollback detection with an operator-held anchor in a dedicated Keynest state directory (ADR-0025, proposed; D13); Manager TOTP/recovery codes if promoted (C5). Account password change is already delivered under H4.
 - **Track C:** C2 health report, C3 policy interoperability, C4 credential kinds, C6 library distribution, C7 companion design.
 - **Track B:** Phase 9 first slice (rules check, then human-reviewed text-to-policy proposals) behind a flag; a second provider only after the port is proven.
 - **Prerequisites for Track B enablement:** M1 exit and the accepted AI egress ADR.
@@ -345,7 +358,7 @@ The integrated baseline `b8dc13974b0c9e3f7b1aa745acede65f59cdd76f` passed all se
 **Current continuation — December 5:** M1 closeout items (1)–(4) are delivered (see the M1 closeout above), and ADR-0024 is accepted (#432). Next, in order:
 1. ~~Accept ADR-0024 by maintainer decision (D12).~~ Done in #432. Implementation starts with fixed-nonce Seal v1 known-answer vectors, as ADR-0024 requires.
 2. ~~The remaining browser-session owner routes (D12), one reviewed M-b slice each.~~ Done in #433, #436, #437, #438 and #440 (see the M1 closeout above); deferred tests are tracked in #441.
-3. M2 design drafts, starting with the keyring and rotation ADR (Phase 8; D5).
+3. M2 design drafts, starting with the keyring and rotation ADR (Phase 8; D5). ADR-0024 implementation is done (#444–#452). ADR-0025 (rollback detection, D13) is drafted as proposed (#453). The keyring ADR should place its key material in the same Keynest state directory.
 
 **Earlier continuation — December 3 (historical; superseded by December 5):**
 1. The maintainer handover workflow is in force: a review agent reviews every PR, and major PRs get a decision comment.
@@ -447,6 +460,7 @@ Current main / issues / accepted ADRs
 | D10 | **No live BYOK provider smoke test.** | Stays deferred; no provider credentials are held. |
 | D11 | **Post-quantum readiness (added December 3, 2026; #415).** Keep Argon2id, AES-256-GCM and SHA-256: they keep adequate strength against known quantum attacks. Any new public-key use must offer a post-quantum or hybrid option in its ADR: ML-KEM for key establishment; ML-DSA or SLH-DSA for signatures; hybrid with a classical algorithm where interoperability allows. The ADR also documents the migration path. Where no standardized or interoperable post-quantum option exists yet, the ADR instead records that fact, the classical choice, and the trigger and path for migrating. This covers, for example, OpenPGP signatures required by Maven Central (D6) and JOSE tokens issued by a maintained OAuth server (ADR-0020). Operators are guided to offer hybrid `X25519MLKEM768` TLS at the ingress. | Applies to per-user key custody, team sharing, agent identity, signed releases and any asymmetric token or key wrapping. Each such ADR chooses the JDK route: standard ML-KEM/ML-DSA on Java 24 and later (25 is the LTS) or a vetted provider on Java 21. Seal v1 and its golden vectors are unchanged. |
 | D12 | **Owner decisions, December 5, 2026.** (a) The owner accepts the CI evidence (about 53 s packaged and about 64 s hosted, from clone to first stored Vault item) for the M1 ten-minute exit criterion, in place of a human-timed fresh-machine run. (b) The owner delegates the acceptance of ADR-0024 (Seal v2) to the maintainer. (c) The remaining owner operations are brought under the opt-in browser session **now**, rather than in later M2 slices (D1). | (a) closes that M1 exit item without claiming a fresh-machine run. (b) is recorded through its own acceptance PR. Acceptance authorizes implementation only through the evidence ADR-0024 lists. (c) will be delivered as #413 slices 6 and later, each M-b with negative tests. The flag stays off by default, and the real-ingress evidence remains open under #278. |
+| D13 | **Owner decisions, December 7, 2026 (#453).** (a) Detection of same-format vault rollback that survives a database-only rollback (an operator-held anchor) belongs in **M2**: hardening security is a priority. (b) Initial setup should be as simple as possible, but every security topic must be covered, and the setup design must be explicit and easy to understand. (c) Keynest gets a **dedicated file location** (the Keynest state directory) and a safe way to store security state that must not live in the database. | Designed in [ADR-0025](../../architecture/decisions/ADR-0025-vault-rollback-detection.md) (proposed). Nothing is implemented until that ADR is accepted. The keyring and unseal-at-boot work (D5) uses the same state directory. |
 
 ## 8. Document hierarchy and upkeep
 
