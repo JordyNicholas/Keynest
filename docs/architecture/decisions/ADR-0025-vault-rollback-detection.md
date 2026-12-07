@@ -14,7 +14,7 @@ First set of decisions:
 Later the same day, the owner settled the design questions:
 - **On by default.** New installations need no setup. Existing installations confirm a one-time code once. Runs outside Docker get a default state folder.
 - **Configurable compaction schedule.** Anchor files are compacted on a configurable schedule with a default value. Recording stays immediate.
-- **Per-user anchor files.** An administrator level was part of the owner's idea from the start, but it is designed later, together with administrator and company features. This ADR covers Keynest's user configuration as it is now.
+- **Per-user level now.** Asked whether the administrator level should be the installation operator now or per-company administrators, the owner answered: "We can address this later. Let's consider Keynest's user config as of now." The owner also said the administrator level was part of the idea from the start. This ADR reads that as: anchor files per user now, and an administrator or company level designed later with those features. The per-user append-only log format below is the maintainer's design for that level. The compaction schedule is an operator setting, because Keynest has no per-user or administrator settings for it today.
 - **Item AAD v2.** The generation is sealed into the encryption, which means a second reseal migration.
 - **Item details are covered.** The anchor also covers item details, including the creation and last-update dates.
 
@@ -64,7 +64,7 @@ Later the same day, the owner settled the design questions:
 - **Defaults, so that new installations need no setup.**
   - Docker: `/var/lib/keynest/state`. The API image creates it owned by its user (uid 10001) with mode `0700`. The Compose files mount it as a named volume of its own, `keynest_state`, separate from `keynest_pg`. Docker copies the image's ownership into a new named volume on first mount. A database backup never contains the volume, and the container root file system stays read-only.
   - Runs outside Docker with a persistent database: `~/.keynest/state`. It is created with mode `0700` if it is missing.
-  - Runs with the in-memory H2 database (the default development setup): a temporary directory that is removed when the process exits, because the database itself does not survive a restart.
+  - Runs with the in-memory H2 database (the default development setup, recognised by a `jdbc:h2:mem:` URL): a temporary directory, because the database itself does not survive a restart. It is created with an unpredictable name and owner-only permissions (`Files.createTempDirectory`). Removal on exit is best effort; nothing removes it after a crash. If this check ever misfires on a persistent database, the next start fails closed and asks for a code.
   - Bind mounts: the operator page gives the commands to create the directory as uid 10001 with mode `0700`.
 - **Startup checks.** A failed check refuses startup and names which check failed.
   - The directory exists, or can be created at a default location.
@@ -87,22 +87,34 @@ Later the same day, the owner settled the design questions:
 - the record kind: `pending`, `commit`, `abort` or `delete`;
 - the item's envelope generation and a SHA-256 digest of its envelope bytes;
 - a SHA-256 **details digest** over a canonical encoding of the item's details. These are label, username, URL, policy ID, expiry, last rotation, reminder days, AAD version, the creation date and the last-update date.
+  - Timestamps are encoded as UTC microseconds, the precision PostgreSQL stores, and the digest is computed from the values as persisted. A value read back therefore matches the value written.
+  - The owning user is covered indirectly: a row moved to another user is an unknown row in that user's log.
+  - `seal_version` is derived from the envelope, so the envelope digest covers it.
+  - Out of scope: the account password policy and the expiry-notification outbox.
 
 Records are chained. Each record carries `HMAC-SHA-256(userKey, previousMac || record)`.
-- **Keys.** `userKey` is derived with HKDF-SHA-256 from the vault key, with salt `keynest-state/v1` and info `keynest-anchor/v1/user` followed by the user ID.
+- **Keys.** `userKey` is derived with HKDF-SHA-256 from the vault key, with salt `keynest-state/v1` and info `keynest-anchor/v1/user` followed by the user ID as 16 bytes.
   - Using the vault key both for AES-GCM and as HKDF input is acceptable: the two are unrelated primitives with no known cross-use attack, and HKDF's info label separates the derived keys.
   - When the M2 keyring lands, the input key follows what the keyring ADR decides, and a key rotation re-signs the anchor atomically.
 - **No public-key cryptography.** D11 does not apply.
 
 A user's **current anchor** is the result of replaying that user's log in order. Per-user logs keep files small, and compaction works user by user. An administrator- or company-level summary over these logs is out of scope here. It is designed together with the administrator features the owner planned from the start.
 
-Appends never rewrite the file. They `fsync` the log, so recording is immediate and leaves no unprotected window.
+Records are length-framed. Appends never rewrite the file; they `fsync` the log, so recording is immediate and leaves no unprotected window.
+
+**Torn appends and truncation.** An append is not atomic, so a crash can leave an incomplete final record. At startup, an incomplete final record is discarded. That is safe because of what each kind of record means:
+- a torn `pending` record means its commit never happened, because the pending record is `fsync`ed before the commit;
+- a torn `commit` or `abort` leaves a pending record that reconciliation resolves.
+
+A complete record with a bad MAC is tampering, and startup refuses.
+
+The chain itself does not detect a cleanly cut-off tail, because nothing commits to the last record. A truncated log replays to an older anchor, and that shows up as rows that are newer than the anchor. Cutting the log needs write access to the state directory, which is outside the threat model (see Residual risks).
 
 **Compaction on a configurable schedule.** Logs only grow. Compaction replaces a user's log with one snapshot record of that user's current anchor, followed by a fresh chain, using the atomic file replacement above. It runs:
 - on the schedule `keynest.vault.anchor.compaction.cron`, a standard cron expression in server time, defaulting to nightly at 03:30;
 - and only for logs that have grown past `keynest.vault.anchor.compaction.min-records` (default 1000).
 
-The schedule decides only when files are tidied. It never delays recording. Compaction runs under the writer lock and never drops a pending record. These are operator settings today. An administrator settings screen can expose them once administrator features exist.
+The schedule decides only when files are tidied. It never delays recording. Compaction takes the writer lock one user at a time, so vault writes are paused only briefly. It writes the snapshot from the anchor state held in memory, which includes commits whose `commit` append failed, and it never drops a pending record. These are operator settings today. An administrator settings screen can expose them once administrator features exist.
 
 **Write order, intent first.** Every write that changes an item's envelope, details or existence takes a process-wide writer lock for vault writes and follows these steps. That covers create, password update, detail edits, delete, native restore (new rows and overwrites), and migration reseals. Future account deletion, which cascades to `vault_items`, will follow it too.
 
@@ -118,6 +130,7 @@ Then the API reports the result. Multi-row writes, such as a restore or a migrat
 
 **When it is checked.**
 - **On every read of an item:** reveal, export, restore comparison, the duplicate check, and list and detail views for the details digest. The row's generation, envelope digest and details digest must match the user's current anchor. Otherwise the read is refused with a fixed error. A security event records the item ID and the kind of mismatch (older, newer, changed details, unknown row, missing row), never content.
+  - In lists, the item appears with a fixed "unavailable" marker instead of its details, and a security event is recorded. The rest of the list is unaffected, and the item is never silently hidden.
   - One mismatched row also blocks the duplicate check, so creating an item with the same username and URL is refused with the same fixed error until the operator acts.
 - **At startup:** every log's chain is verified, then every row is compared with its user's anchor. Any mismatch refuses startup and names counts per kind only.
 - **A missing log** for a user whose items exist is a mismatch, not a fresh start.
@@ -147,7 +160,9 @@ Then the API reports the result. Multi-row writes, such as a restore or a migrat
 
 Restoring a database backup legitimately rolls rows back, so startup refuses afterwards. The refused start prints:
 - a mismatch summary, with counts per kind;
-- a short **confirmation code**, derived from a digest of the **full mismatch set** (for every affected row: user ID, item ID, kind, generation, envelope digest and details digest) and the current log positions.
+- a **confirmation code**: an HMAC-SHA-256 over the **full mismatch set** (for every affected row: user ID, item ID, kind, generation, envelope digest and details digest) and the current log positions, under a key derived from the vault key with HKDF info `keynest-anchor/v1/confirm`. It is shown as at least 80 bits (16 base32 characters).
+
+  A database writer can see every input, but not the key. So the writer cannot predict the code, or search for database changes that produce the same code.
 
 The operator then starts once with `keynest.vault.anchor.reanchor=<that code>`.
 - **The confirmed start recomputes the mismatch set.** If the code still matches, the start:
@@ -213,7 +228,9 @@ The same mechanism confirms the first anchor of an existing installation (part 2
    - The Docker image directory and the named volume start with the right owner and mode, with a read-only root file system.
    - Atomic-replacement tests: a partial temporary file is never read.
 3. **Anchor.**
-   - Chain and HMAC tampering, truncation, and a missing log are detected.
+   - Chain and HMAC tampering of complete records, and a missing log, are detected.
+   - A truncated log shows up as rows newer than the anchor.
+   - A crash during an append discards only the incomplete final record and reconciles correctly.
    - Rollback of a single item, of several items and of the whole database is detected, both at read and at startup, for envelopes and for each detail field, including the creation and last-update dates.
    - A crash injected after each write step leads to the specified reconciliation and nothing else.
    - While running, a known-committed write accepts only the new state.
