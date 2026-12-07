@@ -143,6 +143,7 @@ Items are not re-encrypted.
 **One-time codes.** Each code is an HMAC-SHA-256 under a key derived from the active master key, with an HKDF label per action:
 - `keynest-keyring/v1/rotate`;
 - `keynest-keyring/v1/rotate-data-keys`;
+- `keynest-keyring/v1/rotate-unbacked` (the acknowledgement that a manual rotation activates a key no confirmed backup contains);
 - `keynest-keyring/v1/backup-confirmed`;
 - `keynest-keyring/v1/compromise`.
 
