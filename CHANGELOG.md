@@ -8,7 +8,7 @@
   - the browser-session switch, rollback and rollback check;
   - a walkthrough checklist and how to record the evidence for #278.
 
-  A new helper, `scripts/vercel_proxy_config.py`, writes that Vercel configuration to a local, git-ignored file. Its tests are in `scripts/tests/test_vercel_proxy_config.py`.
+  A new helper, `scripts/vercel_proxy_config.py`, adds that proxy to the `vercel.json` of a revision exported outside the repository. It also keeps the Web security headers off proxied API responses and stops CDN caching of them. Its tests run in CI.
 
 - The local development Compose file passes the Seal v2 rollout settings through (`KEYNEST_VAULT_SEAL_FORMAT`, `_FLOOR`, `_MIGRATION_ENABLED`, `_MIGRATION_BATCH_SIZE`, `_MIGRATION_INTERVAL_MILLIS`). All default to today's behavior. [Seal format rollout](docs/operators/seal-format.md#local-smoke-run-development-compose) has a step-by-step local smoke run (#449).
 

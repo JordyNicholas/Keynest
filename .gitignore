@@ -37,4 +37,3 @@ yarn-error.log*
 .tokenforge/
 
 # Private test deployment configuration (scripts/vercel_proxy_config.py); never commit it
-.vercel-test/
