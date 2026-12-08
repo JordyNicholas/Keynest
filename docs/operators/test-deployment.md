@@ -116,7 +116,7 @@ The repository's own Vercel setup deploys `main` with no proxy. This test needs 
    - a `cache-control` containing `no-store`;
    - no `x-vercel-cache: HIT`.
 
-   Also run `curl -sI WEB_ORIGIN/api/v1/vault/items`. It must answer `401`, with the same API policy and a `cache-control` containing `no-store`.
+   Also run `curl -sI WEB_ORIGIN/api/v1/vault/items`. It must answer `401`, with the same API policy and exactly one `cache-control`, containing `no-store`.
 
    Then `curl -sI WEB_ORIGIN/` must show the Web's policy instead (`frame-ancestors 'none'; object-src 'none'; …`).
 
