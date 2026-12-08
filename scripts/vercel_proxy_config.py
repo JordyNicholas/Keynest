@@ -12,7 +12,8 @@ Starting from the reviewed root `vercel.json` (build commands, SPA fallback, sec
 - narrows the Web security-header rule to every path except `/api/v1` and below, so proxied API responses keep the
   API's own headers (its stricter Content-Security-Policy) instead of receiving the Web's;
 - for `/api/v1/:path*`, adds headers that keep Vercel's CDN from caching any proxied response
-  (`x-vercel-enable-rewrite-caching: 0`, `CDN-Cache-Control: no-store`, `Vercel-CDN-Cache-Control: no-store`).
+  (`x-vercel-enable-rewrite-caching: 0`, `CDN-Cache-Control: no-store`, `Vercel-CDN-Cache-Control: no-store`),
+  and `Cache-Control: no-store` for browsers where the API sets none itself.
 
 Usage: vercel_proxy_config.py --stage ../keynest-vercel-stage --api-origin https://keynest-api.onrender.com
 No secret belongs in the API origin; the tool refuses anything but https://host[:port].
@@ -36,6 +37,8 @@ NO_CACHE = [
   {'key': 'x-vercel-enable-rewrite-caching', 'value': '0'},
   {'key': 'CDN-Cache-Control', 'value': 'no-store'},
   {'key': 'Vercel-CDN-Cache-Control', 'value': 'no-store'},
+  # For browsers. Vercel gives an upstream Cache-Control priority, so API routes that set their own keep it.
+  {'key': 'Cache-Control', 'value': 'no-store'},
 ]
 LABEL = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?')
 

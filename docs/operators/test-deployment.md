@@ -81,7 +81,7 @@ The repository's own Vercel setup deploys `main` with no proxy. This test needs 
    The staged folder holds exactly `REVISION`, with one changed file: its `vercel.json`. The tool changes three things there:
    - a rewrite of `/api/v1/*` to Render, ahead of the single-page fallback;
    - the Web security headers apply to every path except `/api/v1`, so API responses keep the API's own, stricter headers;
-   - headers that stop Vercel's CDN from caching any API response.
+   - headers that stop Vercel's CDN from caching any API response, and tell browsers not to store API responses where the API doesn't say so itself.
 
    Your Render hostname exists only in that folder and in the Vercel project, never in the repository.
 2. **Link the folder** to a Vercel project, from inside it:
@@ -115,6 +115,8 @@ The repository's own Vercel setup deploys `main` with no proxy. This test needs 
    - exactly one `content-security-policy`, equal to `default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
    - a `cache-control` containing `no-store`;
    - no `x-vercel-cache: HIT`.
+
+   Also run `curl -sI WEB_ORIGIN/api/v1/vault/items`. It must answer `401`, with the same API policy and a `cache-control` containing `no-store`.
 
    Then `curl -sI WEB_ORIGIN/` must show the Web's policy instead (`frame-ancestors 'none'; object-src 'none'; …`).
 
@@ -150,7 +152,7 @@ This follows the [single-instance switch procedure](browser-sessions.md#switch-a
    - `KEYNEST_BROWSER_ORIGIN` = `WEB_ORIGIN`;
    - `KEYNEST_BROWSER_SESSION_ENABLED` = `true`.
 
-   Keep `KEYNEST_CORS_ALLOWED_ORIGINS` as it is. Save, and wait as described under [Render overlaps deploys](#2-render-api).
+   Keep `KEYNEST_CORS_ALLOWED_ORIGINS` as it is. Choose **Save and deploy**, not "Save, rebuild, and deploy", so Render reuses the `REVISION` build. Then wait as described under [Render overlaps deploys](#2-render-api).
 2. On Vercel, set `KEYNEST_SESSION_TRANSPORT` = `browser-cookie` and redeploy the Web (step 3).
 3. Run the checker again with a local build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie`, and save the report.
 4. Run the [walkthrough checklist](#walkthrough-checklist) again in both browsers, including the browser-session lines.
@@ -159,12 +161,12 @@ This follows the [single-instance switch procedure](browser-sessions.md#switch-a
 
 This follows the [rollback procedure](browser-sessions.md#switch-and-rollback-single-instance): the API first, then the Web.
 
-1. Keep one browser **signed in** with the browser-session build. Don't close it, and don't clear its cookies.
-2. On Render, set `KEYNEST_BROWSER_SESSION_ENABLED` = `false`. Keep `KEYNEST_BROWSER_ORIGIN` and `KEYNEST_CORS_ALLOWED_ORIGINS`. When the new instance starts, its log should show `Browser sessions are disabled: revoked N browser sessions and M bootstrap bindings.`, with N of at least 1.
+1. Keep one browser **signed in** with the browser-session build. Don't close it, don't clear its cookies, and don't use that tab again until step 6.
+2. On Render, set `KEYNEST_BROWSER_SESSION_ENABLED` = `false`. Keep `KEYNEST_BROWSER_ORIGIN` and `KEYNEST_CORS_ALLOWED_ORIGINS`. Choose **Save and deploy**. When the new instance starts, its log should show `Browser sessions are disabled: revoked N browser sessions and M bootstrap bindings.`, with N of at least 1.
 3. Right away, on Vercel, set `KEYNEST_SESSION_TRANSPORT` = `bearer` and redeploy the Web. Until this deploy is live, the browser-session build can't sign in. That is expected.
 4. When the Render deploy from step 2 has been **Live** for two minutes, use **Manual Deploy → Restart service** once. Any browser session the old instance created during the overlap is revoked by this second flag-off start.
 5. In a fresh window, sign in with the bearer build. Check that your items are intact.
-6. Switch on again: repeat steps 7.1 and 7.2. Then reload the browser you kept from step 1 **without signing in**. It must ask you to sign in, because its old cookie was revoked.
+6. Switch on again: repeat steps 7.1 and 7.2. Then, in the browser you kept from step 1, open DevTools → **Application** → **Cookies** and confirm that `__Host-keynest-session` is still there. If it is gone, the check proves nothing; start step 8 again. Reload that tab **without signing in**. It must ask you to sign in, because its old cookie was revoked.
 7. Roll back again (steps 8.2 to 8.4) to finish in bearer mode, or stay in browser-session mode if you prefer.
 
 ## 9. Record the evidence in #278

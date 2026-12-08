@@ -59,7 +59,7 @@ class BuildTest(unittest.TestCase):
     self.assertEqual(rule['source'], self.config['rewrites'][0]['source'])
     values = {header['key']: header['value'] for header in rule['headers']}
     self.assertEqual(values, {'x-vercel-enable-rewrite-caching': '0', 'CDN-Cache-Control': 'no-store',
-                              'Vercel-CDN-Cache-Control': 'no-store'})
+                              'Vercel-CDN-Cache-Control': 'no-store', 'Cache-Control': 'no-store'})
     self.assertEqual(len(self.config['headers']), 2)
 
   def test_the_base_is_not_modified(self):

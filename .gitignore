@@ -35,5 +35,3 @@ yarn-error.log*
 # Vercel local / build output (produced on CI)
 .vercel
 .tokenforge/
-
-# Private test deployment configuration (scripts/vercel_proxy_config.py); never commit it
