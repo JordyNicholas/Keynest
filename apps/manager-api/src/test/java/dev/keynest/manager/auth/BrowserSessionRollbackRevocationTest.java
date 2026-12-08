@@ -1,6 +1,7 @@
 package dev.keynest.manager.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.keynest.manager.ManagerApiApplication;
 import dev.keynest.manager.testing.TestAccounts;
@@ -15,6 +16,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
  * #461: starting the API with browser sessions disabled revokes every browser session, with its CSRF binding and any
@@ -89,6 +91,13 @@ class BrowserSessionRollbackRevocationTest {
       assertThat(bearers).isPositive();
       assertThat(count(jdbc, "SELECT COUNT(*) FROM verification_challenges")).isEqualTo(1);
     }
+
+    // 1b. A value the startup validator refuses never revokes first: the start fails, and the state is still there.
+    assertThatThrownBy(() -> start("keynest.browser-session.enabled=FALSE")).isInstanceOf(RuntimeException.class);
+    var direct = new JdbcTemplate(new DriverManagerDataSource(DATABASE, "sa", ""));
+    assertThat(count(direct, "SELECT COUNT(*) FROM auth_sessions WHERE transport_kind = 'BROWSER_COOKIE'"))
+      .isEqualTo(2);
+    assertThat(count(direct, "SELECT COUNT(*) FROM browser_csrf_bootstraps")).isEqualTo(1);
 
     // 2. Roll back: start with the flag off. The state is gone as soon as the context exists.
     try (var disabled = start()) {
