@@ -24,6 +24,15 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 
 ## Proposed decisions
 
+[0026 Keyring, per-user data keys and rotation](decisions/ADR-0026-keyring-and-rotation.md) is **proposed** (December 7, 2026, #456; owner decisions D14). It covers:
+- a master key in an automatic key file in the Keynest state directory, with optional unlock at startup;
+- per-user data keys wrapped by the master key;
+- manual and six-monthly scheduled rotation, with retired keys retained for restores;
+- migration from the server-wide key;
+- encrypted keyring backups and a CI rotation drill.
+
+External key services come later.
+
 [0025 Vault rollback detection](decisions/ADR-0025-vault-rollback-detection.md) is **proposed** (December 7, 2026, #453). It covers same-format rollback, the T05 residual risk left after ADR-0024, with three parts:
 - a per-item generation bound in a new item AAD v2;
 - an operator-held, HMAC-authenticated anchor in a dedicated Keynest state directory, checked on every read and at startup;
@@ -31,4 +40,4 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 
 It also describes re-anchoring after a database-backup restore. The owner placed the anchor in M2 on December 7 and settled its design questions the same day (D13): on by default, a per-user level now with scheduled compaction, and item details covered. The administrator level is designed later. The ADR implements the per-user level as append-only logs.
 
-Proposed ADRs record designs under review. They authorize no implementation until a maintainer decision accepts them. ADR-0025 is the only one open.
+Proposed ADRs record designs under review. They authorize no implementation until a maintainer decision accepts them. ADR-0025 and ADR-0026 are open.
