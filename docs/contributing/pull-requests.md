@@ -81,12 +81,18 @@ Recorded December 2, 2026 (#387). Classify every PR before opening it, write `Me
 
 **Required checks.** The `main` ruleset requires a pull request but no specific status checks. Until the owner adds required checks to the ruleset, "required CI checks" means every check that runs on the PR's final head commit, except the dependency gate when the rule below applies. A check that fails for a recorded flaky cause (#328) may be re-run once, with the run link recorded on #328.
 
-**Outside-service failures.** A check that fails only because an outside service refused or dropped a request may be re-run **once** on the same head commit. Examples are Maven Central or another package registry answering HTTP 429 or 5xx, or a connection reset while downloading. The following conditions apply:
-- **The log shows it.** The failing step's log names the outside service and the refusal: the status code or the connection error.
-- **No test result is involved.** No test or gate assertion failed. The failure happened while fetching tools, plugins or dependencies, or while building an image from them.
-- **It is recorded.** The maintainer records on #458 the PR, the head commit, the failed run link, the log line and the re-run link.
+**Outside-service failures.** A required check that fails only because an outside service refused or dropped a request may be re-run once on the same head commit. Examples are Maven Central or another package registry answering HTTP 429 or 5xx, and a connection reset during a download. All of these must hold:
+- **The outside service is the cause.** The log shows the step stopped while resolving or downloading what it needed, before its test or gate produced a verdict. It names the outside service, the refused artifact or plugin, and the status code or connection error. No other error appears.
+  - A generic closing line, such as a script's "unavailable" message, does not count as evidence on its own. The refusal of an artifact that step needed must appear above it.
+  - Later steps that failed only because of the first failure do not disqualify the re-run.
+- **No test or gate assertion failed** in any job of the run.
+- **The re-run is recorded on #458 before merging.** The record names the PR, the head commit, the failed job, the log line, and the re-run link and its result. Once #458 closes, records go to the issue its closing comment names.
 
-If the re-run fails again for any reason, the check counts as failed. The maintainer then fixes the cause or pushes a real change; a second re-run is not allowed. The owner decided this rule on December 8, 2026 (major class M-g), and #458 also tracks caching to reduce these failures.
+"Once" means at most one re-run per check per head commit, under this rule and the #328 rule together. A "Re-run failed jobs" that also re-runs dependent jobs skipped because of the failure counts as that check's single re-run. "Re-run all jobs" is not used for this. If two checks on the same head fail this way, each may be re-run once, and both are recorded.
+
+If a re-run fails for any reason, the check counts as failed: the maintainer fixes the cause or pushes a real change. A dependency-check failure qualifies for the known-failing exception below only when its log shows exactly the recorded findings. An outage in that check is handled by this rule instead.
+
+The owner decided this rule on December 8, 2026 (major class M-g, D15). #458 also tracks caching to reduce these failures.
 
 **Known failing dependency gate.** While the dependency check fails on `main` for a recorded open issue (currently the tar 7.x advisories in #381), a PR may merge with that one check failing only if it changes no dependency manifest, lockfile or override (`pom.xml` files, `package.json`, `package-lock.json`) and none of the scanner's own workflow, scripts or acceptance list (`.github/workflows/dependency-security.yml`, `scripts/dependency_inventory.py`, `scripts/check_osv*.py`, `scripts/tests/test_dependency_inventory.py`, `scripts/tests/test_check_osv_findings.py`, `config/osv-accepted.json`) and every other check passes. The PR body names the issue and states that the scanner input is unchanged. A PR that touches any of those files must pass the dependency check. This is a recorded maintainer decision (M-g), and it ends when #381 closes.
 
