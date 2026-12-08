@@ -1,6 +1,6 @@
 # Browser cookie sessions (opt-in, partial)
 
-**Status:** off by default. These are slices 1 to 8c of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation**. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI; the switch and rollback procedure for a real installation, with evidence from a real deployment, remains open. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
+**Status:** off by default. These are slices 1 to 8c of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation** yet. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI, and the [switch and rollback procedure](#switch-and-rollback-single-instance) below is written. Evidence from a real HTTPS deployment is still open (#278). No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
 
 ## Settings
 
@@ -142,7 +142,7 @@ First-owner setup still works: after the owner is created, the page signs in thr
 
   Bearer-only requests behave exactly as before. A lone browser cookie on any other authenticated route is no credential, so it gets `401`. The bearer `/api/v1/auth/password` and `/auth/logout-all` keep refusing the cookie with `400` as above; the browser equivalents are the `/api/v1/browser` routes.
 - **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it offers every owner operation except account creation (see above). Every other build keeps bearer sessions.
-- **Switch procedure:** the installation switch and rollback walkthrough, with evidence from a real HTTPS deployment, is still open. The clear route below is a building block, not the procedure.
+- **Real-deployment evidence:** the [switch and rollback procedure](#switch-and-rollback-single-instance) has not yet been run against a real HTTPS deployment (#278).
 
 ## Maintenance
 
@@ -156,7 +156,44 @@ A scheduled task deletes expired browser state in bounded batches: bootstraps, C
 
 With the flag `false` and no origin, nothing is registered and the API behaves exactly as before browser sessions existed.
 
-Clearing never signs anyone out: a browser with a live session gets `409`. A rollback therefore still needs the operator to revoke browser sessions before switching Manager Web back to a bearer build. That procedure is part of the open switch and rollback work.
+Clearing never signs anyone out: a browser with a live session gets `409`.
+
+**Revocation on a flag-off start (#461).** Whenever the API starts with `KEYNEST_BROWSER_SESSION_ENABLED=false`, it does the following before it accepts requests:
+- it revokes every browser session (their CSRF bindings go with them);
+- it deletes every bootstrap binding;
+- it logs only the counts (`Browser sessions are disabled: revoked N browser sessions and M bootstrap bindings.`).
+
+Bearer sessions, accepted-admission quota events and client keys are kept. Turning the flag off is therefore the revocation step of a rollback. No browser session outlives it, and none authenticates again if the flag is turned back on later. A browser that still holds an old cookie gets `401` and signs in again.
+
+## Switch and rollback (single instance)
+
+Run one API instance against the database. An instance started with the flag off revokes every browser session, including sessions created by instances that still have it on. Never run instances with different flag values side by side, and deploy with stop-then-start, not overlapping updates.
+
+**Prerequisites:**
+- Manager Web and the API are served from one HTTPS origin, with the API at `/api/v1` on that origin, through your reverse proxy or a hosting rewrite.
+- The bearer build already works there.
+- You have a database backup.
+
+**Switch on:**
+1. On the API, set:
+   - `KEYNEST_BROWSER_ORIGIN` to the exact Web origin, for example `https://keynest.example`;
+   - `KEYNEST_BROWSER_SESSION_ENABLED=true`;
+   - that origin in `KEYNEST_CORS_ALLOWED_ORIGINS` (needed behind a TLS-terminating proxy, see [Settings](#settings)).
+2. Restart the API. It refuses to start if the origin breaks the rules above.
+3. Build Manager Web with `KEYNEST_SESSION_TRANSPORT=browser-cookie` and the default same-origin API path, then deploy it. The bearer build keeps working against the enabled API until this deploy finishes.
+4. Users sign in again. The new build discards any bearer an older build stored.
+
+**Roll back:**
+1. Deploy the **bearer** Web build first. It works against the API whether the flag is on or off.
+2. On the API, set `KEYNEST_BROWSER_SESSION_ENABLED=false` and keep `KEYNEST_BROWSER_ORIGIN`, so the clear route stays available. Restart. The startup log reports how many browser sessions were revoked.
+3. Users sign in with the bearer build. Browsers that still hold Keynest cookies can drop them through **Clear Keynest sign-in cookies** on the setup page. The cookies grant nothing either way.
+4. Later, remove `KEYNEST_BROWSER_ORIGIN` to return to the exact pre-browser-session behaviour.
+
+**Check the rollback.** To prove that rollback revoked the old sessions:
+1. Keep one browser signed in with the cookie build.
+2. Roll back.
+3. Switch on again.
+4. Reload that browser without signing in: its old cookie must be refused, and the page must ask for sign-in.
 
 ## HTTPS browser fixture (CI)
 
