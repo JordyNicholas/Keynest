@@ -23,6 +23,11 @@ public interface AuthSessionRepository extends JpaRepository<AuthSession, UUID> 
   @Query("delete from AuthSession s where s.tokenDigest = :digest and s.transportKind = 'BROWSER_COOKIE'")
   int deleteBrowserByTokenDigest(@Param("digest") String digest);
 
+  /** Rollback of browser sessions (#461): every browser session, whatever its owner or expiry. */
+  @Modifying
+  @Query("delete from AuthSession s where s.transportKind = 'BROWSER_COOKIE'")
+  int deleteAllBrowserSessions();
+
   @Modifying
   @Query("delete from AuthSession s where s.userId = :owner")
   int deleteForOwner(@Param("owner") UUID owner);

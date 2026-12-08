@@ -101,7 +101,8 @@ class PostgresRestoreIntegrationTest {
         restored.getBean(Flyway.class).validate();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isEqualTo(1L);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_bootstraps", Long.class)).isEqualTo(1L);
+        // #461: a start with browser sessions off revokes restored bootstrap bindings; quota history is kept.
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_bootstraps", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_admissions", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM vault_items", Long.class)).isEqualTo(1L);
 
