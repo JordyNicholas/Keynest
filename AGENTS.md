@@ -54,6 +54,10 @@ Where these instructions, the roadmap or an ADR say "maintainer approval", the m
 - Classify every PR before opening it with the [merge classes](docs/contributing/pull-requests.md#merge-classes), and re-check the class before merging. When unsure, treat it as major.
 - **Every PR** is tested and validated by a dedicated review agent as soon as the change is finished: it checks out the final head, runs the relevant builds, tests and gates, reviews the diff against these rules and reports pass or the problems found. The maintainer fixes problems and asks for a new review; it merges only after a passing review. The owner set this workflow on December 2, 2026.
 - **Non-major** PRs merge after a passing review and every required CI check on the final head commit.
+- **Owner decision, December 8, 2026 (D16).** The owner said: "Docs and small fixes do not need to go for a review. Once you validate yourself, feel free to merge them directly."
+  - Documentation-only PRs and small fixes may merge without the review agent once the maintainer has validated them itself. That means checking the diff, links and anything the change affects, and waiting for every required CI check on the final head.
+  - The rule covers non-major changes only. A change that touches security behaviour, authorization, cryptography, persistence, a dependency or a gate always gets the full review, and so does anything in a major class.
+  - The PR body says the change was self-validated under D16.
 - **Major** PRs also need a written maintainer decision in a PR comment: what was reviewed, why it is acceptable, residual risk and rollback.
 - **Security-sensitive (M-b)** decision comments also record the affected threat-model entries and the negative and failure-path tests added. Agent review and self-validation are weaker than independent human review.
 - Decisions on *proposed* roadmap items and the §7 maintainer decisions are recorded in the roadmap through a PR before work depends on them. Nothing is approved by inference.
