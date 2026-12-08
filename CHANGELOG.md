@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Private test deployment guide** ([docs/operators/test-deployment.md](docs/operators/test-deployment.md)). It covers:
+  - Vercel, Render and Supabase, with Vercel forwarding `/api/v1` to the API so the browser sees one origin;
+  - the ingress checker;
+  - the browser-session switch, rollback and rollback check;
+  - a walkthrough checklist and how to record the evidence for #278.
+
+  A new helper, `scripts/vercel_proxy_config.py`, adds that proxy to the `vercel.json` of a revision exported outside the repository. It also keeps the Web security headers off proxied API responses and stops CDN caching of them. Its tests run in CI.
+
 - **Browser sessions: revocation on a flag-off start (#461).** Starting the API with `KEYNEST_BROWSER_SESSION_ENABLED=false` now revokes every browser session (with its CSRF binding and any owner email-verification proof bound to it) and every bootstrap binding before it accepts requests, and logs only counts. Bearer sessions and admission quota history are kept. The operator page now has the [switch and rollback procedure](docs/operators/browser-sessions.md#switch-and-rollback-single-instance) for a single instance.
 
 - The local development Compose file passes the Seal v2 rollout settings through (`KEYNEST_VAULT_SEAL_FORMAT`, `_FLOOR`, `_MIGRATION_ENABLED`, `_MIGRATION_BATCH_SIZE`, `_MIGRATION_INTERVAL_MILLIS`). All default to today's behavior. [Seal format rollout](docs/operators/seal-format.md#local-smoke-run-development-compose) has a step-by-step local smoke run (#449).

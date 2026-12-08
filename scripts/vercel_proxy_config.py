@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Turn an exported Manager Web tree into one that also proxies /api/v1 to one external API origin.
+
+Browser sessions (#413) need Web and API on one origin. A private test deployment gets that from a Vercel external
+rewrite. The rewrite names the API hostname, which must stay out of the repository. So the operator exports the
+reviewed revision to a staging folder outside the repository (`git archive`). This tool then rewrites that folder's
+`vercel.json` in place, and the operator runs `vercel deploy --prod` from that folder. The deployed tree is exactly the
+revision plus this one changed file.
+
+Starting from the reviewed root `vercel.json` (build commands, SPA fallback, security headers), the tool:
+- adds a rewrite of `/api/v1/:path*` to `<api-origin>/api/v1/:path*`, before the SPA fallback;
+- narrows the Web security-header rule to every path except `/api/v1` and below, so proxied API responses keep the
+  API's own headers (its stricter Content-Security-Policy) instead of receiving the Web's;
+- for `/api/v1/:path*`, adds headers that keep Vercel's CDN from caching any proxied response
+  (`x-vercel-enable-rewrite-caching: 0`, `CDN-Cache-Control: no-store`, `Vercel-CDN-Cache-Control: no-store`),
+  and `Cache-Control: no-store` for browsers where the API sets none itself.
+
+Usage: vercel_proxy_config.py --stage ../keynest-vercel-stage --api-origin https://keynest-api.onrender.com
+No secret belongs in the API origin; the tool refuses anything but https://host[:port].
+"""
+import argparse
+import json
+import re
+import sys
+from ipaddress import ip_address
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+API_PREFIX = '/api/v1'
+API_SOURCE = f'{API_PREFIX}/:path*'
+SPA_FALLBACK = [{'source': '/(.*)', 'destination': '/index.html'}]
+WEB_SOURCE = '/(.*)'
+# Every path except /api/v1 and /api/v1/..., the paths API_SOURCE matches.
+WEB_ONLY_SOURCE = '/((?!api/v1$|api/v1/).*)'
+NO_CACHE = [
+  {'key': 'x-vercel-enable-rewrite-caching', 'value': '0'},
+  {'key': 'CDN-Cache-Control', 'value': 'no-store'},
+  {'key': 'Vercel-CDN-Cache-Control', 'value': 'no-store'},
+  # For browsers. Vercel gives an upstream Cache-Control priority, so API routes that set their own keep it.
+  {'key': 'Cache-Control', 'value': 'no-store'},
+]
+LABEL = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?')
+
+
+def api_origin(value: str) -> str:
+  """Accept exactly one canonical HTTPS origin: a lower-case DNS name and an optional non-default port."""
+  error = ValueError('the API origin must be https://host[:port]: a lower-case DNS name, no IP address, path, '
+                     'query, credentials or port 443')
+  if not isinstance(value, str) or not value.isascii() or any(not 33 <= ord(char) <= 126 for char in value):
+    raise error
+  if re.search(r'[\\%@?#\[\]]', value):
+    raise error
+  parts = urlsplit(value)
+  try:
+    port = parts.port
+  except ValueError:
+    raise error from None
+  host = parts.hostname or ''
+  try:
+    ip_address(host)
+    raise error
+  except ValueError as refused:
+    if refused is error:
+      raise
+  valid = (
+    parts.scheme == 'https'
+    and host
+    and len(host) <= 253
+    and all(LABEL.fullmatch(label) for label in host.split('.'))
+    and '.' in host
+    and parts.netloc == (host if port is None else f'{host}:{port}')
+    and parts.path == ''
+    and not parts.query
+    and not parts.fragment
+    and port not in (0, 443)
+  )
+  if not valid:
+    raise error
+  return f'https://{parts.netloc}'
+
+
+def build(base: dict, origin: str) -> dict:
+  config = json.loads(json.dumps(base))
+  if config.get('rewrites') != SPA_FALLBACK:
+    raise ValueError('vercel.json no longer has the single reviewed SPA fallback; review this tool before using it')
+  headers = config.get('headers')
+  if not isinstance(headers, list) or len(headers) != 1 or headers[0].get('source') != WEB_SOURCE:
+    raise ValueError('vercel.json no longer has the single reviewed header rule; review this tool before using it')
+  config['rewrites'] = [{'source': API_SOURCE, 'destination': f'{origin}{API_SOURCE}'}, *SPA_FALLBACK]
+  config['headers'] = [{**headers[0], 'source': WEB_ONLY_SOURCE}, {'source': API_SOURCE, 'headers': NO_CACHE}]
+  return config
+
+
+def stage_config(stage: Path) -> Path:
+  stage = stage.resolve()
+  if stage == ROOT or ROOT in stage.parents:
+    raise ValueError('the staging folder must be outside the repository')
+  if (stage / '.git').exists():
+    raise ValueError('the staging folder must be a git archive export, not a checkout')
+  config = stage / 'vercel.json'
+  if not config.is_file():
+    raise ValueError('the staging folder has no vercel.json; export the revision into it first')
+  return config
+
+
+def main(argv=None) -> int:
+  parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+  parser.add_argument('--stage', type=Path, required=True)
+  parser.add_argument('--api-origin', required=True)
+  args = parser.parse_args(argv)
+  try:
+    origin = api_origin(args.api_origin)
+    path = stage_config(args.stage)
+    config = build(json.loads(path.read_text(encoding='utf-8')), origin)
+  except ValueError as error:
+    print(f'FAIL: {error}', file=sys.stderr)
+    return 2
+  path.write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
+  print(f'rewrote {path} (proxying {API_PREFIX} to the given origin)')
+  return 0
+
+
+if __name__ == '__main__':
+  sys.exit(main())
