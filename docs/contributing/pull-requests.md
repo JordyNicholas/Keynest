@@ -81,6 +81,13 @@ Recorded December 2, 2026 (#387). Classify every PR before opening it, write `Me
 
 **Required checks.** The `main` ruleset requires a pull request but no specific status checks. Until the owner adds required checks to the ruleset, "required CI checks" means every check that runs on the PR's final head commit, except the dependency gate when the rule below applies. A check that fails for a recorded flaky cause (#328) may be re-run once, with the run link recorded on #328.
 
+**Outside-service failures.** A check that fails only because an outside service refused or dropped a request may be re-run **once** on the same head commit. Examples are Maven Central or another package registry answering HTTP 429 or 5xx, or a connection reset while downloading. The following conditions apply:
+- **The log shows it.** The failing step's log names the outside service and the refusal: the status code or the connection error.
+- **No test result is involved.** No test or gate assertion failed. The failure happened while fetching tools, plugins or dependencies, or while building an image from them.
+- **It is recorded.** The maintainer records on #458 the PR, the head commit, the failed run link, the log line and the re-run link.
+
+If the re-run fails again for any reason, the check counts as failed. The maintainer then fixes the cause or pushes a real change; a second re-run is not allowed. The owner decided this rule on December 8, 2026 (major class M-g), and #458 also tracks caching to reduce these failures.
+
 **Known failing dependency gate.** While the dependency check fails on `main` for a recorded open issue (currently the tar 7.x advisories in #381), a PR may merge with that one check failing only if it changes no dependency manifest, lockfile or override (`pom.xml` files, `package.json`, `package-lock.json`) and none of the scanner's own workflow, scripts or acceptance list (`.github/workflows/dependency-security.yml`, `scripts/dependency_inventory.py`, `scripts/check_osv*.py`, `scripts/tests/test_dependency_inventory.py`, `scripts/tests/test_check_osv_findings.py`, `config/osv-accepted.json`) and every other check passes. The PR body names the issue and states that the scanner input is unchanged. A PR that touches any of those files must pass the dependency check. This is a recorded maintainer decision (M-g), and it ends when #381 closes.
 
 **Non-major procedure.** Open ready for review with the class line; get a passing review from the dedicated review agent (it tests and validates the final head); wait for all required checks on the final head commit; re-read the diff and confirm no major trigger applies; merge with the repository's existing merge style; confirm the linked issue closed and delete the head branch.
