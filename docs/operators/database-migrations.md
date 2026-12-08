@@ -67,7 +67,9 @@ At V12 prefer a compatible forward fix; application-only rollback to an old veri
 
 Retain V11 tables, constraints, quota history and Flyway records on application rollback. Prefer a compatible forward fix; an older binary must be checked for migration-version compatibility as well as provenance/activation behavior. If a future cookie issuer has run, disable it and stop all writers before revoking incompatible sessions, bootstrap and CSRF bindings. Preserve accepted-admission events/client keys so rollback cannot reset abuse quotas. Require fresh sign-in and exact browser cleanup under the accepted contract before resuming that mode. This persistence slice does not implement or rehearse a production mode switch.
 
-V10-aware applications enforce provenance. A pre-V10 binary ignores it and must not run with non-BEARER rows. Prefer a compatible forward fix. If considering an otherwise compatible older bearer-only binary, stop all writers, revoke incompatible sessions and verify the non-BEARER count is zero before starting it; retain V10 schema/history and all activation/recovery restrictions. Never relabel reserved credentials as bearer. Current code cannot issue reserved sessions, but a modified database or future issuer invalidates any assumption that all rows are bearer. The full future cookie switch/rollback remains separate.
+V10-aware applications enforce provenance. A pre-V10 binary ignores it and must not run with non-BEARER rows. Prefer a compatible forward fix. If considering an otherwise compatible older bearer-only binary, stop all writers, revoke incompatible sessions and verify the non-BEARER count is zero before starting it. One start of a #461-or-later build with browser sessions off revokes them.
+
+Also retain V10 schema/history and all activation/recovery restrictions. Never relabel reserved credentials as bearer. Current code cannot issue reserved sessions, but a modified database or future issuer invalidates any assumption that all rows are bearer. The browser-session switch and rollback procedure is in [browser sessions](browser-sessions.md#switch-and-rollback-single-instance).
 
 
 Check only counts, never export session digests for the compatibility inventory:
@@ -85,6 +87,12 @@ At the historical V7-only boundary, V7 adds only an index and is compatible with
 At the historical V2 boundary, a pre-V2 binary expects the old column name, so application-only rollback across that boundary is unsafe. Stop upgraded instances, restore the pre-upgrade database backup, restore the matching vault-key configuration if it changed independently, then start the previous version. Preserve the failed database separately for diagnosis.
 
 ## Restore authority invalidation (V9 and later)
+
+Since #461, any start with browser sessions off (the default) does the following by itself:
+- revokes every browser-cookie session, with its CSRF binding and the owner email-verification proofs bound to it;
+- deletes every bootstrap binding.
+
+That includes restored rows. Restored **bearer** sessions, pending verification proofs and delivery jobs are **not** removed by that, so the invalidation below is still required after a restore.
 
 Restoring an older database can revive consumed verification/bootstrap state and previously revoked sessions. With **all API and worker instances stopped**, restore the intended database and its matching installation key through the normal verified mechanism. Before reopening any traffic or future delivery, run the reviewed [invalidation SQL](../../apps/manager-api/src/main/resources/recovery/invalidate-restored-authority.sql) against that intended V9+ database using the operator's approved libpq service/secret mechanism:
 

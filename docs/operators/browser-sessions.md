@@ -159,7 +159,7 @@ With the flag `false` and no origin, nothing is registered and the API behaves e
 Clearing never signs anyone out: a browser with a live session gets `409`.
 
 **Revocation on a flag-off start (#461).** Whenever the API starts with `KEYNEST_BROWSER_SESSION_ENABLED=false`, it does the following before it accepts requests:
-- it revokes every browser session (their CSRF bindings go with them);
+- it revokes every browser session; their CSRF bindings and any pending owner email-verification proofs bound to them go with them;
 - it deletes every bootstrap binding;
 - it logs only the counts (`Browser sessions are disabled: revoked N browser sessions and M bootstrap bindings.`).
 
@@ -181,19 +181,21 @@ Run one API instance against the database. An instance started with the flag off
    - that origin in `KEYNEST_CORS_ALLOWED_ORIGINS` (needed behind a TLS-terminating proxy, see [Settings](#settings)).
 2. Restart the API. It refuses to start if the origin breaks the rules above.
 3. Build Manager Web with `KEYNEST_SESSION_TRANSPORT=browser-cookie` and the default same-origin API path, then deploy it. The bearer build keeps working against the enabled API until this deploy finishes.
-4. Users sign in again. The new build discards any bearer an older build stored.
+4. Users sign in again. The new build discards any bearer an older build stored in the browser. The bearer sessions themselves stay valid on the server until they expire or are revoked, because bearer sign-in stays supported.
 
-**Roll back:**
-1. Deploy the **bearer** Web build first. It works against the API whether the flag is on or off.
-2. On the API, set `KEYNEST_BROWSER_SESSION_ENABLED=false` and keep `KEYNEST_BROWSER_ORIGIN`, so the clear route stays available. Restart. The startup log reports how many browser sessions were revoked.
-3. Users sign in with the bearer build. Browsers that still hold Keynest cookies can drop them through **Clear Keynest sign-in cookies** on the setup page. The cookies grant nothing either way.
+**Roll back.** Do steps 1 and 2 back to back, in a short maintenance window:
+1. On the API, set `KEYNEST_BROWSER_SESSION_ENABLED=false`. Keep `KEYNEST_BROWSER_ORIGIN`, so the clear route stays available, and keep the Web origin in `KEYNEST_CORS_ALLOWED_ORIGINS`, which a bearer build behind a TLS-terminating proxy needs too. Restart. The startup log reports how many browser sessions were revoked.
+2. Deploy the **bearer** Web build. Between steps 1 and 2, the browser-session build can't sign in, because its routes are gone.
+
+   Don't reverse the order. While the flag is on, the API answers `400` to any request that carries a Keynest cookie on a sign-in route, or a cookie together with a bearer. A browser still holding a cookie therefore can't sign in with the bearer build until the flag is off.
+3. Users sign in with the bearer build. With the flag off, leftover Keynest cookies are ignored. Browsers can drop them through **Clear Keynest sign-in cookies** on the setup page.
 4. Later, remove `KEYNEST_BROWSER_ORIGIN` to return to the exact pre-browser-session behaviour.
 
 **Check the rollback.** To prove that rollback revoked the old sessions:
 1. Keep one browser signed in with the cookie build.
-2. Roll back.
-3. Switch on again.
-4. Reload that browser without signing in: its old cookie must be refused, and the page must ask for sign-in.
+2. Roll back, without clearing that browser's cookies in step 3.
+3. Switch on again, including redeploying the browser-session Web build.
+4. Reload that browser without signing in. Its old cookie must be refused (the server answers `401` and expires it), and the page must ask for sign-in.
 
 ## HTTPS browser fixture (CI)
 

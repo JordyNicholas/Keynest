@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Browser sessions: revocation on a flag-off start (#461).** Starting the API with `KEYNEST_BROWSER_SESSION_ENABLED=false` now revokes every browser session and bootstrap binding before it accepts requests, and logs only counts. Bearer sessions and admission quota history are kept. The operator page now has the [switch and rollback procedure](docs/operators/browser-sessions.md#switch-and-rollback-single-instance) for a single instance.
+- **Browser sessions: revocation on a flag-off start (#461).** Starting the API with `KEYNEST_BROWSER_SESSION_ENABLED=false` now revokes every browser session (with its CSRF binding and any owner email-verification proof bound to it) and every bootstrap binding before it accepts requests, and logs only counts. Bearer sessions and admission quota history are kept. The operator page now has the [switch and rollback procedure](docs/operators/browser-sessions.md#switch-and-rollback-single-instance) for a single instance.
 
 - The local development Compose file passes the Seal v2 rollout settings through (`KEYNEST_VAULT_SEAL_FORMAT`, `_FLOOR`, `_MIGRATION_ENABLED`, `_MIGRATION_BATCH_SIZE`, `_MIGRATION_INTERVAL_MILLIS`). All default to today's behavior. [Seal format rollout](docs/operators/seal-format.md#local-smoke-run-development-compose) has a step-by-step local smoke run (#449).
 
