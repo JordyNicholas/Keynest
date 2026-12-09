@@ -77,22 +77,76 @@ class BuildTest(unittest.TestCase):
         tool.build(base, 'https://api.example.test')
 
 
+class FlatIgnoreTest(unittest.TestCase):
+  LIBRARIES = ['keynest-generate', 'keynest-policy', 'keynest-seal']
+
+  def setUp(self):
+    self.text = (tool.ROOT / '.vercelignore').read_text(encoding='utf-8')
+
+  def test_replaces_the_negation_block_with_named_folders(self):
+    flat = tool.flat_ignore(self.text, self.LIBRARIES)
+    rules = [line for line in flat.splitlines() if line.strip() and not line.startswith('#')]
+    self.assertFalse([rule for rule in rules if rule.startswith('!')])
+    self.assertNotIn('libs/**', rules)
+    self.assertIn('libs/keynest-generate', rules)
+    self.assertIn('libs/keynest-seal', rules)
+    self.assertNotIn('libs/keynest-policy', rules)
+    kept = [line.strip() for line in self.text.splitlines()
+            if line.strip() and not line.startswith('#') and not line.startswith(('libs/', '!'))]
+    for rule in kept:
+      self.assertIn(rule, rules)
+
+  def test_the_policy_file_is_not_excluded(self):
+    # No remaining rule matches the default policy path or one of its parents.
+    flat = tool.flat_ignore(self.text, self.LIBRARIES)
+    target = 'libs/keynest-policy/src/main/resources/policies/keynest.default.v1.json'
+    parents = [target[:index] for index in range(len(target)) if target[index] == '/'] + [target]
+    rules = [line.strip() for line in flat.splitlines() if line.strip() and not line.startswith('#')]
+    for rule in rules:
+      self.assertNotIn(rule, parents)
+      self.assertFalse(rule.startswith('libs/keynest-policy'))
+
+  def test_refuses_an_unreviewed_ignore_file_or_missing_policy_library(self):
+    for text in [self.text.replace('libs/**', 'libs/*'), self.text + '!docs/x\n',
+                 self.text.replace('!libs/keynest-policy/src/main/resources/policies/keynest.default.v1.json\n', '')]:
+      with self.subTest(text=text[-40:]), self.assertRaises(ValueError):
+        tool.flat_ignore(text, self.LIBRARIES)
+    with self.assertRaises(ValueError):
+      tool.flat_ignore(self.text, ['keynest-seal'])
+
+
 class MainTest(unittest.TestCase):
   def test_rewrites_the_staged_file_and_refuses_bad_input(self):
     with tempfile.TemporaryDirectory() as directory:
       stage = Path(directory) / 'stage'
       stage.mkdir()
       shutil.copy(BASE, stage / 'vercel.json')
+      shutil.copy(tool.ROOT / '.vercelignore', stage / '.vercelignore')
+      for name in ['keynest-generate', 'keynest-policy', 'keynest-seal']:
+        (stage / 'libs' / name).mkdir(parents=True)
       self.assertEqual(tool.main(['--stage', str(stage), '--api-origin', 'http://api.example.test']), 2)
       self.assertEqual((stage / 'vercel.json').read_text(), BASE.read_text())
       self.assertEqual(tool.main(['--stage', str(stage), '--api-origin', 'https://api.example.test']), 0)
       self.assertEqual(json.loads((stage / 'vercel.json').read_text())['rewrites'][0]['source'], '/api/v1/:path*')
+      self.assertNotIn('!', (stage / '.vercelignore').read_text())
       self.assertEqual(tool.main(['--stage', str(stage), '--api-origin', 'https://api.example.test']), 2)
       (stage / '.git').mkdir()
       self.assertEqual(tool.main(['--stage', str(stage), '--api-origin', 'https://api.example.test']), 2)
       empty = Path(directory) / 'empty'
       empty.mkdir()
       self.assertEqual(tool.main(['--stage', str(empty), '--api-origin', 'https://api.example.test']), 2)
+
+  def test_without_an_origin_only_the_ignore_file_changes(self):
+    with tempfile.TemporaryDirectory() as directory:
+      stage = Path(directory)
+      shutil.copy(BASE, stage / 'vercel.json')
+      shutil.copy(tool.ROOT / '.vercelignore', stage / '.vercelignore')
+      (stage / 'libs' / 'keynest-policy').mkdir(parents=True)
+      self.assertEqual(tool.main(['--stage', str(stage)]), 0)
+      self.assertEqual((stage / 'vercel.json').read_text(), BASE.read_text())
+      self.assertNotIn('!', (stage / '.vercelignore').read_text())
+      # A second run on the same folder is refused; the guide always starts step 4 from a fresh export.
+      self.assertEqual(tool.main(['--stage', str(stage), '--api-origin', 'https://api.example.test']), 2)
 
   def test_refuses_a_stage_inside_the_repository(self):
     self.assertEqual(tool.main(['--stage', str(tool.ROOT), '--api-origin', 'https://api.example.test']), 2)

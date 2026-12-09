@@ -7,6 +7,10 @@ reviewed revision to a staging folder outside the repository (`git archive`). Th
 `vercel.json` in place, and the operator runs `vercel deploy --prod` from that folder. The deployed tree is exactly the
 revision plus this one changed file.
 
+It also rewrites the staged `.vercelignore` without negations. The repository's file excludes `libs/**` and then
+re-includes the default policy JSON through a chain of negations. The Vercel CLI upload from Windows did not honour
+that chain (#469), so the staged copy excludes every library folder except `keynest-policy` by name instead.
+
 Starting from the reviewed root `vercel.json` (build commands, SPA fallback, security headers), the tool:
 - adds a rewrite of `/api/v1/:path*` to `<api-origin>/api/v1/:path*`, before the SPA fallback;
 - narrows the Web security-header rule to every path except `/api/v1` and below, so proxied API responses keep the
@@ -15,7 +19,8 @@ Starting from the reviewed root `vercel.json` (build commands, SPA fallback, sec
   (`x-vercel-enable-rewrite-caching: 0`, `CDN-Cache-Control: no-store`, `Vercel-CDN-Cache-Control: no-store`),
   and `Cache-Control: no-store` for browsers where the API sets none itself.
 
-Usage: vercel_proxy_config.py --stage ../keynest-vercel-stage --api-origin https://keynest-api.onrender.com
+Usage: vercel_proxy_config.py --stage ../keynest-vercel-stage [--api-origin https://keynest-api.onrender.com]
+Without --api-origin (the first deploy, before the API exists) only `.vercelignore` is rewritten.
 No secret belongs in the API origin; the tool refuses anything but https://host[:port].
 """
 import argparse
@@ -92,6 +97,36 @@ def build(base: dict, origin: str) -> dict:
   return config
 
 
+IGNORE_NEGATION_BLOCK = [
+  'libs/**',
+  '!libs/keynest-policy/',
+  '!libs/keynest-policy/src/',
+  '!libs/keynest-policy/src/main/',
+  '!libs/keynest-policy/src/main/resources/',
+  '!libs/keynest-policy/src/main/resources/policies/',
+  '!libs/keynest-policy/src/main/resources/policies/keynest.default.v1.json',
+]
+POLICY_LIB = 'keynest-policy'
+
+
+def flat_ignore(text: str, libraries: list[str]) -> str:
+  """Replace the reviewed negation block with one exclusion per library folder other than keynest-policy."""
+  lines = text.splitlines()
+  rules = [line.strip() for line in lines if line.strip() and not line.lstrip().startswith('#')]
+  block = [rule for rule in rules if rule.startswith('libs/') or rule.startswith('!')]
+  if block != IGNORE_NEGATION_BLOCK or POLICY_LIB not in libraries:
+    raise ValueError('.vercelignore no longer has the reviewed libs block; review this tool before using it')
+  output = []
+  for line in lines:
+    rule = line.strip()
+    if rule == IGNORE_NEGATION_BLOCK[0]:
+      output.append('# Rewritten by scripts/vercel_proxy_config.py (#469): no negations.')
+      output += [f'libs/{name}' for name in sorted(libraries) if name != POLICY_LIB]
+    elif not (rule.startswith('libs/') or rule.startswith('!')):
+      output.append(line)
+  return '\n'.join(output).rstrip('\n') + '\n'
+
+
 def stage_config(stage: Path) -> Path:
   stage = stage.resolve()
   if stage == ROOT or ROOT in stage.parents:
@@ -99,25 +134,31 @@ def stage_config(stage: Path) -> Path:
   if (stage / '.git').exists():
     raise ValueError('the staging folder must be a git archive export, not a checkout')
   config = stage / 'vercel.json'
-  if not config.is_file():
-    raise ValueError('the staging folder has no vercel.json; export the revision into it first')
+  if not config.is_file() or not (stage / '.vercelignore').is_file() or not (stage / 'libs').is_dir():
+    raise ValueError('the staging folder has no vercel.json, .vercelignore or libs; export the revision into it first')
   return config
 
 
 def main(argv=None) -> int:
   parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
   parser.add_argument('--stage', type=Path, required=True)
-  parser.add_argument('--api-origin', required=True)
+  parser.add_argument('--api-origin', help='omit for the first deploy: then only .vercelignore is rewritten')
   args = parser.parse_args(argv)
   try:
-    origin = api_origin(args.api_origin)
+    origin = None if args.api_origin is None else api_origin(args.api_origin)
     path = stage_config(args.stage)
-    config = build(json.loads(path.read_text(encoding='utf-8')), origin)
+    config = None if origin is None else build(json.loads(path.read_text(encoding='utf-8')), origin)
+    ignore_path = path.parent / '.vercelignore'
+    libraries = [entry.name for entry in (path.parent / 'libs').iterdir() if entry.is_dir()]
+    ignore = flat_ignore(ignore_path.read_text(encoding='utf-8'), libraries)
   except ValueError as error:
     print(f'FAIL: {error}', file=sys.stderr)
     return 2
-  path.write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
-  print(f'rewrote {path} (proxying {API_PREFIX} to the given origin)')
+  if config is not None:
+    path.write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
+    print(f'rewrote {path} (proxying {API_PREFIX} to the given origin)')
+  ignore_path.write_text(ignore, encoding='utf-8')
+  print(f'rewrote {ignore_path} (no negations)')
   return 0
 
 
