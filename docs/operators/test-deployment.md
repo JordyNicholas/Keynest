@@ -59,11 +59,12 @@ This test needs its **own** Vercel project, deployed only from the command line.
    git archive --format=tar -o ..\keynest-vercel-stage.tar REVISION
    tar -xf ..\keynest-vercel-stage.tar -C ..\keynest-vercel-stage
    Remove-Item ..\keynest-vercel-stage.tar
+   python scripts/vercel_proxy_config.py --stage ..\keynest-vercel-stage
    ```
 
-   On macOS or Linux, the same commands work with `rm -rf`, `mkdir -p` and `/` separators.
+   On macOS or Linux, the same commands work with `rm -rf`, `mkdir -p`, `/` separators and `python3`.
 
-   The folder must contain `vercel.json`, `apps` and `scripts`, and no `.git`.
+   The folder must contain `vercel.json`, `apps` and `scripts`, and no `.git`. The last command must print `rewrote …\.vercelignore (no negations)`. Without an API origin it changes only the folder's `.vercelignore`: the Vercel command-line upload doesn't honour that file's exceptions, so it would leave out a file the build needs (#469).
 2. **Create the project**, from inside that folder:
 
    ```powershell
@@ -148,7 +149,7 @@ This is the deploy you test. Later steps call it **redeploy the Web**.
 
    On macOS or Linux, use `python3`.
 
-   The last command must print `rewrote …vercel.json (proxying /api/v1 to the given origin)`. It changes only that file in the exported folder:
+   The last command must print `rewrote …vercel.json (proxying /api/v1 to the given origin)` and `rewrote …\.vercelignore (no negations)`. It changes only those two files in the exported folder. In `vercel.json`:
    - it adds a rewrite of `/api/v1/*` to Render, ahead of the single-page fallback;
    - it applies the Web security headers to every path except `/api/v1`, so API responses keep the API's own, stricter headers;
    - it adds headers that stop Vercel's CDN from caching any API response, and tell browsers not to store API responses where the API doesn't say so itself.
