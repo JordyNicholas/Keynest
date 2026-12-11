@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Manager Web: Chrome and Edge no longer offer to save the export or restore passphrase as the Keynest account password (#466). The passphrase fields are marked `autocomplete="one-time-code"`, which Chromium's password manager does not save, and carry the opt-out attributes of common password-manager extensions. The account-password fields in both dialogs are now `autocomplete="current-password"`, like the sign-out dialog. Every field in the export and restore dialogs, the Vault browse controls and the page-size control now has an `id` or `name`, which clears the DevTools form-field warnings.
+- Manager Web: the export and restore passphrase fields are now marked `autocomplete="one-time-code"`, which Chromium's password manager excludes from saving, so that Chrome and Edge stop offering to save a backup passphrase as the Keynest account password (#466; still to be confirmed in a real browser). They also carry the opt-out attributes of common password-manager extensions. The account-password fields in both dialogs are now `autocomplete="current-password"`, like the sign-out dialog. Form controls in the export and restore dialogs, the Vault browse controls and the page-size control all have an `id` or `name`, for the DevTools form-field warnings recorded on #466.
 
 - `scripts/vercel_proxy_config.py --stage` now also rewrites the exported folder's `.vercelignore` without negations, so a Vercel command-line upload from Windows keeps the default policy file (#469). `--api-origin` is optional: without it, only `.vercelignore` is rewritten, for the first deploy in the [test deployment guide](docs/operators/test-deployment.md).
 

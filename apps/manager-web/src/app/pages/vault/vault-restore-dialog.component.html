@@ -11,7 +11,7 @@
       <input #picker id="restore-file" name="restore-file" type="file" accept=".keynest,application/octet-stream" (change)="choose($event)" [disabled]="busy()" />
       @if (filename()) { <p class="filename">Selected: {{ filename() }}</p> }
       <label for="restore-passphrase">Backup passphrase</label>
-      <input #phrase id="restore-passphrase" name="restore-passphrase" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" (input)="invalidateReview()" [disabled]="busy()" />
+      <input #phrase id="restore-passphrase" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" (input)="invalidateReview()" [disabled]="busy()" />
       @if (preview(); as preview) {
         @if (selectionDirty()) {
           <p class="review" role="status">Choices changed. Review your selections before confirming. No items have been written.</p>
@@ -51,7 +51,7 @@
           <label class="checkbox"><input #confirmation id="restore-update-confirmation" name="restore-update-confirmation" type="checkbox" required [disabled]="busy()" />I confirm replacing the selected existing entries with values from this file.</label>
         }
         <label for="restore-account-password">Current Keynest account password</label>
-        <input #account id="restore-account-password" name="current-password" type="password" autocomplete="current-password" required maxlength="32768" [disabled]="busy()" />
+        <input #account id="restore-account-password" type="password" autocomplete="current-password" required maxlength="32768" [disabled]="busy()" />
         <button mat-flat-button type="submit" [disabled]="busy()">{{ busy() ? 'Restoring…' : 'Verify and apply selected actions' }}</button>
         } @else {
           <p role="status">{{ allUpToDate() ? 'All items already exist. Nothing needs to be restored.' : 'No changes selected. Existing entries will be preserved.' }}</p>

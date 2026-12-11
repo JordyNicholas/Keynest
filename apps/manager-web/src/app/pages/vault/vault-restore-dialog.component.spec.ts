@@ -204,11 +204,11 @@ describe('Vault encrypted restore dialog', () => {
   it('marks the backup passphrase as a one-off secret and names every restore field (#466)', () => {
     const host: HTMLElement = fixture.nativeElement, named = () => {
       for (const control of Array.from(host.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'))) {
-        expect(control.id).withContext(control.outerHTML).not.toBe('');expect(control.name).withContext(control.outerHTML).not.toBe('');
+        expect(control.id).withContext(control.outerHTML).not.toBe('');
       }
     };
     expect(field('passphrase').type).toBe('password');expect(field('passphrase').getAttribute('autocomplete')).toBe('one-time-code');
-    expect(field('passphrase').name).toBe('restore-passphrase');expect(field('passphrase').hasAttribute('data-1p-ignore')).toBeTrue();
+    expect(field('passphrase').name).toBe('');expect(field('passphrase').hasAttribute('data-1p-ignore')).toBeTrue();
     expect(host.querySelector('label[for="restore-passphrase"]')?.textContent).toContain('Backup passphrase');named();
     choose();component.review(new Event('submit'));finishRead();
     const entries = [{ ...entry(0), matchKind: 'conflict', matches: [match(0, ['password'])] }, { ...entry(1), matchKind: 'identical', matches: [match(1)] }];
@@ -218,6 +218,9 @@ describe('Vault encrypted restore dialog', () => {
     http.expectOne(previewUrl).flush({ ...ticket(), planId: 'b'.repeat(43), newItemCount: 0, updatedItemCount: 1, skippedCount: 1, entries });fixture.detectChanges();
     expect(field('account-password').type).toBe('password');expect(field('account-password').autocomplete).toBe('current-password');
     expect(field('update-confirmation')).not.toBeNull();named();
+    field('account-password').value = account;field('update-confirmation').checked = true;
+    const submit = new Event('submit', { cancelable: true });host.querySelector('form')!.dispatchEvent(submit);
+    expect(submit.defaultPrevented).toBeTrue();finishRead();http.expectOne(applyUrl);
   });
 
   it('requires choosing an ambiguous target and rejects using one target for two updates', () => {

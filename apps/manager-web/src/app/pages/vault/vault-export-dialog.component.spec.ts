@@ -75,12 +75,18 @@ describe('Vault encrypted export dialog', () => {
     for (const id of ['export-passphrase', 'export-passphrase-confirmation']) {
       const field = host.querySelector<HTMLInputElement>('#' + id)!;
       expect(field.type).toBe('password');expect(field.getAttribute('autocomplete')).toBe('one-time-code');
-      expect(field.name).toBe(id);expect(field.hasAttribute('data-1p-ignore')).toBeTrue();expect(field.getAttribute('data-lpignore')).toBe('true');
+      expect(field.name).toBe('');expect(field.hasAttribute('data-1p-ignore')).toBeTrue();expect(field.getAttribute('data-lpignore')).toBe('true');
       expect(host.querySelector(`label[for="${id}"]`)).not.toBeNull();
     }
     for (const field of Array.from(host.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'))) {
-      expect(field.id).withContext(field.outerHTML).not.toBe('');expect(field.name).withContext(field.outerHTML).not.toBe('');
+      expect(field.id).withContext(field.outerHTML).not.toBe('');
     }
+  });
+
+  it('cancels native submission so unnamed secret fields are never serialised by the browser', () => {
+    const { fixture, http, review, fill } = open();review();fill();
+    const submit = new Event('submit', { cancelable: true });fixture.nativeElement.querySelector('form').dispatchEvent(submit);
+    expect(submit.defaultPrevented).toBeTrue();http.expectOne('/api/v1/vault/exports/download');
   });
 
   it('rejects mismatched passphrases without a download request', () => {

@@ -13,11 +13,11 @@
     <form ngNativeValidate (submit)="download($event)">
       <p>Verify your account password for this download. Choose a separate export passphrase and keep it safely: Keynest cannot reset it.</p>
       <label for="export-account-password">Keynest account password</label>
-      <input #account id="export-account-password" name="current-password" type="password" autocomplete="current-password" required maxlength="32768" [disabled]="busy()" />
+      <input #account id="export-account-password" type="password" autocomplete="current-password" required maxlength="32768" [disabled]="busy()" />
       <label for="export-passphrase">Export passphrase (at least 15 characters)</label>
-      <input #phrase id="export-passphrase" name="export-passphrase" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" [disabled]="busy()" />
+      <input #phrase id="export-passphrase" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" [disabled]="busy()" />
       <label for="export-passphrase-confirmation">Confirm export passphrase</label>
-      <input #confirmation id="export-passphrase-confirmation" name="export-passphrase-confirmation" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" [disabled]="busy()" />
+      <input #confirmation id="export-passphrase-confirmation" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" [disabled]="busy()" />
       <button mat-flat-button type="submit" [disabled]="busy()">{{ busy() ? 'Preparing encrypted file…' : 'Verify and download encrypted file' }}</button>
     </form>
   } @else {
