@@ -55,6 +55,7 @@ export class BrowserSessionService implements OnDestroy {
   private readonly auth = inject(AuthService);
   readonly enabled = this.auth.browserCookie;
   private discovery?: Promise<boolean>;
+  private refresh?: Promise<void>;
   private readonly channel = this.enabled && typeof BroadcastChannel === 'function'
     ? new BroadcastChannel(BROWSER_SESSION_CHANNEL) : undefined;
 
@@ -199,6 +200,21 @@ export class BrowserSessionService implements OnDestroy {
       }
     };
     return this.supported() ? this.locked(run) : run();
+  }
+
+  /**
+   * A guarded request was refused because this tab's CSRF presentation is stale (`403 browser_csrf_*`, #435). Refresh
+   * the presentation once under the lifecycle lock; concurrent refusals share one refresh. The refused request is never
+   * repeated automatically: the caller asks the user to try again. A session the server no longer has clears the tab.
+   */
+  refreshPresentation(): Promise<void> {
+    if (!this.enabled || !this.supported() || !this.auth.signedIn()) return Promise.resolve();
+    const session = this.auth.token();
+    this.refresh ??= this.locked(async () => {
+      // Another lifecycle change while this one waited for the lock already replaced or cleared the presentation.
+      if (this.auth.token() === session) await this.reconcile();
+    }).finally(() => { this.refresh = undefined; });
+    return this.refresh;
   }
 
   /** A revoked session cookie gets 401 and is expired by that answer; one fresh bootstrap then presents anonymously. */

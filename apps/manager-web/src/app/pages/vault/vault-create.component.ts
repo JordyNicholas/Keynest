@@ -1,6 +1,6 @@
 import { ExpiryDatePickerComponent } from '../../ui/expiry-date-picker.component';
 import { expiryInstant, localDateAfterDays } from '../../ui/expiry-date';
-import { httpErrorMessage } from '../http-error-message';
+import { SessionFailures } from '../session-failure';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -25,6 +25,7 @@ export class VaultCreatePageComponent {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
+  private readonly failures = inject(SessionFailures);
   private readonly destroyRef = inject(DestroyRef);
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly session = this.auth.token();
@@ -120,7 +121,8 @@ export class VaultCreatePageComponent {
         next: () => {
           if (this.auth.token() === this.session) void this.router.navigateByUrl('/vault');
         },
-        error: ({ error, status }) => {
+        error: (failure) => {
+          const { error, status } = failure;
           if (this.auth.token() !== this.session) return;
           if (status === 409 && error?.code === 'VAULT_ITEM_DUPLICATE') {
             this.error.set('This login is already saved in your Vault.');
@@ -128,7 +130,7 @@ export class VaultCreatePageComponent {
             this.details.set(passwordViolationMessages(error.violations));
             this.error.set('The password does not meet the vault policy.');
           } else {
-            this.error.set(httpErrorMessage(status, 'create this Vault item'));
+            this.error.set(this.failures.message(failure, 'create this Vault item'));
           }
         },
       });

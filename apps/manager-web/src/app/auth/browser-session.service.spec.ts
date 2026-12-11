@@ -230,6 +230,38 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     expect(await done).toBe('signed-out');
   });
 
+  it('refreshes a stale presentation once for concurrent Vault refusals and keeps the session marker (#435)', async () => {
+    configure();
+    auth.setBrowserSession('owner@example.invalid', 'stale-csrf');
+    const marker = auth.token();
+    const first = sessions.refreshPresentation(), second = sessions.refreshPresentation();
+    const request = await next(BOOTSTRAP);
+    control(request, null);
+    request.flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'fresh-csrf' });
+    await Promise.all([first, second]);
+    http.expectNone(BOOTSTRAP);
+    expect(auth.token()).toBe(marker);
+    expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('fresh-csrf');
+  });
+
+  it('clears the tab when the refresh finds no session and does nothing once signed out (#435)', async () => {
+    configure();
+    auth.setBrowserSession('owner@example.invalid', 'stale-csrf');
+    let done = sessions.refreshPresentation();
+    (await next(BOOTSTRAP)).flush({}, { status: 401, statusText: 'Unauthorized' });
+    await done;
+    expect(auth.signedIn()).toBeFalse();
+    done = sessions.refreshPresentation();
+    await done;
+    http.expectNone(BOOTSTRAP);
+  });
+
+  it('refreshes nothing in bearer builds (#435)', async () => {
+    configure('bearer');
+    await sessions.refreshPresentation();
+    http.expectNone(() => true);
+  });
+
   it('does not send a queued sign-out once the session it captured has changed', async () => {
     configure();
     auth.setBrowserSession('owner@example.invalid', 'first-csrf');
