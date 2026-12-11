@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Vault selection bar (#468, first part).** While Vault items are selected, a bar stays in view at the top of the Vault with the count, **Export selected** (opens Export with *Selected items* chosen) and **Clear selection**. It replaces the passive "N selected for export" line. Batch delete is still open on #468.
+
 - Manager Web: the export and restore passphrase fields are now marked `autocomplete="one-time-code"`, which Chromium's password manager excludes from saving, so that Chrome and Edge stop offering to save a backup passphrase as the Keynest account password (#466; still to be confirmed in a real browser). They also carry the opt-out attributes of common password-manager extensions. The account-password fields in both dialogs are now `autocomplete="current-password"`, like the sign-out dialog. Form controls in the export and restore dialogs, the Vault browse controls and the page-size control all have an `id` or `name`, for the DevTools form-field warnings recorded on #466.
 
 - `scripts/vercel_proxy_config.py --stage` now also rewrites the exported folder's `.vercelignore` without negations, so a Vercel command-line upload from Windows keeps the default policy file (#469). `--api-origin` is optional: without it, only `.vercelignore` is rewritten, for the first deploy in the [test deployment guide](docs/operators/test-deployment.md).

@@ -58,6 +58,10 @@ Where these instructions, the roadmap or an ADR say "maintainer approval", the m
   - Documentation-only PRs and small fixes may merge without the review agent once the maintainer has validated them itself. That means checking the diff, links and anything the change affects, and waiting for every required CI check on the final head.
   - The rule covers non-major changes only. A change that touches security behaviour, authorization, cryptography, persistence, a dependency or a gate always gets the full review, and so does anything in a major class.
   - The PR body says the change was self-validated under D16.
+- **Owner decision, December 11, 2026 (D17).** The owner said: "You are explicitly authorised to merge without consulting me any PRs that are hotfixes, bugfixes, adjustments or anything that is not a new feature or a security update. In all of these cases: report a brief of the changes done and move on."
+  - New features and security updates still need the owner's yes before merging. The maintainer reads "new feature" as the M-a class and "security update" as any change in the M-b class or any security advisory remediation. When unsure, it asks the owner.
+  - Every other PR the maintainer opens merges without asking the owner, and the maintainer then gives the owner a brief of the changes.
+  - D17 changes only whose yes is needed. The review agent, D16 self-validation, CI, merge classes and major-PR decision comments apply exactly as before, including the full review for any change that touches security behaviour, authorization, cryptography, persistence, a dependency or a gate.
 - **Major** PRs also need a written maintainer decision in a PR comment: what was reviewed, why it is acceptable, residual risk and rollback.
 - **Security-sensitive (M-b)** decision comments also record the affected threat-model entries and the negative and failure-path tests added. Agent review and self-validation are weaker than independent human review.
 - Decisions on *proposed* roadmap items and the §7 maintainer decisions are recorded in the roadmap through a PR before work depends on them. Nothing is approved by inference.
