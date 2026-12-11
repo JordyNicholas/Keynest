@@ -80,17 +80,25 @@ final class KeyringBootstrap {
       }
     }
     try {
-      checkDemoKey(keyring, inputs);
-      checkEnvironmentKey(keyring, inputs);
-      if (keyring.legacy().isEmpty() && inputs.inventory().legacyEnvelopes() > 0)
-        throw new IllegalStateException(
-          "keyring refused: vault items use the legacy key, and the keyring has none; restore the keyring backup");
-      checkWrappingKeys(keyring, inputs);
+      check(keyring, inputs);
       return new Result(keyring, file, created);
     } catch (RuntimeException e) {
       keyring.destroy();
       throw e;
     }
+  }
+
+  /**
+   * The checks every keyring passes before use: the demo key, the environment key, and a key for every stored item and
+   * data key. A restore runs them before it writes the merged keyring.
+   */
+  static void check(KeyringFile keyring, Inputs inputs) {
+    checkDemoKey(keyring, inputs);
+    checkEnvironmentKey(keyring, inputs);
+    if (keyring.legacy().isEmpty() && inputs.inventory().legacyEnvelopes() > 0)
+      throw new IllegalStateException(
+        "keyring refused: vault items use the legacy key, and the keyring has none; restore the keyring backup");
+    checkWrappingKeys(keyring, inputs);
   }
 
   private static KeyringFile create(StateDirectory directory, Path file, Inputs inputs, SecureRandom random,

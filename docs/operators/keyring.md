@@ -1,8 +1,8 @@
 # Keyring and the Keynest state directory (ADR-0026)
 
-[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers what exists today: the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation and the retention of retired keys.
+[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers what exists today: the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, the retention of retired keys, and keyring backup and restore.
 
-**Status.** The keyring is being built in steps, and it stays **off by default** until the last step. With the keyring off, nothing on this page applies and the API works exactly as before. Turn it on only to try it on a disposable installation. The keyring backup command and the rotation drill come in the next steps, and this page grows with them. Scheduled rotation, the compromise procedure and the unlock with a secret come after this first slice.
+**Status.** The keyring is being built in steps, and it stays **off by default** until the last step. With the keyring off, nothing on this page applies and the API works exactly as before. Turn it on only to try it on a disposable installation. The rotation drill comes in the next step, together with turning the keyring on by default. Scheduled rotation, the compromise procedure and the unlock with a secret come after this first slice.
 
 | Setting (Docker environment variable) | Default | Effect |
 | --- | --- | --- |
@@ -16,6 +16,10 @@
 | `keynest.keyring.rotate-unbacked` (`KEYNEST_KEYRING_ROTATE_UNBACKED`) | empty | A one-time code: rotates even though no confirmed backup holds the next key (below). |
 | `keynest.keyring.backup-confirmed` (`KEYNEST_KEYRING_BACKUP_CONFIRMED`) | empty | `request`, then a one-time code: records a backup of the state directory (below). |
 | `keynest.keyring.retired-retention` (`KEYNEST_KEYRING_RETIRED_RETENTION`) | `365d` | How long a retired master key keeps its bytes (below). |
+| `keynest.keyring.backup` (`KEYNEST_KEYRING_BACKUP`) | empty | A file path: writes an encrypted keyring backup there, then stops (below). |
+| `keynest.keyring.backup-passphrase-file` (`KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE`) | empty | The file holding the keyring backup passphrase, for a backup or a restore. |
+| `keynest.keyring.restore` (`KEYNEST_KEYRING_RESTORE`) | empty | `request`, then a one-time code: restores a keyring backup (below). |
+| `keynest.keyring.restore-from` (`KEYNEST_KEYRING_RESTORE_FROM`) | empty | The keyring backup file to restore. |
 
 ## The state directory
 
@@ -60,12 +64,12 @@ The file is written in format version 2. Keynest still reads version 1 files, wr
 
 A SHA-256 checksum detects damage. A file with a bad checksum, an unknown format or broken keyring rules stops startup, and Keynest never regenerates it. In the default mode the file is protected by its permissions only. The opt-in unlock with a secret comes in a later step.
 
-**It is a secret.** Anyone who can read the keyring file can read the vault, like anyone who has `KEYNEST_VAULT_KEY_HEX` today. Keep the state directory on a persistent volume and back it up separately from the database. Until the keyring backup command exists, back the directory up while the API is stopped, keep the copy encrypted, keep it apart from database backups, and take a new one after every rotation ([Confirming a backup](#confirming-a-backup)).
+**It is a secret.** Anyone who can read the keyring file can read the vault, like anyone who has `KEYNEST_VAULT_KEY_HEX` today. Keep the state directory on a persistent volume and back it up separately from the database: write a [keyring backup](#keyring-backups) after the keyring is created and after every rotation, keep it apart from database backups, and confirm it ([Confirming a backup](#confirming-a-backup)).
 
 ## Turning it on
 
 **First start.** With the keyring on and no keyring file:
-1. If per-user data keys exist (below), startup refuses, **even with `KEYNEST_VAULT_KEY_HEX` set**: only the lost keyring's master keys can open those items. Restore the keyring backup. Keynest never writes a new keyring in this case.
+1. If per-user data keys exist (below), startup refuses, **even with `KEYNEST_VAULT_KEY_HEX` set**: only the lost keyring's master keys can open those items. [Restore the keyring backup](#restoring-a-keyring-backup). Keynest never writes a new keyring in this case.
 2. If vault items exist and `KEYNEST_VAULT_KEY_HEX` is not set, startup refuses: without the key, the items could never be opened. Restore the keyring file, or set the key.
 3. Keynest creates the keyring and logs the file's path with a reminder to keep it on a persistent volume and back it up. If `KEYNEST_VAULT_KEY_HEX` is set, it is imported with `KEYNEST_VAULT_KEY_ID` as the legacy key. A new installation does not need it: its keyring then holds master keys only.
 
@@ -143,13 +147,13 @@ The start with the code keeps running as an API without published ports once the
 
 Back up the state directory after it is created and after every rotation, then tell Keynest the backup exists:
 
-1. Back the directory up while the API is stopped. Keep the copy encrypted and apart from database backups. Leave `keyring/codes/` out.
+1. Write a [keyring backup](#keyring-backups), or back the directory up while the API is stopped. Keep a directory copy encrypted and apart from database backups, and leave `keyring/codes/` out.
 2. Start with `keynest.keyring.backup-confirmed=request` (`KEYNEST_KEYRING_BACKUP_CONFIRMED=request`) and read `keyring/codes/backup-confirmed.code`.
 3. Start with `keynest.keyring.backup-confirmed=<code>`. The keyring records the date of the confirmation, and the log says so.
 
-A confirmation counts for the next rotation when it is later than the moment the pending master key was generated: such a backup holds the key that the rotation will activate. Rotation and backup confirmation cannot be set in the same start.
+A confirmation counts for the next rotation when it is later than the moment the pending master key was generated: such a backup holds the key that the rotation will activate. Rotation, backup confirmation, keyring backup and restore cannot be set in the same start: run one per start.
 
-**Restoring a state directory backup by copying files back** works only for a backup taken after the last rotation. Startup refuses an older one, because the database already names a key that was still pending in that backup. The key is in the backup, so nothing is lost, but completing the rotation from it needs the keyring restore command of the next step. Until then, back the directory up after every rotation.
+**Restoring a state directory backup by copying files back** works only for a backup taken after the last rotation. Startup refuses an older one, because the database already names a key that was still pending in that backup. The key is in the backup, so nothing is lost: restore a [keyring backup](#restoring-a-keyring-backup) instead, which completes the rotation.
 
 ## Rotating the master key
 
@@ -165,6 +169,67 @@ The keyring file holds at most 64 master keys. Retired keys keep their place aft
 5. **Back up** the state directory and confirm it.
 
 **Every start** also re-wraps any data key that is not under the active key, for example after a database backup was restored. A retired key that restored rows still name, and that cannot be re-wrapped, goes back to retiring until they move.
+
+## Keyring backups
+
+`keynest.keyring.backup=<path>` writes a copy of the keyring file encrypted under a passphrase that you choose, then stops the start. The copy holds every master key, including the pending key the next rotation activates, so a backup taken since the last rotation covers the database after the next one too.
+
+**The passphrase file.** Keynest reads the passphrase from the file that `KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE` names, never from the environment or the command line. The file must be UTF-8 text. The passphrase follows the account passphrase rules: at least 15 characters, at most 1,024 UTF-16 code units, not only spaces. One line break at the end of the file is removed, since most editors add one; nothing else is trimmed, so a space at either end is part of the passphrase. Keep the passphrase offline and apart from the backup file: anyone who has both can read the vault.
+
+**Writing a backup.**
+
+1. Stop the API: the state directory allows one instance at a time.
+2. Start once, with the keyring on, with `keynest.keyring.backup=<path>` and the passphrase file. The path must be absolute, its directory must exist, and it must not be inside the state directory. Keynest never replaces a file: an existing path refuses.
+3. The start writes the file with mode `0600`, reads it back and opens it with the passphrase, logs the path and the number of master keys, then stops with a message that says so. A backup that cannot be read back is never reported as written.
+4. Remove the setting, **delete the passphrase file**, and start the API as usual. A backup setting left in place refuses every later start, because the file now exists.
+5. Confirm the backup ([Confirming a backup](#confirming-a-backup)), so the next rotation knows a backup holds its key.
+
+The backup is encrypted with Argon2id (64 MiB of memory, 3 passes, 4 lanes) and the same envelope as vault items. A backup file never opens as a keyring file, or the reverse.
+
+**With Docker**, the API runs as uid 10001 inside the container. Give it a host directory for the backup and one for the passphrase, both readable by that user, and pass the settings with `-e` so your `.env` file never holds them:
+
+```sh
+mkdir -p ./keyring-backups ./keyring-passphrase
+chmod 700 ./keyring-backups ./keyring-passphrase
+# Write the passphrase into ./keyring-passphrase/passphrase with an editor, then:
+chmod 600 ./keyring-passphrase/passphrase
+sudo chown -R 10001 ./keyring-backups ./keyring-passphrase
+docker compose stop manager-api
+docker compose run --rm \
+  -v "$PWD/keyring-backups:/backups" -v "$PWD/keyring-passphrase:/passphrase:ro" \
+  -e KEYNEST_KEYRING_BACKUP=/backups/keyring-2026-12-11.knbackup \
+  -e KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE=/passphrase/passphrase \
+  manager-api
+sudo rm -rf ./keyring-passphrase
+docker compose up -d manager-api
+```
+
+Then move the backup file off the host, to storage apart from database backups.
+
+## Restoring a keyring backup
+
+A restore brings back master keys after the keyring file was lost, or adds back keys that an older database backup needs. It runs before the keyring is opened, so it works with no keyring file at all. It is a one-time code action ([One-time codes](#one-time-codes)):
+
+1. Stop the API.
+2. **Request.** Start once with `keynest.keyring.restore=request`, `keynest.keyring.restore-from=<backup file>` and the passphrase file. The start opens the backup, works out the restored keyring, logs counts only (keys added, keys already present, removed key bytes restored, whether a rotation is completed, keys still missing), writes `keyring/codes/restore.code` and stops. Nothing else changes.
+3. **Restore.** Start once with `keynest.keyring.restore=<code>` and the same backup file and passphrase file. The start does the same work again, refuses on any difference, writes the restored keyring atomically, and continues as a normal start.
+4. Remove the three settings, delete the passphrase file, and **write a new keyring backup** right away: the restored keyring has a new pending key or a new epoch that no earlier backup holds.
+
+**What the restore keeps.**
+
+- **No keyring file:** the backup's keys are used. If stored data keys already use the backup's pending key, a rotation happened after the backup: the restore completes it, as a rotation would, and clears the backup confirmation so the next rotation waits for a fresh backup.
+- **A keyring file exists:** its active and pending keys stay. Keys only the backup has join as retired. A retired key whose bytes were removed after retention gets them back, keeping its state and retirement date. A key in both files with different bytes refuses the restore: one of the files is damaged or from another installation.
+- Every restore gives the keyring a new epoch, so every code made before it, including one left in the configuration, stops working.
+
+**Refusals.**
+
+- A wrong passphrase and a damaged backup file give the same message. Neither says which.
+- If stored data still names a master key that neither file has, the restore refuses and says a newer keyring backup is needed. Nothing is written.
+- If the current keyring file is damaged, the restore refuses: move the file out of the state directory, then restore from the backup alone.
+- The usual startup checks apply to the restored keyring, so a backup holding the demo key is refused under the `prod` profile, and a different `KEYNEST_VAULT_KEY_HEX` is refused as at any start.
+- A restore code stops matching when the backup file, the keyring file or the stored data keys change between the request and the restore. Request a new one.
+
+**Restoring a database backup** follows ADR-0026 part 5: lower the legacy floor if the backup has items under the legacy key, restore the database, and restore a keyring backup only if startup reports a missing master key. Every start re-wraps restored data keys under the active master key.
 
 ## Retired keys and retention
 

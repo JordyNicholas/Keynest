@@ -63,6 +63,30 @@ public class KeyringProperties {
   /** How long a retired master key keeps its bytes, so older database backups can still be restored (ADR-0026 §3). */
   private Duration retiredRetention = Duration.ofDays(365);
 
+  /**
+   * ADR-0026 §5: a path to write an encrypted copy of the keyring to. The start writes it, never over an existing file,
+   * and stops; left set, the next start refuses because the file exists.
+   */
+  private String backup = "";
+
+  /**
+   * The file that holds the keyring backup passphrase ({@code KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE}), for a backup or
+   * a restore. Remove it after that start.
+   */
+  private String backupPassphraseFile = "";
+
+  /**
+   * ADR-0026 §5: restores the keyring backup at {@link #getRestoreFrom()}. {@code request} works out the merged keyring,
+   * writes a one-time code to {@code keyring/codes/restore.code} and stops; the code performs the restore.
+   */
+  private String restore = "";
+
+  /**
+   * The keyring backup file a restore reads. ADR-0026 §5 names it {@code keynest.keyring.restore.from}; it is
+   * {@code restore-from} here because {@code restore} is itself a value.
+   */
+  private String restoreFrom = "";
+
   public String getRotate() {
     return rotate;
   }
@@ -93,6 +117,38 @@ public class KeyringProperties {
 
   public void setRetiredRetention(Duration retiredRetention) {
     this.retiredRetention = retiredRetention;
+  }
+
+  public String getBackup() {
+    return backup;
+  }
+
+  public void setBackup(String backup) {
+    this.backup = backup;
+  }
+
+  public String getBackupPassphraseFile() {
+    return backupPassphraseFile;
+  }
+
+  public void setBackupPassphraseFile(String backupPassphraseFile) {
+    this.backupPassphraseFile = backupPassphraseFile;
+  }
+
+  public String getRestore() {
+    return restore;
+  }
+
+  public void setRestore(String restore) {
+    this.restore = restore;
+  }
+
+  public String getRestoreFrom() {
+    return restoreFrom;
+  }
+
+  public void setRestoreFrom(String restoreFrom) {
+    this.restoreFrom = restoreFrom;
   }
 
   /** The legacy key floor values. */
