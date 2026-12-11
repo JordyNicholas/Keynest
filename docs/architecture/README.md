@@ -22,16 +22,16 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 
 [0024 Seal v2 envelope](decisions/ADR-0024-seal-v2-envelope.md) was **accepted** on December 5, 2026 by the maintainer under the owner's delegation (D12, #432, refs #415): an authenticated header (key ID, suite, extensions), a suite registry with reserved post-quantum and hybrid key-wrapping suites, dual read, a migration that also strengthens legacy item AAD, and an operator-held format floor. Implemented and merged December 6–7 (#444, #446, #448, #451, #452), with the owner's smoke run and evidence follow-ups open in #449. The v2 writer, the migration and the floor are operator settings that default off.
 
-## Proposed decisions
-
-[0026 Keyring, per-user data keys and rotation](decisions/ADR-0026-keyring-and-rotation.md) is **proposed** (December 7, 2026, #456; owner decisions D14). It covers:
+[0026 Keyring, per-user data keys and rotation](decisions/ADR-0026-keyring-and-rotation.md) was **accepted** on December 11, 2026 (#456; owner decisions D14 and D18). Acceptance also covers the Keynest state directory rules it uses from ADR-0025 part 2. Implementation has not started. It covers:
 - a master key in an automatic key file in the Keynest state directory, with optional unlock at startup;
 - per-user data keys wrapped by the master key;
 - manual and six-monthly scheduled rotation, with retired keys retained for restores;
 - migration from the server-wide key;
 - encrypted keyring backups and a CI rotation drill.
 
-External key services come later.
+External key services come later. One-time codes go to an owner-only file in the state directory, never the API log.
+
+## Proposed decisions
 
 [0025 Vault rollback detection](decisions/ADR-0025-vault-rollback-detection.md) is **proposed** (December 7, 2026, #453). It covers same-format rollback, the T05 residual risk left after ADR-0024, with three parts:
 - a per-item generation bound in a new item AAD v2;
@@ -40,4 +40,4 @@ External key services come later.
 
 It also describes re-anchoring after a database-backup restore. The owner placed the anchor in M2 on December 7 and settled its design questions the same day (D13): on by default, a per-user level now with scheduled compaction, and item details covered. The administrator level is designed later. The ADR implements the per-user level as append-only logs.
 
-Proposed ADRs record designs under review. They authorize no implementation until a maintainer decision accepts them. ADR-0025 and ADR-0026 are open.
+Proposed ADRs record designs under review. They authorize no implementation until a maintainer decision accepts them. ADR-0025 is open.
