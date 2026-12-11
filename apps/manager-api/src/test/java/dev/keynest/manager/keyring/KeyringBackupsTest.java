@@ -243,6 +243,69 @@ class KeyringBackupsTest {
   }
 
   @Test
+  void aBackupThatDoesNotReadBackIsRemovedAndNotReported() throws IOException {
+    // A key derivation that gives another key on every call: the file is written, but never opens again.
+    java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+    KeyringBackupFile.KeyDerivation drifting = (passphrase, salt, memoryKiB, passes, lanes) -> {
+      byte[] key = KeyringBackupFileTest.FAST.derive(passphrase, salt, memoryKiB, passes, lanes);
+      key[0] ^= (byte) calls.incrementAndGet();
+      return key;
+    };
+    var unreadable = new KeyringBackups(directory, new KeyringBackupFile(new KeynestSeal(), drifting),
+      new SecureRandom(), Clock.fixed(NOW, ZoneOffset.UTC));
+    Path target = temp.resolve("keyring.knbackup");
+    assertThatThrownBy(
+      () -> unreadable.backup(SweepFixture.keyring(0, null), target.toString(), passphraseFile.toString()))
+      .isNotInstanceOf(KeyringBackups.BackupWritten.class).hasMessage("keynest.keyring.backup refused: " + target
+        + " did not read back unchanged and was removed; check " + "the disk and try again");
+    assertThat(target).doesNotExist();
+  }
+
+  @Test
+  void aRelativePathIsRefusedForTheBackupAndTheRestore() throws IOException {
+    assertThatThrownBy(
+      () -> backups().backup(SweepFixture.keyring(0, null), "keyring.knbackup", passphraseFile.toString()))
+      .hasMessage("keynest.keyring.backup refused: keyring.knbackup is not an absolute path");
+    assertThatThrownBy(
+      () -> backups().restore("request", "backups/keyring.knbackup", passphraseFile.toString(), inputs(Set.of(), 0)))
+      .hasMessage("keynest.keyring.restore-from refused: backups/keyring.knbackup is not an absolute path");
+  }
+
+  @Test
+  void aKeyringFileOlderThanTheDatabaseIsRefusedWithTheWayOut() throws IOException {
+    // A state directory copy put back after a rotation: stored data keys already use its pending key.
+    KeyringFile stale = SweepFixture.keyring(2, null);
+    KeyringBootstrap.write(directory, keyringFile, stale);
+    byte[] before = Files.readAllBytes(keyringFile);
+    Path backupPath = writeBackup(stale);
+    var rotated = inputs(Set.of(stale.pending().id()), 0);
+    assertThatThrownBy(() -> backups().restore("request", backupPath.toString(), passphraseFile.toString(), rotated))
+      .hasMessageContaining("so the keyring file is older than the database")
+      .hasMessageContaining("Move it out of the Keynest state directory and restore from the keyring backup alone");
+    assertThat(Files.readAllBytes(keyringFile)).isEqualTo(before);
+
+    // Moved aside, the same backup completes the rotation.
+    Files.delete(keyringFile);
+    String code = request(backupPath, rotated);
+    backups().restore(code, backupPath.toString(), passphraseFile.toString(), rotated);
+    KeyringFile restored = KeyringFile.decode(Files.readAllBytes(keyringFile));
+    assertThat(restored.active().id()).isEqualTo(stale.pending().id());
+  }
+
+  @Test
+  void aBackupWhoseLegacyKeyIsNotTheEnvironmentKeyIsRefused() throws IOException {
+    byte[] bytes = new byte[32];
+    java.util.Arrays.fill(bytes, (byte) 0x5a);
+    MasterKey legacy = new MasterKey("vault-test", MasterKeyState.LEGACY, false, NOW, bytes);
+    Path backupPath = writeBackup(SweepFixture.keyring(0, null, legacy));
+    var otherKey = new KeyringBootstrap.Inputs("6b".repeat(32), "vault-test", false, false,
+      new VaultEnvelopeInventory(1, 0, 1, 0, Set.of()));
+    assertThatThrownBy(() -> backups().restore("request", backupPath.toString(), passphraseFile.toString(), otherKey))
+      .hasMessageContaining("KEYNEST_VAULT_KEY_HEX or KEYNEST_VAULT_KEY_ID does not match the legacy key");
+    assertThat(keyringFile).doesNotExist();
+  }
+
+  @Test
   void restoreCodesMatchTheIndependentGenerator() throws IOException {
     byte[] masterA = new byte[32];
     for (int i = 0; i < 32; i++)

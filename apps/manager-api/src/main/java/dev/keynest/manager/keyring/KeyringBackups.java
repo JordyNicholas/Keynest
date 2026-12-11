@@ -92,15 +92,24 @@ final class KeyringBackups {
     byte[] file = null;
     byte[] written = null;
     KeyringFile check = null;
+    boolean verified = false;
     try {
       file = format.encode(keyring, passphrase, random);
       writeNew(path, file);
       // Read the file back and open it with the passphrase, so a backup that cannot be restored is never reported.
-      written = readFile(path, KeyringBackupFile.MAX_FILE_BYTES, "keynest.keyring.backup");
-      check = format.decode(written, passphrase);
-      if (!sameKeyring(check, keyring))
-        throw new IllegalStateException(
-          "keynest.keyring.backup refused: the backup file did not read back unchanged; " + "delete it and try again");
+      // writeNew created the file, so on any failure from here it is ours to remove.
+      try {
+        written = readFile(path, KeyringBackupFile.MAX_FILE_BYTES, "keynest.keyring.backup");
+        check = format.decode(written, passphrase);
+        verified = sameKeyring(check, keyring);
+      } catch (RuntimeException e) {
+        verified = false;
+      }
+      if (!verified) {
+        deleteQuietly(path);
+        throw new IllegalStateException("keynest.keyring.backup refused: " + path + " did not read back unchanged "
+          + "and was removed; check the disk and try again");
+      }
     } finally {
       Arrays.fill(passphrase, '\0');
       clear(file, written);
@@ -120,7 +129,7 @@ final class KeyringBackups {
   void restore(String value, String from, String passphraseFile, KeyringBootstrap.Inputs inputs) {
     Objects.requireNonNull(inputs, "inputs");
     String setting = value.strip();
-    Path backupPath = Path.of(from.strip()).toAbsolutePath().normalize();
+    Path backupPath = absolute(from, "keynest.keyring.restore-from");
     byte[] backupBytes = readFile(backupPath, KeyringBackupFile.MAX_FILE_BYTES, "keynest.keyring.restore");
     Path keyringPath = directory.subdirectory(KeyringFile.DIRECTORY).resolve(KeyringFile.FILE_NAME);
     byte[] currentBytes = directory.read(keyringPath, KeyringFile.MAX_FILE_BYTES);
@@ -235,7 +244,7 @@ final class KeyringBackups {
    * exist yet.
    */
   private Path backupPath(String target) {
-    Path path = Path.of(target.strip()).toAbsolutePath().normalize();
+    Path path = absolute(target, "keynest.keyring.backup");
     Path parent = path.getParent();
     if (parent == null || !Files.isDirectory(parent))
       throw new IllegalStateException(
@@ -248,6 +257,13 @@ final class KeyringBackups {
       throw new IllegalStateException("keynest.keyring.backup refused: " + path + " already exists, and a backup never "
         + "replaces a file. Remove keynest.keyring.backup if that backup was already written, or choose a new path");
     return path;
+  }
+
+  private static Path absolute(String value, String setting) {
+    Path path = Path.of(value.strip());
+    if (!path.isAbsolute())
+      throw new IllegalStateException(setting + " refused: " + path + " is not an absolute path");
+    return path.normalize();
   }
 
   private static Path realPath(Path path) {

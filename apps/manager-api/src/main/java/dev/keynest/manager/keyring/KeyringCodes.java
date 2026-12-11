@@ -48,7 +48,7 @@ public final class KeyringCodes {
     ROTATE_UNBACKED("rotate-unbacked"),
     /** Records that the state directory was backed up since the last rotation. */
     BACKUP_CONFIRMED("backup-confirmed"),
-    /** Restores a keyring backup (ADR-0026 §5). Its key and MAC input differ: see {@code KeyringRestore}. */
+    /** Restores a keyring backup (ADR-0026 §5). Its key and MAC input differ: see {@link KeyringBackups}. */
     RESTORE("restore");
 
     private final String id;

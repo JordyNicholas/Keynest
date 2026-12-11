@@ -4,7 +4,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
-import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CoderResult;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -90,18 +91,23 @@ final class KeyringPassphrase {
   }
 
   private static char[] decode(byte[] bytes, int length) {
-    CharBuffer chars = null;
+    // UTF-8 never gives more UTF-16 units than bytes, so a buffer of that size is never grown or copied by the decoder,
+    // and clearing it clears every decoded copy.
+    CharBuffer chars = CharBuffer.allocate(length);
     try {
-      chars = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-        .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes, 0, length));
+      CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT);
+      CoderResult result = decoder.decode(ByteBuffer.wrap(bytes, 0, length), chars, true);
+      if (!result.isUnderflow())
+        throw refused();
+      if (!decoder.flush(chars).isUnderflow())
+        throw refused();
+      chars.flip();
       char[] passphrase = new char[chars.remaining()];
       chars.get(passphrase);
       return passphrase;
-    } catch (CharacterCodingException e) {
-      throw refused();
     } finally {
-      if (chars != null && chars.hasArray())
-        Arrays.fill(chars.array(), '\0');
+      Arrays.fill(chars.array(), '\0');
     }
   }
 

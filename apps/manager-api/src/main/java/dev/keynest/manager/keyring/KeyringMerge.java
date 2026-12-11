@@ -58,6 +58,12 @@ final class KeyringMerge {
     random.nextBytes(epoch);
     if (current == null)
       return fromBackup(backup, wrappingKeyIds, epoch, random, now);
+    if (wrappingKeyIds.contains(current.pending().id()))
+      // ADR-0026 §5 keeps the current active and pending keys. Stored data already using the pending key means this
+      // file predates a rotation, for example a state directory copy put back: only the lost-keyring path completes it.
+      throw new IllegalStateException("keynest.keyring.restore refused: stored data keys already use the current "
+        + "keyring's pending master key, so the keyring file is older than the database. Move it out of the Keynest "
+        + "state directory and restore from the keyring backup alone, which completes the rotation");
     Map<String, MasterKey> fromBackup = new LinkedHashMap<>();
     backup.keys().forEach(key -> fromBackup.put(key.id(), key));
     List<MasterKey> keys = new ArrayList<>(current.keys().size() + backup.keys().size());

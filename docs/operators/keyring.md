@@ -153,7 +153,7 @@ Back up the state directory after it is created and after every rotation, then t
 
 A confirmation counts for the next rotation when it is later than the moment the pending master key was generated: such a backup holds the key that the rotation will activate. Rotation, backup confirmation, keyring backup and restore cannot be set in the same start: run one per start.
 
-**Restoring a state directory backup by copying files back** works only for a backup taken after the last rotation. Startup refuses an older one, because the database already names a key that was still pending in that backup. The key is in the backup, so nothing is lost: restore a [keyring backup](#restoring-a-keyring-backup) instead, which completes the rotation.
+**Restoring a state directory backup by copying files back** works only for a backup taken after the last rotation. Startup refuses an older one, because the database already names a key that was still pending in that backup. The key is in the backup, so nothing is lost: move the copied keyring file out of the state directory again and restore a [keyring backup](#restoring-a-keyring-backup) with no keyring file in place, which completes the rotation.
 
 ## Rotating the master key
 
@@ -218,7 +218,7 @@ A restore brings back master keys after the keyring file was lost, or adds back 
 **What the restore keeps.**
 
 - **No keyring file:** the backup's keys are used. If stored data keys already use the backup's pending key, a rotation happened after the backup: the restore completes it, as a rotation would, and clears the backup confirmation so the next rotation waits for a fresh backup.
-- **A keyring file exists:** its active and pending keys stay. Keys only the backup has join as retired. A retired key whose bytes were removed after retention gets them back, keeping its state and retirement date. A key in both files with different bytes refuses the restore: one of the files is damaged or from another installation.
+- **A keyring file exists:** its active and pending keys stay. If stored data keys already use its pending key, the file is older than the database, for example a state directory copy put back after a rotation: the restore refuses and asks you to move the file out of the state directory and restore from the backup alone. Keys only the backup has join as retired. A retired key whose bytes were removed after retention gets them back, keeping its state and retirement date. A key in both files with different bytes refuses the restore: one of the files is damaged or from another installation.
 - Every restore gives the keyring a new epoch, so every code made before it, including one left in the configuration, stops working.
 
 **Refusals.**
