@@ -344,13 +344,21 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyValidator",
-    "source_sha256": "2ef3ec5940adc13436a962c38f5e30c971e518fe820f5898b0351a5d17b2eaf7",
+    "source_sha256": "f146ac97aae953a53e56e88e944785ed6a5ced7f9da81b527344d0e23182cc1a",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
         "priority": 2,
         "method": "<init>",
         "field": "properties",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "keyring",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -622,21 +630,6 @@
         "field": "vault",
         "count": 1,
         "reason": "managed-dependency"
-      }
-    ]
-  },
-  {
-    "module": "apps/manager-api",
-    "class": "dev.keynest.manager.vault.VaultService",
-    "source_sha256": "7ca3096254a7d91ac294612b956aa2e98ee5ff63bf1a132e11dd23a7f7876ca8",
-    "findings": [
-      {
-        "type": "CT_CONSTRUCTOR_THROW",
-        "priority": 2,
-        "method": "<init>",
-        "field": "",
-        "count": 1,
-        "reason": "startup-validation"
       }
     ]
   },

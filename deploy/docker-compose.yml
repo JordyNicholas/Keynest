@@ -22,6 +22,9 @@ services:
     # Native Argon2/JNA loads a shared library from /tmp; do not mount it noexec.
     tmpfs:
       - /tmp:size=64m,mode=1777,nosuid,nodev,exec
+    # Keynest state directory: keyring and other security state, separate from the database volume.
+    volumes:
+      - keynest_state:/var/lib/keynest/state
     mem_limit: 1g
     cpus: 2.0
     pids_limit: 256
@@ -69,9 +72,12 @@ services:
       KEYNEST_VAULT_SEAL_MIGRATION_ENABLED: ${KEYNEST_VAULT_SEAL_MIGRATION_ENABLED:-false}
       KEYNEST_VAULT_SEAL_MIGRATION_BATCH_SIZE: ${KEYNEST_VAULT_SEAL_MIGRATION_BATCH_SIZE:-100}
       KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS: ${KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS:-5000}
+      # Keyring (ADR-0026, docs/operators/keyring.md): off until the first implementation slice is complete.
+      KEYNEST_KEYRING_ENABLED: ${KEYNEST_KEYRING_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy
 
 volumes:
   keynest_pg:
+  keynest_state:

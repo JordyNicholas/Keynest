@@ -53,7 +53,7 @@ class VaultKeyValidatorTest {
     MockEnvironment environment = new MockEnvironment();
     environment.setActiveProfiles("prod");
 
-    assertThatThrownBy(() -> new VaultKeyValidator(properties, environment).validate())
+    assertThatThrownBy(() -> new VaultKeyValidator(properties, new KeyringProperties(), environment).validate())
       .isInstanceOf(IllegalStateException.class).hasMessageContaining("demo vault key is forbidden");
   }
 
@@ -122,8 +122,41 @@ class VaultKeyValidatorTest {
     assertThatCode(() -> validator(edges).validate()).doesNotThrowAnyException();
   }
 
+  @Test
+  void keyringOnAllowsARemovedEnvironmentKeyButStillChecksSealSettings() {
+    KeyringProperties keyring = new KeyringProperties();
+    keyring.setEnabled(true);
+    for (String blank : new String[]{null, "", "  "}) {
+      VaultKeyProperties properties = properties(blank, false);
+      assertThatCode(() -> new VaultKeyValidator(properties, keyring, new MockEnvironment()).validate())
+        .doesNotThrowAnyException();
+    }
+    VaultKeyProperties badFloor = properties("", false);
+    badFloor.setSealFloor(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatThrownBy(() -> new VaultKeyValidator(badFloor, keyring, new MockEnvironment()).validate())
+      .hasMessageContaining("seal-floor=v2 requires");
+  }
+
+  @Test
+  void keyringOffStillRequiresTheEnvironmentKey() {
+    VaultKeyProperties properties = properties("", false);
+    assertThatThrownBy(() -> validator(properties).validate()).hasMessageContaining("key-hex is required");
+  }
+
+  @Test
+  void keyringOnStillChecksASetEnvironmentKey() {
+    KeyringProperties keyring = new KeyringProperties();
+    keyring.setEnabled(true);
+    VaultKeyProperties shortKey = properties("ab".repeat(31), false);
+    assertThatThrownBy(() -> new VaultKeyValidator(shortKey, keyring, new MockEnvironment()).validate())
+      .hasMessageContaining("32 bytes");
+    VaultKeyProperties demo = properties(VaultKeyProperties.DEMO_KEY_HEX, false);
+    assertThatThrownBy(() -> new VaultKeyValidator(demo, keyring, new MockEnvironment()).validate())
+      .hasMessageContaining("demo vault key is forbidden");
+  }
+
   private static VaultKeyValidator validator(VaultKeyProperties properties) {
-    return new VaultKeyValidator(properties, new MockEnvironment());
+    return new VaultKeyValidator(properties, new KeyringProperties(), new MockEnvironment());
   }
 
   private static VaultKeyProperties properties(String keyHex, boolean allowDemoKey) {

@@ -4,6 +4,7 @@ import dev.keynest.generate.PasswordGenerator;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.auth.UserAccountRepository;
 import dev.keynest.manager.config.VaultKeyProperties;
+import dev.keynest.manager.keyring.LegacyVaultKey;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
 import dev.keynest.policy.PasswordValidator;
 import dev.keynest.policy.PasswordPolicy;
@@ -21,7 +22,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.EnumSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -42,17 +42,16 @@ public class VaultService {
   private final UserAccountRepository users;
 
   public VaultService(VaultItemRepository items, PasswordGenerator passwordGenerator, KeynestSeal seal,
-    VaultKeyProperties vaultKeyProperties, AccountPasswordPolicyService accountPolicies, UserAccountRepository users) {
+    VaultKeyProperties vaultKeyProperties, LegacyVaultKey legacyVaultKey, AccountPasswordPolicyService accountPolicies,
+    UserAccountRepository users) {
     this.items = items;
     this.users = users;
     this.accountPolicies = accountPolicies;
     this.passwordGenerator = passwordGenerator;
     this.seal = seal;
-    this.vaultKey = HexFormat.of().parseHex(vaultKeyProperties.getKeyHex());
-    if (this.vaultKey.length != 32) {
-      throw new IllegalStateException("keynest.vault.key-hex must decode to 32 bytes");
-    }
-    this.vaultKeyId = vaultKeyProperties.getKeyId();
+    // ADR-0026 §4: with the keyring on, this is the keyring's legacy key; with it off, keynest.vault.key-hex.
+    this.vaultKey = legacyVaultKey.keyCopy();
+    this.vaultKeyId = legacyVaultKey.keyId();
     this.writeSealV2 = vaultKeyProperties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2;
     // ADR-0024 format floor: with v2, v1 envelopes are refused on every read path (reveal, export, restore, duplicates).
     this.readable = vaultKeyProperties.getSealFloor() == VaultKeyProperties.SealWriteFormat.V2
