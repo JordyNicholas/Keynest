@@ -71,6 +71,18 @@ final class DataKeyCache {
     }
   }
 
+  /** Drops and clears one entry, if cached. */
+  synchronized void remove(UUID userId, String dataKeyId) {
+    Entry entry = entries.remove(new Key(userId, dataKeyId));
+    if (entry != null)
+      Arrays.fill(entry.key, (byte) 0);
+  }
+
+  /** Drops and clears every entry idle for at least the idle timeout. */
+  synchronized void evictIdle() {
+    evictIdle(clock.instant());
+  }
+
   synchronized int size() {
     return entries.size();
   }

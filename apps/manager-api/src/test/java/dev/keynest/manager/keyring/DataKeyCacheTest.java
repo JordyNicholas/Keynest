@@ -32,6 +32,22 @@ class DataKeyCacheTest {
   }
 
   @Test
+  void aScheduledSweepDropsIdleKeysWithoutAnyRequestAndRemoveDropsOneKey() {
+    DataKeyCache cache = new DataKeyCache(8, Duration.ofMinutes(10), clock);
+    cache.put(ALICE, DK, key(1));
+    cache.put(BOB, DK, key(2));
+    cache.remove(BOB, DK);
+    assertThat(cache.size()).isEqualTo(1);
+
+    clock.advance(Duration.ofMinutes(9));
+    cache.evictIdle();
+    assertThat(cache.size()).isEqualTo(1);
+    clock.advance(Duration.ofMinutes(1));
+    cache.evictIdle();
+    assertThat(cache.size()).isZero();
+  }
+
+  @Test
   void keysAreCopiedInAndOut() {
     DataKeyCache cache = new DataKeyCache(8, Duration.ofMinutes(10), clock);
     byte[] mine = key(2);

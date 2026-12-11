@@ -85,6 +85,7 @@ final class KeyringBootstrap {
       if (keyring.legacy().isEmpty() && inputs.inventory().legacyEnvelopes() > 0)
         throw new IllegalStateException(
           "keyring refused: vault items use the legacy key, and the keyring has none; restore the keyring backup");
+      checkWrappingKeys(keyring, inputs);
       return new Result(keyring, file, created);
     } catch (RuntimeException e) {
       keyring.destroy();
@@ -139,6 +140,18 @@ final class KeyringBootstrap {
     } finally {
       Arrays.fill(key, (byte) 0);
     }
+  }
+
+  /**
+   * ADR-0026 §2: every stored data key must be wrapped with a master key this keyring can unwrap with. A different
+   * keyring (a wrong backup restored) would otherwise fail every existing user's reads while new users got keys under
+   * it, mixing two keyrings in one vault.
+   */
+  private static void checkWrappingKeys(KeyringFile keyring, Inputs inputs) {
+    for (String keyId : inputs.inventory().wrappingKeyIds())
+      if (!VaultKeys.canUnwrapWith(keyring, keyId))
+        throw new IllegalStateException("keyring refused: stored data keys are wrapped with a master key this "
+          + "keyring does not have; restore the keyring backup that belongs to this database");
   }
 
   private static void checkDemoKey(KeyringFile keyring, Inputs inputs) {

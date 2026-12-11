@@ -157,9 +157,9 @@ abstract class UserDataKeyContract {
   void theWriteThatCrossesTheThresholdUsesTheNextKeyAndOldItemsStayReadable(CapturedOutput output) {
     UserAccount owner = newUser();
     TransactionTemplate tx = new TransactionTemplate(transactions);
+    DataKeyCache cache = new DataKeyCache(16, Duration.ofMinutes(10), Clock.systemUTC());
     try (VaultKeys small = VaultKeys.on(runtime.keyring().orElseThrow(), runtime.legacyKey(), true,
-      new UserDataKeyStore(jdbc), new DataKeyWrapping(seal),
-      new DataKeyCache(16, Duration.ofMinutes(10), Clock.systemUTC()), new SecureRandom(), Clock.systemUTC(), 2)) {
+      new UserDataKeyStore(jdbc), new DataKeyWrapping(seal), cache, new SecureRandom(), Clock.systemUTC(), 2)) {
       List<String> ids = new ArrayList<>();
       byte[] aad = {1};
       byte[] sealedWithFirst = tx.execute(status -> {
@@ -180,6 +180,8 @@ abstract class UserDataKeyContract {
         .extracting(row -> row.get("DATA_KEY_ID") + "/" + row.get("STATE") + "/"
           + ((Number) row.get("ENCRYPTION_COUNT")).longValue())
         .containsExactlyInAnyOrder(ids.get(0) + "/retiring/2", ids.get(2) + "/active/1");
+      // The rotation dropped the retired key from the cache; only the new key stays cached.
+      assertThat(cache.size()).isEqualTo(1);
 
       // The application's own cache never saw these keys: the retiring key unwraps from its row and still opens the
       // envelope it sealed, which is Seal v2 although v1 was asked for.
@@ -192,6 +194,25 @@ abstract class UserDataKeyContract {
       assertThat(output).doesNotContain(HexFormat.of().formatHex(retiring))
         .doesNotContain(HexFormat.of().formatHex(next));
     }
+  }
+
+  @Test
+  void aWriteWhoseDataKeyIsWrappedWithAMasterKeyTheKeyringLacksIsRefusedAndNotCounted() {
+    UserAccount owner = newUser();
+    create(owner, "Wrapped elsewhere", "wE7#wrappedSecret$9");
+    KeyringFile other = KeyringFile.generate(new SecureRandom(), Clock.systemUTC().instant(), null);
+    TransactionTemplate tx = new TransactionTemplate(transactions);
+    try (VaultKeys stranger = VaultKeys.on(other, java.util.Optional.empty(), true, new UserDataKeyStore(jdbc),
+      new DataKeyWrapping(seal), new DataKeyCache(16, Duration.ofMinutes(10), Clock.systemUTC()), new SecureRandom(),
+      Clock.systemUTC(), VaultKeys.ENCRYPTION_THRESHOLD)) {
+      assertThatThrownBy(() -> tx.executeWithoutResult(status -> stranger.forWrite(owner.getId()).close()))
+        .isInstanceOfSatisfying(DataKeyWrapFailure.class,
+          failure -> assertThat(failure.reason()).isEqualTo(DataKeyWrapFailure.Reason.UNKNOWN_MASTER_KEY));
+    } finally {
+      other.destroy();
+    }
+    assertThat(dataKeyRows(owner.getId())).extracting(row -> ((Number) row.get("ENCRYPTION_COUNT")).longValue())
+      .containsExactly(1L);
   }
 
   @Test

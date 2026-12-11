@@ -142,6 +142,66 @@ class KeyringStartupIntegrationTest {
   }
 
   @Test
+  void legacyRowsThatAppearAfterDataKeysNeverMoveWritesBackToTheLegacyKey(CapturedOutput output) throws IOException {
+    Path state = ownerOnlyDirectory("sticky");
+    String database = "keyring-sticky-" + UUID.randomUUID();
+    try (ConfigurableApplicationContext first = start(database, state, KEY_HEX)) {
+      assertThat(first.getBean(KeyringRuntime.class).dataKeyWrites()).isTrue();
+      String token = first.getBean(TestAccounts.class)
+        .register("sticky-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
+      UserAccount owner = first.getBean(AuthService.class).requireUser("Bearer " + token);
+      VaultService vault = first.getBean(VaultService.class);
+      vault.create(owner, new VaultService.CreateVaultItemRequest("Kept", null, null, SECRET, false, null, null, 14));
+      UUID downgraded = vault.create(owner, new VaultService.CreateVaultItemRequest("Downgraded", null, null,
+        "dG7#downgradedSecret$9", false, null, null, 14)).id();
+      // A database writer, or an older backup, puts a row that looks like a legacy Seal v1 item.
+      first.getBean(JdbcTemplate.class).update("UPDATE vault_items SET envelope_bytes = ? WHERE id = ?",
+        new byte[]{1, 0, 0, 0}, downgraded);
+    }
+
+    try (ConfigurableApplicationContext second = start(database, state, KEY_HEX)) {
+      assertThat(second.getBean(KeyringRuntime.class).dataKeyWrites()).isTrue();
+      assertThat(output)
+        .contains("1 vault items are not under a per-user data key. New items still use per-user " + "data keys.");
+      // Another user, so the duplicate check never opens the damaged row.
+      String other = second.getBean(TestAccounts.class)
+        .register("sticky-other-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
+      UserAccount owner = second.getBean(AuthService.class).requireUser("Bearer " + other);
+      UUID after = second.getBean(VaultService.class)
+        .create(owner,
+          new VaultService.CreateVaultItemRequest("After", null, null, "sT7#afterSecret$9", false, null, null, 14))
+        .id();
+      byte[] envelope = second.getBean(JdbcTemplate.class)
+        .queryForObject("SELECT envelope_bytes FROM vault_items WHERE id = ?", byte[].class, after);
+      assertThat(VaultEnvelopeInventory.refersToDataKey(envelope)).isTrue();
+    }
+  }
+
+  @Test
+  void aKeyringThatDoesNotWrapTheStoredDataKeysRefusesStartup() throws IOException {
+    Path state = ownerOnlyDirectory("mine");
+    Path elsewhere = ownerOnlyDirectory("elsewhere");
+    String database = "keyring-mismatch-" + UUID.randomUUID();
+    try (ConfigurableApplicationContext first = start(database, state, "")) {
+      String token = first.getBean(TestAccounts.class)
+        .register("mismatch-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
+      UserAccount owner = first.getBean(AuthService.class).requireUser("Bearer " + token);
+      first.getBean(VaultService.class).create(owner,
+        new VaultService.CreateVaultItemRequest("Mine", null, null, SECRET, false, null, null, 14));
+    }
+    // Another installation's keyring, restored over this one's by mistake.
+    try (ConfigurableApplicationContext other = start("keyring-other-" + UUID.randomUUID(), elsewhere, "")) {
+      assertThat(other.getBean(KeyringRuntime.class).keyring()).isPresent();
+    }
+    Path mine = state.toRealPath().resolve("keyring/keyring.v1");
+    Files.write(mine, Files.readAllBytes(elsewhere.toRealPath().resolve("keyring/keyring.v1")));
+
+    assertThatThrownBy(() -> start(database, state, "")).rootCause()
+      .hasMessage("keyring refused: stored data keys are wrapped with a master key this keyring does not have; "
+        + "restore the keyring backup that belongs to this database");
+  }
+
+  @Test
   void anUpgradedInstallationKeepsWritingWithTheLegacyKey(CapturedOutput output) {
     String database = "keyring-upgrade-" + UUID.randomUUID();
     String token;

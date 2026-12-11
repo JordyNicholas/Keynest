@@ -149,6 +149,8 @@ public final class VaultKeys implements AutoCloseable {
     UserDataKeyStore.Row active = store.findActive(userId).orElse(null);
     if (active != null && active.encryptions() >= threshold) {
       store.retire(userId, active.dataKeyId(), now);
+      // ADR-0026 §1: a rotation that changes the key clears it from the cache; reads unwrap it again if needed.
+      cache.remove(userId, active.dataKeyId());
       active = null;
     }
     String dataKeyId;
@@ -170,12 +172,24 @@ public final class VaultKeys implements AutoCloseable {
       } finally {
         Arrays.fill(masterKey, (byte) 0);
       }
-      cache.put(userId, dataKeyId, key);
+      try {
+        cache.put(userId, dataKeyId, key);
+      } catch (RuntimeException e) {
+        Arrays.fill(key, (byte) 0);
+        throw e;
+      }
     } else {
       dataKeyId = active.dataKeyId();
       key = dataKey(userId, dataKeyId);
     }
-    if (!store.countEncryption(userId, dataKeyId, now)) {
+    boolean counted;
+    try {
+      counted = store.countEncryption(userId, dataKeyId, now);
+    } catch (RuntimeException e) {
+      Arrays.fill(key, (byte) 0);
+      throw e;
+    }
+    if (!counted) {
       Arrays.fill(key, (byte) 0);
       throw new IllegalStateException("data key refused: the active data key changed during this write");
     }
@@ -211,9 +225,24 @@ public final class VaultKeys implements AutoCloseable {
   }
 
   private Optional<byte[]> masterKey(String masterKeyId) {
+    return unwrappingKey(keyring, masterKeyId).map(MasterKey::keyCopy);
+  }
+
+  /** Whether {@code keyring} has a master key that may unwrap data keys wrapped under {@code masterKeyId}. */
+  static boolean canUnwrapWith(KeyringFile keyring, String masterKeyId) {
+    return unwrappingKey(keyring, masterKeyId).isPresent();
+  }
+
+  private static Optional<MasterKey> unwrappingKey(KeyringFile keyring, String masterKeyId) {
     return keyring.keys().stream()
       .filter(key -> key.id().equals(masterKeyId) && UNWRAPPING_STATES.contains(key.state()) && key.hasKeyBytes())
-      .findFirst().map(MasterKey::keyCopy);
+      .findFirst();
+  }
+
+  /** Drops cached data keys that have been idle too long; called on a schedule so idle keys leave without traffic. */
+  void evictIdleKeys() {
+    if (cache != null)
+      cache.evictIdle();
   }
 
   /** Clears cached data keys. The legacy key belongs to {@link KeyringRuntime}, which clears it. */

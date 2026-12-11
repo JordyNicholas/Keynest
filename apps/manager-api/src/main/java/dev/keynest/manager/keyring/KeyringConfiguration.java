@@ -64,8 +64,12 @@ class KeyringConfiguration {
       if (!inputs.environmentKeySet())
         LOG.info("KEYNEST_VAULT_KEY_HEX is not set; the legacy vault key comes from the keyring.");
       // ADR-0026 §4: per-user data keys once no stored item uses the legacy key, so from the start on a new
-      // installation. An upgraded installation keeps the legacy key until its items are migrated.
-      boolean dataKeyWrites = inventory.legacyEnvelopes() == 0;
+      // installation. An upgraded installation keeps the legacy key until its items are migrated. Once data keys are
+      // in use, writes never go back to the legacy key: rows are never downgraded, whatever the stored rows say.
+      boolean dataKeyWrites = inventory.dataKeysInUse() || inventory.legacyEnvelopes() == 0;
+      if (inventory.dataKeysInUse() && inventory.legacyEnvelopes() > 0)
+        LOG.warn("{} vault items are not under a per-user data key. New items still use per-user data keys.",
+          inventory.legacyEnvelopes());
       if (dataKeyWrites)
         LOG.info("New vault items are sealed with per-user data keys, always as Seal v2.");
       else

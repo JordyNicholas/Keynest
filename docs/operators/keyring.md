@@ -74,13 +74,16 @@ With the keyring on, each user's items can be sealed with that user's own 256-bi
 **Which installations use them.** Keynest looks at the stored items at startup:
 - When no item uses the legacy key, which is always the case on a **new installation**, every new or changed item is sealed with its owner's data key, always in the Seal v2 format whatever `keynest.vault.seal-format` says. The log says "New vault items are sealed with per-user data keys, always as Seal v2."
 - On an **upgraded installation**, whose items use the legacy key, new items keep using the legacy key and the configured Seal format, exactly as before. The log says so. Moving existing items to data keys comes in the next step.
+- Once any data key exists, new items always use data keys. Items under the legacy key that appear later, for example from an older database backup, never move writes back to the legacy key; the log warns with their count.
 
 **How they work.**
 - A user's first data key is created with their first vault write, in the same database transaction. Each user has exactly one active data key.
-- Every encryption is counted. After 2^28 (268,435,456) encryptions the key is retired and the next write creates a new one; items sealed with the old key still open with it.
+- Every encryption is counted. After 2^28 (268,435,456) encryptions the key is retired and the next write creates a new one; items sealed with the old key still open with it. The retired key is dropped from memory at that point.
 - A read uses the key that the item's envelope names, and looks it up only among the item owner's own data keys. An item that names another user's key, or a key of the wrong kind, is refused.
-- Unwrapped data keys stay in memory only, at most `keynest.keyring.cache.max-entries` of them, each for at most `keynest.keyring.cache.idle-timeout` without use. They are cleared at shutdown.
+- Unwrapped data keys stay in memory only, at most `keynest.keyring.cache.max-entries` of them, and each is dropped within a minute after `keynest.keyring.cache.idle-timeout` without use. They are cleared at shutdown.
 - Deleting an account deletes its data keys with it.
+
+**Startup checks.** Once data keys exist, Keynest refuses to start when the keyring file is missing (even with `KEYNEST_VAULT_KEY_HEX` set), when the keyring is switched off, or when a stored data key is wrapped with a master key that the keyring file does not have, which means a keyring backup from another installation or another time was restored. Restore the keyring backup that belongs to this database.
 
 **Backups.** A database backup now holds the wrapped data keys, and only the keyring file can unwrap them. Keep both backups, separately: either one alone cannot open the vault, and losing the keyring file loses every item sealed with a data key.
 
