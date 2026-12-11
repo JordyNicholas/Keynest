@@ -27,7 +27,7 @@ import java.util.Set;
  * version      1   1
  * mode         1   0 (default mode: plain, protected by file permissions)
  * epoch        16  random; renewed by an unlock change or a restore
- * counter      8   unsigned operation counter, big-endian
+ * counter      8   non-negative operation counter, big-endian
  * lastBackup   8   epoch milliseconds of the last confirmed backup, or -1
  * keyCount     2   1 to 64, big-endian
  * per key:
@@ -153,7 +153,8 @@ public final class KeyringFile {
 
   /** The file bytes, checksum included. */
   byte[] encode() {
-    ByteArrayOutputStream out = new ByteArrayOutputStream(256);
+    // Sized for the largest file so it never regrows and leaves copies behind; cleared below.
+    ClearableOutput out = new ClearableOutput(MAX_FILE_BYTES);
     out.writeBytes(MAGIC);
     out.write(VERSION);
     out.write(MODE_PLAIN);
@@ -178,7 +179,20 @@ public final class KeyringFile {
     byte[] file = Arrays.copyOf(body, body.length + CHECKSUM_BYTES);
     System.arraycopy(sha256(body, body.length), 0, file, body.length, CHECKSUM_BYTES);
     Arrays.fill(body, (byte) 0);
+    out.clear();
     return file;
+  }
+
+  /** A byte stream whose buffer can be cleared, for the key bytes {@link #encode()} writes into it. */
+  private static final class ClearableOutput extends ByteArrayOutputStream {
+    ClearableOutput(int size) {
+      super(size);
+    }
+
+    void clear() {
+      Arrays.fill(buf, (byte) 0);
+      reset();
+    }
   }
 
   /** Parses and checks the file bytes. Every refusal is a {@link KeyringFileException} with a fixed message. */

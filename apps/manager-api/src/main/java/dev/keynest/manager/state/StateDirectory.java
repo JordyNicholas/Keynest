@@ -19,8 +19,10 @@ import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -33,7 +35,9 @@ import java.util.stream.Stream;
  * Opening it runs the startup checks in order and fails with a {@link StateDirectoryException} that names the failed
  * check: the directory exists or can be created at a default location; it is a real directory on a POSIX file system;
  * it is owned by the API's user; it has no group or other permissions; and no other process holds {@code state.lock}.
- * The lock is held until {@link #close()}, and the operating system releases it when the process dies.
+ * The lock is held until {@link #close()}, and the operating system releases it when the process dies. File locks
+ * belong to the whole process, so the same directory is also claimed in a process-wide set before its lock file is
+ * opened: a second open in the same JVM is refused without touching the first one's lock.
  *
  * <p>
  * Files are replaced atomically: a temporary file is written and synced, renamed over the target, and then the
@@ -49,12 +53,15 @@ public final class StateDirectory implements AutoCloseable {
     PosixFilePermission.OTHERS_WRITE, PosixFilePermission.OTHERS_EXECUTE);
   private static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
   private static final String TEMPORARY_SUFFIX = ".part";
+  /** Real paths of the directories this process holds open; guarded by itself. */
+  private static final Set<Path> HELD = new HashSet<>();
 
   private final Path root;
   private final boolean temporary;
   private final FileChannel lockChannel;
   private final FileLock lock;
   private final Object closeLock = new Object();
+  private final Set<Path> cleaned = new HashSet<>();
   private boolean closed;
 
   private StateDirectory(Path root, boolean temporary, FileChannel lockChannel, FileLock lock) {
@@ -103,6 +110,8 @@ public final class StateDirectory implements AutoCloseable {
       }
       try {
         Files.createDirectory(path, posix(OWNER_DIRECTORY));
+        if (parent != null)
+          syncDirectory(parent);
       } catch (FileAlreadyExistsException e) {
         // Created concurrently; the checks below decide whether it is acceptable.
       }
@@ -150,6 +159,12 @@ public final class StateDirectory implements AutoCloseable {
   }
 
   private static StateDirectory lock(Path root, boolean temporary) {
+    synchronized (HELD) {
+      // Closing a second channel on the same file would release this process's lock, so never open one.
+      if (!HELD.add(root))
+        throw new StateDirectoryException(
+          "state directory refused: another Keynest instance holds its lock; stop it before starting this one");
+    }
     FileChannel channel = null;
     try {
       channel = FileChannel.open(root.resolve(LOCK_FILE),
@@ -163,14 +178,49 @@ public final class StateDirectory implements AutoCloseable {
       if (lock == null)
         throw new StateDirectoryException(
           "state directory refused: another Keynest instance holds its lock; stop it before starting this one");
-      return new StateDirectory(root, temporary, channel, lock);
+      StateDirectory directory = new StateDirectory(root, temporary, channel, lock);
+      directory.removeLeftovers(root);
+      return directory;
     } catch (IOException e) {
       closeQuietly(channel);
+      release(root);
       throw new StateDirectoryException("state directory refused: its lock file cannot be opened", e);
     } catch (RuntimeException e) {
       closeQuietly(channel);
+      release(root);
       throw e;
     }
+  }
+
+  private static void release(Path root) {
+    synchronized (HELD) {
+      HELD.remove(root);
+    }
+  }
+
+  /**
+   * Deletes temporary files that an interrupted write left in {@code directory}, once per directory and before any
+   * write there. They are only ever written while the lock is held, so none belongs to a live writer.
+   */
+  private void removeLeftovers(Path directory) {
+    synchronized (cleaned) {
+      if (!cleaned.add(directory))
+        return;
+    }
+    try (Stream<Path> entries = Files.list(directory)) {
+      entries.filter(StateDirectory::isLeftover).forEach(StateDirectory::deleteQuietly);
+    } catch (IOException e) {
+      throw new StateDirectoryException("state directory refused: its contents cannot be listed", e);
+    }
+  }
+
+  private static boolean isLeftover(Path entry) {
+    Path fileName = entry.getFileName();
+    if (fileName == null)
+      return false;
+    String name = fileName.toString();
+    return name.startsWith(".") && name.endsWith(TEMPORARY_SUFFIX)
+      && Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS);
   }
 
   /** The directory's real path. */
@@ -194,6 +244,8 @@ public final class StateDirectory implements AutoCloseable {
       if (!Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) {
         try {
           Files.createDirectory(directory, posix(OWNER_DIRECTORY));
+          // Without this a power loss could drop the new directory, and the first file written in it.
+          syncDirectory(root);
         } catch (FileAlreadyExistsException e) {
           // Checked below.
         }
@@ -206,6 +258,7 @@ public final class StateDirectory implements AutoCloseable {
     Set<PosixFilePermission> permissions = attributes(directory).permissions();
     if (permissions.stream().anyMatch(GROUP_OR_OTHER::contains))
       throw new StateDirectoryException("state directory refused: " + name + " has group or other permissions");
+    removeLeftovers(directory);
     return directory;
   }
 
@@ -234,10 +287,13 @@ public final class StateDirectory implements AutoCloseable {
       while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
         // Reads until the end of the file, or one byte past the size seen above.
       }
-      if (buffer.position() > size)
+      if (buffer.position() > size) {
+        Arrays.fill(buffer.array(), (byte) 0);
         throw new StateDirectoryException("state file refused: " + root.relativize(file) + " changed while reading");
+      }
       byte[] content = new byte[buffer.position()];
       buffer.flip().get(content);
+      Arrays.fill(buffer.array(), (byte) 0);
       return content;
     } catch (NoSuchFileException e) {
       return null;
@@ -299,6 +355,7 @@ public final class StateDirectory implements AutoCloseable {
       // The lock goes with the channel below.
     }
     closeQuietly(lockChannel);
+    release(root);
     if (temporary)
       deleteQuietly(root);
   }

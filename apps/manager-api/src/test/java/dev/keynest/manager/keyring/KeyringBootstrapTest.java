@@ -168,6 +168,17 @@ class KeyringBootstrapTest {
   }
 
   @Test
+  void aForbiddenDemoKeyIsRefusedBeforeAnyKeyringIsWritten() {
+    assertThatThrownBy(
+      () -> open(new KeyringBootstrap.Inputs(VaultKeyProperties.DEMO_KEY_HEX, "vault-v1", true, true, 0)))
+      .hasMessageContaining("documented demo vault key");
+    assertThatThrownBy(
+      () -> open(new KeyringBootstrap.Inputs(VaultKeyProperties.DEMO_KEY_HEX, "vault-v1", false, false, 0)))
+      .hasMessageContaining("documented demo vault key");
+    assertNoKeyringFile();
+  }
+
+  @Test
   void anEnvironmentKeyNextToAKeyringWithoutALegacyKeyIsRefused() {
     KeyringFile withoutLegacy = KeyringFile.generate(new SecureRandom(), CLOCK.instant(), null);
     directory.writeAtomically(directory.subdirectory("keyring").resolve("keyring.v1"), withoutLegacy.encode());

@@ -21,6 +21,8 @@ import java.util.Optional;
  */
 final class KeyringBootstrap {
 
+  private static final String DEMO_KEY_REFUSED = "keyring refused: it contains the documented demo vault key, which this configuration forbids";
+
   /**
    * What startup knows besides the state directory.
    *
@@ -89,10 +91,13 @@ final class KeyringBootstrap {
     if (!KeyringFile.validLegacyKeyId(keyId))
       throw new IllegalStateException(
         "keyring refused: keynest.vault.key-id must be 1 to 255 UTF-8 bytes without NUL to import it");
+    boolean demo = isDemoKey(inputs);
+    // Refuse before writing, so a keyring this configuration forbids is never persisted.
+    if (demo && (inputs.productionProfile() || !inputs.demoKeyAllowed()))
+      throw new IllegalStateException(DEMO_KEY_REFUSED);
     byte[] key = environmentKey(inputs);
     KeyringFile keyring;
     try {
-      boolean demo = isDemoKey(inputs);
       keyring = KeyringFile.generate(random, clock.instant(), new KeyringFile.LegacyImport(keyId, key, demo));
     } finally {
       Arrays.fill(key, (byte) 0);
@@ -115,8 +120,7 @@ final class KeyringBootstrap {
 
   private static void checkDemoKey(KeyringFile keyring, Inputs inputs) {
     if (keyring.containsDemoKey() && (inputs.productionProfile() || !inputs.demoKeyAllowed()))
-      throw new IllegalStateException(
-        "keyring refused: it contains the documented demo vault key, which this configuration forbids");
+      throw new IllegalStateException(DEMO_KEY_REFUSED);
   }
 
   /**

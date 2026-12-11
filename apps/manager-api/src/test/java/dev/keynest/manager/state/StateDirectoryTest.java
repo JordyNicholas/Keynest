@@ -1,5 +1,6 @@
 package dev.keynest.manager.state;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -126,6 +127,71 @@ class StateDirectoryTest {
   }
 
   @Test
+  void aRefusedSecondOpenInThisProcessKeepsTheFirstOnesLock() throws Exception {
+    Path state = ownerOnlyDirectory("kept-lock");
+    try (StateDirectory first = StateDirectory.open(new StateDirectoryLocation(state, false))) {
+      assertThatThrownBy(() -> StateDirectory.open(new StateDirectoryLocation(state, false)))
+        .hasMessageContaining("another Keynest instance holds its lock");
+
+      assertThat(probeLockInAnotherProcess(state)).as("the operating system lock is still held").isEqualTo("refused");
+    }
+    assertThat(probeLockInAnotherProcess(state)).isEqualTo("acquired");
+  }
+
+  @Test
+  void refusesADirectoryOwnedByAnotherUser() throws IOException {
+    Assumptions.assumeTrue("root".equals(System.getProperty("user.name")),
+      "only root can create a writable directory owned by another user");
+    Path state = ownerOnlyDirectory("other-owner");
+    Files.setAttribute(state, "unix:uid", 4242);
+
+    assertThatThrownBy(() -> StateDirectory.open(new StateDirectoryLocation(state, false)))
+      .isInstanceOf(StateDirectoryException.class).hasMessageContaining("not owned by the API's user");
+    try (Stream<Path> entries = Files.list(state)) {
+      assertThat(entries).as("no probe or lock file is left").isEmpty();
+    }
+  }
+
+  @Test
+  void leftoversOfAnInterruptedWriteAreRemoved() throws IOException {
+    Path state = ownerOnlyDirectory("leftovers");
+    Path keyring = Files.createDirectory(state.resolve("keyring"));
+    Files.setPosixFilePermissions(keyring, PosixFilePermissions.fromString("rwx------"));
+    Path rootLeftover = Files.createFile(state.resolve(".owner-probe-1.part"));
+    Path keyringLeftover = Files.createFile(keyring.resolve(".keyring.v1-2.part"));
+    Path kept = Files.createFile(keyring.resolve("notes.part"));
+
+    try (StateDirectory directory = StateDirectory.open(new StateDirectoryLocation(state, false))) {
+      assertThat(Files.exists(rootLeftover)).isFalse();
+      assertThat(Files.exists(keyringLeftover)).as("removed only when the subdirectory is used").isTrue();
+      directory.subdirectory("keyring");
+      assertThat(Files.exists(keyringLeftover)).isFalse();
+      assertThat(Files.exists(kept)).as("only hidden temporary files are removed").isTrue();
+    }
+  }
+
+  @Test
+  void readsRefuseADirectoryOrAPipeAtTheFilePath() throws Exception {
+    Path state = ownerOnlyDirectory("special-files");
+    try (StateDirectory directory = StateDirectory.open(new StateDirectoryLocation(state, false))) {
+      Path keyring = directory.subdirectory("keyring");
+      Path asDirectory = Files.createDirectory(keyring.resolve("keyring.v1"));
+      Files.setPosixFilePermissions(asDirectory, PosixFilePermissions.fromString("rwx------"));
+      assertThatThrownBy(() -> directory.read(asDirectory, 10)).hasMessageContaining("not a regular file");
+
+      Path pipe = keyring.resolve("pipe");
+      Process mkfifo;
+      try {
+        mkfifo = new ProcessBuilder("mkfifo", "-m", "600", pipe.toString()).start();
+      } catch (IOException e) {
+        return; // No mkfifo on this system.
+      }
+      if (mkfifo.waitFor(30, TimeUnit.SECONDS) && mkfifo.exitValue() == 0)
+        assertThatThrownBy(() -> directory.read(pipe, 10)).hasMessageContaining("not a regular file");
+    }
+  }
+
+  @Test
   void aTemporaryDirectoryIsOwnerOnlyAndRemovedOnClose() throws IOException {
     StateDirectory directory = StateDirectory.open(new StateDirectoryLocation(null, true));
     Path path = directory.path();
@@ -235,6 +301,21 @@ class StateDirectoryTest {
     directory.close();
 
     assertThatThrownBy(() -> directory.subdirectory("keyring")).isInstanceOf(IllegalStateException.class);
+  }
+
+  private static String probeLockInAnotherProcess(Path state) throws Exception {
+    String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    Process probe = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"),
+      StateDirectoryLockHolder.class.getName(), state.toString(), "probe").redirectErrorStream(true).start();
+    String result;
+    try (var output = new BufferedReader(new InputStreamReader(probe.getInputStream(), StandardCharsets.UTF_8))) {
+      do {
+        result = output.readLine();
+      } while (result != null && !result.equals("acquired") && !result.equals("refused"));
+    }
+    if (!probe.waitFor(30, TimeUnit.SECONDS))
+      probe.destroyForcibly();
+    return result;
   }
 
   private Path ownerOnlyDirectory(String name) throws IOException {

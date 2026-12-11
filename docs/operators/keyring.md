@@ -57,11 +57,11 @@ A SHA-256 checksum detects damage. A file with a bad checksum, an unknown format
 2. In this step, Keynest still writes items with the legacy key, so `KEYNEST_VAULT_KEY_HEX` is required on the first start.
 3. Keynest creates the keyring, imports `KEYNEST_VAULT_KEY_HEX` and `KEYNEST_VAULT_KEY_ID` as the legacy key, and logs the file's path with a reminder to keep it on a persistent volume and back it up.
 
-The key ID must not start with `mk:` or `dk:`, which the keyring reserves, and must be 1 to 255 UTF-8 bytes without NUL. The documented demo key is imported with a demo mark. The `prod` and `production` profiles refuse a keyring that holds a demo-marked key, and so does any configuration without `KEYNEST_ALLOW_DEMO_VAULT_KEY=true`, even after the environment key is removed.
+The key ID must not start with `mk:` or `dk:`, which the keyring reserves, and must be 1 to 255 UTF-8 bytes without NUL. The documented demo key is imported with a demo mark. The `prod` and `production` profiles refuse a keyring that holds a demo-marked key, and so does any configuration that forbids the demo key (`keynest.vault.allow-demo-key=false`; the Docker profile sets it from `KEYNEST_ALLOW_DEMO_VAULT_KEY`, which defaults to `false`), even after the environment key is removed. Keynest refuses such a key before it writes any keyring file.
 
 **Later starts.** The keyring copy of the key is the one used.
 - If `KEYNEST_VAULT_KEY_HEX` is still set, it and `KEYNEST_VAULT_KEY_ID` must match the legacy key exactly, or startup refuses. A changed environment key is therefore never used by mistake. The message does not say which value differs and never shows either one.
-- You may remove `KEYNEST_VAULT_KEY_HEX` once you have a backup of the state directory. Startup then logs that the legacy key comes from the keyring.
+- You may remove `KEYNEST_VAULT_KEY_HEX` once you have a backup of the state directory. Startup then logs that the legacy key comes from the keyring. In this step, keep an offline copy of the key's hex value anyway: turning the keyring off, or going back to a Keynest version without it, needs the key in the environment again, and Keynest has no command yet that exports it from the keyring file.
 
 **Turning it off again** is safe in this step: the keyring holds only the environment key, and items are still sealed with it. Set the key back in the environment first. Later steps make turning it off refuse once per-user data keys exist.
 
