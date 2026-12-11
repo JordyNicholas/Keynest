@@ -707,5 +707,50 @@
         "reason": "managed-dependency"
       }
     ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.VaultBatchDeleteController",
+    "source_sha256": "cdfa639004f126d09fbc8f9088e82683e16990ca2eb611447373ec2493ef69da",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "batch",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.VaultBatchDeleteRequest",
+    "source_sha256": "05cc86487f7ca1e252a38da6458b10cf2f80dd229886734c31c8ce99626569df",
+    "findings": [
+      {
+        "type": "REC_CATCH_EXCEPTION",
+        "priority": 2,
+        "method": "read",
+        "field": "",
+        "count": 1,
+        "reason": "sanitized-failure-boundary"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultBatchDeleteService",
+    "source_sha256": "101616ca0ace09a7264ab8fdc3a15f3ec780171e706886226d76bce161532808",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "em",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
   }
 ]
