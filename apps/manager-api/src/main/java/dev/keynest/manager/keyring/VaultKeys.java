@@ -92,6 +92,7 @@ public final class VaultKeys implements AutoCloseable {
   private final SecureRandom random;
   private final Clock clock;
   private final long threshold;
+  private volatile boolean legacyRefused;
 
   private VaultKeys(KeyringFile keyring, LegacyVaultKey legacy, boolean dataKeyWrites, UserDataKeyStore store,
     DataKeyWrapping wrapping, DataKeyCache cache, SecureRandom random, Clock clock, long threshold) {
@@ -124,6 +125,22 @@ public final class VaultKeys implements AutoCloseable {
       Objects.requireNonNull(store, "store"), Objects.requireNonNull(wrapping, "wrapping"),
       Objects.requireNonNull(cache, "cache"), Objects.requireNonNull(random, "random"),
       Objects.requireNonNull(clock, "clock"), threshold);
+  }
+
+  /** ADR-0026 §4: from now on reads refuse items sealed with the legacy key, with their own fixed message. */
+  VaultKeys refuseLegacy() {
+    if (legacy != null)
+      throw new IllegalStateException("keyring refused: the legacy floor is raised but the legacy key is loaded");
+    legacyRefused = true;
+    return this;
+  }
+
+  /**
+   * Whether {@code envelope} is a Seal v2 envelope that names a per-user data key. Bookkeeping only: reads always parse
+   * the envelope and look the key up among its owner's rows.
+   */
+  public static boolean namesDataKey(byte[] envelope) {
+    return VaultEnvelopeInventory.refersToDataKey(envelope);
   }
 
   public boolean keyringEnabled() {
@@ -208,6 +225,8 @@ public final class VaultKeys implements AutoCloseable {
       if (keyId.startsWith(KeyringKeyIds.DATA_PREFIX) || keyId.startsWith(KeyringKeyIds.MASTER_PREFIX))
         throw new DataKeyWrapFailure(DataKeyWrapFailure.Reason.WRONG_KEY_KIND);
     }
+    if (legacyRefused)
+      throw new DataKeyWrapFailure(DataKeyWrapFailure.Reason.LEGACY_FLOOR);
     if (legacy == null)
       throw new DataKeyWrapFailure(DataKeyWrapFailure.Reason.NO_LEGACY_KEY);
     return legacy.keyCopy();

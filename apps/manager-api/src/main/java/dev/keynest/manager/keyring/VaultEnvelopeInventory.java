@@ -7,7 +7,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
@@ -71,6 +74,22 @@ record VaultEnvelopeInventory(long rows, long dataKeyEnvelopes, long legacyEnvel
       return null;
     });
     return new VaultEnvelopeInventory(counts[0] + counts[1], counts[0], counts[1], keys[0], wrappingKeyIds);
+  }
+
+  /**
+   * Clears {@code data_key_sealed} on rows that record a data key but whose envelope does not name one, so the
+   * migration visits them again. Bookkeeping only; returns how many rows changed.
+   */
+  static int clearStaleDataKeyMarks(JdbcTemplate jdbc) {
+    List<UUID> stale = new ArrayList<>();
+    jdbc.query("SELECT id, envelope_bytes FROM vault_items WHERE data_key_sealed = TRUE", resultSet -> {
+      if (!refersToDataKey(resultSet.getBytes(2)))
+        stale.add(resultSet.getObject(1, UUID.class));
+    });
+    int changed = 0;
+    for (UUID id : stale)
+      changed += jdbc.update("UPDATE vault_items SET data_key_sealed = NULL WHERE id = ?", id);
+    return changed;
   }
 
   private interface RowBytes {

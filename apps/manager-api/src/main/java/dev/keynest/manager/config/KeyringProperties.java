@@ -19,6 +19,36 @@ public class KeyringProperties {
 
   private final Cache cache = new Cache();
 
+  private final Migration migration = new Migration();
+
+  /**
+   * ADR-0026 §4: {@code allow} reads items still sealed with the legacy key; {@code refuse} refuses them, and startup
+   * refuses it while any stored item still uses that key. Raised after {@code keynest.vault.seal-floor=v2}.
+   */
+  private LegacyFloor legacyFloor = LegacyFloor.ALLOW;
+
+  /** The legacy key floor values. */
+  public enum LegacyFloor {
+    ALLOW, REFUSE
+  }
+
+  public Migration getMigration() {
+    return migration;
+  }
+
+  public LegacyFloor getLegacyFloor() {
+    return legacyFloor;
+  }
+
+  public void setLegacyFloor(LegacyFloor legacyFloor) {
+    this.legacyFloor = legacyFloor;
+  }
+
+  /** Whether reads refuse the legacy key (ADR-0026 §4). */
+  public boolean legacyRefused() {
+    return legacyFloor == LegacyFloor.REFUSE;
+  }
+
   public Cache getCache() {
     return cache;
   }
@@ -29,6 +59,24 @@ public class KeyringProperties {
 
   public void setEnabled(boolean enabled) {
     this.enabled = enabled;
+  }
+
+  /**
+   * Moving an upgraded installation from the legacy key to per-user data keys (ADR-0026 §4). The pass itself is the
+   * ADR-0024 Seal migration, which then reseals each row to its user's data key.
+   */
+  public static class Migration {
+
+    /** With {@code true}, new writes use data keys and the migration pass moves stored items to them. */
+    private boolean enabled;
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
   }
 
   /** The in-memory cache of unwrapped data keys (ADR-0026 §1). */

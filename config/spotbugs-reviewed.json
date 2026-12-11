@@ -344,7 +344,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyValidator",
-    "source_sha256": "f146ac97aae953a53e56e88e944785ed6a5ced7f9da81b527344d0e23182cc1a",
+    "source_sha256": "71b6b0af8ef346ea5eb6219ff6fa10cada2903bbe0f709a45d260f00d1caf062",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -482,7 +482,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultItem",
-    "source_sha256": "10b91c098257bd1759c3e0ab7f65d0ff83599aa0a73e30579590a9bf1c451688",
+    "source_sha256": "87a9f9b1aec6ef425600fe40ec4003097def47e4469708eefc7f3a3e23324eb9",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -688,8 +688,23 @@
   },
   {
     "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultSealMigration",
+    "source_sha256": "79d7c2ca1577a52a70b554a650c528830e257b1e5e5b860d92e52e8eea57cd42",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "vault",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultSealMigrator",
-    "source_sha256": "ffafb9ff75d50b450675c795737f3d45292f7b366dff6f309f4712c0ae647254",
+    "source_sha256": "f511db2fa502767deb0329dc4e106665b798aa69d08deb4709ba233c289fe11c",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -704,13 +719,21 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.KeyringProperties",
-    "source_sha256": "a71f3cf07cf73f5acc56e16bbb12f8f2ebb4dcbd73bb720314a0b604560ceebd",
+    "source_sha256": "ec52ec72928c1dae67999db7c3778b97b83a7c6216fe6806af52846e63a148f5",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
         "priority": 2,
         "method": "getCache",
         "field": "cache",
+        "count": 1,
+        "reason": "operator-configuration-binding"
+      },
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "getMigration",
+        "field": "migration",
         "count": 1,
         "reason": "operator-configuration-binding"
       }

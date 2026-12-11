@@ -24,7 +24,7 @@ Invalid values or combinations stop startup.
   Legacy rows therefore also gain their per-item binding. Labels, expiry and `updated_at` do not change.
 - **Progress survives restarts.** A migrated row leaves the pending set, so a restarted or second API instance carries on where the rows left off and never re-encrypts a finished row.
 - **Failures** (for example an envelope that does not open with the configured key) roll back that row only. The row stays pending and is retried on the next pass. The log reports counts only:
-  - `Seal v2 migration pass: … rows migrated, … rows could not be migrated, … rows pending.`
+  - `Seal v2 migration pass: … rows migrated, … rows could not be migrated, … rows pending.` With the keyring moving rows to data keys, the same lines say `Keyring migration` ([keyring](keyring.md#moving-an-upgraded-installation-to-data-keys)).
   - `Seal v2 migration complete: … none pending.` once nothing is left.
 - **Startup with `seal-floor=v2`** refuses while any row is still pending by its recorded format and AAD version, and names how many. It is an operator safety check; the read-time refusal is the security control.
 - **What stays on v1.**
