@@ -7,7 +7,7 @@
     <label for="batch-delete-count">Type {{ ids.length }} to confirm how many items to delete</label>
     <input #count id="batch-delete-count" type="text" inputmode="numeric" autocomplete="off" required maxlength="3" [disabled]="busy()" />
     <label for="batch-delete-account-password">Keynest account password</label>
-    <input #account id="batch-delete-account-password" type="password" autocomplete="off" required maxlength="32768" [disabled]="busy()" />
+    <input #account id="batch-delete-account-password" type="password" autocomplete="current-password" required maxlength="32768" [disabled]="busy()" />
     <button mat-stroked-button class="danger-action" type="submit" [disabled]="busy()">{{ busy() ? 'Deleting…' : 'Delete ' + label }}</button>
   </form>
 </mat-dialog-content>

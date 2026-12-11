@@ -57,6 +57,14 @@ describe('Bounded Vault browsing', () => {
     TestBed.inject(AuthService).clearSession();fixture.detectChanges();expect(component.exportIds().size).toBe(0);
   });
 
+  it('gives every browse and selection control an id or name for browser form tooling (#466)', () => {
+    load([sample, second]);
+    const controls = Array.from(fixture.nativeElement.querySelectorAll('input, select')) as (HTMLInputElement | HTMLSelectElement)[];
+    expect(controls.length).toBeGreaterThan(4);
+    for (const control of controls) expect(control.id || control.name).withContext(control.outerHTML).not.toBe('');
+    expect(new Set(controls.map(control => control.id).filter(Boolean)).size).toBe(controls.filter(control => control.id).length);
+  });
+
   it('conceals before restore, prevents overlapping dialogs and refreshes only after confirmed success for the same session', () => {
     load();open();reveal();let closed = new Subject<RestoreResult | undefined>();
     const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };

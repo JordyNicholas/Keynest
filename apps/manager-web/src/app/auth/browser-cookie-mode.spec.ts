@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { API_BASE_URL, SESSION_TRANSPORT } from '../injectionTokens';
 import { AccountPageComponent } from '../pages/account/account.component';
@@ -68,6 +68,27 @@ describe('Browser-cookie builds', () => {
       }
       expect(signIn).toHaveBeenCalledTimes(4);
     });
+
+    it('waits for a starting API, then signs in again only when the first attempt never reached it (#467)', fakeAsync(() => {
+      const http = TestBed.inject(HttpTestingController);
+      const healthy = { status: 'ok', product: 'keynest-manager-api', policyId: 'default' };
+      const { form: entry } = form();
+      const done = jasmine.createSpy('authenticated');entry.authenticated.subscribe(done);
+      signIn.and.returnValues(Promise.resolve({ outcome: 'starting', starting: 'not-reached' }), Promise.resolve({ outcome: 'signed-in' }));
+      entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');entry.submit();
+      flushMicrotasks();
+      expect(entry.password()).toBe('');expect(entry.waiting()).toBeTrue();expect(signIn).toHaveBeenCalledTimes(1);
+      tick(1000);http.expectOne('/api/v1/tools/health').flush(healthy);flushMicrotasks();
+      expect(signIn).toHaveBeenCalledTimes(2);
+      expect(signIn.calls.mostRecent().args).toEqual(['owner@example.invalid', 'Synthetic browser passphrase!42']);
+      expect(done).toHaveBeenCalledTimes(1);expect(entry.waiting()).toBeFalse();
+
+      signIn.calls.reset();signIn.and.resolveTo({ outcome: 'starting', starting: 'maybe-reached' });
+      entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');entry.submit();
+      flushMicrotasks();tick(1000);http.expectOne('/api/v1/tools/health').flush(healthy);flushMicrotasks();
+      expect(signIn).toHaveBeenCalledTimes(1);expect(entry.pending()).toBeFalse();expect(entry.error()).toContain('Sign in again');
+      http.expectNone('/api/v1/auth/login');
+    }));
 
     it('offers no account creation and refuses signup locally', () => {
       const { form: entry, host } = form('signup');
