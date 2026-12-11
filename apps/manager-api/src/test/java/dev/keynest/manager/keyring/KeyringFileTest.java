@@ -88,30 +88,120 @@ class KeyringFileTest {
 
   @Test
   void theFileLayoutIsStable() {
+    Instant since = NOW.plusSeconds(60);
     KeyringFile keyring = new KeyringFile(bytes(16, 1), 3, null,
-      List.of(key(MK_A, MasterKeyState.ACTIVE, false, true), key(MK_B, MasterKeyState.PENDING, false, true)));
+      List.of(new MasterKey(MK_A, MasterKeyState.ACTIVE, false, NOW, since, keyBytes(MK_A)),
+        key(MK_B, MasterKeyState.PENDING, false, true)));
 
     byte[] file = keyring.encode();
 
     ByteArrayOutputStream body = new ByteArrayOutputStream();
     body.writeBytes("KNKEYRNG".getBytes(StandardCharsets.US_ASCII));
-    body.write(1);
+    body.write(2);
     body.write(0);
     body.writeBytes(bytes(16, 1));
     body.writeBytes(ByteBuffer.allocate(8).putLong(3).array());
     body.writeBytes(ByteBuffer.allocate(8).putLong(-1).array());
     body.writeBytes(new byte[]{0, 2});
-    for (var entry : List.of(List.of(MK_A, 2), List.of(MK_B, 1))) {
+    for (var entry : List.of(List.of(MK_A, 2, since), List.of(MK_B, 1, NOW))) {
       String id = (String) entry.get(0);
       body.write(id.length());
       body.writeBytes(id.getBytes(StandardCharsets.US_ASCII));
       body.write((Integer) entry.get(1));
       body.write(0);
       body.writeBytes(ByteBuffer.allocate(8).putLong(NOW.toEpochMilli()).array());
+      body.writeBytes(ByteBuffer.allocate(8).putLong(((Instant) entry.get(2)).toEpochMilli()).array());
       body.write(32);
       body.writeBytes(keyBytes(id));
     }
     assertThat(file).isEqualTo(withChecksum(body.toByteArray()));
+  }
+
+  @Test
+  void versionOneFilesAreReadWithSinceEqualToCreatedAtAndRewrittenAsVersionTwo() {
+    byte[] versionOne = file(bytes(16, 4), 5, NOW.minusSeconds(10).toEpochMilli(), standardKeys());
+
+    KeyringFile decoded = KeyringFile.decode(versionOne);
+
+    assertThat(decoded.keys()).allSatisfy(key -> assertThat(key.since()).isEqualTo(NOW));
+    assertThat(decoded.counter()).isEqualTo(5);
+    assertThat(decoded.lastBackup()).contains(NOW.minusSeconds(10));
+    byte[] rewritten = decoded.encode();
+    assertThat(rewritten[8]).isEqualTo((byte) 2);
+    assertThat(rewritten).hasSize(versionOne.length + 2 * 8);
+    assertThat(KeyringFile.decode(rewritten).encode()).isEqualTo(rewritten);
+  }
+
+  @Test
+  void rotationActivatesThePendingKeyRetiresTheActiveOneAndCountsTheOperation() {
+    KeyringFile keyring = sample();
+    Instant later = NOW.plusSeconds(3600);
+
+    KeyringFile rotated = keyring.rotated(new SecureRandom(), later);
+
+    assertThat(rotated.active().id()).isEqualTo(MK_B);
+    assertThat(rotated.active().keyCopy()).isEqualTo(keyBytes(MK_B));
+    assertThat(rotated.active().since()).isEqualTo(later);
+    assertThat(rotated.active().createdAt()).isEqualTo(NOW);
+    MasterKey retiring = rotated.keys().stream().filter(key -> key.id().equals(MK_A)).findFirst().orElseThrow();
+    assertThat(retiring.state()).isEqualTo(MasterKeyState.RETIRING);
+    assertThat(retiring.since()).isEqualTo(later);
+    assertThat(retiring.keyCopy()).isEqualTo(keyBytes(MK_A));
+    assertThat(rotated.pending().id()).isNotIn(MK_A, MK_B);
+    assertThat(KeyringKeyIds.isMasterKeyId(rotated.pending().id())).isTrue();
+    assertThat(rotated.pending().createdAt()).isEqualTo(later);
+    assertThat(rotated.legacy().orElseThrow().since()).isEqualTo(NOW);
+    assertThat(rotated.counter()).isEqualTo(keyring.counter() + 1);
+    assertThat(rotated.epoch()).isEqualTo(keyring.epoch());
+    assertThat(rotated.lastBackup()).isEqualTo(keyring.lastBackup());
+    assertThat(keyring.active().id()).isEqualTo(MK_A);
+    assertThat(KeyringFile.decode(rotated.encode()).encode()).isEqualTo(rotated.encode());
+  }
+
+  @Test
+  void theBackupCoversThePendingKeyOnlyWhenConfirmedAfterItWasGenerated() {
+    KeyringFile keyring = sample();
+    assertThat(keyring.pendingKeyBackedUp()).isFalse();
+
+    assertThat(keyring.backupConfirmed(NOW).pendingKeyBackedUp()).as("same instant as the pending key").isFalse();
+    KeyringFile confirmed = keyring.backupConfirmed(NOW.plusMillis(1));
+    assertThat(confirmed.pendingKeyBackedUp()).isTrue();
+    assertThat(confirmed.lastBackup()).contains(NOW.plusMillis(1));
+    assertThat(confirmed.counter()).isEqualTo(keyring.counter() + 1);
+    assertThat(confirmed.epoch()).isEqualTo(keyring.epoch());
+
+    KeyringFile rotated = confirmed.rotated(new SecureRandom(), NOW.plusMillis(1));
+    assertThat(rotated.pendingKeyBackedUp()).isFalse();
+    assertThat(confirmed.backupConfirmed(NOW.minusSeconds(1)).pendingKeyBackedUp()).isFalse();
+  }
+
+  @Test
+  void aClockThatWentBackNeverMakesAnEarlierBackupCoverTheNextPendingKey() {
+    KeyringFile confirmed = sample().backupConfirmed(NOW.plusSeconds(600));
+    assertThat(confirmed.pendingKeyBackedUp()).isTrue();
+
+    // The clock went back ten minutes between the confirmation and the rotation.
+    KeyringFile rotated = confirmed.rotated(new SecureRandom(), NOW.plusSeconds(1));
+
+    assertThat(rotated.pending().createdAt()).isEqualTo(NOW.plusSeconds(1));
+    assertThat(rotated.pending().since()).isEqualTo(NOW.plusSeconds(600).plusMillis(1));
+    assertThat(rotated.pendingKeyBackedUp()).as("the backup was taken before this pending key existed").isFalse();
+    assertThat(KeyringFile.decode(rotated.encode()).pendingKeyBackedUp()).isFalse();
+  }
+
+  @Test
+  void housekeepingChangesCountNoOperation() {
+    KeyringFile keyring = sample();
+
+    KeyringFile changed = keyring.withKeys(List.of(key(MK_A, MasterKeyState.ACTIVE, false, true),
+      key(MK_B, MasterKeyState.PENDING, false, true), key(MK_C, MasterKeyState.RETIRED, false, false)));
+
+    assertThat(changed.counter()).isEqualTo(keyring.counter());
+    assertThat(changed.keys()).extracting(MasterKey::id).containsExactly(MK_A, MK_B, MK_C);
+    MasterKey extra = key(MK_C, MasterKeyState.ACTIVE, false, true);
+    List<MasterKey> invalid = List.of(key(MK_A, MasterKeyState.ACTIVE, false, true), extra);
+    assertThatThrownBy(() -> keyring.withKeys(invalid)).isInstanceOf(IllegalArgumentException.class);
+    assertThat(extra.keyBytesForEncoding()).containsOnly(0);
   }
 
   @Test
@@ -151,7 +241,7 @@ class KeyringFileTest {
       byte[] changed = body.clone();
       changed[index] = (byte) (index == 9 ? 1 : changed[index] + 1);
       assertThatThrownBy(() -> KeyringFile.decode(withChecksum(changed))).isInstanceOf(KeyringFileException.class)
-        .hasMessage("keyring file refused: it is not a version 1 keyring file");
+        .hasMessage("keyring file refused: it is not a keyring file of a supported version");
     }
   }
 

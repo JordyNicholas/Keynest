@@ -10,6 +10,7 @@ import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HexFormat;
 
@@ -107,6 +108,7 @@ public class VaultKeyValidator {
       if (!v2Writer)
         throw new IllegalStateException("keynest.keyring.migration.enabled requires keynest.vault.seal-format=v2");
     }
+    validateKeyringActions();
     if (keyring.legacyRefused()) {
       if (!keyring.isEnabled())
         throw new IllegalStateException("keynest.keyring.legacy-floor=refuse requires keynest.keyring.enabled=true");
@@ -114,6 +116,44 @@ public class VaultKeyValidator {
         throw new IllegalStateException(
           "keynest.keyring.legacy-floor=refuse requires keynest.vault.seal-floor=v2; raise the Seal floor first");
     }
+  }
+
+  /**
+   * ADR-0026 §3: the code actions need the keyring; each value is {@code request} or a code, and one action runs per
+   * start. Values are never repeated in a message.
+   */
+  private void validateKeyringActions() {
+    Duration retention = keyring.getRetiredRetention();
+    if (retention == null || retention.isNegative())
+      throw new IllegalStateException("keynest.keyring.retired-retention must not be negative");
+    String rotate = strip(keyring.getRotate());
+    String rotateUnbacked = strip(keyring.getRotateUnbacked());
+    String backupConfirmed = strip(keyring.getBackupConfirmed());
+    if (rotate.isEmpty() && rotateUnbacked.isEmpty() && backupConfirmed.isEmpty())
+      return;
+    if (!keyring.isEnabled())
+      throw new IllegalStateException("keyring code actions require keynest.keyring.enabled=true");
+    if (!rotate.isEmpty() && !backupConfirmed.isEmpty())
+      throw new IllegalStateException(
+        "keynest.keyring.rotate and keynest.keyring.backup-confirmed cannot be set together; run one per start");
+    requestOrCode("keynest.keyring.rotate", rotate);
+    requestOrCode("keynest.keyring.backup-confirmed", backupConfirmed);
+    if (!rotateUnbacked.isEmpty()) {
+      if (!KeyringProperties.isCode(rotateUnbacked))
+        throw new IllegalStateException("keynest.keyring.rotate-unbacked must be a code of 16 letters and digits");
+      if (rotate.isEmpty() || KeyringProperties.REQUEST.equalsIgnoreCase(rotate))
+        throw new IllegalStateException(
+          "keynest.keyring.rotate-unbacked requires keynest.keyring.rotate set to a code");
+    }
+  }
+
+  private static void requestOrCode(String setting, String value) {
+    if (!value.isEmpty() && !KeyringProperties.REQUEST.equalsIgnoreCase(value) && !KeyringProperties.isCode(value))
+      throw new IllegalStateException(setting + " must be request or a code of 16 letters and digits");
+  }
+
+  private static String strip(String value) {
+    return value == null ? "" : value.strip();
   }
 
   /** Seal v2 key IDs (ADR-0024 §1): 1 to 255 bytes of strict UTF-8 without NUL. */

@@ -252,7 +252,8 @@ public final class VaultKeys implements AutoCloseable {
     return unwrappingKey(keyring, masterKeyId).isPresent();
   }
 
-  private static Optional<MasterKey> unwrappingKey(KeyringFile keyring, String masterKeyId) {
+  /** The key in {@code keyring} that may unwrap data keys wrapped under {@code masterKeyId}. */
+  static Optional<MasterKey> unwrappingKey(KeyringFile keyring, String masterKeyId) {
     return keyring.keys().stream()
       .filter(key -> key.id().equals(masterKeyId) && UNWRAPPING_STATES.contains(key.state()) && key.hasKeyBytes())
       .findFirst();

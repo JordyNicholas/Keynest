@@ -23,6 +23,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -238,14 +239,24 @@ public final class StateDirectory implements AutoCloseable {
    * directory with no group or other permissions.
    */
   public Path subdirectory(String name) {
+    return subdirectory(root, name);
+  }
+
+  /**
+   * Returns the named directory inside {@code parent}, a directory this object returned, with the same rules as
+   * {@link #subdirectory(String)}.
+   */
+  public Path subdirectory(Path parent, String name) {
     requireOpen();
-    Path directory = child(root, name);
+    if (!parent.equals(root))
+      requireInside(parent);
+    Path directory = child(parent, name);
     try {
       if (!Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) {
         try {
           Files.createDirectory(directory, posix(OWNER_DIRECTORY));
           // Without this a power loss could drop the new directory, and the first file written in it.
-          syncDirectory(root);
+          syncDirectory(parent);
         } catch (FileAlreadyExistsException e) {
           // Checked below.
         }
@@ -332,6 +343,34 @@ public final class StateDirectory implements AutoCloseable {
     } finally {
       if (temporaryFile != null)
         deleteQuietly(temporaryFile);
+    }
+  }
+
+  /** Deletes {@code file} if it exists, then syncs its directory. A directory is never deleted. */
+  public void delete(Path file) {
+    requireOpen();
+    requireInside(file);
+    Path directory = file.getParent();
+    if (directory == null || Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS))
+      throw new IllegalArgumentException("not a state file");
+    try {
+      if (Files.deleteIfExists(file))
+        syncDirectory(directory);
+    } catch (IOException e) {
+      throw new StateDirectoryException("state file refused: " + root.relativize(file) + " cannot be deleted", e);
+    }
+  }
+
+  /** The names of the regular files in {@code directory}, a directory this object returned, sorted. */
+  public List<String> fileNames(Path directory) {
+    requireOpen();
+    if (!directory.equals(root))
+      requireInside(directory);
+    try (Stream<Path> entries = Files.list(directory)) {
+      return entries.filter(entry -> Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS) && !isLeftover(entry))
+        .map(entry -> String.valueOf(entry.getFileName())).sorted().toList();
+    } catch (IOException e) {
+      throw new StateDirectoryException("state directory refused: its contents cannot be listed", e);
     }
   }
 

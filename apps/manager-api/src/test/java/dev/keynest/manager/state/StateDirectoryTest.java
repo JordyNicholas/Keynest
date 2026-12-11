@@ -303,6 +303,48 @@ class StateDirectoryTest {
     assertThatThrownBy(() -> directory.subdirectory("keyring")).isInstanceOf(IllegalStateException.class);
   }
 
+  @Test
+  void nestedSubdirectoriesAreOwnerOnlyAndStayInside() throws IOException {
+    Path state = ownerOnlyDirectory("nested");
+    try (StateDirectory directory = StateDirectory.open(new StateDirectoryLocation(state, false))) {
+      Path keyring = directory.subdirectory("keyring");
+      Path codes = directory.subdirectory(keyring, "codes");
+
+      assertThat(codes).isEqualTo(keyring.resolve("codes"));
+      assertThat(mode(codes)).isEqualTo("rwx------");
+      assertThat(directory.subdirectory(keyring, "codes")).isEqualTo(codes);
+      assertThat(directory.subdirectory(directory.path(), "keyring")).isEqualTo(keyring);
+      assertThatThrownBy(() -> directory.subdirectory(temp, "codes")).isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> directory.subdirectory(keyring, "..")).isInstanceOf(IllegalArgumentException.class);
+      Files.setPosixFilePermissions(codes, PosixFilePermissions.fromString("rwxrwx---"));
+      assertThatThrownBy(() -> directory.subdirectory(keyring, "codes"))
+        .hasMessageContaining("group or other permissions");
+    }
+  }
+
+  @Test
+  void filesAreListedWithoutLeftoversAndDeletedWithoutTouchingDirectories() throws IOException {
+    Path state = ownerOnlyDirectory("listing");
+    try (StateDirectory directory = StateDirectory.open(new StateDirectoryLocation(state, false))) {
+      Path keyring = directory.subdirectory("keyring");
+      directory.writeAtomically(keyring.resolve("b.code"), new byte[]{1});
+      directory.writeAtomically(keyring.resolve("a.code"), new byte[]{2});
+      directory.subdirectory(keyring, "codes");
+      Files.createFile(keyring.resolve(".a.code.part"));
+      Files.createSymbolicLink(keyring.resolve("link.code"), temp);
+
+      assertThat(directory.fileNames(keyring)).containsExactly("a.code", "b.code");
+
+      directory.delete(keyring.resolve("a.code"));
+      directory.delete(keyring.resolve("missing.code"));
+      assertThat(directory.fileNames(keyring)).containsExactly("b.code");
+      assertThatThrownBy(() -> directory.delete(keyring.resolve("codes"))).isInstanceOf(IllegalArgumentException.class);
+      assertThat(Files.isDirectory(keyring.resolve("codes"))).isTrue();
+      assertThatThrownBy(() -> directory.delete(temp.resolve("outside"))).isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> directory.fileNames(temp)).isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
   private static String probeLockInAnotherProcess(Path state) throws Exception {
     String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
     Process probe = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"),

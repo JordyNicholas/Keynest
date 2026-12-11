@@ -3,6 +3,8 @@ package dev.keynest.manager.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * The keyring (ADR-0026 §2) and the Keynest state directory that holds it (ADR-0025 §2).
@@ -13,6 +15,19 @@ import java.time.Duration;
  */
 @ConfigurationProperties(prefix = "keynest.keyring")
 public class KeyringProperties {
+
+  /** The value of a code action setting that asks a start to issue a one-time code and stop. */
+  public static final String REQUEST = "request";
+
+  private static final Pattern CODE = Pattern.compile("[A-Z2-7]{16}");
+
+  /**
+   * Whether {@code value} has the form of a keyring one-time code: 16 base32 characters, case and surrounding space
+   * ignored. Only the form is checked here; the keyring checks the code itself.
+   */
+  public static boolean isCode(String value) {
+    return value != null && CODE.matcher(value.strip().toUpperCase(Locale.ROOT)).matches();
+  }
 
   /** With {@code false}, the vault key lives only in {@code keynest.vault.key-hex}, as before ADR-0026. */
   private boolean enabled;
@@ -26,6 +41,59 @@ public class KeyringProperties {
    * refuses it while any stored item still uses that key. Raised after {@code keynest.vault.seal-floor=v2}.
    */
   private LegacyFloor legacyFloor = LegacyFloor.ALLOW;
+
+  /**
+   * ADR-0026 §3: a manual master key rotation. {@code request} writes a one-time code to
+   * {@code keyring/codes/rotate.code} in the state directory and stops; the code performs the rotation.
+   */
+  private String rotate = "";
+
+  /**
+   * The acknowledgement that a rotation activates a master key no confirmed backup of the state directory holds: the
+   * code a rotation request writes to {@code keyring/codes/rotate-unbacked.code} in that case.
+   */
+  private String rotateUnbacked = "";
+
+  /**
+   * ADR-0026 §3: records that the state directory was backed up since the last rotation. {@code request} writes a
+   * one-time code to {@code keyring/codes/backup-confirmed.code} and stops; the code records the confirmation.
+   */
+  private String backupConfirmed = "";
+
+  /** How long a retired master key keeps its bytes, so older database backups can still be restored (ADR-0026 §3). */
+  private Duration retiredRetention = Duration.ofDays(365);
+
+  public String getRotate() {
+    return rotate;
+  }
+
+  public void setRotate(String rotate) {
+    this.rotate = rotate;
+  }
+
+  public String getRotateUnbacked() {
+    return rotateUnbacked;
+  }
+
+  public void setRotateUnbacked(String rotateUnbacked) {
+    this.rotateUnbacked = rotateUnbacked;
+  }
+
+  public String getBackupConfirmed() {
+    return backupConfirmed;
+  }
+
+  public void setBackupConfirmed(String backupConfirmed) {
+    this.backupConfirmed = backupConfirmed;
+  }
+
+  public Duration getRetiredRetention() {
+    return retiredRetention;
+  }
+
+  public void setRetiredRetention(Duration retiredRetention) {
+    this.retiredRetention = retiredRetention;
+  }
 
   /** The legacy key floor values. */
   public enum LegacyFloor {

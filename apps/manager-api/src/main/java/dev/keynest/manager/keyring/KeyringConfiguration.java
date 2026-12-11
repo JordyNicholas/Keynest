@@ -14,6 +14,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -32,7 +34,8 @@ class KeyringConfiguration {
    */
   @Bean(destroyMethod = "close")
   KeyringRuntime keyringRuntime(KeyringProperties keyringProperties, StateDirectoryProperties stateProperties,
-    VaultKeyProperties vaultProperties, VaultKeyValidator validated, Environment environment, JdbcTemplate jdbc) {
+    VaultKeyProperties vaultProperties, VaultKeyValidator validated, Environment environment, JdbcTemplate jdbc,
+    KeynestSeal seal, PlatformTransactionManager transactionManager) {
     VaultEnvelopeInventory inventory = VaultEnvelopeInventory.read(jdbc);
     if (!keyringProperties.isEnabled()) {
       // ADR-0026 §2: items under per-user data keys open only with the keyring's master keys.
@@ -70,6 +73,14 @@ class KeyringConfiguration {
           + "without this file the vault cannot be opened.", opened.file());
       else
         LOG.info("Keyring loaded from {}.", opened.file());
+      // ADR-0026 §3: stale codes, re-wrapping, retirement and retention, then at most one operator action.
+      var operations = new KeyringOperations(directory, opened.file(),
+        new MasterKeySweep(jdbc, new TransactionTemplate(transactionManager), new DataKeyWrapping(seal)),
+        new SecureRandom(), Clock.systemUTC());
+      KeyringFile keyring = operations.run(opened.keyring(),
+        new KeyringOperations.Settings(keyringProperties.getRotate(), keyringProperties.getRotateUnbacked(),
+          keyringProperties.getBackupConfirmed(), keyringProperties.getRetiredRetention()));
+      opened = new KeyringBootstrap.Result(keyring, opened.file(), opened.created());
       if (legacyRefused)
         LOG.info("The legacy floor is raised: items under the legacy key are refused, and KEYNEST_VAULT_KEY_HEX is "
           + "not read.");
