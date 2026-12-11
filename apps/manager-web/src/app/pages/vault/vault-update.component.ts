@@ -1,7 +1,7 @@
 import { ExpiryDatePickerComponent } from '../../ui/expiry-date-picker.component';
 import { PreserveDisclosureSizeDirective } from '../../ui/preserve-disclosure-size.directive';
 import { expiryInstant, localDateAfterDays } from '../../ui/expiry-date';
-import { httpErrorMessage } from '../http-error-message';
+import { SessionFailures } from '../session-failure';
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, DestroyRef, effect, ElementRef, inject, signal, viewChild } from '@angular/core';
@@ -30,6 +30,7 @@ import { VaultItem } from './vault-item';
 export class VaultUpdatePageComponent {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
+  private readonly failures = inject(SessionFailures);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -232,13 +233,14 @@ export class VaultUpdatePageComponent {
         next: () => {
           if (this.sessionActive() && this.item() === item) void this.router.navigateByUrl('/vault');
         },
-        error: ({ error, status }) => {
+        error: (failure) => {
+          const { error } = failure;
           if (!this.sessionActive() || this.item() !== item) return;
           if (error?.code === 'VAULT_PASSWORD_POLICY') {
             this.details.set(passwordViolationMessages(error.violations));
             this.error.set('The replacement password does not meet the vault policy.');
           } else {
-            this.error.set(httpErrorMessage(status, 'save this Vault item'));
+            this.error.set(this.failures.message(failure, 'save this Vault item'));
           }
         },
       });
