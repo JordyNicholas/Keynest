@@ -191,7 +191,7 @@ Items are not re-encrypted.
 - `keynest-keyring/v1/compromise`;
 - `keynest-keyring/v1/unlock-change` (part 2).
 
-The MAC input is the action's scope (all users, one user ID, or the target unlock mode), the keyring's epoch and its operation counter. A code is shown as 16 base32 characters (80 bits), as in ADR-0025. The restore code is the one exception to the key above, because it must work when the keyring is lost (part 5).
+The MAC input is the action's scope (all users, one user ID, or the target unlock mode), the keyring's epoch and its operation counter. A code is encoded as 16 base32 characters (80 bits), as in ADR-0025. The restore code is the one exception to the key above, because it must work when the keyring is lost (part 5).
 
 - To get a code, the operator starts once with `keynest.keyring.<action>=request` (plus `keynest.keyring.scope=<userId>` for one user). The start writes the code to its code file (below) and stops.
 - The next start with `keynest.keyring.<action>=<code>` performs the action and increases the operation counter.
@@ -199,10 +199,11 @@ The MAC input is the action's scope (all users, one user ID, or the target unloc
 - A code for one action or scope never works for another.
 - A database writer sees none of the inputs that matter and does not know the key.
 - **Where codes are shown (D18).** Codes never appear in the API log, so the log rule in `AGENTS.md` needs no new exception.
-  - A request start writes the code to `keyring/codes/<action>.code` in the state directory, owner-only (mode `0600` in the `0700` directory), with the same atomic replacement as the keyring file. The log records only that a code was issued, for which action, and the file's path.
+  - A request start writes the code to `keyring/codes/<action>.code` in the state directory, with the same atomic replacement as the keyring file. The `keyring/codes/` directory is mode `0700` and the file `0600`, both owned by the API user. The file holds the code together with its action, scope, epoch and operation counter, so a later start can tell when it is stale without recomputing the code. One file per action means a second request for the same action replaces the first file; the first code still works until the counter moves, and the operator page says to use the latest file. The log records only that a code was issued, for which action, and the file's path.
   - The operator reads the file, for example with `docker compose exec api cat <path>`, and passes the code in the next start.
-  - The file is deleted when its code is used, and at any start whose epoch or operation counter no longer matches it, which covers a restore and any later operation. A code file is therefore never valid for longer than the code itself.
-  - Hosts where the operator cannot read the state directory cannot use code actions. The operator page says so; scheduled rotation needs no code.
+  - The file is deleted when its code is used, and at any start whose epoch or operation counter no longer matches the values stored in it, which covers a restore and any later operation. A stale code therefore does not stay on disk.
+  - A backup of the state directory taken between a request start and the confirmed start holds a code that is still valid. The operator page says that `keyring/codes/` may be left out of backups. Restoring the state directory as files brings back the keyring at its older epoch and counter together with any code file of that time, so such a code works again until the next operation (Residual risks).
+  - Hosts where the operator cannot read the state directory cannot use code actions. They cannot confirm a backup, so a scheduled rotation is skipped on every run, and they have no manual rotation, compromise procedure, restore or unlock change. Such hosts run with the keyring switched off, or give the operator a way to read the file. The operator page says so. The Render test deployment keeps the keyring off.
   - ADR-0025's confirmation and re-anchor codes should use the same channel when that ADR is accepted.
 
 **Data key rotation.**
@@ -263,7 +264,7 @@ A database backup without its keyring is unusable, and a lost keyring cannot be 
 
 **Restoring a keyring backup.** This brings back keys after the keyring file is lost, or adds back keys that an older database backup needs.
 - **Request.** The operator starts once with `keynest.keyring.restore=request`, `keynest.keyring.restore.from=<path>` and `KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE`. The start opens the backup (a wrong passphrase and a damaged file give the same fixed refusal), works out the merged keyring described below, logs counts only (keys added, keys already present, rows and anchor logs whose key would still be missing), writes the code to `keyring/codes/restore.code`, and stops.
-- **The restore code** cannot use the active master key, because the keyring may be lost. It is an HMAC-SHA-256 under a key derived with HKDF from the **backup's** active master key, info `keynest-keyring/v1/restore`. The MAC input is the SHA-256 of the backup file, the current keyring's epoch and operation counter (or a fixed marker when there is no keyring file), and the printed counts. Only someone holding the passphrase can compute it, and a changed backup, keyring or database state no longer matches.
+- **The restore code** cannot use the active master key, because the keyring may be lost. It is an HMAC-SHA-256 under a key derived with HKDF from the **backup's** active master key, info `keynest-keyring/v1/restore`. The MAC input is the SHA-256 of the backup file, the current keyring's epoch and operation counter (or a fixed marker when there is no keyring file), and the counts that the request start logged. Only someone holding the passphrase can compute it, and a changed backup, keyring or database state no longer matches.
 - **Confirmed start.** The start with `keynest.keyring.restore=<code>` recomputes everything, refuses on any difference, then writes the merged keyring atomically, in the mode the current unlock settings select, and continues. A code left set afterwards no longer matches, because the epoch changed, and refuses startup like any other used code.
 - **Merge rules.**
   - The result holds every key from both files. A key ID present in both with different bytes refuses the restore, because that means damage or tampering.
@@ -323,7 +324,7 @@ The drill runs in CI, like the ADR-0024 rehearsal, and the operator page repeats
   - A counter update on every write.
   - A backup confirmation after each rotation.
   - The keyring file becomes the most important file to back up: losing it loses the vault.
-- **Threat model changes, which acceptance must record.**
+- **Threat model changes, recorded by this acceptance (Status). The threat model's text changes with the first implementation PR that writes a key file.**
   - The default mode puts the master key in **durable storage** (the key file), and in its backups. That contradicts security objective 1 ("vault keys never appear in durable storage") and the asset row "Vault key and demo key: runtime configuration/process memory; never database state". Both must be reworded.
   - This exposure is different from today's, not clearly smaller: today the key is in the environment; by default it would be in a file and its backups.
   - Unlock at startup moves the secret elsewhere and reduces the exposure at rest, but only if the unlock secret is kept apart from the state directory.
@@ -335,6 +336,7 @@ The drill runs in CI, like the ADR-0024 rehearsal, and the operator page repeats
   - Key bytes removed from the current file can survive in disk blocks, snapshots and earlier backups.
   - A single API instance writes the keyring, as with ADR-0025, until a shared store exists (E3). Hosts that run an old and a new instance side by side during a deploy must stop the old one first, as ADR-0025 already requires.
   - An installation that keeps the keyring switched off keeps every risk of the server-wide key.
+  - A file-level restore of the state directory brings back code files with the keyring's older epoch and counter, so those codes work again until the next operation. Using one still needs control of the server's configuration, and in unlock mode or for a restore also the unlock secret or backup passphrase.
 
 ## Alternatives considered
 
@@ -379,7 +381,8 @@ The drill runs in CI, like the ADR-0024 rehearsal, and the operator page repeats
      - a wrong code;
      - a code left set;
      - a code for the wrong action or scope;
-     - a code from before an epoch change.
+     - a code from before an epoch change;
+     - where codes are shown (D18): log capture shows no code in any log line during request and confirmed starts, restore included; the code file is written atomically with mode `0600` in a `0700` directory; the file is deleted when the code is used and at a start whose epoch or counter is stale, including after a restore.
    - Data key rotation at the threshold and by code, with the crossing write already using the new key.
    - The pending key is present in every keyring, activated by rotation and regenerated after it.
    - The sweep re-wraps restored rows, and removal waits while anything still refers to a key.
