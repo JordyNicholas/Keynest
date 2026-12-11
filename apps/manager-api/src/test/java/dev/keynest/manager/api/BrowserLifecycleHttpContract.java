@@ -461,6 +461,78 @@ abstract class BrowserLifecycleHttpContract {
   }
 
   @Test
+  void batchDeleteUsesTheBrowserSessionWithAFreshPasswordCheckAndKeepsOwnership() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    String bearer = "Bearer " + owner.token();
+    var stranger = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    String strangerBearer = "Bearer " + stranger.token();
+    var ids = new java.util.ArrayList<String>();
+    for (String label : new String[]{"Batch one", "Batch two", "Batch kept"})
+      ids.add(body(send(json(post(ApiPaths.VAULT_ITEMS), "{\"label\":\"" + label + "\",\"generate\":true}")
+        .header("Authorization", bearer))).path("id").asText());
+    String theirs = body(send(json(post(ApiPaths.VAULT_ITEMS), "{\"label\":\"Theirs\",\"generate\":true}")
+      .header("Authorization", strangerBearer))).path("id").asText();
+    var session = signIn(owner.email(), PASSWORD);
+    var sibling = signIn(owner.email(), PASSWORD);
+    var foreign = signIn(stranger.email(), PASSWORD);
+    java.util.function.BiFunction<List<String>, String, String> batch = (targets, password) -> {
+      var node = JSON.createObjectNode();
+      targets.forEach(node.putArray("itemIds")::add);
+      return node.put("confirmCount", targets.size()).put("accountPassword", password).toString();
+    };
+    String two = batch.apply(ids.subList(0, 2), PASSWORD);
+
+    // CSRF and Origin on every use; every refusal leaves both Vaults as they were.
+    for (String csrf : new String[]{null, sibling.csrf(), foreign.csrf(), "synthetic-not-a-presentation"})
+      assertThat(read(() -> json(post(ApiPaths.VAULT_BATCH_DELETE), two), session, csrf).getStatus())
+        .as("batch csrf=" + csrf).isEqualTo(403);
+    for (String origin : new String[]{null, "null", "https://attacker.example", "http://keynest.example"}) {
+      var attempt = json(post(ApiPaths.VAULT_BATCH_DELETE), two).header("Cookie", session.cookie())
+        .header(BrowserCsrfComponents.HEADER, session.csrf());
+      if (origin != null)
+        attempt.header("Origin", origin);
+      assertThat(send(attempt).getStatus()).as("batch Origin " + origin).isEqualTo(403);
+    }
+    assertThat(
+      send(json(post(ApiPaths.VAULT_BATCH_DELETE), two).header("Origin", ORIGIN).header("Authorization", bearer)
+        .header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus())
+      .as("cookie beside bearer").isEqualTo(400);
+    var reauth = read(
+      () -> json(post(ApiPaths.VAULT_BATCH_DELETE), batch.apply(ids.subList(0, 2), "wrong synthetic password")),
+      session, session.csrf());
+    assertThat(reauth.getStatus()).isEqualTo(403);
+    assertThat(body(reauth).path("code").asText()).isEqualTo("DELETE_REAUTH_FAILED");
+    assertThat(reauth.getHeader("Cache-Control")).isEqualTo("no-store");
+    var foreignAttempt = read(() -> json(post(ApiPaths.VAULT_BATCH_DELETE), two), foreign, foreign.csrf());
+    assertThat(foreignAttempt.getStatus()).as("another owner").isEqualTo(404);
+    assertThat(body(foreignAttempt).path("code").asText()).isEqualTo("DELETE_SELECTION_UNAVAILABLE");
+    assertThat(read(() -> json(post(ApiPaths.VAULT_BATCH_DELETE), batch.apply(List.of(ids.get(0), theirs), PASSWORD)),
+      session, session.csrf()).getStatus()).as("mixed owners").isEqualTo(404);
+    assertThat(itemCount(bearer)).isEqualTo(3);
+    assertThat(itemCount(strangerBearer)).isEqualTo(1);
+
+    var deleted = read(() -> json(post(ApiPaths.VAULT_BATCH_DELETE), two), session, session.csrf());
+    assertThat(deleted.getStatus()).isEqualTo(200);
+    assertThat(deleted.getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(deleted.getHeaders("Set-Cookie")).isEmpty();
+    assertThat(body(deleted).path("deletedCount").asInt()).isEqualTo(2);
+    secretFree(deleted, PASSWORD);
+    assertThat(itemCount(bearer)).isEqualTo(1);
+    assertThat(itemCount(strangerBearer)).isEqualTo(1);
+
+    // After sign-out the session cookie deletes nothing; the sibling session still can.
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).content("{}")).getStatus()).isEqualTo(204);
+    String last = batch.apply(List.of(ids.get(2)), PASSWORD);
+    assertThat(read(() -> json(post(ApiPaths.VAULT_BATCH_DELETE), last), session, session.csrf()).getStatus())
+      .isEqualTo(401);
+    assertThat(itemCount(bearer)).isEqualTo(1);
+    assertThat(read(() -> json(post(ApiPaths.VAULT_BATCH_DELETE), last), sibling, sibling.csrf()).getStatus())
+      .isEqualTo(200);
+    assertThat(itemCount(bearer)).isZero();
+  }
+
+  @Test
   void policyToolsUseTheBrowserOwnerOnlyWhenCsrfIsSent() throws Exception {
     var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
     String custom = """

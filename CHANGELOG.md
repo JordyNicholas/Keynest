@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- **Vault selection bar (#468, first part).** While Vault items are selected, a bar stays in view at the top of the Vault with the count, **Export selected** (opens Export with *Selected items* chosen) and **Clear selection**. It replaces the passive "N selected for export" line. Batch delete is still open on #468.
+- **Vault batch delete (#468).** **Delete selected** in the Vault selection bar deletes up to 500 selected items at once. You confirm by typing the number of items and your account password. The new `POST /api/v1/vault/items/batch-delete` ([API](docs/api/vault-batch-delete.md)) deletes all of the items or none, refuses any item that is not yours without saying which, is rate-limited, works with bearer and browser sessions, and records a fixed `VAULT_BATCH_DELETE` security event. Threat model entry T23 records the residual risks.
+
+- **Vault selection bar (#468, first part).** While Vault items are selected, a bar stays in view at the top of the Vault with the count, **Export selected** (opens Export with *Selected items* chosen) and **Clear selection**. It replaces the passive "N selected for export" line.
 
 - `scripts/vercel_proxy_config.py --stage` now also rewrites the exported folder's `.vercelignore` without negations, so a Vercel command-line upload from Windows keeps the default policy file (#469). `--api-origin` is optional: without it, only `.vercelignore` is rewritten, for the first deploy in the [test deployment guide](docs/operators/test-deployment.md).
 

@@ -10,6 +10,7 @@ import { VaultPageComponent } from './vault.component';
 import { VaultItem } from './vault-item';
 import { VaultPage } from './vault-metadata';
 import { RestoreResult } from './vault-restore-dialog.component';
+import { BatchDeleteResult } from './vault-batch-delete-dialog.component';
 
 const sample: VaultItem = { id: '00000000-0000-0000-0000-000000000001', label: 'Example account', username: 'demo-user', url: 'https://example.test/login', policyId: 'keynest.default.v1' };
 const second: VaultItem = { ...sample, id: '00000000-0000-0000-0000-000000000002', label: 'Second account' };
@@ -89,7 +90,7 @@ describe('Bounded Vault browsing', () => {
     checkbox.click();fixture.detectChanges();expect(header.getAttribute('aria-expanded')).toBe('true');expect(component.exportIds().size).toBe(0);
   });
 
-  it('shows a selection bar with the count, Export selected and Clear selection only while items are selected', () => {
+  it('shows a selection bar with the count, Export selected, Delete selected and Clear selection only while items are selected', () => {
     load([sample, second]);const host: HTMLElement = fixture.nativeElement;
     const bar = host.querySelector<HTMLElement>('section.selection-bar')!;const summary = bar.querySelector<HTMLElement>('[role=status]')!;
     expect(bar.getAttribute('aria-label')).toBe('Selected items');expect(bar.classList.contains('active')).toBeFalse();
@@ -97,7 +98,7 @@ describe('Bounded Vault browsing', () => {
     host.querySelectorAll<HTMLInputElement>('.selection-badge input')[0].click();host.querySelectorAll<HTMLInputElement>('.selection-badge input')[1].click();fixture.detectChanges();
     expect(bar.classList.contains('active')).toBeTrue();expect(bar.querySelector('[role=status]')).toBe(summary);
     expect(summary.textContent).toContain('2 selected');expect(summary.textContent).toContain('maximum 500');
-    expect(Array.from(bar.querySelectorAll('button'), button => button.textContent?.trim())).toEqual(['Export selected', 'Clear selection']);
+    expect(Array.from(bar.querySelectorAll('button'), button => button.textContent?.trim())).toEqual(['Export selected', 'Delete selected', 'Clear selection']);
     load([]);expect(bar.classList.contains('active')).toBeTrue();expect(summary.textContent).toContain('2 selected');
   });
 
@@ -113,6 +114,46 @@ describe('Bounded Vault browsing', () => {
     expect(config.data.ids).toEqual([sample.id]);expect(config.enterAnimationDuration).toBe(0);expect(config.exitAnimationDuration).toBe(0);expect(config.restoreFocus).toBeTrue();
     exportSelected.click();expect(launch).toHaveBeenCalledTimes(1);expect(component.exportIds().has(sample.id)).toBeTrue();
     closed.next();closed.complete();http.expectNone(request => request.url.includes('/exports/'));
+  });
+
+  it('opens the batch delete confirmation with the selection, then clears it, reports the count and refreshes', () => {
+    load([sample, second]);open();reveal();component.selectForExport(sample.id, true);component.selectForExport(second.id, true);fixture.detectChanges();
+    let closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
+    const launch = spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
+    const host: HTMLElement = fixture.nativeElement;
+    const deleteSelected = Array.from(host.querySelectorAll<HTMLButtonElement>('.selection-bar button')).find(button => button.textContent?.trim() === 'Delete selected')!;
+    deleteSelected.click();
+    expect(launch).toHaveBeenCalledTimes(1);expect(component.revealed()).toEqual({});
+    const config = launch.calls.mostRecent().args[1] as { data: { ids: string[] }; restoreFocus: boolean; ariaLabelledBy: string };
+    expect(config.data.ids).toEqual([sample.id, second.id]);expect(config.restoreFocus).toBeTrue();expect(config.ariaLabelledBy).toBe('batch-delete-title');
+    deleteSelected.click();component.openExport();component.openRestore();expect(launch).toHaveBeenCalledTimes(1);
+    // Cancelling keeps the selection and changes nothing.
+    closed.next(undefined);closed.complete();http.expectNone(endpoint);expect(component.exportIds().size).toBe(2);
+    closed = new Subject<BatchDeleteResult | undefined>();component.openBatchDelete();expect(launch).toHaveBeenCalledTimes(2);
+    closed.next({ deletedCount: 2 });http.expectOne(endpoint).flush(page([]));fixture.detectChanges();closed.complete();
+    expect(component.exportIds().size).toBe(0);expect(component.restoreStatus()).toBe('Deleted 2 items.');
+    expect(document.activeElement).toBe(host.querySelector('.selection-bar [role=status]'));
+  });
+
+  it('reports a stale selection without deleting anything and ignores results after a session change', () => {
+    load([sample]);component.selectForExport(sample.id, true);fixture.detectChanges();
+    let closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
+    spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
+    component.openBatchDelete();closed.next({ stale: true });http.expectOne(endpoint).flush(page([sample]));closed.complete();
+    expect(component.exportIds().size).toBe(0);expect(component.selectionError()).toContain('Nothing was deleted');
+    component.selectForExport(sample.id, true);closed = new Subject<BatchDeleteResult | undefined>();component.openBatchDelete();
+    TestBed.inject(AuthService).setSession('different-session', 'other@example.test');fixture.detectChanges();expect(dialog.close).toHaveBeenCalled();
+    http.match(endpoint).forEach(request => request.flush(page()));
+    closed.next({ deletedCount: 1 });http.expectNone(endpoint);expect(component.restoreStatus()).toBe('');closed.complete();
+  });
+
+  it('reloads the Vault and asks the owner to check it when the delete outcome is unknown', () => {
+    load([sample, second]);component.selectForExport(sample.id, true);fixture.detectChanges();
+    const closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
+    spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
+    component.openBatchDelete();closed.next({ uncertain: true });http.expectOne(endpoint).flush(page([second]));closed.complete();
+    expect(component.exportIds().size).toBe(0);expect(component.restoreStatus()).toBe('');
+    expect(component.selectionError()).toContain('could not confirm whether the items were deleted');
   });
 
   it('clears the selection from the bar and keeps keyboard focus on the bar summary', () => {

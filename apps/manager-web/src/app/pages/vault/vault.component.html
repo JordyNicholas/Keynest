@@ -8,11 +8,12 @@
 <section class="selection-bar" [class.active]="exportIds().size > 0" aria-label="Selected items">
   <p #selectionSummary class="selection-summary" role="status" tabindex="-1">
     @if (exportIds().size) { <strong>{{ exportIds().size }} selected</strong> <span class="selection-scope">across pages and filters (maximum 500)</span> }
-    @else { Select items with the badge beside each one to export several at once. }
+    @else { Select items with the badge beside each one to export or delete several at once. }
   </p>
   @if (exportIds().size) {
     <div class="selection-actions">
       <button mat-flat-button type="button" (click)="openExport()">Export selected</button>
+      <button mat-stroked-button class="selection-delete" type="button" [disabled]="pending()" (click)="openBatchDelete()">Delete selected</button>
       <button mat-stroked-button type="button" (click)="clearSelection()">Clear selection</button>
     </div>
   }

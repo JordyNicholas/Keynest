@@ -28,6 +28,7 @@ New signup requires a complete valid installation SMTP configuration on the unre
 | --- | --- | --- |
 | GET, POST | `/vault/items` | List items or create one. Create accepts `generate: true` |
 | GET, PUT, DELETE | `/vault/items/{id}` | Read metadata, update, or delete one item |
+| POST | `/vault/items/batch-delete` | [Delete up to 500 selected items](vault-batch-delete.md) after an account password check, all or nothing |
 | POST | `/vault/items/{id}/reveal` | Open a sealed password with a `no-store` response |
 | GET | `/vault/overview` | [Account summary](vault-browsing.md#overview) from owner-scoped metadata |
 | POST | `/vault/items/search` | [Bounded metadata search](vault-browsing.md#search-page) |
