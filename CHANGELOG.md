@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Web development dependencies: nine scan findings cleared (#439).** Five are fixed by upgrades: `cross-spawn` 7.1.1, `minimatch` 11.0.10 and `css-what` 8.1.0 (under Angular's `beasties` critical-CSS inliner). No compatible fix exists for the other four, so they are accepted as development-only until January 15, 2027: three more `tar` 7.5.24 advisories, under the same conditions as #381, and `glob` 7.2.3 in the Karma test runner (#478). The production Web build output is byte-identical before and after. Two new compatibility tests exercise `cross-spawn` and `beasties` through their real consumers.
+
 - `scripts/vercel_proxy_config.py --stage` now also rewrites the exported folder's `.vercelignore` without negations, so a Vercel command-line upload from Windows keeps the default policy file (#469). `--api-origin` is optional: without it, only `.vercelignore` is rewritten, for the first deploy in the [test deployment guide](docs/operators/test-deployment.md).
 
 - **Private test deployment guide** ([docs/operators/test-deployment.md](docs/operators/test-deployment.md)). It covers:

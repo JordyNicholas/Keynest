@@ -241,3 +241,38 @@ test('patched tar v7 retains pacote pack/file extraction and node-gyp stream ext
   assert.equal(await readFile(join(headers, 'fixture.h'), 'utf8'), 'synthetic header content');
   await assert.rejects(readFile(join(headers, 'package.json')), { code: 'ENOENT' });
 });
+
+test('cross-spawn 7.1.1 passes arguments with spaces and quotes unchanged and reports the exit code', async () => {
+  const spawn = require('cross-spawn');
+  const argument = 'synthetic "quoted" value with spaces';
+  const child = spawn(process.execPath, ['-e', 'process.stdout.write(process.argv[1]); process.exit(3)', argument]);
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk; });
+  const code = await new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', resolve);
+  });
+  assert.equal(output, argument);
+  assert.equal(code, 3);
+});
+
+test('beasties keeps used rules and drops unused ones with css-what 8 selector parsing', async (t) => {
+  const directory = await fixture(t);
+  await writeFile(join(directory, 'styles.css'), [
+    '.used { color: red; }',
+    'a[href^="https"] { color: blue; }',
+    'li:not(.skip) > span { color: green; }',
+    '.unused-synthetic-rule { color: black; }',
+  ].join('\n'));
+  const html = '<html><head><link rel="stylesheet" href="styles.css"></head><body>'
+    + '<p class="used">x</p><a href="https://example.test">y</a><ul><li><span>z</span></li></ul></body></html>';
+  // Angular's build imports the ESM entry, so this does too.
+  const { default: Beasties } = await import('beasties');
+  const beasties = new Beasties({ path: directory, logLevel: 'silent', preload: false });
+  const result = await beasties.process(html);
+  const inlined = result.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+  assert.match(inlined, /\.used/);
+  assert.match(inlined, /a\[href\^=(?:"https"|https)\]/);
+  assert.match(inlined, /li:not\(\.skip\)>span|li:not\(\.skip\) > span/);
+  assert.doesNotMatch(inlined, /unused-synthetic-rule/);
+});
