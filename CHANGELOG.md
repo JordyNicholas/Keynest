@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Browser sessions: clearer Vault failures (#435).** In browser-cookie builds, a Vault load, reveal, delete, create or save refused for a stale CSRF value (`403 browser_csrf_*`) now refreshes the tab's session presentation once, under the existing Web Lock, and asks the user to try again instead of pointing at deployment permissions. A `401` on those requests now signs the tab out and returns to sign-in, as Overview already does. Server-side CSRF and session enforcement are unchanged, and nothing is retried automatically.
+- **Browser sessions: clearer Vault failures (#435).** In browser-cookie builds, a Vault load, reveal, delete, create or save refused for a stale CSRF value (`403 browser_csrf_*`) now refreshes the tab's session presentation once, under the existing Web Lock, and asks the user to try again instead of pointing at deployment permissions. In both bearer and browser-cookie builds, a `401` on those requests now signs the tab out and returns to sign-in, as Overview and the export and restore dialogs already do. Server-side CSRF and session enforcement are unchanged, and nothing is retried automatically.
 
 - `scripts/vercel_proxy_config.py --stage` now also rewrites the exported folder's `.vercelignore` without negations, so a Vercel command-line upload from Windows keeps the default policy file (#469). `--api-origin` is optional: without it, only `.vercelignore` is rewritten, for the first deploy in the [test deployment guide](docs/operators/test-deployment.md).
 

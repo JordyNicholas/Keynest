@@ -4,7 +4,7 @@ import { BrowserSessionService } from '../auth/browser-session.service';
 import { httpErrorMessage } from './http-error-message';
 
 /** Shown after a stale browser-session CSRF refusal; the tab's presentation is refreshed so a retry can succeed (#435). */
-export const BROWSER_CSRF_RETRY = 'Your session was refreshed in this tab. Try again.';
+export const BROWSER_CSRF_RETRY = 'This tab\'s session check was out of date. Try again. If this keeps happening, sign out and sign in again.';
 
 /**
  * Message for a failed Vault request that also reconciles the session (#435):
