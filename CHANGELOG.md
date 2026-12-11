@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `POST /api/v1/tools/hash-password` with a missing or null `password` now answers `400` instead of failing with `500`; the request is refused before it takes a hashing slot (#434).
+
 - **Browser sessions: clearer Vault failures (#435).** In browser-cookie builds, a Vault load, reveal, delete, create or save refused for a stale CSRF value (`403 browser_csrf_*`) now refreshes the tab's session presentation once, under the existing Web Lock, and asks the user to try again instead of pointing at deployment permissions. In both bearer and browser-cookie builds, a `401` on those requests now signs the tab out and returns to sign-in, as Overview and the export and restore dialogs already do. Server-side CSRF and session enforcement are unchanged, and nothing is retried automatically.
 
 - **Web development dependencies: nine scan findings cleared (#439).** Five are fixed by upgrades: `cross-spawn` 7.1.1, `minimatch` 11.0.10 and `css-what` 8.1.0 (under Angular's `beasties` critical-CSS inliner). No compatible fix exists for the other four, so they are accepted as development-only until January 15, 2027: three more `tar` 7.5.24 advisories, under the same conditions as #381, and `glob` 7.2.3 in the Karma test runner (#478). The production Web build output is byte-identical before and after. New compatibility tests check that the MCP SDK resolves the patched `cross-spawn` and runs a child process with it, and that `beasties` still keeps used CSS rules and drops unused ones with `css-what` 8.

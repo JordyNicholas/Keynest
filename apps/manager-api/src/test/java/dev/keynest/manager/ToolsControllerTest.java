@@ -48,6 +48,15 @@ class ToolsControllerTest {
   }
 
   @Test
+  void hashPasswordRejectsMissingPasswordAsBadRequest() throws Exception {
+    // #434: these bodies reached String.toCharArray() on null and failed with 500.
+    for (String body : new String[]{"{}", "{\"password\":null}", "null"}) {
+      mockMvc.perform(post(ApiPaths.TOOLS_HASH_PASSWORD).contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isBadRequest());
+    }
+  }
+
+  @Test
   void verifiesGeneratedHashesWithinTheHttpWorkBudget() throws Exception {
     String password = "SyntheticToolPassword!42";
     MvcResult hashed = mockMvc.perform(post(ApiPaths.TOOLS_HASH_PASSWORD).contentType(MediaType.APPLICATION_JSON)
