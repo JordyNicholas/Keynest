@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, effect, ElementRef, inject, OnDestroy, signal, viewChild } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, effect, ElementRef, inject, OnDestroy, signal, viewChild } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -38,6 +38,7 @@ export class VaultPageComponent implements OnDestroy {
   private readonly api = inject(API_BASE_URL);
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -46,6 +47,7 @@ export class VaultPageComponent implements OnDestroy {
   private pageVersion = 0;
   private focusResults = false;
   private readonly resultsHeading = viewChild<ElementRef<HTMLElement>>('resultsHeading');
+  private readonly selectionSummary = viewChild<ElementRef<HTMLElement>>('selectionSummary');
   private debounce?: ReturnType<typeof setTimeout>;
   private openRequestedItem = false;
   private readonly revealRequests = new Map<string, symbol>();
@@ -110,6 +112,9 @@ export class VaultPageComponent implements OnDestroy {
   }
 
   clearExportSelection(): void { this.exportIds.set(new Set());this.selectionError.set(''); }
+
+  /** Clears the selection from the bar, renders the updated summary, then moves focus to it, since the bar's buttons disappear. */
+  clearSelection(): void { this.clearExportSelection();this.changeDetector.detectChanges();this.selectionSummary()?.nativeElement.focus(); }
 
   openExport(): void {
     if (!this.auth.signedIn() || this.exportDialog || this.restoreDialog) return;
