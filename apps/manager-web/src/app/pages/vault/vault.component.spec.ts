@@ -56,6 +56,14 @@ describe('Bounded Vault browsing', () => {
     TestBed.inject(AuthService).clearSession();fixture.detectChanges();expect(component.exportIds().size).toBe(0);
   });
 
+  it('gives every browse and selection control an id or name for browser form tooling (#466)', () => {
+    load([sample, second]);
+    const controls = Array.from(fixture.nativeElement.querySelectorAll('input, select')) as (HTMLInputElement | HTMLSelectElement)[];
+    expect(controls.length).toBeGreaterThan(4);
+    for (const control of controls) expect(control.id || control.name).withContext(control.outerHTML).not.toBe('');
+    expect(new Set(controls.map(control => control.id).filter(Boolean)).size).toBe(controls.filter(control => control.id).length);
+  });
+
   it('conceals before restore, prevents overlapping dialogs and refreshes only after confirmed success for the same session', () => {
     load();open();reveal();let closed = new Subject<RestoreResult | undefined>();
     const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
@@ -87,6 +95,43 @@ describe('Bounded Vault browsing', () => {
     expect(card.classList.contains('is-selected')).toBeTrue();expect(card.querySelector('.badge-check')?.textContent).toBe('✓');
     header.click();fixture.detectChanges();expect(header.getAttribute('aria-expanded')).toBe('true');expect(checkbox.checked).toBeTrue();
     checkbox.click();fixture.detectChanges();expect(header.getAttribute('aria-expanded')).toBe('true');expect(component.exportIds().size).toBe(0);
+  });
+
+  it('shows a selection bar with the count, Export selected and Clear selection only while items are selected', () => {
+    load([sample, second]);const host: HTMLElement = fixture.nativeElement;
+    const bar = host.querySelector<HTMLElement>('section.selection-bar')!;const summary = bar.querySelector<HTMLElement>('[role=status]')!;
+    expect(bar.getAttribute('aria-label')).toBe('Selected items');expect(bar.classList.contains('active')).toBeFalse();
+    expect(summary.textContent).toContain('Select items with the badge');expect(bar.querySelectorAll('button').length).toBe(0);
+    host.querySelectorAll<HTMLInputElement>('.selection-badge input')[0].click();host.querySelectorAll<HTMLInputElement>('.selection-badge input')[1].click();fixture.detectChanges();
+    expect(bar.classList.contains('active')).toBeTrue();expect(bar.querySelector('[role=status]')).toBe(summary);
+    expect(summary.textContent).toContain('2 selected');expect(summary.textContent).toContain('maximum 500');
+    expect(Array.from(bar.querySelectorAll('button'), button => button.textContent?.trim())).toEqual(['Export selected', 'Clear selection']);
+    load([]);expect(bar.classList.contains('active')).toBeTrue();expect(summary.textContent).toContain('2 selected');
+  });
+
+  it('opens the existing export flow with the selection, conceals first and honors reduced motion', () => {
+    load();open();reveal();component.selectForExport(sample.id, true);fixture.detectChanges();
+    const closed = new Subject<void>();const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
+    const launch = spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
+    spyOn(window, 'matchMedia').and.returnValue({ matches: true, media: '(prefers-reduced-motion: reduce)', addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined } as unknown as MediaQueryList);
+    const exportSelected = Array.from(fixture.nativeElement.querySelectorAll('.selection-bar button') as NodeListOf<HTMLButtonElement>).find(button => button.textContent?.trim() === 'Export selected')!;
+    exportSelected.click();
+    expect(launch).toHaveBeenCalledTimes(1);expect(component.revealed()).toEqual({});
+    const config = launch.calls.mostRecent().args[1] as { data: { ids: string[] }; enterAnimationDuration: number; exitAnimationDuration: number; restoreFocus: boolean };
+    expect(config.data.ids).toEqual([sample.id]);expect(config.enterAnimationDuration).toBe(0);expect(config.exitAnimationDuration).toBe(0);expect(config.restoreFocus).toBeTrue();
+    exportSelected.click();expect(launch).toHaveBeenCalledTimes(1);expect(component.exportIds().has(sample.id)).toBeTrue();
+    closed.next();closed.complete();http.expectNone(request => request.url.includes('/exports/'));
+  });
+
+  it('clears the selection from the bar and keeps keyboard focus on the bar summary', () => {
+    load([sample, second]);component.selectForExport(sample.id, true);component.selectForExport(second.id, true);fixture.detectChanges();
+    const host: HTMLElement = fixture.nativeElement;
+    const clear = Array.from(host.querySelectorAll<HTMLButtonElement>('.selection-bar button')).find(button => button.textContent?.trim() === 'Clear selection')!;
+    clear.focus();clear.click();fixture.detectChanges();
+    expect(component.exportIds().size).toBe(0);expect(host.querySelectorAll('.selection-bar button').length).toBe(0);
+    expect(document.activeElement).toBe(host.querySelector('.selection-bar [role=status]'));
+    expect(host.querySelector('.selection-bar')?.classList.contains('active')).toBeFalse();
+    expect(Array.from(host.querySelectorAll<HTMLInputElement>('.selection-badge input'), input => input.checked)).toEqual([false, false]);
   });
 
   it('keeps collapsed metadata concise, expands explicit actions and never reveals on expansion', () => {

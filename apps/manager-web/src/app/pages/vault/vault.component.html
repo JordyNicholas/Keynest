@@ -5,25 +5,33 @@
 <kn-inline-error [(message)]="error" />
 <kn-inline-error [(message)]="selectionError" />
 @if (restoreStatus()) { <p role="status">{{ restoreStatus() }}</p> }
-<div class="export-selection" aria-label="Export selection">
-  <span role="status">{{ exportIds().size }} selected for export across pages and filters (maximum 500).</span>
-  @if (exportIds().size) { <button mat-button type="button" (click)="clearExportSelection()">Clear export selection</button> }
-</div>
+<section class="selection-bar" [class.active]="exportIds().size > 0" aria-label="Selected items">
+  <p #selectionSummary class="selection-summary" role="status" tabindex="-1">
+    @if (exportIds().size) { <strong>{{ exportIds().size }} selected</strong> <span class="selection-scope">across pages and filters (maximum 500)</span> }
+    @else { Select items with the badge beside each one to export several at once. }
+  </p>
+  @if (exportIds().size) {
+    <div class="selection-actions">
+      <button mat-flat-button type="button" (click)="openExport()">Export selected</button>
+      <button mat-stroked-button type="button" (click)="clearSelection()">Clear selection</button>
+    </div>
+  }
+</section>
 
 <section class="browse-controls" aria-label="Find Vault items">
   <div class="search-control">
     <label for="vault-search">Search your Vault</label>
     <div class="search-row">
-      <input #searchInput id="vault-search" type="search" autocomplete="off" maxlength="200" placeholder="Search labels, websites or usernames"
+      <input #searchInput id="vault-search" name="vault-search" type="search" autocomplete="off" maxlength="200" placeholder="Search labels, websites or usernames"
              [ngModel]="query()" (ngModelChange)="search($event)" />
       <button mat-stroked-button type="button" [disabled]="!query()" (click)="clearSearch(searchInput)">Clear search</button>
     </div>
   </div>
   <label>Search in
-    <select [ngModel]="field()" (ngModelChange)="setField($event)"><option value="all">All metadata</option><option value="label">Label</option><option value="url">Website URL</option><option value="username">Username</option></select>
+    <select id="vault-search-field" name="vault-search-field" autocomplete="off" [ngModel]="field()" (ngModelChange)="setField($event)"><option value="all">All metadata</option><option value="label">Label</option><option value="url">Website URL</option><option value="username">Username</option></select>
   </label>
   <label>Sort by
-    <select [ngModel]="order()" (ngModelChange)="setOrder($event)"><option value="label">Label A–Z</option><option value="expiry">Earliest expiry</option></select>
+    <select id="vault-sort" name="vault-sort" autocomplete="off" [ngModel]="order()" (ngModelChange)="setOrder($event)"><option value="label">Label A–Z</option><option value="expiry">Earliest expiry</option></select>
   </label>
 </section>
 <div class="expiry-filters" aria-label="Filter by expiry">
@@ -57,7 +65,7 @@
           @let expiry = expiryStatus(item.expiresAt);
           <div class="export-item" [class.is-selected]="exportIds().has(item.id)">
             <label class="selection-badge" [title]="'Select ' + item.label + ' for export'">
-              <input type="checkbox" [checked]="exportIds().has(item.id)" [attr.aria-label]="'Select ' + item.label + ' for export'" (change)="selectForExport(item.id, $any($event.target).checked)" />
+              <input type="checkbox" [id]="'vault-export-select-' + item.id" name="vault-export-selection" [checked]="exportIds().has(item.id)" [attr.aria-label]="'Select ' + item.label + ' for export'" (change)="selectForExport(item.id, $any($event.target).checked)" />
               <span class="badge-face" aria-hidden="true"><span class="badge-initial">{{ item.label.slice(0, 1) }}</span><span class="badge-check">{{ exportIds().has(item.id) ? '✓' : '☐' }}</span></span>
             </label>
           <mat-expansion-panel class="vault-card" [expanded]="expandedId() === item.id" (opened)="expandedId.set(item.id)" (closed)="closeItem(item.id)">
