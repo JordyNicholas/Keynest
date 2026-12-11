@@ -2,7 +2,12 @@
 
 ## Status
 
-**Proposed** — December 7, 2026 (America/Sao_Paulo), #456. It is not accepted. Nothing in it is implemented or approved by inference. Acceptance needs a recorded maintainer decision on the PR that changes this status. Implementation then goes through focused major PRs that carry the evidence listed below.
+**Accepted** — December 11, 2026 (America/Sao_Paulo), #456, owner decision D18 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed on December 7, 2026. Acceptance fixes the design below; it is not evidence of implementation. Implementation goes through focused major PRs (M-b, plus M-c and M-d where they apply) that each carry the evidence listed below, and each needs the owner's yes before it merges (D17).
+
+**Owner decision, December 11, 2026 (D18).** Asked whether to record this ADR as accepted, with the keyring's one-time codes in the API log and the keyring off on the Render test deployment, the owner answered: "You should. I'm just worried that if the keyring's one-time codes appear in the API logs exposes sensitive data somehow. But I trust your decision." Acting on that worry, the maintainer chose to keep codes out of the log (part 3). Acceptance also covers:
+- the Keynest state directory rules this ADR relies on, from ADR-0025 part 2: location and defaults, startup checks, owner-only permissions, the single-writer lock and atomic file replacement. The rest of ADR-0025 stays proposed;
+- the threat-model changes listed under Consequences. The threat model's text changes with the first implementation PR that writes a key file, because until then it remains true;
+- keeping the keyring switched off on the Render test deployment, whose free plan has no persistent disk. The test deployment guide says so once the keyring ships.
 
 The owner decided the following on December 7, 2026 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions), D14). The quotes answer the maintainer's questions:
 
@@ -21,7 +26,7 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
 - external key services means, for example, a cloud KMS or HashiCorp Vault;
 - the specific schedule is 04:00 on January 1 and July 1, server time.
 
-**Readiness revision, December 11, 2026 (#456).** The maintainer checked this ADR against `main`, the D5, D11, D13 and D14 decisions, ADR-0024 and ADR-0025, and settled the questions that were left open. The status stays **Proposed**. This revision adds:
+**Readiness revision, December 11, 2026 (#456).** The maintainer checked this ADR against `main`, the D5, D11, D13 and D14 decisions, ADR-0024 and ADR-0025, and settled the questions that were left open. The status stayed **Proposed** in that revision (#484). It added:
 
 - keyring restore, with merge rules and a keyring epoch so that codes used before a restore never work again (part 5);
 - the unlock-at-startup file format, its KDF floor, and how to change the secret or switch modes (part 2);
@@ -31,7 +36,7 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
 - the data key lifecycle, cache bounds, and the switch to a new data key at the threshold (parts 1 and 3);
 - a consistency check of the environment key after import (part 2).
 
-One question is left for the PR that first prints a code: where codes are printed (part 3). It does not block acceptance.
+This revision left one question, where codes are shown. D18 settled it (part 3).
 
 ## Context
 
@@ -127,7 +132,7 @@ One question is left for the PR that first prints a code: where codes are printe
     ```
 
     A changed parameter, salt or mode therefore fails to open. GCM authenticates the file, so the SHA-256 checksum is used only in the default mode. A wrong secret and a damaged file give the same fixed refusal, and the file is never regenerated.
-  - **Changing the secret, or switching modes.** This is a code action, `unlock-change`, whose scope is the target mode. The request start reads the keyring with the current setting, then prints the code and stops. For a new secret it also needs `KEYNEST_KEYRING_NEW_UNLOCK_FILE`. The start with the code rewrites the file atomically in the target mode, with a new salt and a new epoch. Older state-directory backups stay in the old mode, under the old secret, so the operator page asks for a fresh backup after the change.
+  - **Changing the secret, or switching modes.** This is a code action, `unlock-change`, whose scope is the target mode. The request start reads the keyring with the current setting, then writes the code and stops. For a new secret it also needs `KEYNEST_KEYRING_NEW_UNLOCK_FILE`. The start with the code rewrites the file atomically in the target mode, with a new salt and a new epoch. Older state-directory backups stay in the old mode, under the old secret, so the operator page asks for a fresh backup after the change.
 - **Keyring switched off.** `keynest.keyring.enabled` defaults to `true`. With `false`, the API behaves as today: the server-wide environment key, no keyring file, no data keys, no rotation.
   - It exists for hosts without a persistent volume, where a key file would be lost at the next restart. Some free container hosts restart on a fresh file system.
   - Startup refuses it while any `user_data_keys` row exists or any item envelope names a `dk:` key, because turning the keyring off after migration would make items unreadable.
@@ -188,12 +193,17 @@ Items are not re-encrypted.
 
 The MAC input is the action's scope (all users, one user ID, or the target unlock mode), the keyring's epoch and its operation counter. A code is shown as 16 base32 characters (80 bits), as in ADR-0025. The restore code is the one exception to the key above, because it must work when the keyring is lost (part 5).
 
-- To get a code, the operator starts once with `keynest.keyring.<action>=request` (plus `keynest.keyring.scope=<userId>` for one user). The start prints the code and stops.
+- To get a code, the operator starts once with `keynest.keyring.<action>=request` (plus `keynest.keyring.scope=<userId>` for one user). The start writes the code to its code file (below) and stops.
 - The next start with `keynest.keyring.<action>=<code>` performs the action and increases the operation counter.
 - A code left set in the configuration therefore no longer matches, and refuses startup.
 - A code for one action or scope never works for another.
 - A database writer sees none of the inputs that matter and does not know the key.
-- **Where codes are printed.** Printing codes (here and in ADR-0025) to the API log needs a recorded exception in `AGENTS.md`, like the first-owner setup token. The maintainer proposes exactly that: a request start prints the code once on a line marked `KEYNEST KEYRING CODE` and stops, the code works only for that action, scope, epoch and counter, and it is useless after it is used. The alternative is a file in the state directory, which is harder to read on hosted containers. The owner decides before the first PR that prints a code; acceptance does not depend on it.
+- **Where codes are shown (D18).** Codes never appear in the API log, so the log rule in `AGENTS.md` needs no new exception.
+  - A request start writes the code to `keyring/codes/<action>.code` in the state directory, owner-only (mode `0600` in the `0700` directory), with the same atomic replacement as the keyring file. The log records only that a code was issued, for which action, and the file's path.
+  - The operator reads the file, for example with `docker compose exec api cat <path>`, and passes the code in the next start.
+  - The file is deleted when its code is used, and at any start whose epoch or operation counter no longer matches it, which covers a restore and any later operation. A code file is therefore never valid for longer than the code itself.
+  - Hosts where the operator cannot read the state directory cannot use code actions. The operator page says so; scheduled rotation needs no code.
+  - ADR-0025's confirmation and re-anchor codes should use the same channel when that ADR is accepted.
 
 **Data key rotation.**
 - A data key rotates automatically at the 2^28 threshold, or by code for one user or all users.
@@ -252,7 +262,7 @@ A database backup without its keyring is unusable, and a lost keyring cannot be 
   - The operator page says to remove the passphrase file after the backup start, and to keep the passphrase offline and apart from the backup file.
 
 **Restoring a keyring backup.** This brings back keys after the keyring file is lost, or adds back keys that an older database backup needs.
-- **Request.** The operator starts once with `keynest.keyring.restore=request`, `keynest.keyring.restore.from=<path>` and `KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE`. The start opens the backup (a wrong passphrase and a damaged file give the same fixed refusal), works out the merged keyring described below, prints counts only (keys added, keys already present, rows and anchor logs whose key would still be missing) and a code, and stops.
+- **Request.** The operator starts once with `keynest.keyring.restore=request`, `keynest.keyring.restore.from=<path>` and `KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE`. The start opens the backup (a wrong passphrase and a damaged file give the same fixed refusal), works out the merged keyring described below, logs counts only (keys added, keys already present, rows and anchor logs whose key would still be missing), writes the code to `keyring/codes/restore.code`, and stops.
 - **The restore code** cannot use the active master key, because the keyring may be lost. It is an HMAC-SHA-256 under a key derived with HKDF from the **backup's** active master key, info `keynest-keyring/v1/restore`. The MAC input is the SHA-256 of the backup file, the current keyring's epoch and operation counter (or a fixed marker when there is no keyring file), and the printed counts. Only someone holding the passphrase can compute it, and a changed backup, keyring or database state no longer matches.
 - **Confirmed start.** The start with `keynest.keyring.restore=<code>` recomputes everything, refuses on any difference, then writes the merged keyring atomically, in the mode the current unlock settings select, and continues. A code left set afterwards no longer matches, because the epoch changed, and refuses startup like any other used code.
 - **Merge rules.**
@@ -402,6 +412,6 @@ The drill runs in CI, like the ADR-0024 rehearsal, and the operator page repeats
 - the keyring backup passphrase: part 5;
 - the migration order with the three floors: part 4.
 
-**Decided before the first PR that prints a code.** Where codes are printed (part 3). The maintainer proposes the API log, with a recorded `AGENTS.md` exception.
+**Settled by D18.** Where codes are shown: an owner-only file in the state directory, never the API log (part 3).
 
 **Deferred.** An automatic encrypted keyring backup to a configured second location. The owner-confirmed backup gate, one confirmation per rotation, is the first version. A second location is a later feature with its own decision.
