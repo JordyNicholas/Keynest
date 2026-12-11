@@ -46,6 +46,7 @@ export class VaultPageComponent implements OnDestroy {
   private pageVersion = 0;
   private focusResults = false;
   private readonly resultsHeading = viewChild<ElementRef<HTMLElement>>('resultsHeading');
+  private readonly selectionSummary = viewChild<ElementRef<HTMLElement>>('selectionSummary');
   private debounce?: ReturnType<typeof setTimeout>;
   private openRequestedItem = false;
   private readonly revealRequests = new Map<string, symbol>();
@@ -110,6 +111,9 @@ export class VaultPageComponent implements OnDestroy {
   }
 
   clearExportSelection(): void { this.exportIds.set(new Set());this.selectionError.set(''); }
+
+  /** Clears the selection from the selection bar and keeps keyboard focus on the bar's summary, since its buttons disappear. */
+  clearSelection(): void { this.clearExportSelection();this.selectionSummary()?.nativeElement.focus(); }
 
   openExport(): void {
     if (!this.auth.signedIn() || this.exportDialog || this.restoreDialog) return;

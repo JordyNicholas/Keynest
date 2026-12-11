@@ -1,4 +1,12 @@
-.export-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-block-end: 1rem; color: var(--kn-color-muted); }
+.selection-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; margin-block-end: 1rem; color: var(--kn-color-muted); }
+.selection-bar.active { position: sticky; z-index: 3; inset-block-start: 0.75rem; padding: 0.75rem 1rem; border: 1px solid var(--kn-color-accent); border-radius: 1rem; background: color-mix(in srgb, var(--kn-color-accent) 10%, var(--kn-color-canvas-mid)); color: var(--kn-color-ink); box-shadow: 0 0.5rem 1.5rem color-mix(in srgb, var(--kn-color-ink) 12%, transparent); }
+.selection-summary { margin: 0; }
+.selection-summary:focus-visible { outline: 2px solid var(--kn-color-accent); outline-offset: 3px; border-radius: 0.25rem; }
+.selection-scope { color: var(--kn-color-muted); }
+.selection-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .selection-bar { transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease; }
+}
 .export-item { position: relative; margin-block: 0.75rem; border: 1px solid var(--kn-color-outline); border-radius: 1rem; background: var(--kn-color-canvas-mid); }
 .export-item.is-selected { border-color: var(--kn-color-accent); background: color-mix(in srgb, var(--kn-color-accent) 7%, var(--kn-color-canvas-mid)); }
 .selection-badge { position: absolute; z-index: 2; inset-inline-start: 1rem; inset-block-start: 1.125rem; inline-size: 2.75rem; block-size: 2.75rem; margin: 0; cursor: pointer; }
