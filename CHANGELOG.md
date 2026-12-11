@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `POST /api/v1/tools/hash-password` with a missing or null `password` now answers `400` instead of failing with `500`; the request is refused before it takes a hashing slot (#434).
+
 - `scripts/vercel_proxy_config.py --stage` now also rewrites the exported folder's `.vercelignore` without negations, so a Vercel command-line upload from Windows keeps the default policy file (#469). `--api-origin` is optional: without it, only `.vercelignore` is rewritten, for the first deploy in the [test deployment guide](docs/operators/test-deployment.md).
 
 - **Private test deployment guide** ([docs/operators/test-deployment.md](docs/operators/test-deployment.md)). It covers:

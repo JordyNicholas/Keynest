@@ -136,6 +136,10 @@ public class ToolsController {
 
   @PostMapping("/hash-password")
   public Map<String, Object> hashPassword(@RequestBody HashRequest request, HttpServletRequest http) {
+    if (request == null || request.password() == null) {
+      // Reject before taking a hashing slot; a missing password is a client error, not a server failure (#434).
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid request");
+    }
     String hash = passwords.hash(PasswordHashingService.Work.anonymous(clients.resolve(http)), request.password());
     return Map.of("hash", hash, "algorithm", "argon2id");
   }
