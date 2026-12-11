@@ -15,7 +15,8 @@ import java.util.UUID;
  * Wraps and unwraps per-user data keys under a master key (ADR-0026 part 1). A wrapped data key is a Seal v2 envelope
  * (suite {@code 0x0001}) whose authenticated key ID names the master key, with the caller AAD
  * {@code "keynest:user-data-key" || 0x01 || userId (16) || dataKeyId (16)}. A wrapped key moved to another user or
- * relabelled fails to unwrap. Every refusal is a {@link DataKeyWrapFailure} with a fixed message.
+ * relabelled fails to unwrap. Every refusal of a key ID or wrapped key is a {@link DataKeyWrapFailure} with a fixed
+ * message. Keys of the wrong length passed to {@link #wrap} are a caller error ({@link IllegalArgumentException}).
  */
 public final class DataKeyWrapping {
 
@@ -24,7 +25,10 @@ public final class DataKeyWrapping {
   static final int AAD_VERSION = 1;
   private static final byte[] DOMAIN = "keynest:user-data-key".getBytes(StandardCharsets.US_ASCII);
 
-  /** Looks up master key bytes by master key ID; empty when the keyring does not hold that key. */
+  /**
+   * Looks up master key bytes by master key ID; empty when the keyring does not hold that key. Each call returns a
+   * fresh copy that the caller owns: {@link #unwrap} clears it after use.
+   */
   @FunctionalInterface
   public interface MasterKeyLookup {
     Optional<byte[]> find(String masterKeyId);
@@ -67,13 +71,15 @@ public final class DataKeyWrapping {
       throw new DataKeyWrapFailure(DataKeyWrapFailure.Reason.WRONG_KEY_KIND);
     byte[] masterKey = masterKeys.find(masterKeyId)
       .orElseThrow(() -> new DataKeyWrapFailure(DataKeyWrapFailure.Reason.UNKNOWN_MASTER_KEY));
-    if (masterKey.length != KEY_LENGTH)
-      throw new DataKeyWrapFailure(DataKeyWrapFailure.Reason.UNKNOWN_MASTER_KEY);
     byte[] dataKey;
     try {
+      if (masterKey.length != KEY_LENGTH)
+        throw new DataKeyWrapFailure(DataKeyWrapFailure.Reason.UNKNOWN_MASTER_KEY);
       dataKey = seal.openV2(envelope, masterKey, aad);
     } catch (SealAuthenticationException e) {
       throw new DataKeyWrapFailure(DataKeyWrapFailure.Reason.AUTHENTICATION);
+    } finally {
+      Arrays.fill(masterKey, (byte) 0);
     }
     if (dataKey.length != KEY_LENGTH) {
       Arrays.fill(dataKey, (byte) 0);

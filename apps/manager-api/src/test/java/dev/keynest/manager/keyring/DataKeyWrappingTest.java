@@ -183,6 +183,38 @@ class DataKeyWrappingTest {
   }
 
   @Test
+  void anEnvelopeRelabelledToAnotherHeldMasterKeyIsRefused() throws IOException {
+    Vector v = vector("typical-ids");
+    byte[] relabelled = v.wrapped().clone();
+    byte[] from = v.masterKeyId().getBytes(StandardCharsets.US_ASCII);
+    byte[] to = OTHER_MASTER_ID.getBytes(StandardCharsets.US_ASCII);
+    assertEquals(from.length, to.length);
+    // Header: version (1), suite (2), flags (1), key ID length (1), then the key ID.
+    System.arraycopy(to, 0, relabelled, 5, to.length);
+    MasterKeyLookup both = id -> Optional.ofNullable(
+      v.masterKeyId().equals(id) ? v.masterKey().clone() : OTHER_MASTER_ID.equals(id) ? v.masterKey().clone() : null);
+    refused(Reason.AUTHENTICATION,
+      () -> new DataKeyWrapping(new KeynestSeal()).unwrap(relabelled, v.userId(), v.dataKeyId(), both));
+  }
+
+  @Test
+  void unwrapClearsTheMasterKeyCopyItWasGiven() throws IOException {
+    Vector v = vector("typical-ids");
+    List<byte[]> handedOut = new ArrayList<>();
+    MasterKeyLookup lookup = id -> {
+      byte[] copy = v.masterKey().clone();
+      handedOut.add(copy);
+      return Optional.of(copy);
+    };
+    var wrapping = new DataKeyWrapping(new KeynestSeal());
+    assertArrayEquals(v.dataKey(), wrapping.unwrap(v.wrapped(), v.userId(), v.dataKeyId(), lookup));
+    refused(Reason.AUTHENTICATION, () -> wrapping.unwrap(v.wrapped(), OTHER_USER, v.dataKeyId(), lookup));
+    assertEquals(2, handedOut.size());
+    for (byte[] copy : handedOut)
+      assertArrayEquals(new byte[DataKeyWrapping.KEY_LENGTH], copy);
+  }
+
+  @Test
   void anUnknownMasterKeyIsRefused() throws IOException {
     Vector v = vector("typical-ids");
     refused(Reason.UNKNOWN_MASTER_KEY, () -> new DataKeyWrapping(new KeynestSeal()).unwrap(v.wrapped(), v.userId(),

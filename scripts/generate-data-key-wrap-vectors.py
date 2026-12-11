@@ -32,6 +32,8 @@ CASES = [
    'fedcba9876543210fedcba9876543210', DATA_A, bytes(range(1, 13))),
   ('all-ff-ids-key-b', 'ff' * 16, MASTER_B, 'ffffffff-ffff-ffff-ffff-ffffffffffff', 'ff' * 16, DATA_B,
    bytes([0xff] * 12)),
+  # Deliberately reuses typical-ids' master key, nonce and data key so that only the user ID differs: a synthetic
+  # test of the AAD binding. Never reuse a nonce under a real key.
   ('same-data-key-other-user', '0123456789abcdef0123456789abcdef', MASTER_A, '3f2504e0-4f89-41d3-9a0c-0305e82c3302',
    'fedcba9876543210fedcba9876543210', DATA_A, bytes(range(1, 13))),
 ]
