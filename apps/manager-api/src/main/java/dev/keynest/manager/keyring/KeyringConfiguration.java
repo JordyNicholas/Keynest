@@ -51,8 +51,17 @@ class KeyringConfiguration {
       environment.getProperty("spring.datasource.url"), System.getProperty("user.home"));
     StateDirectory directory = StateDirectory.open(location);
     try {
-      var inputs = new KeyringBootstrap.Inputs(vaultProperties.getKeyHex(), vaultProperties.getKeyId(),
-        vaultProperties.isAllowDemoKey(), environment.acceptsProfiles(Profiles.of("prod", "production")), inventory);
+      boolean legacyRefused = keyringProperties.legacyRefused();
+      // ADR-0026 §4: the legacy floor refuses startup while any stored item still uses the legacy key.
+      if (legacyRefused && inventory.legacyEnvelopes() > 0)
+        throw new IllegalStateException("keynest.keyring.legacy-floor=refuse refused: " + inventory.legacyEnvelopes()
+          + " vault items still use the legacy key; finish the migration with keynest.keyring.migration.enabled=true "
+          + "first");
+      // With the floor raised the environment key is not read, so it can be removed (ADR-0026 §4).
+      String environmentKey = legacyRefused ? "" : vaultProperties.getKeyHex();
+      String environmentKeyId = legacyRefused ? null : vaultProperties.getKeyId();
+      var inputs = new KeyringBootstrap.Inputs(environmentKey, environmentKeyId, vaultProperties.isAllowDemoKey(),
+        environment.acceptsProfiles(Profiles.of("prod", "production")), inventory);
       KeyringBootstrap.Result opened = KeyringBootstrap.open(directory, inputs, new SecureRandom(), Clock.systemUTC());
       if (directory.temporary())
         LOG.info("Keyring created in a temporary state directory for the in-memory database: {}", opened.file());
@@ -61,20 +70,35 @@ class KeyringConfiguration {
           + "without this file the vault cannot be opened.", opened.file());
       else
         LOG.info("Keyring loaded from {}.", opened.file());
-      if (!inputs.environmentKeySet())
+      if (legacyRefused)
+        LOG.info("The legacy floor is raised: items under the legacy key are refused, and KEYNEST_VAULT_KEY_HEX is "
+          + "not read.");
+      else if (!inputs.environmentKeySet())
         LOG.info("KEYNEST_VAULT_KEY_HEX is not set; the legacy vault key comes from the keyring.");
       // ADR-0026 §4: per-user data keys once no stored item uses the legacy key, so from the start on a new
       // installation. An upgraded installation keeps the legacy key until its items are migrated. Once data keys are
       // in use, writes never go back to the legacy key: rows are never downgraded, whatever the stored rows say.
-      boolean dataKeyWrites = inventory.dataKeysInUse() || inventory.legacyEnvelopes() == 0;
-      if (inventory.dataKeysInUse() && inventory.legacyEnvelopes() > 0)
+      boolean migration = keyringProperties.getMigration().isEnabled();
+      if (migration && inventory.legacyEnvelopes() > 0) {
+        // The migration's pending set comes from vault_items.data_key_sealed; a row marked as on a data key whose
+        // envelope uses the legacy key (a database writer, a mixed restore) is put back into it.
+        int repaired = VaultEnvelopeInventory.clearStaleDataKeyMarks(jdbc);
+        if (repaired > 0)
+          LOG.warn("{} vault items were recorded as on a data key but use the legacy key; the migration moves them.",
+            repaired);
+      }
+      boolean dataKeyWrites = migration || inventory.dataKeysInUse() || inventory.legacyEnvelopes() == 0;
+      if (!migration && inventory.dataKeysInUse() && inventory.legacyEnvelopes() > 0)
         LOG.warn("{} vault items are not under a per-user data key. New items still use per-user data keys.",
           inventory.legacyEnvelopes());
-      if (dataKeyWrites)
+      if (migration && inventory.legacyEnvelopes() > 0)
+        LOG.info("Keyring migration is on: new vault items are sealed with per-user data keys, and the Seal migration "
+          + "moves {} stored items to them in batches.", inventory.legacyEnvelopes());
+      else if (dataKeyWrites)
         LOG.info("New vault items are sealed with per-user data keys, always as Seal v2.");
       else
         LOG.info("Stored vault items use the legacy key, so new items keep using it until they are migrated.");
-      return KeyringRuntime.on(directory, opened, dataKeyWrites);
+      return KeyringRuntime.on(directory, opened, dataKeyWrites, legacyRefused);
     } catch (RuntimeException e) {
       directory.close();
       throw e;
@@ -88,9 +112,10 @@ class KeyringConfiguration {
     if (!runtime.enabled())
       return VaultKeys.off(runtime.legacyKey().orElseThrow());
     KeyringProperties.Cache cache = keyringProperties.getCache();
-    return VaultKeys.on(runtime.keyring().orElseThrow(), runtime.legacyKey(), runtime.dataKeyWrites(),
+    VaultKeys keys = VaultKeys.on(runtime.keyring().orElseThrow(), runtime.legacyKey(), runtime.dataKeyWrites(),
       new UserDataKeyStore(jdbc), new DataKeyWrapping(seal),
       new DataKeyCache(cache.getMaxEntries(), cache.getIdleTimeout(), Clock.systemUTC()), new SecureRandom(),
       Clock.systemUTC(), VaultKeys.ENCRYPTION_THRESHOLD);
+    return keyringProperties.legacyRefused() ? keys.refuseLegacy() : keys;
   }
 }

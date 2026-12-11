@@ -36,7 +36,18 @@ public final class KeyringRuntime implements AutoCloseable {
    *                       key (ADR-0026 §4)
    */
   static KeyringRuntime on(StateDirectory stateDirectory, KeyringBootstrap.Result opened, boolean dataKeyWrites) {
-    Optional<MasterKey> legacy = opened.keyring().legacy();
+    return on(stateDirectory, opened, dataKeyWrites, false);
+  }
+
+  /**
+   * @param legacyRefused  the legacy floor is raised (ADR-0026 §4): the legacy key is not loaded, and every write uses a
+   *                       data key
+   */
+  static KeyringRuntime on(StateDirectory stateDirectory, KeyringBootstrap.Result opened, boolean dataKeyWrites,
+    boolean legacyRefused) {
+    if (legacyRefused && !dataKeyWrites)
+      throw new IllegalStateException("keyring refused: the legacy floor needs data key writes");
+    Optional<MasterKey> legacy = legacyRefused ? Optional.empty() : opened.keyring().legacy();
     if (!dataKeyWrites && legacy.isEmpty())
       throw new IllegalStateException("keyring refused: legacy writes need the legacy key");
     LegacyVaultKey legacyKey = null;

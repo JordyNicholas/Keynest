@@ -358,6 +358,7 @@ class DataKeyWrappingTest {
       case AUTHENTICATION -> "data key refused: authentication failed";
       case UNKNOWN_DATA_KEY -> "data key refused: unknown data key";
       case NO_LEGACY_KEY -> "vault key refused: the keyring has no legacy key";
+      case LEGACY_FLOOR -> "vault key refused: the legacy key is below keynest.keyring.legacy-floor";
     };
   }
 

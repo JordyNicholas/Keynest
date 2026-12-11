@@ -274,6 +274,19 @@ public class VaultService {
   }
 
   /**
+   * Whether the migration still has to rewrite this row: to Seal v2 with item AAD v1, and with data key writes also to
+   * the owner's data key (ADR-0026 §4).
+   */
+  boolean needsMigration(VaultItem item) {
+    return needsSealMigration(item) || keys.dataKeyWrites() && !VaultKeys.namesDataKey(item.getEnvelopeBytes());
+  }
+
+  /** Whether the migration pass also moves rows to per-user data keys. */
+  boolean migratesToDataKeys() {
+    return keys.dataKeyWrites();
+  }
+
+  /**
    * ADR-0024 §5 migration step: opens with the row's recorded AAD (legacy {@code policyId} or item AAD v1) and seals the
    * same plaintext as Seal v2 under item AAD v1. The caller sets {@code aad_version} in the same transaction.
    */

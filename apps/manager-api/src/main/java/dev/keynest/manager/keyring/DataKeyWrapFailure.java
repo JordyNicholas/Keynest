@@ -23,7 +23,9 @@ public final class DataKeyWrapFailure extends RuntimeException {
     /** The item names a data key that this user does not have. */
     UNKNOWN_DATA_KEY("data key refused: unknown data key"),
     /** The item uses the legacy key, and the keyring holds none. */
-    NO_LEGACY_KEY("vault key refused: the keyring has no legacy key");
+    NO_LEGACY_KEY("vault key refused: the keyring has no legacy key"),
+    /** The item uses the legacy key, and {@code keynest.keyring.legacy-floor=refuse} refuses it. */
+    LEGACY_FLOOR("vault key refused: the legacy key is below keynest.keyring.legacy-floor");
 
     private final String message;
 

@@ -30,6 +30,10 @@ public class VaultKeyValidator {
   @PostConstruct
   void validate() {
     validateSealSettings();
+    validateKeyringSettings();
+    // ADR-0026 §4: with the legacy floor raised, the API no longer reads the environment key at all.
+    if (keyring.isEnabled() && keyring.legacyRefused())
+      return;
     String keyHex = properties.getKeyHex();
     if (keyHex == null || keyHex.isBlank()) {
       // ADR-0026 §2: once the keyring holds the legacy key, the operator may remove the environment key. The keyring
@@ -89,6 +93,26 @@ public class VaultKeyValidator {
     }
     if (migration.getIntervalMillis() < 100 || migration.getIntervalMillis() > 3_600_000) {
       throw new IllegalStateException("keynest.vault.seal-migration.interval-millis must be 100 to 3600000");
+    }
+  }
+
+  /** ADR-0026 §4: the migration and the legacy floor need the keyring, Seal v2 writes, and the floors in order. */
+  private void validateKeyringSettings() {
+    if (keyring.getLegacyFloor() == null)
+      throw new IllegalStateException("keynest.keyring.legacy-floor must be allow or refuse");
+    boolean v2Writer = properties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2;
+    if (keyring.getMigration().isEnabled()) {
+      if (!keyring.isEnabled())
+        throw new IllegalStateException("keynest.keyring.migration.enabled requires keynest.keyring.enabled=true");
+      if (!v2Writer)
+        throw new IllegalStateException("keynest.keyring.migration.enabled requires keynest.vault.seal-format=v2");
+    }
+    if (keyring.legacyRefused()) {
+      if (!keyring.isEnabled())
+        throw new IllegalStateException("keynest.keyring.legacy-floor=refuse requires keynest.keyring.enabled=true");
+      if (properties.getSealFloor() != VaultKeyProperties.SealWriteFormat.V2)
+        throw new IllegalStateException(
+          "keynest.keyring.legacy-floor=refuse requires keynest.vault.seal-floor=v2; raise the Seal floor first");
     }
   }
 

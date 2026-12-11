@@ -101,7 +101,7 @@ class VaultSealMigrationIntegrationTest {
 
   private VaultSealMigration freshRunner() {
     // A new instance has no in-memory cursor, like a restarted API.
-    return new VaultSealMigration(items, migrator, keys);
+    return new VaultSealMigration(items, migrator, vault, keys);
   }
 
   private List<VaultSealMigration.Batch> runPass(VaultSealMigration runner) {

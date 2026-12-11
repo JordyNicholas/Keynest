@@ -216,6 +216,35 @@ abstract class UserDataKeyContract {
   }
 
   @Test
+  void theLegacyFloorIsRefusedWhileTheLegacyKeyIsLoadedAndOtherwiseRefusesOnlyLegacyReads() {
+    UserAccount owner = newUser();
+    UUID item = create(owner, "Under the floor", "fK7#fenceSecret$9");
+    byte[] envelope = jdbc.queryForObject("SELECT envelope_bytes FROM vault_items WHERE id = ?", byte[].class, item);
+    byte[] legacyBytes = new byte[32];
+    new SecureRandom().nextBytes(legacyBytes);
+    LegacyVaultKey legacyKey = new LegacyVaultKey("vault-floor-test", legacyBytes);
+    try (VaultKeys withLegacy = VaultKeys.on(runtime.keyring().orElseThrow(), java.util.Optional.of(legacyKey), true,
+      new UserDataKeyStore(jdbc), new DataKeyWrapping(seal),
+      new DataKeyCache(16, Duration.ofMinutes(10), Clock.systemUTC()), new SecureRandom(), Clock.systemUTC(),
+      VaultKeys.ENCRYPTION_THRESHOLD)) {
+      assertThatThrownBy(withLegacy::refuseLegacy).isInstanceOf(IllegalStateException.class)
+        .hasMessage("keyring refused: the legacy floor is raised but the legacy key is loaded");
+    }
+    byte[] legacyEnvelope = seal
+      .sealV2("legacy".getBytes(StandardCharsets.UTF_8), legacyBytes, "vault-floor-test", new byte[0]).toBytes();
+    try (VaultKeys floored = VaultKeys
+      .on(runtime.keyring().orElseThrow(), java.util.Optional.empty(), true, new UserDataKeyStore(jdbc),
+        new DataKeyWrapping(seal), new DataKeyCache(16, Duration.ofMinutes(10), Clock.systemUTC()), new SecureRandom(),
+        Clock.systemUTC(), VaultKeys.ENCRYPTION_THRESHOLD)
+      .refuseLegacy()) {
+      assertThat(floored.forRead(owner.getId(), envelope)).hasSize(32);
+      assertThatThrownBy(() -> floored.forRead(owner.getId(), legacyEnvelope)).isInstanceOfSatisfying(
+        DataKeyWrapFailure.class,
+        failure -> assertThat(failure.reason()).isEqualTo(DataKeyWrapFailure.Reason.LEGACY_FLOOR));
+    }
+  }
+
+  @Test
   void dataKeyWritesNeedTheVaultWriteTransaction() {
     UserAccount owner = newUser();
     assertThatThrownBy(() -> keys.forWrite(owner.getId())).isInstanceOf(IllegalStateException.class)

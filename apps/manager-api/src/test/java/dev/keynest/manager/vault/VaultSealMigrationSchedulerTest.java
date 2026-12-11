@@ -7,15 +7,23 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class VaultSealMigrationSchedulerTest {
+  private final ApplicationContextRunner runner = new ApplicationContextRunner()
+    .withBean(VaultSealMigration.class, () -> mock(VaultSealMigration.class))
+    .withUserConfiguration(VaultSealMigrationScheduler.class)
+    .withPropertyValues("keynest.vault.seal-migration.interval-millis=3600000");
+
   @Test
-  void runsOnlyWhenTheOperatorEnabledIt() {
-    var condition = VaultSealMigrationScheduler.class.getAnnotation(ConditionalOnProperty.class);
-    assertThat(condition.name()).containsExactly("keynest.vault.seal-migration.enabled");
-    assertThat(condition.havingValue()).isEqualTo("true");
-    assertThat(condition.matchIfMissing()).isFalse();
+  void runsOnlyWhenTheOperatorEnabledTheSealOrTheKeyringMigration() {
+    runner.run(context -> assertThat(context).doesNotHaveBean(VaultSealMigrationScheduler.class));
+    runner.withPropertyValues("keynest.vault.seal-migration.enabled=false", "keynest.keyring.migration.enabled=false")
+      .run(context -> assertThat(context).doesNotHaveBean(VaultSealMigrationScheduler.class));
+    runner.withPropertyValues("keynest.vault.seal-migration.enabled=true")
+      .run(context -> assertThat(context).hasSingleBean(VaultSealMigrationScheduler.class));
+    runner.withPropertyValues("keynest.keyring.migration.enabled=true")
+      .run(context -> assertThat(context).hasSingleBean(VaultSealMigrationScheduler.class));
   }
 
   @Test

@@ -155,6 +155,68 @@ class VaultKeyValidatorTest {
       .hasMessageContaining("demo vault key is forbidden");
   }
 
+  @Test
+  void theKeyringMigrationNeedsTheKeyringAndTheV2Writer() {
+    KeyringProperties keyring = new KeyringProperties();
+    keyring.getMigration().setEnabled(true);
+    VaultKeyProperties v2 = properties("ab".repeat(32), false);
+    v2.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatThrownBy(() -> new VaultKeyValidator(v2, keyring, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.migration.enabled requires keynest.keyring.enabled=true");
+
+    keyring.setEnabled(true);
+    VaultKeyProperties v1 = properties("ab".repeat(32), false);
+    assertThatThrownBy(() -> new VaultKeyValidator(v1, keyring, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.migration.enabled requires keynest.vault.seal-format=v2");
+    assertThatCode(() -> new VaultKeyValidator(v2, keyring, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+  }
+
+  @Test
+  void theLegacyFloorNeedsTheKeyringAndTheSealFloorFirst() {
+    KeyringProperties keyring = new KeyringProperties();
+    keyring.setLegacyFloor(KeyringProperties.LegacyFloor.REFUSE);
+    VaultKeyProperties floored = properties("", false);
+    floored.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
+    floored.setSealFloor(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatThrownBy(() -> new VaultKeyValidator(floored, keyring, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.legacy-floor=refuse requires keynest.keyring.enabled=true");
+
+    keyring.setEnabled(true);
+    VaultKeyProperties sealFloorV1 = properties("", false);
+    sealFloorV1.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatThrownBy(() -> new VaultKeyValidator(sealFloorV1, keyring, new MockEnvironment()).validate()).hasMessage(
+      "keynest.keyring.legacy-floor=refuse requires keynest.vault.seal-floor=v2; raise the Seal floor first");
+    assertThatCode(() -> new VaultKeyValidator(floored, keyring, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+  }
+
+  @Test
+  void withTheLegacyFloorRaisedTheEnvironmentKeyIsNotRead() {
+    KeyringProperties keyring = new KeyringProperties();
+    keyring.setEnabled(true);
+    keyring.setLegacyFloor(KeyringProperties.LegacyFloor.REFUSE);
+    // Values that would be refused if they were read: they are left alone, and the operator can remove them.
+    for (String ignored : new String[]{"ab", VaultKeyProperties.DEMO_KEY_HEX, "not hex"}) {
+      VaultKeyProperties properties = properties(ignored, false);
+      properties.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
+      properties.setSealFloor(VaultKeyProperties.SealWriteFormat.V2);
+      MockEnvironment production = new MockEnvironment();
+      production.setActiveProfiles("prod");
+      assertThatCode(() -> new VaultKeyValidator(properties, keyring, production).validate())
+        .doesNotThrowAnyException();
+    }
+  }
+
+  @Test
+  void anUnsetLegacyFloorIsRefused() {
+    KeyringProperties keyring = new KeyringProperties();
+    keyring.setLegacyFloor(null);
+    assertThatThrownBy(
+      () -> new VaultKeyValidator(properties("ab".repeat(32), false), keyring, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.legacy-floor must be allow or refuse");
+  }
+
   private static VaultKeyValidator validator(VaultKeyProperties properties) {
     return new VaultKeyValidator(properties, new KeyringProperties(), new MockEnvironment());
   }
