@@ -14,6 +14,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -52,7 +53,7 @@ class KeyringStartupIntegrationTest {
       Path file = state.toRealPath().resolve("keyring/keyring.v1");
       assertThat(file).exists();
       assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file))).isEqualTo("rw-------");
-      LegacyVaultKey key = first.getBean(LegacyVaultKey.class);
+      LegacyVaultKey key = first.getBean(KeyringRuntime.class).legacyKey().orElseThrow();
       assertThat(key.keyId()).isEqualTo("vault-keyring-test");
       assertThat(key.keyCopy()).isEqualTo(HexFormat.of().parseHex(KEY_HEX));
       assertThat(output).contains("Keyring created at " + file)
@@ -66,7 +67,8 @@ class KeyringStartupIntegrationTest {
     }
 
     try (ConfigurableApplicationContext second = start(database, state, "")) {
-      assertThat(second.getBean(LegacyVaultKey.class).keyCopy()).isEqualTo(HexFormat.of().parseHex(KEY_HEX));
+      assertThat(second.getBean(KeyringRuntime.class).legacyKey().orElseThrow().keyCopy())
+        .isEqualTo(HexFormat.of().parseHex(KEY_HEX));
       UserAccount owner = second.getBean(AuthService.class).requireUser("Bearer " + token);
       assertThat(second.getBean(VaultService.class).reveal(owner, itemId).password()).isEqualTo(SECRET);
       assertThat(output).contains("Keyring loaded from")
@@ -102,13 +104,143 @@ class KeyringStartupIntegrationTest {
   }
 
   @Test
+  void aNewInstallationWithoutTheEnvironmentKeySealsItemsWithDataKeysAndThenNeedsTheKeyring(CapturedOutput output)
+    throws IOException {
+    Path state = ownerOnlyDirectory("data-keys");
+    String database = "keyring-dk-" + UUID.randomUUID();
+    String token;
+    UUID itemId;
+    try (ConfigurableApplicationContext first = start(database, state, "")) {
+      KeyringRuntime runtime = first.getBean(KeyringRuntime.class);
+      assertThat(runtime.legacyKey()).isEmpty();
+      assertThat(runtime.dataKeyWrites()).isTrue();
+      assertThat(output).contains("New vault items are sealed with per-user data keys, always as Seal v2.");
+      token = first.getBean(TestAccounts.class)
+        .register("dk-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
+      UserAccount owner = first.getBean(AuthService.class).requireUser("Bearer " + token);
+      itemId = first.getBean(VaultService.class).create(owner,
+        new VaultService.CreateVaultItemRequest("Data key item", null, null, SECRET, false, null, null, 14)).id();
+    }
+
+    try (ConfigurableApplicationContext second = start(database, state, "")) {
+      UserAccount owner = second.getBean(AuthService.class).requireUser("Bearer " + token);
+      assertThat(second.getBean(VaultService.class).reveal(owner, itemId).password()).isEqualTo(SECRET);
+    }
+
+    // ADR-0026 §2: with data keys in use the keyring cannot be switched off.
+    assertThatThrownBy(() -> new SpringApplicationBuilder(ManagerApiApplication.class).web(WebApplicationType.NONE)
+      .run(common(database, state, KEY_HEX).toArray(String[]::new))).rootCause()
+      .hasMessage("keyring refused: per-user data keys are in use, so the keyring cannot be switched off; set "
+        + "keynest.keyring.enabled=true");
+
+    // A lost keyring file fails closed even with an environment key set, and no new keyring is written.
+    Files.delete(state.toRealPath().resolve("keyring/keyring.v1"));
+    assertThatThrownBy(() -> start(database, state, KEY_HEX)).rootCause()
+      .hasMessage("keyring refused: per-user data keys exist but there is no keyring file; restore the keyring backup");
+    assertThat(state.resolve("keyring/keyring.v1")).doesNotExist();
+    assertThat(output).doesNotContain(SECRET);
+  }
+
+  @Test
+  void legacyRowsThatAppearAfterDataKeysNeverMoveWritesBackToTheLegacyKey(CapturedOutput output) throws IOException {
+    Path state = ownerOnlyDirectory("sticky");
+    String database = "keyring-sticky-" + UUID.randomUUID();
+    try (ConfigurableApplicationContext first = start(database, state, KEY_HEX)) {
+      assertThat(first.getBean(KeyringRuntime.class).dataKeyWrites()).isTrue();
+      String token = first.getBean(TestAccounts.class)
+        .register("sticky-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
+      UserAccount owner = first.getBean(AuthService.class).requireUser("Bearer " + token);
+      VaultService vault = first.getBean(VaultService.class);
+      vault.create(owner, new VaultService.CreateVaultItemRequest("Kept", null, null, SECRET, false, null, null, 14));
+      UUID downgraded = vault.create(owner, new VaultService.CreateVaultItemRequest("Downgraded", null, null,
+        "dG7#downgradedSecret$9", false, null, null, 14)).id();
+      // A database writer, or an older backup, puts a row that looks like a legacy Seal v1 item.
+      first.getBean(JdbcTemplate.class).update("UPDATE vault_items SET envelope_bytes = ? WHERE id = ?",
+        new byte[]{1, 0, 0, 0}, downgraded);
+    }
+
+    try (ConfigurableApplicationContext second = start(database, state, KEY_HEX)) {
+      assertThat(second.getBean(KeyringRuntime.class).dataKeyWrites()).isTrue();
+      assertThat(output)
+        .contains("1 vault items are not under a per-user data key. New items still use per-user " + "data keys.");
+      // Another user, so the duplicate check never opens the damaged row.
+      String other = second.getBean(TestAccounts.class)
+        .register("sticky-other-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
+      UserAccount owner = second.getBean(AuthService.class).requireUser("Bearer " + other);
+      UUID after = second.getBean(VaultService.class)
+        .create(owner,
+          new VaultService.CreateVaultItemRequest("After", null, null, "sT7#afterSecret$9", false, null, null, 14))
+        .id();
+      byte[] envelope = second.getBean(JdbcTemplate.class)
+        .queryForObject("SELECT envelope_bytes FROM vault_items WHERE id = ?", byte[].class, after);
+      assertThat(VaultEnvelopeInventory.refersToDataKey(envelope)).isTrue();
+    }
+  }
+
+  @Test
+  void aKeyringThatDoesNotWrapTheStoredDataKeysRefusesStartup() throws IOException {
+    Path state = ownerOnlyDirectory("mine");
+    Path elsewhere = ownerOnlyDirectory("elsewhere");
+    String database = "keyring-mismatch-" + UUID.randomUUID();
+    try (ConfigurableApplicationContext first = start(database, state, "")) {
+      String token = first.getBean(TestAccounts.class)
+        .register("mismatch-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
+      UserAccount owner = first.getBean(AuthService.class).requireUser("Bearer " + token);
+      first.getBean(VaultService.class).create(owner,
+        new VaultService.CreateVaultItemRequest("Mine", null, null, SECRET, false, null, null, 14));
+    }
+    // Another installation's keyring, restored over this one's by mistake.
+    try (ConfigurableApplicationContext other = start("keyring-other-" + UUID.randomUUID(), elsewhere, "")) {
+      assertThat(other.getBean(KeyringRuntime.class).keyring()).isPresent();
+    }
+    Path mine = state.toRealPath().resolve("keyring/keyring.v1");
+    Files.write(mine, Files.readAllBytes(elsewhere.toRealPath().resolve("keyring/keyring.v1")));
+
+    assertThatThrownBy(() -> start(database, state, "")).rootCause()
+      .hasMessage("keyring refused: stored data keys are wrapped with a master key this keyring does not have; "
+        + "restore the keyring backup that belongs to this database");
+  }
+
+  @Test
+  void anUpgradedInstallationKeepsWritingWithTheLegacyKey(CapturedOutput output) {
+    String database = "keyring-upgrade-" + UUID.randomUUID();
+    String token;
+    try (ConfigurableApplicationContext off = new SpringApplicationBuilder(ManagerApiApplication.class)
+      .web(WebApplicationType.NONE).run(common(database, null, KEY_HEX).toArray(String[]::new))) {
+      token = off.getBean(TestAccounts.class)
+        .register("upgrade-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
+      UserAccount owner = off.getBean(AuthService.class).requireUser("Bearer " + token);
+      off.getBean(VaultService.class).create(owner,
+        new VaultService.CreateVaultItemRequest("Before", null, null, SECRET, false, null, null, 14));
+    }
+
+    try (ConfigurableApplicationContext on = start(database, null, KEY_HEX)) {
+      assertThat(on.getBean(KeyringRuntime.class).dataKeyWrites()).isFalse();
+      assertThat(output)
+        .contains("Stored vault items use the legacy key, so new items keep using it until they are " + "migrated.");
+      UserAccount owner = on.getBean(AuthService.class).requireUser("Bearer " + token);
+      UUID after = on.getBean(VaultService.class)
+        .create(owner,
+          new VaultService.CreateVaultItemRequest("After", null, null, "uP7#afterSecret$9", false, null, null, 14))
+        .id();
+      JdbcTemplate jdbc = on.getBean(JdbcTemplate.class);
+      byte[] envelope = jdbc.queryForObject("SELECT envelope_bytes FROM vault_items WHERE id = ?", byte[].class, after);
+      // The installation's configured Seal v1 writer and its legacy key, exactly as before the keyring.
+      assertThat(envelope[0]).isEqualTo((byte) 1);
+      assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_data_keys", Long.class)).isZero();
+      assertThat(on.getBean(VaultService.class).reveal(owner, after).password()).isEqualTo("uP7#afterSecret$9");
+    }
+  }
+
+  @Test
   void theKeyringIsOffByDefaultAndTouchesNoStateDirectory(CapturedOutput output) throws IOException {
     Path state = temp.resolve("never-created");
     try (ConfigurableApplicationContext context = new SpringApplicationBuilder(ManagerApiApplication.class)
       .web(WebApplicationType.NONE)
       .run(common("keyring-default-" + UUID.randomUUID(), state, KEY_HEX).toArray(String[]::new))) {
       assertThat(context.getBean(KeyringRuntime.class).enabled()).isFalse();
-      assertThat(context.getBean(LegacyVaultKey.class).keyCopy()).isEqualTo(HexFormat.of().parseHex(KEY_HEX));
+      assertThat(context.getBean(KeyringRuntime.class).legacyKey().orElseThrow().keyCopy())
+        .isEqualTo(HexFormat.of().parseHex(KEY_HEX));
     }
     assertThat(state).doesNotExist();
     assertThat(output).contains("Keyring is off (keynest.keyring.enabled=false)");

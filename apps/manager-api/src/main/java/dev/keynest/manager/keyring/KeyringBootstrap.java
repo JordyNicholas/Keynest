@@ -16,8 +16,9 @@ import java.util.Optional;
  * or {@link KeyringFileException} with a fixed message that carries no key material.
  *
  * <p>
- * This first slice keeps writing items with the legacy key, so the keyring must hold one: the environment key is
- * required on the first start, and is imported as the legacy key. Per-user data keys lift that requirement.
+ * The keyring must hold a legacy key only while stored items still use it. A new installation can therefore start
+ * without {@code KEYNEST_VAULT_KEY_HEX}: its keyring has master keys only, and every item is sealed with a per-user data
+ * key. When per-user data keys are in use, a missing keyring file fails closed even with the environment key set.
  */
 final class KeyringBootstrap {
 
@@ -30,10 +31,25 @@ final class KeyringBootstrap {
    * @param environmentKeyId   {@code keynest.vault.key-id}
    * @param demoKeyAllowed     {@code keynest.vault.allow-demo-key}
    * @param productionProfile  whether {@code prod} or {@code production} is active
-   * @param vaultItemRows      the number of vault rows
+   * @param inventory          what the stored items and data keys refer to
    */
   record Inputs(String environmentKeyHex, String environmentKeyId, boolean demoKeyAllowed, boolean productionProfile,
-    long vaultItemRows) {
+    VaultEnvelopeInventory inventory) {
+
+    Inputs {
+      Objects.requireNonNull(inventory, "inventory");
+    }
+
+    /** A vault of {@code legacyRows} items under the legacy key and no data keys. */
+    Inputs(String environmentKeyHex, String environmentKeyId, boolean demoKeyAllowed, boolean productionProfile,
+      long legacyRows) {
+      this(environmentKeyHex, environmentKeyId, demoKeyAllowed, productionProfile,
+        new VaultEnvelopeInventory(legacyRows, 0, legacyRows, 0));
+    }
+
+    long vaultItemRows() {
+      return inventory.rows();
+    }
 
     boolean environmentKeySet() {
       return environmentKeyHex != null && !environmentKeyHex.isBlank();
@@ -66,9 +82,10 @@ final class KeyringBootstrap {
     try {
       checkDemoKey(keyring, inputs);
       checkEnvironmentKey(keyring, inputs);
-      if (keyring.legacy().isEmpty())
+      if (keyring.legacy().isEmpty() && inputs.inventory().legacyEnvelopes() > 0)
         throw new IllegalStateException(
-          "keyring refused: this version writes items with the legacy key, and the keyring has none");
+          "keyring refused: vault items use the legacy key, and the keyring has none; restore the keyring backup");
+      checkWrappingKeys(keyring, inputs);
       return new Result(keyring, file, created);
     } catch (RuntimeException e) {
       keyring.destroy();
@@ -78,30 +95,18 @@ final class KeyringBootstrap {
 
   private static KeyringFile create(StateDirectory directory, Path file, Inputs inputs, SecureRandom random,
     Clock clock) {
+    // ADR-0026 §2: items under per-user data keys can only be opened with this keyring's master keys. The environment
+    // key cannot replace a lost keyring file, so its absence fails closed whatever else is configured.
+    if (inputs.inventory().dataKeysInUse())
+      throw new IllegalStateException(
+        "keyring refused: per-user data keys exist but there is no keyring file; restore the keyring backup");
     // ADR-0026 §2: vault rows with no keyring file and no environment key fail closed.
     if (!inputs.environmentKeySet() && inputs.vaultItemRows() > 0)
       throw new IllegalStateException("keyring refused: vault items exist but there is no keyring file and no "
         + "KEYNEST_VAULT_KEY_HEX; restore the keyring backup");
-    if (!inputs.environmentKeySet())
-      throw new IllegalStateException(
-        "keyring refused: this version needs KEYNEST_VAULT_KEY_HEX on the first start, to import as the legacy key");
-    String keyId = inputs.environmentKeyId();
-    if (keyId != null && KeyringKeyIds.collidesWithKeyringPrefix(keyId))
-      throw new IllegalStateException("keyring refused: keynest.vault.key-id must not start with mk: or dk:");
-    if (!KeyringFile.validLegacyKeyId(keyId))
-      throw new IllegalStateException(
-        "keyring refused: keynest.vault.key-id must be 1 to 255 UTF-8 bytes without NUL to import it");
-    boolean demo = isDemoKey(inputs);
-    // Refuse before writing, so a keyring this configuration forbids is never persisted.
-    if (demo && (inputs.productionProfile() || !inputs.demoKeyAllowed()))
-      throw new IllegalStateException(DEMO_KEY_REFUSED);
-    byte[] key = environmentKey(inputs);
-    KeyringFile keyring;
-    try {
-      keyring = KeyringFile.generate(random, clock.instant(), new KeyringFile.LegacyImport(keyId, key, demo));
-    } finally {
-      Arrays.fill(key, (byte) 0);
-    }
+    KeyringFile keyring = inputs.environmentKeySet()
+      ? generateWithLegacyKey(inputs, random, clock)
+      : KeyringFile.generate(random, clock.instant(), null);
     byte[] encoded = keyring.encode();
     try {
       directory.writeAtomically(file, encoded);
@@ -116,6 +121,37 @@ final class KeyringBootstrap {
       Arrays.fill(encoded, (byte) 0);
     }
     return keyring;
+  }
+
+  private static KeyringFile generateWithLegacyKey(Inputs inputs, SecureRandom random, Clock clock) {
+    String keyId = inputs.environmentKeyId();
+    if (keyId != null && KeyringKeyIds.collidesWithKeyringPrefix(keyId))
+      throw new IllegalStateException("keyring refused: keynest.vault.key-id must not start with mk: or dk:");
+    if (!KeyringFile.validLegacyKeyId(keyId))
+      throw new IllegalStateException(
+        "keyring refused: keynest.vault.key-id must be 1 to 255 UTF-8 bytes without NUL to import it");
+    boolean demo = isDemoKey(inputs);
+    // Refuse before writing, so a keyring this configuration forbids is never persisted.
+    if (demo && (inputs.productionProfile() || !inputs.demoKeyAllowed()))
+      throw new IllegalStateException(DEMO_KEY_REFUSED);
+    byte[] key = environmentKey(inputs);
+    try {
+      return KeyringFile.generate(random, clock.instant(), new KeyringFile.LegacyImport(keyId, key, demo));
+    } finally {
+      Arrays.fill(key, (byte) 0);
+    }
+  }
+
+  /**
+   * ADR-0026 §2: every stored data key must be wrapped with a master key this keyring can unwrap with. A different
+   * keyring (a wrong backup restored) would otherwise fail every existing user's reads while new users got keys under
+   * it, mixing two keyrings in one vault.
+   */
+  private static void checkWrappingKeys(KeyringFile keyring, Inputs inputs) {
+    for (String keyId : inputs.inventory().wrappingKeyIds())
+      if (!VaultKeys.canUnwrapWith(keyring, keyId))
+        throw new IllegalStateException("keyring refused: stored data keys are wrapped with a master key this "
+          + "keyring does not have; restore the keyring backup that belongs to this database");
   }
 
   private static void checkDemoKey(KeyringFile keyring, Inputs inputs) {

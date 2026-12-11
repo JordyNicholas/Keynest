@@ -700,5 +700,20 @@
         "reason": "managed-dependency"
       }
     ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.config.KeyringProperties",
+    "source_sha256": "a71f3cf07cf73f5acc56e16bbb12f8f2ebb4dcbd73bb720314a0b604560ceebd",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "getCache",
+        "field": "cache",
+        "count": 1,
+        "reason": "operator-configuration-binding"
+      }
+    ]
   }
 ]

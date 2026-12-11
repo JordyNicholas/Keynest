@@ -1,0 +1,254 @@
+package dev.keynest.manager.keyring;
+
+import dev.keynest.seal.KeynestSeal;
+import dev.keynest.seal.SealV2Envelope;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Chooses the key that seals or opens one vault item (ADR-0026 §1 and §4).
+ *
+ * <ul>
+ * <li><b>Keyring off:</b> the environment key, for every item, as before ADR-0026.</li>
+ * <li><b>Keyring on, legacy writes:</b> an upgraded installation whose items still use the legacy key keeps writing with
+ * it until the migration (a later step) is enabled.</li>
+ * <li><b>Keyring on, data-key writes:</b> when no stored item uses the legacy key, for example on a new installation,
+ * every write uses the user's data key, created on the user's first write in the same transaction and counted per
+ * encryption. The write after the counter reaches the threshold first moves the key to {@code retiring} and creates the
+ * user's next active key.</li>
+ * </ul>
+ *
+ * <p>
+ * Reads follow the envelope's own key ID: a {@code dk:} ID opens with that data key of the item's user only; another
+ * Seal v2 key ID, or a Seal v1 envelope, opens with the legacy key; an {@code mk:} ID is refused. Every refusal is a
+ * {@link DataKeyWrapFailure} with a fixed message.
+ */
+public final class VaultKeys implements AutoCloseable {
+
+  /** ADR-0026 §1: data keys rotate after 2^28 encryptions. */
+  public static final long ENCRYPTION_THRESHOLD = 1L << 28;
+  private static final Set<MasterKeyState> UNWRAPPING_STATES = EnumSet.of(MasterKeyState.ACTIVE,
+    MasterKeyState.RETIRING, MasterKeyState.RETIRED);
+
+  /**
+   * The key for sealing one item. The key bytes never leave this object: {@link #seal} uses them, and {@link #close()}
+   * clears them.
+   */
+  public static final class WriteKey implements AutoCloseable {
+    private final String keyId;
+    private final byte[] key;
+    private final boolean dataKey;
+
+    /** Takes ownership of {@code key}. */
+    private WriteKey(String keyId, byte[] key, boolean dataKey) {
+      this.keyId = keyId;
+      this.key = key;
+      this.dataKey = dataKey;
+    }
+
+    /** The ID the envelope records. */
+    public String keyId() {
+      return keyId;
+    }
+
+    /** Whether it is a per-user data key, which always writes Seal v2 (ADR-0026 §4). */
+    public boolean dataKey() {
+      return dataKey;
+    }
+
+    /** Seals {@code plaintext} as Seal v2 when asked to or when this is a data key, otherwise as Seal v1. */
+    public byte[] seal(KeynestSeal seal, byte[] plaintext, byte[] aad, boolean sealV2) {
+      return sealV2 || dataKey
+        ? seal.sealV2(plaintext, key, keyId, aad).toBytes()
+        : seal.seal(plaintext, key, keyId, aad).toBytes();
+    }
+
+    @Override
+    public void close() {
+      Arrays.fill(key, (byte) 0);
+    }
+
+    @Override
+    public String toString() {
+      return "WriteKey[" + keyId + "]";
+    }
+  }
+
+  private final KeyringFile keyring;
+  private final LegacyVaultKey legacy;
+  private final boolean dataKeyWrites;
+  private final UserDataKeyStore store;
+  private final DataKeyWrapping wrapping;
+  private final DataKeyCache cache;
+  private final SecureRandom random;
+  private final Clock clock;
+  private final long threshold;
+
+  private VaultKeys(KeyringFile keyring, LegacyVaultKey legacy, boolean dataKeyWrites, UserDataKeyStore store,
+    DataKeyWrapping wrapping, DataKeyCache cache, SecureRandom random, Clock clock, long threshold) {
+    this.keyring = keyring;
+    this.legacy = legacy;
+    this.dataKeyWrites = dataKeyWrites;
+    this.store = store;
+    this.wrapping = wrapping;
+    this.cache = cache;
+    this.random = random;
+    this.clock = clock;
+    this.threshold = threshold;
+  }
+
+  /** Keyring off: the environment key for everything. */
+  static VaultKeys off(LegacyVaultKey environmentKey) {
+    return new VaultKeys(null, Objects.requireNonNull(environmentKey, "environmentKey"), false, null, null, null, null,
+      null, 0);
+  }
+
+  /** Keyring on. {@code legacy} is empty when the keyring holds no legacy key. */
+  static VaultKeys on(KeyringFile keyring, Optional<LegacyVaultKey> legacy, boolean dataKeyWrites,
+    UserDataKeyStore store, DataKeyWrapping wrapping, DataKeyCache cache, SecureRandom random, Clock clock,
+    long threshold) {
+    if (!dataKeyWrites && legacy.isEmpty())
+      throw new IllegalStateException("keyring refused: legacy writes need the legacy key");
+    if (threshold < 1)
+      throw new IllegalArgumentException("threshold must be positive");
+    return new VaultKeys(Objects.requireNonNull(keyring, "keyring"), legacy.orElse(null), dataKeyWrites,
+      Objects.requireNonNull(store, "store"), Objects.requireNonNull(wrapping, "wrapping"),
+      Objects.requireNonNull(cache, "cache"), Objects.requireNonNull(random, "random"),
+      Objects.requireNonNull(clock, "clock"), threshold);
+  }
+
+  public boolean keyringEnabled() {
+    return keyring != null;
+  }
+
+  /** Whether new writes use per-user data keys (and therefore Seal v2). */
+  public boolean dataKeyWrites() {
+    return dataKeyWrites;
+  }
+
+  /**
+   * The key for sealing one of {@code userId}'s items. With data keys this creates or rotates the user's key and counts
+   * the encryption, so it must run inside the item's write transaction, under the owner lock.
+   */
+  public WriteKey forWrite(UUID userId) {
+    Objects.requireNonNull(userId, "userId");
+    if (!dataKeyWrites)
+      return new WriteKey(legacy.keyId(), legacy.keyCopy(), false);
+    if (!TransactionSynchronizationManager.isActualTransactionActive())
+      throw new IllegalStateException("data key writes need the vault write transaction");
+    Instant now = clock.instant();
+    UserDataKeyStore.Row active = store.findActive(userId).orElse(null);
+    if (active != null && active.encryptions() >= threshold) {
+      store.retire(userId, active.dataKeyId(), now);
+      // ADR-0026 §1: a rotation that changes the key clears it from the cache; reads unwrap it again if needed.
+      cache.remove(userId, active.dataKeyId());
+      active = null;
+    }
+    String dataKeyId;
+    byte[] key;
+    if (active == null) {
+      byte[] idBytes = new byte[KeyringKeyIds.ID_BYTES];
+      random.nextBytes(idBytes);
+      dataKeyId = KeyringKeyIds.dataKeyId(idBytes);
+      key = new byte[DataKeyWrapping.KEY_LENGTH];
+      random.nextBytes(key);
+      MasterKey master = keyring.active();
+      byte[] masterKey = master.keyCopy();
+      try {
+        byte[] wrapped = wrapping.wrap(master.id(), masterKey, userId, dataKeyId, key);
+        store.insertActive(userId, dataKeyId, wrapped, master.id(), now);
+      } catch (RuntimeException e) {
+        Arrays.fill(key, (byte) 0);
+        throw e;
+      } finally {
+        Arrays.fill(masterKey, (byte) 0);
+      }
+      try {
+        cache.put(userId, dataKeyId, key);
+      } catch (RuntimeException e) {
+        Arrays.fill(key, (byte) 0);
+        throw e;
+      }
+    } else {
+      dataKeyId = active.dataKeyId();
+      key = dataKey(userId, dataKeyId);
+    }
+    boolean counted;
+    try {
+      counted = store.countEncryption(userId, dataKeyId, now);
+    } catch (RuntimeException e) {
+      Arrays.fill(key, (byte) 0);
+      throw e;
+    }
+    if (!counted) {
+      Arrays.fill(key, (byte) 0);
+      throw new IllegalStateException("data key refused: the active data key changed during this write");
+    }
+    return new WriteKey(dataKeyId, key, true);
+  }
+
+  /** The key that opens {@code envelope}, an item of {@code userId}. The caller owns and clears the returned copy. */
+  public byte[] forRead(UUID userId, byte[] envelope) {
+    Objects.requireNonNull(userId, "userId");
+    Objects.requireNonNull(envelope, "envelope");
+    if (keyring != null && envelope.length > 0 && envelope[0] == SealV2Envelope.VERSION_V2) {
+      // A malformed envelope throws here, as the Seal reader would.
+      String keyId = SealV2Envelope.fromBytes(envelope).keyId();
+      if (KeyringKeyIds.isDataKeyId(keyId))
+        return dataKey(userId, keyId);
+      if (keyId.startsWith(KeyringKeyIds.DATA_PREFIX) || keyId.startsWith(KeyringKeyIds.MASTER_PREFIX))
+        throw new DataKeyWrapFailure(DataKeyWrapFailure.Reason.WRONG_KEY_KIND);
+    }
+    if (legacy == null)
+      throw new DataKeyWrapFailure(DataKeyWrapFailure.Reason.NO_LEGACY_KEY);
+    return legacy.keyCopy();
+  }
+
+  private byte[] dataKey(UUID userId, String dataKeyId) {
+    Optional<byte[]> cached = cache.get(userId, dataKeyId);
+    if (cached.isPresent())
+      return cached.get();
+    UserDataKeyStore.Row row = store.find(userId, dataKeyId)
+      .orElseThrow(() -> new DataKeyWrapFailure(DataKeyWrapFailure.Reason.UNKNOWN_DATA_KEY));
+    byte[] key = wrapping.unwrap(row.wrappedKey(), userId, dataKeyId, this::masterKey);
+    cache.put(userId, dataKeyId, key);
+    return key;
+  }
+
+  private Optional<byte[]> masterKey(String masterKeyId) {
+    return unwrappingKey(keyring, masterKeyId).map(MasterKey::keyCopy);
+  }
+
+  /** Whether {@code keyring} has a master key that may unwrap data keys wrapped under {@code masterKeyId}. */
+  static boolean canUnwrapWith(KeyringFile keyring, String masterKeyId) {
+    return unwrappingKey(keyring, masterKeyId).isPresent();
+  }
+
+  private static Optional<MasterKey> unwrappingKey(KeyringFile keyring, String masterKeyId) {
+    return keyring.keys().stream()
+      .filter(key -> key.id().equals(masterKeyId) && UNWRAPPING_STATES.contains(key.state()) && key.hasKeyBytes())
+      .findFirst();
+  }
+
+  /** Drops cached data keys that have been idle too long; called on a schedule so idle keys leave without traffic. */
+  void evictIdleKeys() {
+    if (cache != null)
+      cache.evictIdle();
+  }
+
+  /** Clears cached data keys. The legacy key belongs to {@link KeyringRuntime}, which clears it. */
+  @Override
+  public void close() {
+    if (cache != null)
+      cache.clear();
+  }
+}

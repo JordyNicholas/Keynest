@@ -3,6 +3,7 @@ package dev.keynest.manager.keyring;
 import dev.keynest.manager.state.StateDirectory;
 
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Optional;
 
 /**
@@ -15,27 +16,39 @@ public final class KeyringRuntime implements AutoCloseable {
   private final KeyringFile keyring;
   private final Path keyringFile;
   private final LegacyVaultKey legacyKey;
+  private final boolean dataKeyWrites;
 
-  private KeyringRuntime(StateDirectory stateDirectory, KeyringFile keyring, Path keyringFile,
-    LegacyVaultKey legacyKey) {
+  private KeyringRuntime(StateDirectory stateDirectory, KeyringFile keyring, Path keyringFile, LegacyVaultKey legacyKey,
+    boolean dataKeyWrites) {
     this.stateDirectory = stateDirectory;
     this.keyring = keyring;
     this.keyringFile = keyringFile;
     this.legacyKey = legacyKey;
+    this.dataKeyWrites = dataKeyWrites;
   }
 
   static KeyringRuntime off(LegacyVaultKey environmentKey) {
-    return new KeyringRuntime(null, null, null, environmentKey);
+    return new KeyringRuntime(null, null, null, environmentKey, false);
   }
 
-  static KeyringRuntime on(StateDirectory stateDirectory, KeyringBootstrap.Result opened) {
-    MasterKey legacy = opened.keyring().legacy().orElseThrow();
-    byte[] key = legacy.keyCopy();
-    try {
-      return new KeyringRuntime(stateDirectory, opened.keyring(), opened.file(), new LegacyVaultKey(legacy.id(), key));
-    } finally {
-      java.util.Arrays.fill(key, (byte) 0);
+  /**
+   * @param dataKeyWrites  whether new items are sealed with per-user data keys: true once no stored item uses the legacy
+   *                       key (ADR-0026 §4)
+   */
+  static KeyringRuntime on(StateDirectory stateDirectory, KeyringBootstrap.Result opened, boolean dataKeyWrites) {
+    Optional<MasterKey> legacy = opened.keyring().legacy();
+    if (!dataKeyWrites && legacy.isEmpty())
+      throw new IllegalStateException("keyring refused: legacy writes need the legacy key");
+    LegacyVaultKey legacyKey = null;
+    if (legacy.isPresent()) {
+      byte[] key = legacy.get().keyCopy();
+      try {
+        legacyKey = new LegacyVaultKey(legacy.get().id(), key);
+      } finally {
+        Arrays.fill(key, (byte) 0);
+      }
     }
+    return new KeyringRuntime(stateDirectory, opened.keyring(), opened.file(), legacyKey, dataKeyWrites);
   }
 
   public boolean enabled() {
@@ -52,14 +65,20 @@ public final class KeyringRuntime implements AutoCloseable {
     return Optional.ofNullable(keyringFile);
   }
 
-  /** The key items are written and read with in this slice. */
-  public LegacyVaultKey legacyKey() {
-    return legacyKey;
+  /** The legacy key: the environment key with the keyring off, the keyring's imported key with it on, if it has one. */
+  public Optional<LegacyVaultKey> legacyKey() {
+    return Optional.ofNullable(legacyKey);
+  }
+
+  /** Whether new items are sealed with per-user data keys. */
+  public boolean dataKeyWrites() {
+    return dataKeyWrites;
   }
 
   @Override
   public void close() {
-    legacyKey.destroy();
+    if (legacyKey != null)
+      legacyKey.destroy();
     if (keyring != null)
       keyring.destroy();
     if (stateDirectory != null)

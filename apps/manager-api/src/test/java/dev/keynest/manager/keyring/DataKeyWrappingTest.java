@@ -356,6 +356,8 @@ class DataKeyWrappingTest {
       case UNKNOWN_MASTER_KEY -> "data key refused: unknown master key";
       case MALFORMED -> "data key refused: malformed";
       case AUTHENTICATION -> "data key refused: authentication failed";
+      case UNKNOWN_DATA_KEY -> "data key refused: unknown data key";
+      case NO_LEGACY_KEY -> "vault key refused: the keyring has no legacy key";
     };
   }
 
