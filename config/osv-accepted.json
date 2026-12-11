@@ -2,7 +2,27 @@
   "_comment": "Accepted dependency-scan findings. Reviewed by the maintainer; see docs/security/dependency-scanning.md. Every entry must match a current finding exactly and expires on its date.",
   "accepted": [
     {
+      "id": "GHSA-c6wh-w8c3-cv3g",
+      "ecosystem": "npm",
+      "package": "glob",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 478,
+      "expires": "2027-01-15",
+      "reason": "Development-only Karma test runner (karma, rimraf 3) that still requires glob 7, which has no patched release; Karma does not use the affected ignore option. Not present in shipped Web or API artifacts."
+    },
+    {
       "id": "GHSA-25mm-r35j-6hgm",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-343g-5v7x-x325",
       "ecosystem": "npm",
       "package": "tar",
       "major": 7,
@@ -23,6 +43,16 @@
     },
     {
       "id": "GHSA-4pf9-5fpx-xmr6",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-5qxq-cgm8-6j7r",
       "ecosystem": "npm",
       "package": "tar",
       "major": 7,
@@ -53,6 +83,16 @@
     },
     {
       "id": "GHSA-7c32-79xj-j3jp",
+      "ecosystem": "npm",
+      "package": "tar",
+      "major": 7,
+      "lockfileScope": "dev",
+      "issue": 381,
+      "expires": "2027-01-15",
+      "reason": "Development-only Angular CLI tooling (pacote, node-gyp) that still requires tar 7; not present in shipped Web or API artifacts."
+    },
+    {
+      "id": "GHSA-9239-v992-p74f",
       "ecosystem": "npm",
       "package": "tar",
       "major": 7,
