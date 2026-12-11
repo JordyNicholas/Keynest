@@ -1,6 +1,6 @@
 # M1 H1 — header evidence and remaining transport gates
 
-**Status:** header implementation is merged; the focused cookie/CSRF design boundary was accepted in #279/#331, with the detailed #352 runtime design accepted through #353. Cookie runtime remains unimplemented. Refreshed November 29, 2026 for #278 and the accepted #356/#357 persistence slice and #358/#359 adapter and #360 verification candidate. This page records evidence, not deployment or residual-risk acceptance.
+**Status:** header implementation is merged; the focused cookie/CSRF design boundary was accepted in #279/#331, with the detailed #352 runtime design accepted through #353. The opt-in browser-session runtime has since been implemented through #413 (off by default; see the [operator page](../../operators/browser-sessions.md)), and its first real-HTTPS evidence was recorded on #278 on December 9, 2026. The rest of this page was refreshed November 29, 2026 for #278 and the accepted #356/#357 persistence slice and #358/#359 adapter and #360 verification candidate. This page records evidence, not deployment or residual-risk acceptance.
 
 ## Source and history
 

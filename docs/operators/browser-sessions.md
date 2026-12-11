@@ -1,6 +1,6 @@
 # Browser cookie sessions (opt-in, partial)
 
-**Status:** off by default. These are slices 1 to 8c of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation** yet. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI, and the [switch and rollback procedure](#switch-and-rollback-single-instance) below is written. Evidence from a real HTTPS deployment is still open (#278). No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
+**Status:** off by default. These are slices 1 to 8c of [#413](https://github.com/JordyNicholas/Keynest/issues/413), implementing the accepted [cookie runtime contract](../design/browser-transport/COOKIE_RUNTIME_CONTRACT.md). It is **not ready for a real installation** yet. An [isolated HTTPS fixture](#https-browser-fixture-ci) checks it in CI, and the [switch and rollback procedure](#switch-and-rollback-single-instance) below is written. It passed on a private real-HTTPS test deployment on December 9, 2026 (#278); Firefox, Safari and more than one API instance are still open. No shipped Compose or image file enables it. Bearer sign-in is unchanged either way.
 
 ## Settings
 
@@ -142,7 +142,7 @@ First-owner setup still works: after the owner is created, the page signs in thr
 
   Bearer-only requests behave exactly as before. A lone browser cookie on any other authenticated route is no credential, so it gets `401`. The bearer `/api/v1/auth/password` and `/auth/logout-all` keep refusing the cookie with `400` as above; the browser equivalents are the `/api/v1/browser` routes.
 - **Web client:** only a build made with `KEYNEST_SESSION_TRANSPORT=browser-cookie` uses browser sessions, and it offers every owner operation except account creation (see above). Every other build keeps bearer sessions.
-- **Real-deployment evidence:** the [switch and rollback procedure](#switch-and-rollback-single-instance) has not yet been run against a real HTTPS deployment (#278).
+- **Real-deployment evidence:** on December 9, 2026 the [switch and rollback procedure](#switch-and-rollback-single-instance) passed on a private real-HTTPS [test deployment](test-deployment.md), with one API instance, in Chrome and Edge on Windows ([#278 evidence](https://github.com/JordyNicholas/Keynest/issues/278#issuecomment-7540772315)). Firefox, Safari and more than one API instance are not verified yet.
 
 ## Maintenance
 

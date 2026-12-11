@@ -1,6 +1,7 @@
 # Verify an operator-controlled HTTPS ingress
 
-H1 #278 still needs evidence from each actual deployment. The opt-in checker in
+Each actual deployment needs its own evidence. The first real-HTTPS run, a private
+test deployment on December 9, 2026, is recorded on H1 #278. The opt-in checker in
 [#333](https://github.com/JordyNicholas/Keynest/issues/333) compares selected responses
 with the reviewed Web/API contract. Running its tests only verifies disposable
 loopback fixtures; it does not verify your host or close H1.
