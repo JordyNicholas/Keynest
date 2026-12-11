@@ -6,6 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { VaultExportDialogComponent } from './vault-export-dialog.component';
+import { BatchDeleteResult, VaultBatchDeleteDialogComponent } from './vault-batch-delete-dialog.component';
 import { RestoreResult, VaultRestoreDialogComponent } from './vault-restore-dialog.component';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -32,6 +33,7 @@ export class VaultPageComponent implements OnDestroy {
   private readonly dialogs = inject(MatDialog);
   private exportDialog?: MatDialogRef<VaultExportDialogComponent>;
   private restoreDialog?: MatDialogRef<VaultRestoreDialogComponent, RestoreResult>;
+  private deleteDialog?: MatDialogRef<VaultBatchDeleteDialogComponent, BatchDeleteResult>;
   readonly exportIds = signal<ReadonlySet<string>>(new Set());
   readonly selectionError = signal('');
   readonly restoreStatus = signal('');
@@ -84,7 +86,7 @@ export class VaultPageComponent implements OnDestroy {
     effect(() => {
       const token = this.auth.token();
       if (session !== token) {
-        session = token;this.exportIds.set(new Set());this.selectionError.set('');this.restoreStatus.set('');this.exportDialog?.close();this.restoreDialog?.close();this.cancelPage();this.deleteRequest?.unsubscribe();this.clearPage();this.query.set('');this.selectedItem.set(null);
+        session = token;this.exportIds.set(new Set());this.selectionError.set('');this.restoreStatus.set('');this.exportDialog?.close();this.restoreDialog?.close();this.deleteDialog?.close();this.cancelPage();this.deleteRequest?.unsubscribe();this.clearPage();this.query.set('');this.selectedItem.set(null);
         this.expiry.set('all');this.page.set(0);this.loading.set(false);
         this.loadFailure.set(token ? 'Your session changed. Refresh to load this account’s Vault.' : 'Your session ended. Sign in to load your Vault.');
       }
@@ -106,7 +108,7 @@ export class VaultPageComponent implements OnDestroy {
   selectForExport(id: string, checked: boolean): void {
     if (!this.auth.signedIn() || !this.items().some(item => item.id === id)) return;
     const ids = new Set(this.exportIds());this.selectionError.set('');
-    if (checked && ids.size >= 500 && !ids.has(id)) { this.selectionError.set('Select at most 500 items per export.');return; }
+    if (checked && ids.size >= 500 && !ids.has(id)) { this.selectionError.set('Select at most 500 items at once.');return; }
     if (checked) ids.add(id);else ids.delete(id);
     this.exportIds.set(ids);
   }
@@ -117,7 +119,7 @@ export class VaultPageComponent implements OnDestroy {
   clearSelection(): void { this.clearExportSelection();this.changeDetector.detectChanges();this.selectionSummary()?.nativeElement.focus(); }
 
   openExport(): void {
-    if (!this.auth.signedIn() || this.exportDialog || this.restoreDialog) return;
+    if (!this.auth.signedIn() || this.exportDialog || this.restoreDialog || this.deleteDialog) return;
     this.concealAll();
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const dialog = this.dialogs.open(VaultExportDialogComponent, {
@@ -129,8 +131,38 @@ export class VaultPageComponent implements OnDestroy {
     dialog.afterClosed().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => { if (this.exportDialog === dialog) this.exportDialog = undefined; });
   }
 
+  /** Opens the count and password confirmation for deleting every selected item; the server deletes all or none. */
+  openBatchDelete(): void {
+    const ids = [...this.exportIds()];
+    if (!this.auth.signedIn() || !ids.length || ids.length > 500 || this.deleteDialog || this.exportDialog || this.restoreDialog || this.pending()) return;
+    this.concealAll();this.restoreStatus.set('');this.selectionError.set('');const token = this.auth.token();
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const dialog = this.dialogs.open<VaultBatchDeleteDialogComponent, { ids: string[] }, BatchDeleteResult>(VaultBatchDeleteDialogComponent, {
+      data: { ids }, width: '36rem', maxWidth: 'calc(100vw - 2rem)', maxHeight: 'calc(100dvh - 2rem)',
+      ariaLabelledBy: 'batch-delete-title', autoFocus: 'first-header', restoreFocus: true,
+      enterAnimationDuration: reduced ? 0 : 180, exitAnimationDuration: reduced ? 0 : 160,
+    });
+    this.deleteDialog = dialog;
+    dialog.afterClosed().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(result => {
+      if (this.deleteDialog === dialog) this.deleteDialog = undefined;
+      if (this.destroyRef.destroyed || this.auth.token() !== token || !result) return;
+      if ('stale' in result) {
+        this.clearExportSelection();
+        this.selectionError.set('Nothing was deleted because some selected items are no longer in your Vault. Select the items again.');
+      } else if ('uncertain' in result) {
+        this.clearExportSelection();if (ids.includes(this.selectedItem() ?? '')) this.clearSelectedItem();
+        this.selectionError.set('Keynest could not confirm whether the items were deleted. Your Vault was reloaded, so check it before trying again.');
+      } else {
+        const deleted = result.deletedCount;
+        this.clearExportSelection();if (ids.includes(this.selectedItem() ?? '')) this.clearSelectedItem();
+        this.restoreStatus.set(deleted === 1 ? 'Deleted 1 item.' : `Deleted ${deleted} items.`);
+      }
+      this.refreshVault();this.changeDetector.detectChanges();this.selectionSummary()?.nativeElement.focus();
+    });
+  }
+
   openRestore(): void {
-    if (!this.auth.signedIn() || this.restoreDialog || this.exportDialog || this.pending()) return;
+    if (!this.auth.signedIn() || this.restoreDialog || this.exportDialog || this.deleteDialog || this.pending()) return;
     this.concealAll();this.restoreStatus.set('');const token = this.auth.token();
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const dialog = this.dialogs.open<VaultRestoreDialogComponent, undefined, RestoreResult>(VaultRestoreDialogComponent, {
@@ -270,7 +302,7 @@ export class VaultPageComponent implements OnDestroy {
       });
   }
 
-  ngOnDestroy(): void { this.exportDialog?.close();this.restoreDialog?.close();this.exportIds.set(new Set());this.cancelPage();this.deleteRequest?.unsubscribe();this.concealAll(); }
+  ngOnDestroy(): void { this.exportDialog?.close();this.restoreDialog?.close();this.deleteDialog?.close();this.exportIds.set(new Set());this.cancelPage();this.deleteRequest?.unsubscribe();this.concealAll(); }
 
   private syncRoute(): void {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { expiry: this.expiry() === 'all' ? null : this.expiry(), item: this.selectedItem() }, queryParamsHandling: 'merge', replaceUrl: true });

@@ -26,19 +26,21 @@ class CentralAuthenticationFilterTest {
       {"POST", ApiPaths.VAULT_ITEMS}, {"PUT", item}, {"DELETE", item}, {"GET", ApiPaths.TOOLS_POLICY},
       {"POST", ApiPaths.TOOLS_VALIDATE}, {"POST", ApiPaths.TOOLS_GENERATE}, {"POST", ApiPaths.VAULT_EXPORT_PREVIEW},
       {"POST", ApiPaths.VAULT_EXPORT_DOWNLOAD}, {"POST", ApiPaths.VAULT_RESTORE_PREVIEW},
-      {"POST", ApiPaths.VAULT_RESTORE_APPLY}, {"GET", ApiPaths.ACCOUNT_PASSWORD_POLICY},
-      {"PUT", ApiPaths.ACCOUNT_PASSWORD_POLICY}, {"POST", ApiPaths.AI_EXPLAIN},
-      {"POST", ApiPaths.OWNER_VERIFICATION_REQUEST}, {"POST", ApiPaths.OWNER_VERIFICATION_CONFIRM}})
+      {"POST", ApiPaths.VAULT_RESTORE_APPLY}, {"POST", ApiPaths.VAULT_BATCH_DELETE},
+      {"GET", ApiPaths.ACCOUNT_PASSWORD_POLICY}, {"PUT", ApiPaths.ACCOUNT_PASSWORD_POLICY},
+      {"POST", ApiPaths.AI_EXPLAIN}, {"POST", ApiPaths.OWNER_VERIFICATION_REQUEST},
+      {"POST", ApiPaths.OWNER_VERIFICATION_CONFIRM}})
       assertThat(
         catalog.cookieAuthority(allowed[0], org.springframework.http.server.PathContainer.parsePath(allowed[1])))
         .as(allowed[0] + " " + allowed[1]).isTrue();
     for (String[] refused : new String[][]{{"PATCH", item}, {"PUT", ApiPaths.VAULT_ITEMS},
       {"DELETE", ApiPaths.VAULT_ITEMS}, {"GET", item + "/reveal"}, {"GET", ApiPaths.VAULT_EXPORT_PREVIEW},
-      {"GET", ApiPaths.VAULT_RESTORE_APPLY}, {"POST", "/api/v1/tools/seal"}, {"POST", "/api/v1/tools/open"},
-      {"POST", "/api/v1/tools/hash-password"}, {"POST", ApiPaths.ACCOUNT_PASSWORD_POLICY},
-      {"POST", ApiPaths.AUTH_LOGOUT_ALL}, {"POST", ApiPaths.AUTH_PASSWORD_CHANGE}, {"POST", ApiPaths.AUTH_ME},
-      {"GET", ApiPaths.AI_EXPLAIN}, {"GET", ApiPaths.OWNER_VERIFICATION_REQUEST},
-      {"POST", ApiPaths.REGISTRATION_ACTIVATE}, {"GET", "/api/v1/unclassified"}})
+      {"GET", ApiPaths.VAULT_RESTORE_APPLY}, {"PATCH", ApiPaths.VAULT_BATCH_DELETE}, {"POST", "/api/v1/tools/seal"},
+      {"POST", "/api/v1/tools/open"}, {"POST", "/api/v1/tools/hash-password"},
+      {"POST", ApiPaths.ACCOUNT_PASSWORD_POLICY}, {"POST", ApiPaths.AUTH_LOGOUT_ALL},
+      {"POST", ApiPaths.AUTH_PASSWORD_CHANGE}, {"POST", ApiPaths.AUTH_ME}, {"GET", ApiPaths.AI_EXPLAIN},
+      {"GET", ApiPaths.OWNER_VERIFICATION_REQUEST}, {"POST", ApiPaths.REGISTRATION_ACTIVATE},
+      {"GET", "/api/v1/unclassified"}})
       assertThat(
         catalog.cookieAuthority(refused[0], org.springframework.http.server.PathContainer.parsePath(refused[1])))
         .as(refused[0] + " " + refused[1]).isFalse();
@@ -132,7 +134,8 @@ class CentralAuthenticationFilterTest {
   @Test
   void bulkAuthenticationRefusalsRetainTheirFixedTransportCodes() throws Exception {
     for (String[] target : new String[][]{{ApiPaths.VAULT_EXPORT_PREVIEW, "EXPORT_SESSION_REQUIRED"},
-      {ApiPaths.VAULT_RESTORE_APPLY, "RESTORE_SESSION_REQUIRED"}}) {
+      {ApiPaths.VAULT_RESTORE_APPLY, "RESTORE_SESSION_REQUIRED"},
+      {ApiPaths.VAULT_BATCH_DELETE, "DELETE_SESSION_REQUIRED"}}) {
       var response = new MockHttpServletResponse();
       filter.doFilter(new MockHttpServletRequest("POST", target[0]), response, (req, res) -> {
         throw new AssertionError("Bulk chain reached");

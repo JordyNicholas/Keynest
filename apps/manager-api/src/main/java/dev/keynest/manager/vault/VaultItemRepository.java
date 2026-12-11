@@ -4,6 +4,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,6 +14,9 @@ public interface VaultItemRepository extends JpaRepository<VaultItem, UUID> {
   List<VaultItem> findByUserIdOrderByUpdatedAtDesc(UUID userId);
 
   Optional<VaultItem> findByIdAndUserId(UUID id, UUID userId);
+
+  /** Owner-scoped batch read: ids owned by another account are simply absent. */
+  List<VaultItem> findByUserIdAndIdIn(UUID userId, Collection<UUID> ids);
 
   @Query("""
     select item from VaultItem item where item.userId = :userId

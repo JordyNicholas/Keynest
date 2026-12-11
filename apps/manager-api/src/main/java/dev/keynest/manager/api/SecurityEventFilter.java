@@ -59,6 +59,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.VAULT_RESTORE_PREVIEW;
       if (ApiPaths.VAULT_RESTORE_APPLY.equals(path))
         return Action.VAULT_RESTORE_APPLY;
+      if (ApiPaths.VAULT_BATCH_DELETE.equals(path))
+        return Action.VAULT_BATCH_DELETE;
       if (ApiPaths.VAULT_EXPORT_PREVIEW.equals(path))
         return Action.VAULT_EXPORT_PREVIEW;
       if (ApiPaths.VAULT_EXPORT_DOWNLOAD.equals(path))

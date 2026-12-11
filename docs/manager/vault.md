@@ -8,6 +8,7 @@ Open **Vault** to search, filter and manage your saved logins.
 - Expand a card and choose **Reveal** to see its password for 15 seconds. **Conceal** hides it sooner. Closing the card, navigating away, or signing out clears the displayed value.
 - Use **Edit details** to change metadata. Use **Rotate** to save a replacement after changing the password at the external service.
 - **Delete** requires confirmation. Use [Backup and restore](backup-and-restore.md) to keep portable copies of selected items.
+- To delete several items at once, select them with the badge on each card, then choose **Delete selected** in the selection bar. Type the number of selected items and your account password to confirm. Up to 500 items can be deleted at once. All of them are deleted, or none: if any selected item was already deleted, nothing is deleted and the selection is cleared so you can select again. Deletion cannot be undone, so export the items first if you may need them. See the [batch delete API](../api/vault-batch-delete.md).
 
 ## Manager Web browsing
 

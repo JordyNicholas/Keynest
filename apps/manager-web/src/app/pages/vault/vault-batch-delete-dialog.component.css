@@ -1,0 +1,13 @@
+:host { display: block; }
+h2 { font: 500 2rem/1.2 var(--kn-font-display); }
+p { color: var(--kn-color-muted); line-height: 1.6; }
+mat-dialog-content { max-block-size: 65dvh; }
+label { display: block; }
+input { inline-size: 100%; box-sizing: border-box; margin-block-end: 1rem; }
+.danger-action {
+  --mat-button-outlined-label-text-color: var(--kn-color-danger);
+  --mat-button-outlined-state-layer-color: var(--kn-color-danger);
+  border-color: color-mix(in srgb, var(--kn-color-danger) 65%, transparent);
+  background: var(--kn-color-danger-surface);
+}
+mat-dialog-actions { padding: 1rem 1.5rem; }
