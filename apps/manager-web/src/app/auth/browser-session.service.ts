@@ -2,6 +2,7 @@ import { Injectable, OnDestroy, inject } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { firstValueFrom, timeout } from 'rxjs';
 import { API_BASE_URL } from '../injectionTokens';
+import { ApiStarting, apiStarting } from './api-wake';
 import { AuthService, BROWSER_CSRF_HEADER } from './auth.service';
 
 /** Fixed cross-tab notices; they carry no identity, CSRF value or credential. */
@@ -17,9 +18,13 @@ export const BROWSER_SESSION_UNSUPPORTED =
   'This browser cannot coordinate Keynest sign-in across tabs (Web Locks are unavailable). Use a current version of '
   + 'Chrome, Edge, Firefox or Safari, or ask your administrator for the standard sign-in build.';
 
-/** Result of a sign-in attempt. `unknown`: no answer arrived; the result is never retried automatically. */
+/**
+ * Result of a sign-in attempt. `unknown`: no answer arrived; the result is never retried automatically.
+ * `starting`: a host answered in the API's place (#467). A failed bootstrap never sent the password, so it is always
+ * `not-reached`; a login answer keeps its own classification.
+ */
 export type BrowserSignIn = { outcome: 'signed-in' } | { outcome: 'refused'; status: number }
-  | { outcome: 'unknown' } | { outcome: 'unsupported' };
+  | { outcome: 'unknown' } | { outcome: 'unsupported' } | { outcome: 'starting'; starting: ApiStarting };
 
 /** `uncertain`: the server did not confirm revocation, so this browser may still be signed in. */
 export type BrowserSignOut = 'signed-out' | 'uncertain';
@@ -94,6 +99,8 @@ export class BrowserSessionService implements OnDestroy {
         }
         csrf = presentation.csrf;
       } catch (failure) {
+        // The bootstrap carries no credential, so an API that is starting gets the whole sign-in again later.
+        if (apiStarting(failure)) return { outcome: 'starting', starting: 'not-reached' };
         return this.failed(failure);
       }
       try {
@@ -244,6 +251,13 @@ export class BrowserSessionService implements OnDestroy {
   }
 
   private failed(failure: unknown): BrowserSignIn {
+    const starting = apiStarting(failure);
+    if (starting === 'not-reached') return { outcome: 'starting', starting };
+    if (starting === 'maybe-reached') {
+      // A gateway gave up: the API may have signed in. Drop local state, as for no answer; the form waits, then asks.
+      this.auth.clearSession();
+      return { outcome: 'starting', starting };
+    }
     const status = (failure as { status?: unknown } | null)?.status;
     if (typeof status === 'number' && status > 0) return { outcome: 'refused', status };
     // No answer: the server may have signed in. Drop local state and let explicit discovery reconcile.

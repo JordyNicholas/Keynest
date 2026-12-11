@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Web sign-in waits for a starting API (#467).** When a host answers in the API's place while the API starts or wakes (a non-JSON 502, 503 or 504, or a non-JSON page), the sign-in form says Manager is starting up and polls the public health check for about 90 seconds instead of showing "Could not connect". It sends the sign-in once more only when the first one provably never reached the API (a non-JSON 503 or page, or a failed browser-session bootstrap), at most once per attempt. After a gateway timeout it waits but asks the owner to sign in again. The API's own JSON answers, network errors and timeouts keep their current messages. Both bearer and browser-cookie builds.
+
 - `scripts/vercel_proxy_config.py --stage` now also rewrites the exported folder's `.vercelignore` without negations, so a Vercel command-line upload from Windows keeps the default policy file (#469). `--api-origin` is optional: without it, only `.vercelignore` is rewritten, for the first deploy in the [test deployment guide](docs/operators/test-deployment.md).
 
 - **Private test deployment guide** ([docs/operators/test-deployment.md](docs/operators/test-deployment.md)). It covers:
