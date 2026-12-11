@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Keyring, first slice: wrapping per-user data keys (ADR-0026, #456).** A new `DataKeyWrapping` wraps a 256-bit data key as a Seal v2 envelope under a master key, bound to its user and data key ID, and `KeyringKeyIds` checks the `mk:` and `dk:` key IDs. Known-answer vectors come from a new independent generator, `scripts/generate-data-key-wrap-vectors.py`, and negative tests cover a key moved to another user, a relabelled key, wrong key kinds on both paths, an unknown master key, malformed input and every single-bit flip. Nothing calls it yet; the API's behavior and stored data are unchanged.
+
 - `POST /api/v1/tools/hash-password` with a missing or null `password` now answers `400` instead of failing with `500`; the request is refused before it takes a hashing slot (#434).
 
 - **Browser sessions: clearer Vault failures (#435).** In browser-cookie builds, a Vault load, reveal, delete, create or save refused for a stale CSRF value (`403 browser_csrf_*`) now refreshes the tab's session presentation once, under the existing Web Lock, and asks the user to try again instead of pointing at deployment permissions. In both bearer and browser-cookie builds, a `401` on those requests now signs the tab out and returns to sign-in, as Overview and the export and restore dialogs already do. Server-side CSRF and session enforcement are unchanged, and nothing is retried automatically.
