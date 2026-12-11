@@ -34,11 +34,16 @@ final class MasterKeySweep {
    *
    * @param rewrapped        rows moved to the active master key
    * @param failed           rows that could not be re-wrapped, for example a wrapped key that does not authenticate
+   * @param unreadable       rows that name the active key but do not unwrap under it
    * @param verified         whether every row now names the active key and unwraps under it: the check before
    *                         retirement
    * @param referencedKeyIds the master key IDs that rows still name after the sweep
    */
-  record Result(int rewrapped, int failed, boolean verified, Set<String> referencedKeyIds) {
+  record Result(int rewrapped, int failed, int unreadable, boolean verified, Set<String> referencedKeyIds) {
+  }
+
+  /** What the check before retirement found. */
+  private record Check(int notActive, int unreadable) {
   }
 
   private record StoredKey(String dataKeyId, UUID userId, byte[] wrapped) {
@@ -83,8 +88,9 @@ final class MasterKeySweep {
       }
     } while (batch.size() == batchSize);
     Set<String> referenced = new TreeSet<>();
-    boolean verified = verify(active, referenced);
-    return new Result(rewrapped, failed, verified, referenced);
+    Check check = verify(active, referenced);
+    return new Result(rewrapped, failed, check.unreadable(), check.notActive() == 0 && check.unreadable() == 0,
+      referenced);
   }
 
   private List<StoredKey> readBatch(String after) {
@@ -129,8 +135,9 @@ final class MasterKeySweep {
    * The check before retirement: every row names the active key and unwraps under it alone. Collects the master key IDs
    * rows name, so retired keys still referenced keep their bytes.
    */
-  private boolean verify(MasterKey active, Set<String> referenced) {
-    boolean verified = true;
+  private Check verify(MasterKey active, Set<String> referenced) {
+    int notActive = 0;
+    int unreadable = 0;
     String after = "";
     List<StoredKey> batch;
     do {
@@ -142,7 +149,7 @@ final class MasterKeySweep {
         String keyId = VaultEnvelopeInventory.wrappingKeyId(row.wrapped());
         referenced.add(keyId);
         if (!active.id().equals(keyId)) {
-          verified = false;
+          notActive++;
           continue;
         }
         try {
@@ -150,10 +157,10 @@ final class MasterKeySweep {
             id -> id.equals(active.id()) ? Optional.of(active.keyCopy()) : Optional.empty());
           Arrays.fill(dataKey, (byte) 0);
         } catch (DataKeyWrapFailure e) {
-          verified = false;
+          unreadable++;
         }
       }
     } while (batch.size() == batchSize);
-    return verified;
+    return new Check(notActive, unreadable);
   }
 }

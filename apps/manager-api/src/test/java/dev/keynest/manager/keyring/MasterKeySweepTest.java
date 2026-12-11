@@ -28,6 +28,7 @@ class MasterKeySweepTest {
     assertThat(result.rewrapped()).isEqualTo(5);
     assertThat(result.failed()).isZero();
     assertThat(result.verified()).isTrue();
+    assertThat(result.unreadable()).isZero();
     assertThat(result.referencedKeyIds()).containsExactly(active.id());
     assertThat(db.ids()).hasSize(6).allSatisfy(id -> {
       assertThat(db.wrappingKeyId(id)).isEqualTo(active.id());
@@ -129,6 +130,7 @@ class MasterKeySweepTest {
     assertThat(result.rewrapped()).isZero();
     assertThat(result.failed()).isZero();
     assertThat(result.verified()).as("a row naming the active key that does not unwrap fails the check").isFalse();
+    assertThat(result.unreadable()).isEqualTo(1);
   }
 
   @Test

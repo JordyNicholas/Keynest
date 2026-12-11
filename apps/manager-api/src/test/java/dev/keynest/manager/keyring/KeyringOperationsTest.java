@@ -257,6 +257,64 @@ class KeyringOperationsTest {
     assertThat(key(later, retiring.id()).since()).isEqualTo(NOW);
   }
 
+  @Test
+  void aRowUnderTheActiveKeyThatDoesNotUnwrapIsLoggedAndKeepsOlderKeysRetiring(CapturedOutput output) {
+    MasterKey retiring = SweepFixture.master(MasterKeyState.RETIRING, NOW.minusSeconds(60));
+    KeyringFile keyring = stored(SweepFixture.keyring(3, null, retiring));
+    String bad = db.store(keyring.active());
+    db.jdbc.update("UPDATE user_data_keys SET user_id = ? WHERE data_key_id = ?", java.util.UUID.randomUUID(), bad);
+
+    KeyringFile after = operations().run(keyring, settings("", "", ""));
+
+    assertThat(key(after, retiring.id()).state()).isEqualTo(MasterKeyState.RETIRING);
+    assertThat(output.getAll()).contains("1 data keys name the active master key but do not unwrap with it");
+  }
+
+  @Test
+  void aRetiredKeyThatIsNotAKeyringMasterKeyKeepsItsBytesAfterRetention() {
+    byte[] bytes = new byte[32];
+    new SecureRandom().nextBytes(bytes);
+    MasterKey legacy = new MasterKey("vault-v1", MasterKeyState.RETIRED, false, NOW.minus(YEAR.multipliedBy(3)),
+      NOW.minus(YEAR.multipliedBy(2)), bytes);
+    KeyringFile keyring = stored(SweepFixture.keyring(3, null, legacy));
+
+    KeyringFile after = operations().run(keyring, settings("", "", ""));
+
+    assertThat(key(after, "vault-v1").hasKeyBytes()).as("it may still seal items").isTrue();
+  }
+
+  @Test
+  void aFullKeyringRefusesARotationWithAClearMessage() {
+    MasterKey[] retired = new MasterKey[KeyringFile.MAX_KEYS - 2];
+    for (int i = 0; i < retired.length; i++)
+      retired[i] = SweepFixture.master(MasterKeyState.RETIRED, NOW.minusSeconds(60));
+    KeyringFile keyring = stored(SweepFixture.keyring(3, NOW, retired));
+
+    assertThatThrownBy(() -> operations().run(keyring, settings("request", "", "")))
+      .isInstanceOf(IllegalStateException.class).isNotInstanceOf(KeyringOperations.CodeIssued.class)
+      .hasMessageContaining("already holds " + KeyringFile.MAX_KEYS + " master keys");
+    assertThat(codeFile("rotate")).doesNotExist();
+  }
+
+  @Test
+  void aShortRetentionIsWarnedAboutAtStartup(CapturedOutput output) {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, null));
+
+    operations().run(keyring, new KeyringOperations.Settings("", "", "", Duration.ofDays(30)));
+
+    assertThat(output.getAll()).contains("retired-retention is PT720H, shorter than the default of 365 days");
+  }
+
+  @Test
+  void theSettingsNeverShowTheirCodes() {
+    KeyringOperations.Settings settings = new KeyringOperations.Settings("ABCDEFGHIJKLMNOP", "QRSTUVWXYZ234567", "",
+      YEAR);
+
+    assertThat(settings.toString()).doesNotContain("ABCDEFGHIJKLMNOP").doesNotContain("QRSTUVWXYZ234567")
+      .contains("rotate=code").contains("backupConfirmed=unset");
+    assertThat(new KeyringOperations.Settings("request", "", "", YEAR).toString()).contains("rotate=request");
+  }
+
   private KeyringOperations operations() {
     return new KeyringOperations(directory, file, db.sweep(2), new SecureRandom(), Clock.fixed(NOW, ZoneOffset.UTC));
   }

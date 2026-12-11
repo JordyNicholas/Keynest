@@ -176,6 +176,20 @@ class KeyringFileTest {
   }
 
   @Test
+  void aClockThatWentBackNeverMakesAnEarlierBackupCoverTheNextPendingKey() {
+    KeyringFile confirmed = sample().backupConfirmed(NOW.plusSeconds(600));
+    assertThat(confirmed.pendingKeyBackedUp()).isTrue();
+
+    // The clock went back ten minutes between the confirmation and the rotation.
+    KeyringFile rotated = confirmed.rotated(new SecureRandom(), NOW.plusSeconds(1));
+
+    assertThat(rotated.pending().createdAt()).isEqualTo(NOW.plusSeconds(1));
+    assertThat(rotated.pending().since()).isEqualTo(NOW.plusSeconds(600).plusMillis(1));
+    assertThat(rotated.pendingKeyBackedUp()).as("the backup was taken before this pending key existed").isFalse();
+    assertThat(KeyringFile.decode(rotated.encode()).pendingKeyBackedUp()).isFalse();
+  }
+
+  @Test
   void housekeepingChangesCountNoOperation() {
     KeyringFile keyring = sample();
 

@@ -149,6 +149,8 @@ Back up the state directory after it is created and after every rotation, then t
 
 A confirmation counts for the next rotation when it is later than the moment the pending master key was generated: such a backup holds the key that the rotation will activate. Rotation and backup confirmation cannot be set in the same start.
 
+**Restoring a state directory backup by copying files back** works only for a backup taken after the last rotation. Startup refuses an older one, because the database already names a key that was still pending in that backup. The key is in the backup, so nothing is lost, but completing the rotation from it needs the keyring restore command of the next step. Until then, back the directory up after every rotation.
+
 ## Rotating the master key
 
 A rotation activates the pending master key, moves the active key to **retiring**, generates a new pending key and re-wraps every data key under the new active key. Data keys and items do not change. A rotation limits how long one master key is in use; it does **not** recover from a leaked key or a leaked state directory backup, since every such backup also holds the pending key. The compromise procedure for that comes in a later step.
@@ -157,7 +159,9 @@ A rotation activates the pending master key, moves the active key to **retiring*
    - If no confirmed backup holds the pending key, the error says so plainly and also writes `keyring/codes/rotate-unbacked.code`. Back the state directory up, confirm it (above) and request a new code. Or rotate anyway with both codes, and back up right after: until then, losing the state directory loses the vault.
 2. **Rotate.** Start with `keynest.keyring.rotate=<code>`, plus `keynest.keyring.rotate-unbacked=<code>` (`KEYNEST_KEYRING_ROTATE_UNBACKED`) when step 1 asked for it. The acknowledgement is refused when a confirmed backup holds the key, and a rotation without it is refused when none does. The keyring file is written atomically before anything else changes. The log names the new active key and the retiring one, and asks for a backup.
 3. **Re-wrap.** In the same start, before the API serves requests, Keynest re-wraps every data key that is not under the active key, 200 rows per database transaction. Progress is judged by the master key ID inside each wrapped key, never by the `master_key_id` column, so an edited column cannot make a row look finished. A row is only replaced if it is still the one read, so a concurrent change is never overwritten. If the start stops halfway, the next start goes on with the rows that are left.
-4. **Retire.** When every `user_data_keys` row is under the active key and unwraps with it, the retiring key becomes **retired**. A row that does not unwrap is counted in the log as a warning and keeps the old key retiring; restore it from a matching database backup.
+4. **Retire.** When every `user_data_keys` row is under the active key and unwraps with it, the retiring key becomes **retired**. A row that cannot be re-wrapped, or that names the active key but does not unwrap with it, is counted in the log as a warning and keeps the old key retiring; restore it from a matching database backup.
+
+The keyring file holds at most 64 master keys. Retired keys keep their place after losing their bytes, so after about 60 rotations the request start refuses with a message that says so.
 5. **Back up** the state directory and confirm it.
 
 **Every start** also re-wraps any data key that is not under the active key, for example after a database backup was restored. A retired key that restored rows still name, and that cannot be re-wrapped, goes back to retiring until they move.
@@ -166,11 +170,11 @@ A rotation activates the pending master key, moves the active key to **retiring*
 
 A retired master key stays in the keyring file for `keynest.keyring.retired-retention` (default `365d`, owner-confirmed), so an older database backup can still be restored. After that, Keynest removes the key's bytes from the current file at the next start, keeping its ID and dates. It never removes them while a stored data key still names the key. The log says how many keys lost their bytes.
 
-- `0s` removes the bytes of retired keys at the next start. A negative value refuses startup.
+- `0s` removes the bytes of retired keys at the next start. A value shorter than the default is logged as a warning at every start, and a negative value refuses startup.
 - Removal does not reach older disk blocks, file-system snapshots or earlier state directory backups.
 - A database backup older than the retention period needs a state directory backup from its own time: startup refuses rows wrapped under a master key whose bytes are gone.
 
-The legacy key is never retired by this step; its removal after the migration comes later.
+Only keyring master keys (IDs starting `mk:`) lose their bytes here. The legacy key is never retired by this step, and would keep its bytes even if it were: its removal after the migration comes later.
 
 ## Hosts without a persistent disk
 

@@ -57,6 +57,17 @@ final class KeyringOperations {
     private static String blankToEmpty(String value) {
       return value == null ? "" : value.strip();
     }
+
+    /** Names which settings are set, never their values: they may hold one-time codes. */
+    @Override
+    public String toString() {
+      return "Settings[rotate=" + shown(rotate) + ", rotateUnbacked=" + shown(rotateUnbacked) + ", backupConfirmed="
+        + shown(backupConfirmed) + ", retiredRetention=" + retiredRetention + "]";
+    }
+
+    private static String shown(String value) {
+      return value.isEmpty() ? "unset" : KeyringCodes.REQUEST.equalsIgnoreCase(value) ? KeyringCodes.REQUEST : "code";
+    }
   }
 
   /** A start that issued a one-time code stops with this. Its message names the action and the file, never the code. */
@@ -65,6 +76,9 @@ final class KeyringOperations {
       super(message);
     }
   }
+
+  /** ADR-0026 §3: the owner-confirmed default retention of retired master keys. */
+  static final Duration DEFAULT_RETENTION = Duration.ofDays(365);
 
   private final StateDirectory directory;
   private final Path file;
@@ -93,6 +107,11 @@ final class KeyringOperations {
       if (stale > 0)
         LOG.info("Deleted {} keyring code files made before the last keyring operation; their codes no longer work.",
           stale);
+      if (settings.retiredRetention().compareTo(DEFAULT_RETENTION) < 0)
+        LOG.warn(
+          "keynest.keyring.retired-retention is {}, shorter than the default of 365 days: a database backup "
+            + "older than that can be restored only with the Keynest state directory backup of its own time.",
+          settings.retiredRetention());
       current = housekeeping(current, settings.retiredRetention());
       long counter = current.counter();
       if (!settings.rotate().isEmpty())
@@ -110,6 +129,9 @@ final class KeyringOperations {
   }
 
   private KeyringFile rotate(KeyringFile keyring, Settings settings) {
+    if (keyring.keys().size() >= KeyringFile.MAX_KEYS)
+      throw new IllegalStateException("keynest.keyring.rotate refused: the keyring file already holds "
+        + KeyringFile.MAX_KEYS + " master keys, the most it can, so it has no room for the next pending key");
     boolean unbacked = !keyring.pendingKeyBackedUp();
     if (KeyringCodes.REQUEST.equalsIgnoreCase(settings.rotate())) {
       Path rotateFile = issue(keyring, KeyringCodes.Action.ROTATE);
@@ -187,6 +209,9 @@ final class KeyringOperations {
     if (result.failed() > 0)
       LOG.warn("{} data keys could not be re-wrapped under the active master key; older master keys stay in use "
         + "until they are.", result.failed());
+    if (result.unreadable() > 0)
+      LOG.warn("{} data keys name the active master key but do not unwrap with it; older master keys stay in use until "
+        + "they are restored from a matching database backup.", result.unreadable());
     int retired = 0;
     int reopened = 0;
     int removed = 0;
@@ -202,7 +227,10 @@ final class KeyringOperations {
         copy = key.inState(MasterKeyState.RETIRING, now);
         reopened++;
       } else if (retention != null && key.state() == MasterKeyState.RETIRED && key.hasKeyBytes()
-        && !result.referencedKeyIds().contains(key.id()) && !key.since().plus(retention).isAfter(now)) {
+        && KeyringKeyIds.isMasterKeyId(key.id()) && !result.referencedKeyIds().contains(key.id())
+        && !key.since().plus(retention).isAfter(now)) {
+        // Only keyring master keys (mk:) lose their bytes here: they wrap data keys alone, so the rows above are every
+        // reference. A retired legacy key may still seal items; its removal is a later ADR-0026 step.
         copy = key.withoutKeyBytes();
         removed++;
       } else {

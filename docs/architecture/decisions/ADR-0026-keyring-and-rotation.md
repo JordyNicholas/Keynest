@@ -191,7 +191,7 @@ Items are not re-encrypted.
 - `keynest-keyring/v1/compromise`;
 - `keynest-keyring/v1/unlock-change` (part 2).
 
-The MAC input is the action's scope (all users, one user ID, or the target unlock mode), the keyring's epoch and its operation counter. A code is encoded as 16 base32 characters (80 bits), as in ADR-0025. The restore code is the one exception to the key above, because it must work when the keyring is lost (part 5).
+The MAC input is the action's scope (all users, one user ID, or the target unlock mode), the keyring's epoch and its operation counter. A code is encoded as 16 base32 characters (80 bits), as in ADR-0025. Byte for byte, the HKDF uses an empty salt and the active master key as input key material, and the MAC input is the scope's length in one byte, the scope in UTF-8, the 16-byte epoch and the counter as 8 big-endian bytes; the code is the first 10 bytes of the MAC. `scripts/generate-keyring-code-vectors.py` writes the known answers. The restore code is the one exception to the key above, because it must work when the keyring is lost (part 5).
 
 - To get a code, the operator starts once with `keynest.keyring.<action>=request` (plus `keynest.keyring.scope=<userId>` for one user). The start writes the code to its code file (below) and stops.
 - The next start with `keynest.keyring.<action>=<code>` performs the action and increases the operation counter.

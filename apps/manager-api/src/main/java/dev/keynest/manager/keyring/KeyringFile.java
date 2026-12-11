@@ -82,8 +82,8 @@ public final class KeyringFile {
    */
   static KeyringFile generate(SecureRandom random, Instant now, LegacyImport legacy) {
     List<MasterKey> keys = new ArrayList<>(3);
-    keys.add(newMasterKey(random, MasterKeyState.ACTIVE, now));
-    keys.add(newMasterKey(random, MasterKeyState.PENDING, now));
+    keys.add(newMasterKey(random, MasterKeyState.ACTIVE, now, now));
+    keys.add(newMasterKey(random, MasterKeyState.PENDING, now, now));
     if (legacy != null)
       keys.add(new MasterKey(legacy.keyId(), MasterKeyState.LEGACY, legacy.demo(), now, legacy.key()));
     byte[] epoch = new byte[EPOCH_BYTES];
@@ -91,13 +91,13 @@ public final class KeyringFile {
     return new KeyringFile(epoch, 0, null, keys);
   }
 
-  private static MasterKey newMasterKey(SecureRandom random, MasterKeyState state, Instant now) {
+  private static MasterKey newMasterKey(SecureRandom random, MasterKeyState state, Instant now, Instant since) {
     byte[] id = new byte[KeyringKeyIds.ID_BYTES];
     random.nextBytes(id);
     byte[] key = new byte[MasterKey.KEY_LENGTH];
     random.nextBytes(key);
     try {
-      return new MasterKey(KeyringKeyIds.masterKeyId(id), state, false, now, key);
+      return new MasterKey(KeyringKeyIds.masterKeyId(id), state, false, now, since, key);
     } finally {
       Arrays.fill(key, (byte) 0);
     }
@@ -166,7 +166,10 @@ public final class KeyringFile {
         default -> key.inState(key.state(), key.since());
       });
     }
-    next.add(newMasterKey(random, MasterKeyState.PENDING, now));
+    // The new pending key is dated after the last confirmed backup even if the clock went back since, so that backup
+    // never counts as holding it.
+    Instant pendingSince = lastBackup != null && !now.isAfter(lastBackup) ? lastBackup.plusMillis(1) : now;
+    next.add(newMasterKey(random, MasterKeyState.PENDING, now, pendingSince));
     return copyWith(counter + 1, lastBackup, next);
   }
 
