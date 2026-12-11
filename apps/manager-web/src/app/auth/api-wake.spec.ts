@@ -72,6 +72,9 @@ describe('API starting detection (#467)', () => {
       untilApiReady(TestBed.inject(HttpClient), '/api/v1').subscribe(ready => results.push(ready));
       tick(API_READINESS_MAX_WAIT_MS - 1);expect(results).toEqual([]);
       tick(1);expect(results).toEqual([false]);
+      // Each hanging probe timed out after 5 s and was cancelled before the next one started.
+      const hung = http.match('/api/v1/tools/health');
+      expect(hung.length).toBe(11);expect(hung.every(request => request.cancelled)).toBeTrue();
       tick(60000);http.expectNone('/api/v1/tools/health');
     }));
   });
