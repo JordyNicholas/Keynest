@@ -3,7 +3,7 @@
   <p>Destination: <strong>Keynest encrypted file (.keynest)</strong>. Passwords, login metadata and current account rules are encrypted with your export passphrase. Your server encryption key is excluded.</p>
   <p>Up to 500 items. Use Restore in your Vault to add this encrypted file to an account. Third-party migration formats are not yet available. Keep your existing database and retained-key backups.</p>
   <label for="export-scope">Items to export</label>
-  <select id="export-scope" [value]="scope()" (change)="changeScope($any($event.target).value)" [disabled]="busy()">
+  <select id="export-scope" name="export-scope" autocomplete="off" [value]="scope()" (change)="changeScope($any($event.target).value)" [disabled]="busy()">
     <option value="all">All items in my Vault (all pages and filters)</option>
     <option value="selected" [disabled]="!ids.length">Selected items ({{ ids.length }})</option>
   </select>
@@ -13,11 +13,11 @@
     <form ngNativeValidate (submit)="download($event)">
       <p>Verify your account password for this download. Choose a separate export passphrase and keep it safely: Keynest cannot reset it.</p>
       <label for="export-account-password">Keynest account password</label>
-      <input #account id="export-account-password" type="password" autocomplete="off" required maxlength="32768" [disabled]="busy()" />
+      <input #account id="export-account-password" name="current-password" type="password" autocomplete="current-password" required maxlength="32768" [disabled]="busy()" />
       <label for="export-passphrase">Export passphrase (at least 15 characters)</label>
-      <input #phrase id="export-passphrase" type="password" autocomplete="off" required maxlength="1024" [disabled]="busy()" />
+      <input #phrase id="export-passphrase" name="export-passphrase" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" [disabled]="busy()" />
       <label for="export-passphrase-confirmation">Confirm export passphrase</label>
-      <input #confirmation id="export-passphrase-confirmation" type="password" autocomplete="off" required maxlength="1024" [disabled]="busy()" />
+      <input #confirmation id="export-passphrase-confirmation" name="export-passphrase-confirmation" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" [disabled]="busy()" />
       <button mat-flat-button type="submit" [disabled]="busy()">{{ busy() ? 'Preparing encrypted file…' : 'Verify and download encrypted file' }}</button>
     </form>
   } @else {
