@@ -13,7 +13,7 @@ import { finalize, Subscription } from 'rxjs';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { InlineErrorComponent } from '../inline-error.component';
-import { httpErrorMessage } from '../http-error-message';
+import { SessionFailures } from '../session-failure';
 import { confirmVaultChange } from '../confirm-vault-change';
 import { IconComponent } from '../../ui/icon.component';
 import { PaginationComponent } from '../../ui/pagination.component';
@@ -39,6 +39,7 @@ export class VaultPageComponent implements OnDestroy {
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
   readonly auth = inject(AuthService);
+  private readonly failures = inject(SessionFailures);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private pageRequest?: Subscription;
@@ -204,10 +205,10 @@ export class VaultPageComponent implements OnDestroy {
         if (this.focusResults) { this.focusResults = false;this.resultsHeading()?.nativeElement.focus(); }
         if (expand && body.items.some(item => item.id === this.selectedItem())) this.expandedId.set(this.selectedItem());
       },
-      error: ({ status }) => {
+      error: failure => {
         if (version !== this.pageVersion || this.auth.token() !== token) return;
         this.focusResults = false;
-        this.loadFailure.set(httpErrorMessage(status, 'load Vault'));this.error.set(this.loadFailure());
+        this.loadFailure.set(this.failures.message(failure, 'load Vault'));this.error.set(this.loadFailure());
       },
     });
   }
@@ -238,8 +239,8 @@ export class VaultPageComponent implements OnDestroy {
           }, 1000));
           this.concealTimers.set(id, setTimeout(() => this.conceal(id), this.revealDurationSeconds * 1000));this.error.set('');
         },
-        error: ({ status }) => {
-          if (this.revealRequests.get(id) === request && this.auth.token() === token) this.error.set(httpErrorMessage(status, 'reveal this password'));
+        error: failure => {
+          if (this.revealRequests.get(id) === request && this.auth.token() === token) this.error.set(this.failures.message(failure, 'reveal this password'));
         },
       });
     this.revealSubscriptions.set(id, subscription);
@@ -261,7 +262,7 @@ export class VaultPageComponent implements OnDestroy {
     this.deleteRequest = this.http.delete(`${this.api}/vault/items/${id}`, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.pending.set(false))).subscribe({
         next: () => { if (this.auth.token() === token) this.refreshVault(); },
-        error: ({ status }) => { if (this.auth.token() === token) this.error.set(httpErrorMessage(status, 'delete this item')); },
+        error: failure => { if (this.auth.token() === token) this.error.set(this.failures.message(failure, 'delete this item')); },
       });
   }
 
