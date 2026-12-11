@@ -266,7 +266,7 @@ Anything that fails: note the line, the browser and what you saw, and leave out 
 
 These are properties of the free hosting choice, not Keynest defects. They are listed so you can read the results correctly.
 
-- **Sleep.** Render's free instance sleeps after 15 idle minutes and takes about a minute to wake.
+- **Sleep.** Render's free instance sleeps after 15 idle minutes and takes about a minute to wake. If you sign in while it wakes, the sign-in form says Manager is starting up and waits for it (#467). It waits for at most 100 seconds. When Render's own page answered before your password reached the API, the form signs in by itself once the API answers. Otherwise, for example after a gateway error (502 or 504), it asks you to sign in again, because the first attempt may have reached the API.
 - **Memory.** It has 512 MB, so password hashing is limited to one at a time.
 - **Email.** Render's free tier blocks SMTP, so only the first-owner account works. Additional accounts can't be activated by email.
 - **Rate limiting.** Behind Vercel and Render, Keynest cannot see each visitor's real address, because the Vercel ranges aren't fixed. It sees Render's proxy addresses instead, so all visitors share a small number of rate-limit buckets, and direct `API_ORIGIN` traffic shares them too.

@@ -2,7 +2,7 @@
   <div class="pagination-summary">
     <span>{{ totalPages() ? 'Page ' + (page() + 1) + ' of ' + totalPages() : 'No matching pages' }}</span>
     <label>Items per page
-      <select #pageSize [value]="size()" [disabled]="busy()" (change)="resize(+pageSize.value)">
+      <select #pageSize name="page-size" autocomplete="off" [value]="size()" [disabled]="busy()" (change)="resize(+pageSize.value)">
         @for (count of [10, 25, 30, 50]; track count) { <option [value]="count">{{ count }}</option> }
       </select>
     </label>

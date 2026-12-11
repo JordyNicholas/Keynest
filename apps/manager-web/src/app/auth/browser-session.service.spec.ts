@@ -130,6 +130,36 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     http.expectNone(LOGIN);
   });
 
+  it('reports a starting API without signing in or retrying, and never resends a login a gateway may have passed on (#467)', async () => {
+    configure();
+    const page = '<!doctype html><title>Service waking up</title>';
+    let result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush(page, { status: 503, statusText: 'Service Unavailable' });
+    expect(await result).toEqual({ outcome: 'starting', starting: 'not-reached' });
+    http.expectNone(LOGIN);
+    result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush(page, { status: 502, statusText: 'Bad Gateway' });
+    expect(await result).toEqual({ outcome: 'starting', starting: 'not-reached' });
+    http.expectNone(LOGIN);
+    auth.setBrowserSession('owner@example.invalid', 'stale-csrf');
+    result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    (await next(LOGIN)).flush(page, { status: 504, statusText: 'Gateway Timeout' });
+    expect(await result).toEqual({ outcome: 'starting', starting: 'maybe-reached' });
+    expect(auth.signedIn()).toBeFalse();
+    // After a bootstrap reached the API, even a host's 503 page for the login is treated as possibly passed on.
+    result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    (await next(LOGIN)).flush(page, { status: 503, statusText: 'Service Unavailable' });
+    expect(await result).toEqual({ outcome: 'starting', starting: 'maybe-reached' });
+    result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    (await next(LOGIN)).flush({ error: 'browser_password_busy' }, { status: 503, statusText: 'Unavailable' });
+    expect(await result).toEqual({ outcome: 'refused', status: 503 });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    http.expectNone(LOGIN);http.expectNone(BOOTSTRAP);
+  });
+
   it('serializes lifecycle requests: a sign-out waits for a sign-in in progress', async () => {
     configure();
     auth.setBrowserSession('owner@example.invalid', 'old-csrf');

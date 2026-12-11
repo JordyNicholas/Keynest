@@ -47,6 +47,9 @@ abstract class BrowserLifecycleHttpContract {
   javax.sql.DataSource data;
   @Autowired
   org.springframework.context.ApplicationContext context;
+  /** Delegates to the real bean; #441 failure tests arm a commit-time failure on one owner transaction only. */
+  @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+  dev.keynest.manager.auth.OwnerSessionProof ownerProof;
 
   private int bootstraps() {
     return new org.springframework.jdbc.core.JdbcTemplate(data)
@@ -900,6 +903,46 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(loginStatus(owner.email(), PASSWORD)).as("nothing changed").isEqualTo(200);
   }
 
+  /**
+   * #441: over the real filters, an oversized body is 413 and a duplicated field is 400 on both owner lifecycle routes.
+   * Neither reaches password work, neither is mistaken for a password failure, and CSRF is still checked first.
+   */
+  @Test
+  void ownerLifecycleRoutesRefuseOversizedAndDuplicateBodiesWithoutChangingAnything() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var session = signIn(owner.email(), PASSWORD);
+    String next = "Synthetic replacement passphrase!43";
+    String padding = "a".repeat(400 * 1024);
+    java.util.Map<String, String[]> bodies = new java.util.LinkedHashMap<>();
+    bodies.put(ApiPaths.BROWSER_LOGOUT_ALL, new String[]{"{\"currentPassword\":\"" + padding + "\"}",
+      "{\"currentPassword\":\"" + PASSWORD + "\",\"currentPassword\":\"" + PASSWORD + "\"}"});
+    bodies.put(ApiPaths.BROWSER_PASSWORD, new String[]{
+      "{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"" + padding + "\"}",
+      "{\"currentPassword\":\"" + PASSWORD + "\",\"newPassword\":\"" + next + "\",\"newPassword\":\"" + next + "\"}"});
+    for (var route : bodies.entrySet()) {
+      String path = route.getKey(), oversized = route.getValue()[0], duplicate = route.getValue()[1];
+      var large = lifecycle(path, session, session.csrf(), ORIGIN, oversized);
+      assertThat(large.getStatus()).as(path + " oversized").isEqualTo(413);
+      assertThat(large.getContentAsString()).as(path + " oversized")
+        .isEqualTo("{\"error\":\"browser_request_refused\"}");
+      assertThat(large.getHeader("Cache-Control")).as(path + " oversized").isEqualTo("no-store");
+      assertThat(large.getHeaders("Set-Cookie")).as(path + " oversized").isEmpty();
+      var twice = lifecycle(path, session, session.csrf(), ORIGIN, duplicate);
+      assertThat(twice.getStatus()).as(path + " duplicate").isEqualTo(400);
+      assertThat(twice.getContentAsString()).as(path + " duplicate")
+        .isEqualTo("{\"error\":\"browser_request_refused\"}");
+      assertThat(twice.getHeaders("Set-Cookie")).as(path + " duplicate").isEmpty();
+      // The CSRF check comes before the body is read, whatever its size.
+      var unchecked = lifecycle(path, session, null, ORIGIN, oversized);
+      assertThat(unchecked.getStatus()).as(path + " oversized without CSRF").isEqualTo(403);
+      assertThat(unchecked.getContentAsString()).doesNotContain("browser_password_incorrect");
+    }
+    assertThat(discover(session)).as("the session is still live").isEqualTo(200);
+    assertThat(bearerMe(owner.token())).as("the bearer is still live").isEqualTo(200);
+    assertThat(loginStatus(owner.email(), PASSWORD)).as("the password is unchanged").isEqualTo(200);
+    assertThat(loginStatus(owner.email(), next)).as("no replacement happened").isEqualTo(401);
+  }
+
   @Test
   void passwordChangeReplacesTheHashRevokesSessionsAndIssuesAFreshBrowserSession() throws Exception {
     var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
@@ -952,6 +995,128 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(loginStatus(owner.email(), next)).as("new password").isEqualTo(200);
     assertThat(lifecycle(ApiPaths.BROWSER_PASSWORD, session, session.csrf(), ORIGIN, change).getStatus())
       .as("no replay with the replaced session").isEqualTo(401);
+  }
+
+  private int ownerSessions(UUID owner) {
+    return new org.springframework.jdbc.core.JdbcTemplate(data)
+      .queryForObject("SELECT COUNT(*) FROM auth_sessions WHERE user_id = ?", Integer.class, owner);
+  }
+
+  /**
+   * #441: arms one failure in the next owner-locked mutation (password replacement or sign-out of every session), at
+   * the fresh session check that runs inside its transaction. With {@code afterCommit} false the commit itself fails and
+   * rolls back; with it true the failure comes once the commit has happened.
+   */
+  private void failNextOwnerTransaction(boolean afterCommit) {
+    var armed = new java.util.concurrent.atomic.AtomicBoolean(true);
+    org.mockito.Mockito.doAnswer(invocation -> {
+      Object result = invocation.callRealMethod();
+      if (armed.getAndSet(false))
+        org.springframework.transaction.support.TransactionSynchronizationManager
+          .registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+            @Override
+            public void beforeCommit(boolean readOnly) {
+              if (!afterCommit)
+                throw new IllegalStateException("synthetic commit failure");
+            }
+
+            @Override
+            public void afterCommit() {
+              if (afterCommit)
+                throw new IllegalStateException("synthetic failure after commit");
+            }
+          });
+      return result;
+    }).when(ownerProof).current(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
+  private static void uncertain(MockHttpServletResponse response) throws Exception {
+    assertThat(response.getStatus()).isEqualTo(503);
+    assertThat(response.getContentAsString()).isEqualTo("{\"error\":\"browser_unavailable\"}");
+    assertThat(response.getContentAsString()).doesNotContain("synthetic", "commit");
+    assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(response.getHeaders("Set-Cookie")).isEmpty();
+  }
+
+  /** #441: a password replacement whose commit fails answers the uncertain 503 and leaves every authority as it was. */
+  @Test
+  void passwordChangeWhoseCommitFailsRollsBackAndStaysUncertain() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var session = signIn(owner.email(), PASSWORD);
+    var sibling = signIn(owner.email(), PASSWORD);
+    String next = "Synthetic replacement passphrase!43";
+    int before = ownerSessions(owner.userId());
+    failNextOwnerTransaction(false);
+
+    uncertain(lifecycle(ApiPaths.BROWSER_PASSWORD, session, session.csrf(), ORIGIN,
+      JSON.createObjectNode().put("currentPassword", PASSWORD).put("newPassword", next).toString()));
+    assertThat(ownerSessions(owner.userId())).as("no session added or removed").isEqualTo(before);
+    assertThat(discover(session)).as("the acting session is still live").isEqualTo(200);
+    assertThat(discover(sibling)).as("the sibling session is still live").isEqualTo(200);
+    assertThat(bearerMe(owner.token())).as("the bearer is still live").isEqualTo(200);
+    assertThat(loginStatus(owner.email(), PASSWORD)).as("the old password still works").isEqualTo(200);
+    assertThat(loginStatus(owner.email(), next)).as("the new password was not stored").isEqualTo(401);
+  }
+
+  /**
+   * #441: a password replacement that committed before the failure still answers the uncertain 503 and sets no cookie.
+   * Discovery then finds the old session revoked, and the owner signs in again with the new password.
+   */
+  @Test
+  void passwordChangeThatFailsAfterItsCommitIsRecoveredByDiscovery() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var session = signIn(owner.email(), PASSWORD);
+    var sibling = signIn(owner.email(), PASSWORD);
+    String next = "Synthetic replacement passphrase!43";
+    failNextOwnerTransaction(true);
+
+    uncertain(lifecycle(ApiPaths.BROWSER_PASSWORD, session, session.csrf(), ORIGIN,
+      JSON.createObjectNode().put("currentPassword", PASSWORD).put("newPassword", next).toString()));
+    assertThat(discover(session)).as("discovery finds the replaced session revoked").isEqualTo(401);
+    assertThat(discover(sibling)).as("the sibling session is revoked").isEqualTo(401);
+    assertThat(bearerMe(owner.token())).as("the bearer is revoked").isEqualTo(401);
+    assertThat(loginStatus(owner.email(), PASSWORD)).as("the old password is refused").isEqualTo(401);
+    assertThat(loginStatus(owner.email(), next)).as("the new password works").isEqualTo(200);
+  }
+
+  /** #441: sign-out of every device whose commit fails answers the uncertain 503 and revokes nothing. */
+  @Test
+  void logoutAllWhoseCommitFailsRollsBackAndStaysUncertain() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var session = signIn(owner.email(), PASSWORD);
+    var sibling = signIn(owner.email(), PASSWORD);
+    int before = ownerSessions(owner.userId());
+    failNextOwnerTransaction(false);
+
+    uncertain(lifecycle(ApiPaths.BROWSER_LOGOUT_ALL, session, session.csrf(), ORIGIN,
+      JSON.createObjectNode().put("currentPassword", PASSWORD).toString()));
+    assertThat(ownerSessions(owner.userId())).as("no session removed").isEqualTo(before);
+    assertThat(discover(session)).as("the acting session is still live").isEqualTo(200);
+    assertThat(discover(sibling)).as("the sibling session is still live").isEqualTo(200);
+    assertThat(bearerMe(owner.token())).as("the bearer is still live").isEqualTo(200);
+  }
+
+  /**
+   * #441: sign-out of every device that committed before the failure answers the uncertain 503 without expiring the
+   * cookie. Discovery finds every session revoked, and the next bootstrap expires the dead cookie.
+   */
+  @Test
+  void logoutAllThatFailsAfterItsCommitIsRecoveredByDiscovery() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var session = signIn(owner.email(), PASSWORD);
+    var sibling = signIn(owner.email(), PASSWORD);
+    failNextOwnerTransaction(true);
+
+    uncertain(lifecycle(ApiPaths.BROWSER_LOGOUT_ALL, session, session.csrf(), ORIGIN,
+      JSON.createObjectNode().put("currentPassword", PASSWORD).toString()));
+    assertThat(ownerSessions(owner.userId())).as("every session removed").isZero();
+    assertThat(discover(session)).as("discovery finds the session revoked").isEqualTo(401);
+    assertThat(discover(sibling)).isEqualTo(401);
+    assertThat(bearerMe(owner.token())).isEqualTo(401);
+    var boot = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).header("Cookie", session.cookie()).content("{}"));
+    assertThat(boot.getStatus()).isEqualTo(401);
+    assertThat(expires(boot, BrowserCredentialParser.SESSION_COOKIE)).as("the dead cookie is expired").isTrue();
+    assertThat(loginStatus(owner.email(), PASSWORD)).as("the password is unchanged").isEqualTo(200);
   }
 
   @Test
