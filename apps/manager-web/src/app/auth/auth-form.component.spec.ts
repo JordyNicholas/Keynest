@@ -1,9 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { API_BASE_URL } from '../injectionTokens';
 import { AuthFormComponent } from './auth-form.component';
+import { API_READY_SIGN_IN_AGAIN, API_STARTING_WAIT, API_STILL_STARTING } from './api-wake';
 import { AuthService } from './auth.service';
+
+const WAKING_PAGE = '<!doctype html><title>Service waking up</title>';
+const HEALTHY = { status: 'ok', product: 'keynest-manager-api', policyId: 'default' };
 
 describe('Shared account-entry form', () => {
   beforeEach(() => {
@@ -77,5 +81,68 @@ describe('Shared account-entry form', () => {
     form.password.set('Long enough existing password');form.submit();http.expectOne('/api/v1/auth/login').flush({}, { status: 429, statusText: 'Too Many Requests' });
     expect(form.pending()).toBeFalse();expect(form.error()).toContain('Too many attempts');
     form.submit();http.expectOne('/api/v1/auth/login').flush({}, { status: 503, statusText: 'Unavailable' });expect(form.error()).toContain('busy');
+  });
+
+  describe('while the API is starting (#467)', () => {
+    it('waits for the API when a host page answered instead, then signs in once more', fakeAsync(() => {
+      const { form, fixture, http, auth } = setup();const complete = jasmine.createSpy('authenticated');form.authenticated.subscribe(complete);
+      form.submit();
+      const first = http.expectOne('/api/v1/auth/login');
+      first.flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
+      fixture.detectChanges();
+      expect(form.pending()).toBeTrue();expect(form.waiting()).toBeTrue();expect(form.error()).toBe('');
+      expect(fixture.nativeElement.querySelector('[role=status]').textContent).toContain(API_STARTING_WAIT);
+      http.expectNone('/api/v1/auth/login');
+      tick(1000);http.expectOne('/api/v1/tools/health').flush(HEALTHY);
+      const second = http.expectOne('/api/v1/auth/login');
+      expect(second.request.body).toEqual({ email: 'sample@example.test', password: 'Sample master password' });
+      second.flush({ token: 'tab-session', email: 'sample@example.test' });
+      expect(auth.token()).toBe('tab-session');expect(form.waiting()).toBeFalse();expect(complete).toHaveBeenCalledTimes(1);
+    }));
+
+    it('does not repeat a sign-in a gateway may have passed on, and asks for a new attempt once the API answers', fakeAsync(() => {
+      const { form, http, auth } = setup();
+      form.submit();
+      http.expectOne('/api/v1/auth/login').flush(WAKING_PAGE, { status: 504, statusText: 'Gateway Timeout' });
+      tick(1000);http.expectOne('/api/v1/tools/health').flush(HEALTHY);
+      http.expectNone('/api/v1/auth/login');
+      expect(form.pending()).toBeFalse();expect(form.waiting()).toBeFalse();expect(form.error()).toBe(API_READY_SIGN_IN_AGAIN);
+      expect(auth.signedIn()).toBeFalse();
+      form.submit();http.expectOne('/api/v1/auth/login').flush({ token: 'tab-session', email: 'sample@example.test' });
+      expect(auth.signedIn()).toBeTrue();
+    }));
+
+    it('sends the sign-in again at most once per attempt', fakeAsync(() => {
+      const { form, http } = setup();
+      form.submit();
+      http.expectOne('/api/v1/auth/login').flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
+      tick(1000);http.expectOne('/api/v1/tools/health').flush(HEALTHY);
+      http.expectOne('/api/v1/auth/login').flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
+      tick(60000);http.expectNone('/api/v1/tools/health');http.expectNone('/api/v1/auth/login');
+      expect(form.pending()).toBeFalse();expect(form.error()).toBe(API_STILL_STARTING);
+    }));
+
+    it('stops waiting on cancel, and says so when the API never answers', fakeAsync(() => {
+      const { form, http } = setup();
+      form.submit();
+      http.expectOne('/api/v1/auth/login').flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
+      tick(1000);const probe = http.expectOne('/api/v1/tools/health');
+      form.cancel();expect(probe.cancelled).toBeTrue();expect(form.waiting()).toBeFalse();expect(form.pending()).toBeFalse();
+      tick(120000);http.expectNone('/api/v1/tools/health');http.expectNone('/api/v1/auth/login');
+      form.email.set('sample@example.test');form.password.set('Sample master password');form.submit();
+      http.expectOne('/api/v1/auth/login').flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
+      for (let i = 0; i < 20; i++) {
+        tick(5000);
+        for (const request of http.match('/api/v1/tools/health')) request.flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
+      }
+      http.expectNone('/api/v1/auth/login');
+      expect(form.pending()).toBeFalse();expect(form.error()).toBe(API_STILL_STARTING);
+    }));
+
+    it('keeps the API\'s own JSON 503 as a busy answer without waiting', () => {
+      const { form, http } = setup();
+      form.submit();http.expectOne('/api/v1/auth/login').flush({ error: 'PASSWORD_OPERATIONS_BUSY' }, { status: 503, statusText: 'Unavailable' });
+      expect(form.waiting()).toBeFalse();expect(form.error()).toContain('busy');http.expectNone('/api/v1/tools/health');
+    });
   });
 });

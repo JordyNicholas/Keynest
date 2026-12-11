@@ -8,10 +8,10 @@
   } @else {
     <form ngNativeValidate (submit)="preview() && !selectionDirty() ? apply($event) : review($event)">
       <label for="restore-file">Keynest encrypted file (up to 500 items)</label>
-      <input #picker id="restore-file" type="file" accept=".keynest,application/octet-stream" (change)="choose($event)" [disabled]="busy()" />
+      <input #picker id="restore-file" name="restore-file" type="file" accept=".keynest,application/octet-stream" (change)="choose($event)" [disabled]="busy()" />
       @if (filename()) { <p class="filename">Selected: {{ filename() }}</p> }
       <label for="restore-passphrase">Backup passphrase</label>
-      <input #phrase id="restore-passphrase" type="password" autocomplete="off" required maxlength="1024" (input)="invalidateReview()" [disabled]="busy()" />
+      <input #phrase id="restore-passphrase" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" (input)="invalidateReview()" [disabled]="busy()" />
       @if (preview(); as preview) {
         @if (selectionDirty()) {
           <p class="review" role="status">Choices changed. Review your selections before confirming. No items have been written.</p>
@@ -25,14 +25,14 @@
               <mat-expansion-panel-header><mat-panel-title>{{ entry.label }}</mat-panel-title><mat-panel-description>{{ kind(entry) }}</mat-panel-description></mat-expansion-panel-header>
               <p>{{ entry.url || 'No website' }} · {{ entry.username || 'No username' }}</p>
               <label [for]="'restore-action-' + entry.sourceIndex">Action for {{ entry.label }}</label>
-              <select [id]="'restore-action-' + entry.sourceIndex" [value]="decisions()[entry.sourceIndex]?.action" [disabled]="busy()" (change)="chooseAction(entry.sourceIndex, $any($event.target).value)">
+              <select [id]="'restore-action-' + entry.sourceIndex" [name]="'restore-action-' + entry.sourceIndex" autocomplete="off" [value]="decisions()[entry.sourceIndex]?.action" [disabled]="busy()" (change)="chooseAction(entry.sourceIndex, $any($event.target).value)">
                 <option value="ignore">Ignore</option>
                 <option value="add">{{ entry.matchKind === 'new' ? 'Add new entry' : 'Keep both' }}</option>
                 @if (canUpdate(entry)) { <option value="update">Update existing</option> }
               </select>
               @if (decisions()[entry.sourceIndex]?.action === 'update') {
                 <label [for]="'restore-target-' + entry.sourceIndex">Existing entry to update</label>
-                <select [id]="'restore-target-' + entry.sourceIndex" [value]="decisions()[entry.sourceIndex]?.targetId || ''" [disabled]="busy()" (change)="chooseTarget(entry.sourceIndex, $any($event.target).value)">
+                <select [id]="'restore-target-' + entry.sourceIndex" [name]="'restore-target-' + entry.sourceIndex" autocomplete="off" [value]="decisions()[entry.sourceIndex]?.targetId || ''" [disabled]="busy()" (change)="chooseTarget(entry.sourceIndex, $any($event.target).value)">
                   <option value="" disabled>Choose an existing entry</option>
                   @for (match of entry.matches; track match.targetId) {
                     <option [value]="match.targetId" [disabled]="!match.changedFields.length">{{ match.label }} · {{ match.createdAt | date:'short' }} · {{ match.targetId.slice(0, 8) }}{{ match.changedFields.length ? '' : ' · Already up to date' }}</option>
@@ -48,10 +48,10 @@
           <button mat-flat-button type="submit" [disabled]="busy() || !selectionValid()">{{ busy() ? 'Reviewing choices…' : 'Review selected actions' }}</button>
         } @else if (preview.newItemCount + preview.updatedItemCount > 0) {
         @if (preview.updatedItemCount > 0) {
-          <label class="checkbox"><input #confirmation id="restore-update-confirmation" type="checkbox" required [disabled]="busy()" />I confirm replacing the selected existing entries with values from this file.</label>
+          <label class="checkbox"><input #confirmation id="restore-update-confirmation" name="restore-update-confirmation" type="checkbox" required [disabled]="busy()" />I confirm replacing the selected existing entries with values from this file.</label>
         }
         <label for="restore-account-password">Current Keynest account password</label>
-        <input #account id="restore-account-password" type="password" autocomplete="off" required maxlength="32768" [disabled]="busy()" />
+        <input #account id="restore-account-password" type="password" autocomplete="current-password" required maxlength="32768" [disabled]="busy()" />
         <button mat-flat-button type="submit" [disabled]="busy()">{{ busy() ? 'Restoring…' : 'Verify and apply selected actions' }}</button>
         } @else {
           <p role="status">{{ allUpToDate() ? 'All items already exist. Nothing needs to be restored.' : 'No changes selected. Existing entries will be preserved.' }}</p>
