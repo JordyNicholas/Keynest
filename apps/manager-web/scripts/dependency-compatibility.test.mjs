@@ -242,8 +242,14 @@ test('patched tar v7 retains pacote pack/file extraction and node-gyp stream ext
   await assert.rejects(readFile(join(headers, 'package.json')), { code: 'ENOENT' });
 });
 
-test('cross-spawn 7.1.1 passes arguments with spaces and quotes unchanged and reports the exit code', async () => {
-  const spawn = require('cross-spawn');
+test('the MCP SDK resolves patched cross-spawn and runs a child with arguments and exit code intact', async () => {
+  // @angular/cli reaches cross-spawn only through the MCP SDK's stdio client, so resolve it from there.
+  const sdkRequire = createRequire(require.resolve('@modelcontextprotocol/sdk/client/stdio.js'));
+  const spawnPath = sdkRequire.resolve('cross-spawn');
+  const { version } = JSON.parse(await readFile(join(spawnPath, '..', 'package.json'), 'utf8'));
+  assert.equal(version, '7.1.1');
+  const spawn = sdkRequire('cross-spawn');
+  // The argument escaping cross-spawn patches runs only on Windows; on Linux this checks the spawn path still works.
   const argument = 'synthetic "quoted" value with spaces';
   const child = spawn(process.execPath, ['-e', 'process.stdout.write(process.argv[1]); process.exit(3)', argument]);
   let output = '';
@@ -266,8 +272,9 @@ test('beasties keeps used rules and drops unused ones with css-what 8 selector p
   ].join('\n'));
   const html = '<html><head><link rel="stylesheet" href="styles.css"></head><body>'
     + '<p class="used">x</p><a href="https://example.test">y</a><ul><li><span>z</span></li></ul></body></html>';
-  // Angular's build imports the ESM entry, so this does too.
-  const { default: Beasties } = await import('beasties');
+  // @angular/build loads beasties with require(), so its CommonJS entry requires the ESM-only css-what 8.
+  const beastiesModule = require('beasties');
+  const Beasties = beastiesModule.default ?? beastiesModule;
   const beasties = new Beasties({ path: directory, logLevel: 'silent', preload: false });
   const result = await beasties.process(html);
   const inlined = result.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
