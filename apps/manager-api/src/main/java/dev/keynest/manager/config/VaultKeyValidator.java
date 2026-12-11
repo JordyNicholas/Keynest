@@ -18,17 +18,24 @@ import java.util.HexFormat;
 public class VaultKeyValidator {
 
   private final VaultKeyProperties properties;
+  private final KeyringProperties keyring;
   private final Environment environment;
 
-  public VaultKeyValidator(VaultKeyProperties properties, Environment environment) {
+  public VaultKeyValidator(VaultKeyProperties properties, KeyringProperties keyring, Environment environment) {
     this.properties = properties;
+    this.keyring = keyring;
     this.environment = environment;
   }
 
   @PostConstruct
   void validate() {
+    validateSealSettings();
     String keyHex = properties.getKeyHex();
     if (keyHex == null || keyHex.isBlank()) {
+      // ADR-0026 §2: once the keyring holds the legacy key, the operator may remove the environment key. The keyring
+      // startup refuses a keyring that cannot supply it.
+      if (keyring.isEnabled())
+        return;
       throw new IllegalStateException("keynest.vault.key-hex is required");
     }
 
@@ -50,6 +57,19 @@ public class VaultKeyValidator {
     if (keyId == null || keyId.isBlank()) {
       throw new IllegalStateException("keynest.vault.key-id is required");
     }
+    if (properties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2 && !sealV2KeyId(keyId)) {
+      throw new IllegalStateException(
+        "keynest.vault.key-id must be 1 to 255 UTF-8 bytes without NUL when keynest.vault.seal-format=v2");
+    }
+
+    boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
+    boolean demoKey = VaultKeyProperties.DEMO_KEY_HEX.equalsIgnoreCase(keyHex);
+    if (demoKey && (production || !properties.isAllowDemoKey())) {
+      throw new IllegalStateException("the documented demo vault key is forbidden; configure KEYNEST_VAULT_KEY_HEX");
+    }
+  }
+
+  private void validateSealSettings() {
     if (properties.getSealFormat() == null) {
       throw new IllegalStateException("keynest.vault.seal-format must be v1 or v2");
     }
@@ -69,16 +89,6 @@ public class VaultKeyValidator {
     }
     if (migration.getIntervalMillis() < 100 || migration.getIntervalMillis() > 3_600_000) {
       throw new IllegalStateException("keynest.vault.seal-migration.interval-millis must be 100 to 3600000");
-    }
-    if (properties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2 && !sealV2KeyId(keyId)) {
-      throw new IllegalStateException(
-        "keynest.vault.key-id must be 1 to 255 UTF-8 bytes without NUL when keynest.vault.seal-format=v2");
-    }
-
-    boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
-    boolean demoKey = VaultKeyProperties.DEMO_KEY_HEX.equalsIgnoreCase(keyHex);
-    if (demoKey && (production || !properties.isAllowDemoKey())) {
-      throw new IllegalStateException("the documented demo vault key is forbidden; configure KEYNEST_VAULT_KEY_HEX");
     }
   }
 

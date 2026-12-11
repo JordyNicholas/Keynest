@@ -113,6 +113,7 @@ This test needs its **own** Vercel project, deployed only from the command line.
    | `KEYNEST_DB_PASSWORD` | the Supabase database password |
    | `KEYNEST_VAULT_KEY_HEX` | a new random key; see below |
    | `KEYNEST_VAULT_KEY_ID` | `vault-v1` |
+   | `KEYNEST_KEYRING_ENABLED` | `false` |
    | `KEYNEST_CORS_ALLOWED_ORIGINS` | `WEB_ORIGIN` from step 2 |
    | `KEYNEST_PASSWORD_HASHING_MAX_CONCURRENT` | `1` (each password hash uses 64 MiB) |
    | `JAVA_TOOL_OPTIONS` | `-XX:-HeapDumpOnOutOfMemoryError -XX:-CreateCoredumpOnCrash -XX:+DisableAttachMechanism -XX:ErrorFile=/dev/null -XX:MaxRAMPercentage=40` |
@@ -120,6 +121,7 @@ This test needs its **own** Vercel project, deployed only from the command line.
    To make the vault key, run `python -c "import secrets; print(secrets.token_hex(32))"` (`python3` on macOS or Linux). Paste the 64 hex characters straight into Render, and keep one copy offline. Without it, the stored items can't be read.
 
    About the other values:
+   - **`KEYNEST_KEYRING_ENABLED=false`** keeps the vault key in the environment. Render's free instance has no persistent disk, so a keyring file would be lost at the next deploy ([keyring](keyring.md)). It is the default today; set it anyway so the service keeps working when the default changes.
    - **`JAVA_TOOL_OPTIONS`** replaces the Dockerfile value, so the flags it already sets are repeated.
    - **`sslmode=require`** encrypts the database connection but doesn't verify Supabase's certificate. That is acceptable for synthetic data only; see the known limits.
    - **`KEYNEST_CORS_ALLOWED_ORIGINS`** is needed even though the browser sees one origin. Vercel forwards the browser's `Origin` to Render, where it looks like a cross-origin call.
