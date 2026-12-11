@@ -21,6 +21,18 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
 - external key services means, for example, a cloud KMS or HashiCorp Vault;
 - the specific schedule is 04:00 on January 1 and July 1, server time.
 
+**Readiness revision, December 11, 2026 (#456).** The maintainer checked this ADR against `main`, the D5, D11, D13 and D14 decisions, ADR-0024 and ADR-0025, and settled the questions that were left open. The status stays **Proposed**. This revision adds:
+
+- keyring restore, with merge rules and a keyring epoch so that codes used before a restore never work again (part 5);
+- the unlock-at-startup file format, its KDF floor, and how to change the secret or switch modes (part 2);
+- the keyring backup passphrase rules (part 5);
+- the migration order with the three floors (part 4);
+- an explicit keyring-off mode for hosts without a persistent volume (part 2);
+- the data key lifecycle, cache bounds, and the switch to a new data key at the threshold (parts 1 and 3);
+- a consistency check of the environment key after import (part 2).
+
+One question is left for the PR that first prints a code: where codes are printed (part 3). It does not block acceptance.
+
 ## Context
 
 - **One key for everything.** One server-wide vault key (`KEYNEST_VAULT_KEY_HEX` with ID `KEYNEST_VAULT_KEY_ID`) encrypts every user's items. `VaultService` loads that single key. It does not resolve keys by the ID that envelopes record, and the Manager never uses `rewrap`.
@@ -57,7 +69,13 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
   "keynest:user-data-key" || 0x01 || userId (16) || dataKeyId (16)
   ```
 
+  `userId` is the user's UUID as 16 big-endian bytes. `dataKeyId` is the 16 bytes that the 32 hex characters after `dk:` encode.
+
   A wrapped data key moved to another user, or relabelled, fails to unwrap. The unwrap path accepts only `mk:` key IDs.
+- **Data key lifecycle.**
+  - A user's first data key is created on that user's first vault write, in the same transaction. Users with no items have no data key.
+  - Each user has at most one `active` data key, enforced by a unique index on the user ID for active rows.
+  - Deleting an account deletes its `user_data_keys` rows with it. The user's items then cannot be opened from the current database. Older database backups still hold the wrapped keys, so deletion is not a guaranteed erasure of backups.
 - **Items.** Items are Seal v2 envelopes under the user's data key. The envelope's authenticated key ID is the data key ID. The caller AAD stays item AAD (ADR-0025's item AAD v2 once it lands). The item reader accepts only `dk:` key IDs, plus the legacy key until the legacy floor is raised (part 4).
 - **Reading an item.**
   1. Parse the envelope's key ID.
@@ -66,12 +84,13 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
   4. Open the item.
 
   An unknown key ID, a data key that belongs to another user, a missing master key and a key ID of the wrong kind are each refused with a fixed error that carries no content.
-- **Cache.** Unwrapped data keys are kept in memory only, in a bounded cache keyed by (user ID, data key ID). Entries are evicted after a short idle time and cleared at shutdown. Clearing heap memory is best effort. Keys are never logged.
+- **Cache.** Unwrapped data keys are kept in memory only, in a bounded cache keyed by (user ID, data key ID). The defaults are 1,024 entries and 10 minutes of idle time (`keynest.keyring.cache.max-entries`, `keynest.keyring.cache.idle-timeout`). Entries are also cleared at shutdown and whenever a rotation changes the key. Clearing heap memory is best effort. Keys are never logged.
 - **Nonce volume.** Each data key counts its encryptions in its row, and rotates automatically at 2^28 encryptions (owner-confirmed). With random nonces, the collision probability at that point is about 2^-41.
-  - A database writer who lowers the counter only delays a rotation; it cannot cause nonce reuse.
-  - Every write also updates the counter.
+  - Every write updates the counter in the same transaction.
+  - The write that reaches the threshold also creates the user's next data key and makes it active, so later writes never use the old key. Resealing the old items follows in the background (part 3).
+  - A database writer who lowers the counter only delays a rotation. Nonces stay random, so the writer cannot choose a repeat; the collision probability simply grows with the real number of encryptions (about 2^-33 at 2^32). A manual data key rotation (part 3) resets it.
   - Master keys wrap only data keys, so their volume is tiny.
-- **No public-key cryptography.** D11 does not apply. A future `KeyProvider` adapter, or a per-user custody or sharing design, that uses public keys must apply D11 in its own ADR.
+- **No public-key cryptography.** D11 does not apply. The design uses only AES-256-GCM, HKDF-SHA-256, HMAC-SHA-256, SHA-256 and Argon2id, which D11 keeps. A future `KeyProvider` adapter, or a per-user custody or sharing design, that uses public keys must apply D11 in its own ADR, for example through the hybrid suite ADR-0024 reserves.
 
 ### 2. Where the master key lives
 
@@ -83,6 +102,7 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
 
   The file holds:
   - a format version;
+  - an **epoch**: 128 random bits, generated when the keyring is created and again by every unlock change (part 2) and restore (part 5), so that codes made before one of those never match again;
   - an **operation counter**, which increases with every keyring operation;
   - the date of the last confirmed backup (part 3);
   - the master keys, each with its ID, state (`pending`, `active`, `retiring`, `retired`, `legacy`), creation time and key bytes.
@@ -92,16 +112,34 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
   A SHA-256 checksum detects corruption. A bad checksum refuses startup and never regenerates the file. An attacker who can write to the state directory remains out of scope, as in ADR-0025. The file has mode `0600`.
 - **New installations.** When there is no keyring file, no vault rows and no `user_data_keys` rows, the first start generates the first master key and writes the keyring file. There is no setup.
 - **New installation with an environment key.** If `KEYNEST_VAULT_KEY_HEX` is set on a new installation (Compose sets the demo key), it is imported as the legacy key but never used for writes, which use data keys from the start. Because nothing refers to it, the operator can raise the legacy floor at once. It is then removed after the retention period.
+- **The environment key after import.** Once the legacy key is in the keyring, the keyring copy is the one used. If `KEYNEST_VAULT_KEY_HEX` is still set, its bytes and `KEYNEST_VAULT_KEY_ID` must match the legacy entry, or startup refuses with a fixed message. A changed environment key is therefore never used by mistake. The operator may remove the variable once a keyring backup exists (part 5).
 - **Missing keyring, existing data: fail closed.** If the keyring file is missing while `user_data_keys` rows exist, or any item envelope names a `dk:` key, startup refuses. It does not generate a new master key, even when `KEYNEST_VAULT_KEY_HEX` is still set. The operator restores the keyring backup (part 5). Vault rows with no keyring file, no environment key and no `user_data_keys` rows also refuse startup.
 - **Unlock at startup (opt-in, D5).** With `keynest.keyring.unlock=passphrase`, the keyring file is stored as a Seal v2 envelope under a key derived with Argon2id from an operator unlock secret. The secret is read once at startup from `KEYNEST_KEYRING_UNLOCK_FILE`, for example a container secret. A terminal prompt is offered only when one is attached.
   - The keyring file at rest is then useless without the secret.
   - The secret file itself must not live on the same disk as the state directory backup. The operator page explains this.
   - Every restart needs the secret, and losing the secret loses the vault.
-  - Parameters, AAD and how to switch between modes are questions below.
+  - **The secret** follows ADR-0012's passphrase rules: at least 15 Unicode code points, at most 1,024 UTF-16 code units, not only whitespace, encoded as UTF-8 without trimming. A file of 64 hex characters from a random generator also meets them. The file is read once and its contents cleared from memory after derivation, on a best-effort basis.
+  - **The KDF** is Argon2id v1.3 with a 16-byte random salt and a 32-byte output. The parameters are stored with the file. They must be at least ADR-0012 profile 1 (64 MiB, 3 passes, 4 lanes); lower values in a file are refused.
+  - **The file format.** A plain header (a magic value, the format version, the mode, the KDF parameters and the salt) followed by a Seal v2 envelope (suite `0x0001`, key ID `keynest.keyring.unlock`) of the keyring contents. The caller AAD binds the header:
+
+    ```
+    "keynest:keyring" || 0x01 || formatVersion (1) || mode (1) || memoryKiB (4, BE) || passes (4, BE) || lanes (4, BE) || salt (16)
+    ```
+
+    A changed parameter, salt or mode therefore fails to open. GCM authenticates the file, so the SHA-256 checksum is used only in the default mode. A wrong secret and a damaged file give the same fixed refusal, and the file is never regenerated.
+  - **Changing the secret, or switching modes.** This is a code action, `unlock-change`, whose scope is the target mode. The request start reads the keyring with the current setting, then prints the code and stops. For a new secret it also needs `KEYNEST_KEYRING_NEW_UNLOCK_FILE`. The start with the code rewrites the file atomically in the target mode, with a new salt and a new epoch. Older state-directory backups stay in the old mode, under the old secret, so the operator page asks for a fresh backup after the change.
+- **Keyring switched off.** `keynest.keyring.enabled` defaults to `true`. With `false`, the API behaves as today: the server-wide environment key, no keyring file, no data keys, no rotation.
+  - It exists for hosts without a persistent volume, where a key file would be lost at the next restart. Some free container hosts restart on a fresh file system.
+  - Startup refuses it while any `user_data_keys` row exists or any item envelope names a `dk:` key, because turning the keyring off after migration would make items unreadable.
+  - Turning it back on later is the upgrade path in part 4.
+  - The startup log says that the keyring is off and that the vault key lives only in the environment.
+  - With the keyring on, the startup log of a new installation names the keyring file's path and says that it must be on a persistent volume and backed up. Keynest cannot tell an ephemeral file system from a persistent one, so the operator page says this first.
 - **External key services** (for example a cloud KMS or HashiCorp Vault Transit) come later, behind a narrow `KeyProvider` interface: wrap, unwrap, list, rotate. They need their own ADR.
 - **Amending ADR-0025.** The anchor keys and the confirmation-code key move from "the vault key" to the active master key.
   - **If ADR-0025 lands first:** its keys derive from the legacy environment key. When the keyring is created, the legacy key is treated as a retiring key for anchor verification. Each user's log is compacted under the master key, starting from the verified in-memory anchor state as in ADR-0025 compaction, so a database rollback cannot become trusted on the way.
   - **If this ADR lands first:** ADR-0025 derives from the master key from the start.
+  - **Each log names its key.** Every log snapshot and the first record after it carry the ID of the master key their keys derive from. Verification looks that key up in the keyring. A log whose key is missing from the keyring cannot be verified, which part 5 handles.
+  - **Cron format.** ADR-0025's compaction schedule uses the same Spring 6-field cron format as the rotation schedule below; its default is `0 30 3 * * *`.
   - Using the master key both to wrap data keys (AES-GCM) and as HKDF input is acceptable. These are unrelated primitives with no known cross-use attack, and the HKDF labels separate the derived keys.
 
 ### 3. Rotation
@@ -115,7 +153,7 @@ The rest of this ADR is the maintainer's design and readings of these answers. E
 **Master key rotation.**
 1. Activate the **pending** master key, mark the previous active key `retiring`, and generate a new pending key. The keyring file is written atomically.
 2. Re-wrap every data key under the new master key, in bounded batches, one database transaction per batch. Progress is judged by the authenticated key ID **inside each wrapped envelope**, never by the bookkeeping `master_key_id` column. A database writer who edits that column cannot make a row look finished. A restart resumes where it left off.
-3. Re-sign the anchor logs (part 2).
+3. Re-sign the anchor logs (part 2), once ADR-0025's anchor is implemented and enabled.
 4. Before marking the retiring key `retired`, check that every `user_data_keys` row unwraps under the new key and that no anchor log refers to the old key. Only then is it marked `retired`.
 
 Items are not re-encrypted.
@@ -145,19 +183,21 @@ Items are not re-encrypted.
 - `keynest-keyring/v1/rotate-data-keys`;
 - `keynest-keyring/v1/rotate-unbacked` (the acknowledgement that a manual rotation activates a key no confirmed backup contains);
 - `keynest-keyring/v1/backup-confirmed`;
-- `keynest-keyring/v1/compromise`.
+- `keynest-keyring/v1/compromise`;
+- `keynest-keyring/v1/unlock-change` (part 2).
 
-The MAC input is the action's scope (all users, or one user ID) and the keyring's operation counter. A code is shown as at least 80 bits.
+The MAC input is the action's scope (all users, one user ID, or the target unlock mode), the keyring's epoch and its operation counter. A code is shown as 16 base32 characters (80 bits), as in ADR-0025. The restore code is the one exception to the key above, because it must work when the keyring is lost (part 5).
 
 - To get a code, the operator starts once with `keynest.keyring.<action>=request` (plus `keynest.keyring.scope=<userId>` for one user). The start prints the code and stops.
 - The next start with `keynest.keyring.<action>=<code>` performs the action and increases the operation counter.
 - A code left set in the configuration therefore no longer matches, and refuses startup.
 - A code for one action or scope never works for another.
 - A database writer sees none of the inputs that matter and does not know the key.
-- **Where codes are printed.** Printing codes (here and in ADR-0025) to the API log needs a recorded exception in `AGENTS.md`, like the first-owner setup token, or a separate output channel. That is decided before implementation.
+- **Where codes are printed.** Printing codes (here and in ADR-0025) to the API log needs a recorded exception in `AGENTS.md`, like the first-owner setup token. The maintainer proposes exactly that: a request start prints the code once on a line marked `KEYNEST KEYRING CODE` and stops, the code works only for that action, scope, epoch and counter, and it is useless after it is used. The alternative is a file in the state directory, which is harder to read on hosted containers. The owner decides before the first PR that prints a code; acceptance does not depend on it.
 
 **Data key rotation.**
 - A data key rotates automatically at the 2^28 threshold, or by code for one user or all users.
+- Rotating creates the new data key and makes it active at once, so new writes use it. The old key becomes `retiring`.
 - It re-encrypts that user's items under a new data key through the ADR-0024 migration mechanism: restart-safe progress, the owner lock, and failures counted and retried.
 - The old data key stays `retiring` until no item envelope's authenticated key ID refers to it. It is then deleted.
 
@@ -185,7 +225,13 @@ The operator page lists this as the only response to a suspected leak. It also s
 - **The migration pass.**
   - Each user gets a data key, and that user's items are resealed from the legacy key to the data key.
   - This uses the ADR-0024 migration mechanism.
-  - When ADR-0025 is implemented, this pass also moves items to item AAD v2, so items are resealed once. The exact order with the three floors is a question below.
+  - When ADR-0025 is implemented, this pass also moves items to item AAD v2.
+- **One target per row.** The Manager has one migration pass. For each row it computes the target from the current settings: Seal v2, the user's data key once the keyring migration is enabled, and item AAD v2 once ADR-0025's AAD migration is enabled. A row that is short of the target in any way is resealed once, straight to the target, and never downgraded.
+  - Rows that the ADR-0024 migration already moved to Seal v2 under the legacy key are resealed once more to reach their data key. That is unavoidable, because the key changes.
+  - An installation that waits until both this ADR and ADR-0025 are implemented reseals each item exactly once. The operator page says so, and also that waiting leaves the server-wide key in use longer.
+- **The three floors.** Each floor is operator configuration and refuses startup while any row is still below it.
+  - Raise them in this order once the pass reports no pending rows: `keynest.vault.seal-floor=v2` (ADR-0024), then `keynest.vault.aad-floor=v2` (ADR-0025), then `keynest.keyring.legacy-floor=refuse` (below). A data-key row is always Seal v2, so the legacy floor never passes before the Seal floor could.
+  - Lower them in the reverse order before restoring an older database backup (part 5).
 - **Legacy floor.** Once no item envelope refers to the legacy key, the operator sets `keynest.keyring.legacy-floor=refuse`.
   - Reads then refuse the legacy key.
   - Startup refuses that setting while items still refer to it.
@@ -202,8 +248,34 @@ A database backup without its keyring is unusable, and a lost keyring cannot be 
   - It never overwrites an existing file.
   - It writes with mode `0600` and does not follow symbolic links.
   - Left set in the configuration, it refuses startup instead of rewriting the file on every start.
-- **Restoring a keyring backup** is the reverse operation. Its rules are a question below.
-- **Restoring a database backup.** This follows the ADR-0025 procedure (re-anchor with the code). Data keys unwrap as long as their master key is still in the keyring, which retention covers. A database from before the migration also needs the legacy floor lowered and the migration run again, as in the ADR-0024 procedure.
+  - **The passphrase** follows ADR-0012's rules (at least 15 Unicode code points, at most 1,024 UTF-16 code units, not only whitespace). The KDF and the file format are those of the unlock mode (part 2), with mode `backup`, the key ID `keynest.keyring.backup` and the AAD label `keynest:keyring-backup`. A backup file therefore never opens as a keyring file, or the reverse.
+  - The operator page says to remove the passphrase file after the backup start, and to keep the passphrase offline and apart from the backup file.
+
+**Restoring a keyring backup.** This brings back keys after the keyring file is lost, or adds back keys that an older database backup needs.
+- **Request.** The operator starts once with `keynest.keyring.restore=request`, `keynest.keyring.restore.from=<path>` and `KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE`. The start opens the backup (a wrong passphrase and a damaged file give the same fixed refusal), works out the merged keyring described below, prints counts only (keys added, keys already present, rows and anchor logs whose key would still be missing) and a code, and stops.
+- **The restore code** cannot use the active master key, because the keyring may be lost. It is an HMAC-SHA-256 under a key derived with HKDF from the **backup's** active master key, info `keynest-keyring/v1/restore`. The MAC input is the SHA-256 of the backup file, the current keyring's epoch and operation counter (or a fixed marker when there is no keyring file), and the printed counts. Only someone holding the passphrase can compute it, and a changed backup, keyring or database state no longer matches.
+- **Confirmed start.** The start with `keynest.keyring.restore=<code>` recomputes everything, refuses on any difference, then writes the merged keyring atomically, in the mode the current unlock settings select, and continues. A code left set afterwards no longer matches, because the epoch changed, and refuses startup like any other used code.
+- **Merge rules.**
+  - The result holds every key from both files. A key ID present in both with different bytes refuses the restore, because that means damage or tampering.
+  - A key whose bytes were removed from the current file after retention gets them back from the backup. The sweep (part 3) then marks it `retiring` while rows or anchors still use it, and `retired` otherwise, with retention counted from its original retirement date.
+  - **When a current keyring exists,** its active and pending keys stay as they are.
+  - **When the keyring was lost,** the backup's active key becomes active. If any `user_data_keys` envelope names the backup's **pending** key, a rotation happened after the backup: the restore completes it, making that key active, the previous one `retiring`, and generating a new pending key. This is why every backup holds the pending key.
+  - If any row still names a master key that the merged keyring lacks, the restore refuses and says a newer backup is needed.
+  - The operation counter becomes one more than the larger of the two counters, and the **epoch is regenerated**. Every code made before the restore, including one left in the configuration, therefore stops matching, even though the backup's counter was lower.
+  - The backup confirmation date comes from the current file when it exists. When the restore had to generate a new pending key, the confirmation is cleared, so the next scheduled rotation waits for a fresh backup. The operator page says to back up the state directory right after any restore.
+  - Demo marks are kept, and `prod` still refuses a demo-marked key (part 4).
+- **Anchors after a restore.** Anchor logs signed under a key that the merged keyring holds verify as usual. A log signed under a key it lacks, for example a newer key lost with the keyring, cannot be verified. Startup refuses and reports it as an `unverifiable log` in ADR-0025's mismatch summary. The ADR-0025 re-anchor code, now derived from the active master key, then rebuilds that user's log from the database as it is. That is the same decision as any re-anchor: accepting the current database as the truth.
+
+**Restoring a database backup.**
+1. Stop the API and lower the floors in reverse order (part 4).
+2. Restore the database.
+3. Restore a keyring backup only if startup reports a missing master key.
+4. Start: the sweep re-wraps restored data keys under the active master key.
+5. Re-anchor with the ADR-0025 code.
+6. Run the migration again for any rows from before it.
+7. Raise the floors in order.
+
+Data keys unwrap as long as their master key is still in the keyring, which retention covers. A database older than the retention period needs a keyring backup from its own time.
 - **Portable `.keynest` exports** (ADR-0012) are unaffected: they are encrypted with the owner's passphrase, not server keys.
 
 ### 6. Rotation drill
@@ -215,10 +287,16 @@ The roadmap's drill is a test with real API starts:
 4. rotate the master key;
 5. rotate a data key;
 6. restore the older database backup;
-7. re-anchor;
+7. re-anchor, once ADR-0025's anchor is implemented (until then the drill skips this step);
 8. reveal every item.
 
-A rollback variant restores the keyring backup as well. The drill runs in CI, like the ADR-0024 rehearsal, and the operator page repeats it as a manual drill.
+Two rollback variants restore the keyring backup as well:
+- **Merge:** onto the current, newer keyring, after the retired key's bytes were removed. Every item must reveal.
+- **Lost keyring:** with the keyring file deleted after the rotation. The restore must complete the rotation from the pending key, and every item must reveal.
+
+The upgrade path is drilled too: an installation on the environment key migrates to data keys, raises the legacy floor, then restores a database backup from before the migration with the floors lowered, and every item reveals.
+
+The drill runs in CI, like the ADR-0024 rehearsal, and the operator page repeats it as a manual drill.
 
 ## Consequences
 
@@ -240,17 +318,19 @@ A rollback variant restores the keyring backup as well. The drill runs in CI, li
   - This exposure is different from today's, not clearly smaller: today the key is in the environment; by default it would be in a file and its backups.
   - Unlock at startup moves the secret elsewhere and reduces the exposure at rest, but only if the unlock secret is kept apart from the state directory.
   - T08 (demo key) and T12 (data loss, now including keyring loss) change too.
+  - With the keyring switched off, the exposure stays as today's.
 - **Residual risks.**
   - Anyone who can read the state directory, or its backup, and the database can decrypt everything in the default mode.
   - Retired keys kept for the retention period still decrypt older database backups. That is intended for recovery; the compromise procedure skips retention.
   - Key bytes removed from the current file can survive in disk blocks, snapshots and earlier backups.
-  - A single API instance writes the keyring, as with ADR-0025, until a shared store exists (E3).
+  - A single API instance writes the keyring, as with ADR-0025, until a shared store exists (E3). Hosts that run an old and a new instance side by side during a deploy must stop the old one first, as ADR-0025 already requires.
+  - An installation that keeps the keyring switched off keeps every risk of the server-wide key.
 
 ## Alternatives considered
 
 - **Flat keyring, without per-user keys.** Every rotation would re-encrypt every item. The owner chose per-user data keys.
 - **Unlock at startup as the default.** Stronger at rest, but every restart needs a person or an injected secret. The owner chose the automatic key file as the default.
-- **Keep the key in the environment.** Kept only as a legacy path until migration.
+- **Keep the key in the environment.** Kept as a legacy path until migration, and as the keyring-off mode for hosts without a persistent volume.
 - **External key services now.** Deferred by the owner. The `KeyProvider` interface keeps the door open.
 - **Per-item keys.** Finer than needed at Keynest's scale.
 
@@ -265,13 +345,17 @@ A rollback variant restores the keyring backup as well. The drill runs in CI, li
      - key IDs of the wrong kind on either path;
      - a legacy key ID that collides with `mk:` or `dk:`;
      - an unknown master key.
-   - Cache tests: keyed by user and data key, bounded, evicted, nothing logged.
+   - Cache tests: keyed by user and data key, bounded, evicted, cleared on rotation, nothing logged.
+   - A user's first write creates exactly one active data key, concurrent first writes included, and account deletion removes the user's rows.
 2. **Keyring file.**
    - Generation on a new installation.
    - Fail-closed refusal when the file is missing while `user_data_keys` rows exist, even with the environment key set.
    - A bad checksum refuses startup and never regenerates.
    - Permissions and atomic replacement.
-   - Unlock at startup with a correct, wrong or missing secret.
+   - Unlock at startup with a correct, wrong or missing secret; KDF parameters below the floor; a changed header byte.
+   - Changing the unlock secret and switching modes in both directions, each with a new epoch.
+   - A changed environment key after import refuses startup; a removed one does not.
+   - Keyring switched off: today's behaviour, and refusal while data keys or `dk:` envelopes exist.
 3. **Rotation.**
    - Master rotation is restart-safe mid-batch, with progress judged from the authenticated envelope key IDs, so an edited `master_key_id` cannot skip a row.
    - The check before retirement.
@@ -284,8 +368,9 @@ A rollback variant restores the keyring backup as well. The drill runs in CI, li
      - a correct code;
      - a wrong code;
      - a code left set;
-     - a code for the wrong action or scope.
-   - Data key rotation at the threshold and by code.
+     - a code for the wrong action or scope;
+     - a code from before an epoch change.
+   - Data key rotation at the threshold and by code, with the crossing write already using the new key.
    - The pending key is present in every keyring, activated by rotation and regenerated after it.
    - The sweep re-wraps restored rows, and removal waits while anything still refers to a key.
    - The compromise procedure, with immediate removal of the old key.
@@ -293,30 +378,30 @@ A rollback variant restores the keyring backup as well. The drill runs in CI, li
    - Legacy import on upgrade.
    - Writes before and after migration is enabled.
    - The v2 requirement.
-   - Combined resealing with the ADR-0025 item AAD v2 pass.
+   - Combined resealing with the ADR-0025 item AAD v2 pass: each row resealed once per pass, never downgraded.
+   - The three floors raised in order, refused out of order or with pending rows, and lowered in reverse.
    - Restart and concurrency.
    - The legacy floor at startup and on reads.
    - The environment key is no longer read once the floor is raised.
    - A demo-marked key is refused under `prod`.
 5. **Backups.**
    - The keyring backup: no overwrite, mode `0600`, no symlinks, refused when left set.
-   - Restoring the keyring backup, and refusing a wrong passphrase.
-   - The rotation drill and its rollback variant in CI.
+   - The backup passphrase rules, and a backup file refused as a keyring file and the reverse.
+   - Restoring the keyring backup: request and confirmed start, a wrong passphrase, a changed backup or state between the two starts, conflicting bytes for one key ID, a key still missing after the merge, completing a rotation from the pending key, the new epoch and counter, and an unverifiable anchor log.
+   - The rotation drill, its two rollback variants and the upgrade drill in CI.
 6. **Docs.**
    - Operator page for keys: what to back up and why, refreshing the backup after each rotation, default and unlock modes, schedule, backup gate and retention, the compromise procedure, upgrade and migration, the drill.
    - Threat model updates: security objective 1, the key asset row, T05, T08, T12.
    - A database-migrations entry for the new table.
 
-## Questions to settle before acceptance
+## Questions
 
-Restoring the keyring must be settled before acceptance; the rest can be settled during implementation review.
+**Settled in the December 11 revision.** None of the earlier questions blocks acceptance any more:
+- keyring restore: part 5;
+- unlock at startup (KDF floor, AAD, changing the secret, switching modes): part 2;
+- the keyring backup passphrase: part 5;
+- the migration order with the three floors: part 4.
 
-- **Keyring restore.** Restoring a keyring backup also rolls back the operation counter, which would make codes already used valid again. The restore must move the counter forward past both values. The restore must also **merge** keys and never drop a key that rows or anchors still reference. The restore code cannot depend on the active master key when the keyring is lost, which is the main reason to restore. Proposal: derive the code from the backup's passphrase-derived key. Also define how, in the rollback variant, anchors signed under a newer master key are handled.
-- **Unlock at startup.**
-  - Minimum Argon2id parameters, for example the ADR-0012 floor.
-  - The keyring envelope's AAD, binding a label, the format version and the KDF parameters.
-  - Changing the unlock secret.
-  - Switching between the default and unlock modes.
-- **Keyring backup passphrase.** Strength rules and KDF parameters, and guidance on removing the passphrase file after use.
-- **Migration order with three floors.** ADR-0024's Seal format, ADR-0025's AAD and this ADR's legacy key. Fix the order so items are resealed once, whichever ADR lands first.
-- **Backup confirmation.** Is a confirmation per rotation enough, or should Keynest also offer an automatic encrypted keyring backup to a configured second location?
+**Decided before the first PR that prints a code.** Where codes are printed (part 3). The maintainer proposes the API log, with a recorded `AGENTS.md` exception.
+
+**Deferred.** An automatic encrypted keyring backup to a configured second location. The owner-confirmed backup gate, one confirmation per rotation, is the first version. A second location is a later feature with its own decision.

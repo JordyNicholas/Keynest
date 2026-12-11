@@ -111,7 +111,7 @@ A complete record with a bad MAC is tampering, and startup refuses.
 The chain itself does not detect a cleanly cut-off tail, because nothing commits to the last record. A truncated log replays to an older anchor, and that shows up as rows that are newer than the anchor. Cutting the log needs write access to the state directory, which is outside the threat model (see Residual risks).
 
 **Compaction on a configurable schedule.** Logs only grow. Compaction replaces a user's log with one snapshot record of that user's current anchor, followed by a fresh chain, using the atomic file replacement above. It runs:
-- on the schedule `keynest.vault.anchor.compaction.cron`, a standard cron expression in server time, defaulting to nightly at 03:30;
+- on the schedule `keynest.vault.anchor.compaction.cron`, a Spring 6-field cron expression (seconds first, the format ADR-0026 uses) in server time, defaulting to nightly at 03:30 (`0 30 3 * * *`);
 - and only for logs that have grown past `keynest.vault.anchor.compaction.min-records` (default 1000).
 
 The schedule decides only when files are tidied. It never delays recording. Compaction takes the writer lock one user at a time, so vault writes are paused only briefly. It writes the snapshot from the anchor state held in memory, which includes commits whose `commit` append failed, and it never drops a pending record. These are operator settings today. An administrator settings screen can expose them once administrator features exist.
