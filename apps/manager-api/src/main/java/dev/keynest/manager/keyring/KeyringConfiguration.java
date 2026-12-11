@@ -6,6 +6,7 @@ import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.config.VaultKeyValidator;
 import dev.keynest.manager.state.StateDirectory;
 import dev.keynest.manager.state.StateDirectoryLocation;
+import dev.keynest.seal.KeynestSeal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
@@ -32,7 +33,12 @@ class KeyringConfiguration {
   @Bean(destroyMethod = "close")
   KeyringRuntime keyringRuntime(KeyringProperties keyringProperties, StateDirectoryProperties stateProperties,
     VaultKeyProperties vaultProperties, VaultKeyValidator validated, Environment environment, JdbcTemplate jdbc) {
+    VaultEnvelopeInventory inventory = VaultEnvelopeInventory.read(jdbc);
     if (!keyringProperties.isEnabled()) {
+      // ADR-0026 §2: items under per-user data keys open only with the keyring's master keys.
+      if (inventory.dataKeysInUse())
+        throw new IllegalStateException("keyring refused: per-user data keys are in use, so the keyring cannot be "
+          + "switched off; set keynest.keyring.enabled=true");
       LOG.info("Keyring is off (keynest.keyring.enabled=false): the vault key lives only in KEYNEST_VAULT_KEY_HEX.");
       byte[] key = HexFormat.of().parseHex(vaultProperties.getKeyHex());
       try {
@@ -45,10 +51,8 @@ class KeyringConfiguration {
       environment.getProperty("spring.datasource.url"), System.getProperty("user.home"));
     StateDirectory directory = StateDirectory.open(location);
     try {
-      Long rows = jdbc.queryForObject("SELECT COUNT(*) FROM vault_items", Long.class);
       var inputs = new KeyringBootstrap.Inputs(vaultProperties.getKeyHex(), vaultProperties.getKeyId(),
-        vaultProperties.isAllowDemoKey(), environment.acceptsProfiles(Profiles.of("prod", "production")),
-        rows == null ? 0 : rows);
+        vaultProperties.isAllowDemoKey(), environment.acceptsProfiles(Profiles.of("prod", "production")), inventory);
       KeyringBootstrap.Result opened = KeyringBootstrap.open(directory, inputs, new SecureRandom(), Clock.systemUTC());
       if (directory.temporary())
         LOG.info("Keyring created in a temporary state directory for the in-memory database: {}", opened.file());
@@ -59,15 +63,30 @@ class KeyringConfiguration {
         LOG.info("Keyring loaded from {}.", opened.file());
       if (!inputs.environmentKeySet())
         LOG.info("KEYNEST_VAULT_KEY_HEX is not set; the legacy vault key comes from the keyring.");
-      return KeyringRuntime.on(directory, opened);
+      // ADR-0026 §4: per-user data keys once no stored item uses the legacy key, so from the start on a new
+      // installation. An upgraded installation keeps the legacy key until its items are migrated.
+      boolean dataKeyWrites = inventory.legacyEnvelopes() == 0;
+      if (dataKeyWrites)
+        LOG.info("New vault items are sealed with per-user data keys, always as Seal v2.");
+      else
+        LOG.info("Stored vault items use the legacy key, so new items keep using it until they are migrated.");
+      return KeyringRuntime.on(directory, opened, dataKeyWrites);
     } catch (RuntimeException e) {
       directory.close();
       throw e;
     }
   }
 
-  @Bean
-  LegacyVaultKey legacyVaultKey(KeyringRuntime runtime) {
-    return runtime.legacyKey();
+  /** The key chooser the vault seals and opens items with. */
+  @Bean(destroyMethod = "close")
+  VaultKeys vaultKeys(KeyringRuntime runtime, KeyringProperties keyringProperties, KeynestSeal seal,
+    JdbcTemplate jdbc) {
+    if (!runtime.enabled())
+      return VaultKeys.off(runtime.legacyKey().orElseThrow());
+    KeyringProperties.Cache cache = keyringProperties.getCache();
+    return VaultKeys.on(runtime.keyring().orElseThrow(), runtime.legacyKey(), runtime.dataKeyWrites(),
+      new UserDataKeyStore(jdbc), new DataKeyWrapping(seal),
+      new DataKeyCache(cache.getMaxEntries(), cache.getIdleTimeout(), Clock.systemUTC()), new SecureRandom(),
+      Clock.systemUTC(), VaultKeys.ENCRYPTION_THRESHOLD);
   }
 }

@@ -19,7 +19,11 @@ public final class DataKeyWrapFailure extends RuntimeException {
     /** The wrapped bytes are not a Seal v2 envelope, or the unwrapped key is not 32 bytes. */
     MALFORMED("data key refused: malformed"),
     /** Wrong master key, another user, a relabelled data key ID or a changed byte. */
-    AUTHENTICATION("data key refused: authentication failed");
+    AUTHENTICATION("data key refused: authentication failed"),
+    /** The item names a data key that this user does not have. */
+    UNKNOWN_DATA_KEY("data key refused: unknown data key"),
+    /** The item uses the legacy key, and the keyring holds none. */
+    NO_LEGACY_KEY("vault key refused: the keyring has no legacy key");
 
     private final String message;
 

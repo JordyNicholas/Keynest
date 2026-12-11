@@ -74,6 +74,8 @@ services:
       KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS: ${KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS:-5000}
       # Keyring (ADR-0026, docs/operators/keyring.md): off until the first implementation slice is complete.
       KEYNEST_KEYRING_ENABLED: ${KEYNEST_KEYRING_ENABLED:-false}
+      KEYNEST_KEYRING_CACHE_MAX_ENTRIES: ${KEYNEST_KEYRING_CACHE_MAX_ENTRIES:-1024}
+      KEYNEST_KEYRING_CACHE_IDLE_TIMEOUT: ${KEYNEST_KEYRING_CACHE_IDLE_TIMEOUT:-10m}
     depends_on:
       postgres:
         condition: service_healthy

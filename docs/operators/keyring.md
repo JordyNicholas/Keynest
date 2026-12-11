@@ -1,13 +1,15 @@
 # Keyring and the Keynest state directory (ADR-0026)
 
-[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file. The keyring will later hold the master keys that wrap each user's own data key. This page covers what exists today: the state directory, the keyring file and the import of the current environment key.
+[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file. The keyring will later hold the master keys that wrap each user's own data key. This page covers what exists today: the state directory, the keyring file, the import of the current environment key and per-user data keys.
 
-**Status.** The keyring is being built in steps, and it stays **off by default** until the last step. With the keyring off, nothing on this page applies and the API works exactly as before. Turn it on only to try it on a disposable installation. Data keys, rotation, the keyring backup and the rotation drill come in the next steps, and this page grows with them.
+**Status.** The keyring is being built in steps, and it stays **off by default** until the last step. With the keyring off, nothing on this page applies and the API works exactly as before. Turn it on only to try it on a disposable installation. The migration of existing items, rotation, the keyring backup and the rotation drill come in the next steps, and this page grows with them.
 
 | Setting (Docker environment variable) | Default | Effect |
 | --- | --- | --- |
 | `keynest.keyring.enabled` (`KEYNEST_KEYRING_ENABLED`) | `false` | Keeps the vault key in a keyring file in the state directory. |
 | `keynest.state-dir` (`KEYNEST_STATE_DIR`) | see below | The Keynest state directory. |
+| `keynest.keyring.cache.max-entries` (`KEYNEST_KEYRING_CACHE_MAX_ENTRIES`) | `1024` | The most unwrapped data keys kept in memory. |
+| `keynest.keyring.cache.idle-timeout` (`KEYNEST_KEYRING_CACHE_IDLE_TIMEOUT`) | `10m` | How long an unused data key stays in memory. |
 
 ## The state directory
 
@@ -43,7 +45,7 @@ sudo install -d -o 10001 -g 10001 -m 0700 /srv/keynest/state
 
 The keyring lives in `keyring/keyring.v1` inside the state directory. It holds:
 - an active master key and a pending master key (the key the next rotation will use);
-- the imported environment key, as the **legacy** key, with its existing key ID;
+- the imported environment key, as the **legacy** key, with its existing key ID, when there was one to import;
 - a random epoch, an operation counter and the date of the last confirmed backup.
 
 A SHA-256 checksum detects damage. A file with a bad checksum, an unknown format or broken keyring rules stops startup, and Keynest never regenerates it. In the default mode the file is protected by its permissions only. The opt-in unlock with a secret comes in a later step.
@@ -53,9 +55,9 @@ A SHA-256 checksum detects damage. A file with a bad checksum, an unknown format
 ## Turning it on
 
 **First start.** With the keyring on and no keyring file:
-1. If vault items exist and `KEYNEST_VAULT_KEY_HEX` is not set, startup refuses: without the key, the items could never be opened. Restore the keyring file, or set the key.
-2. In this step, Keynest still writes items with the legacy key, so `KEYNEST_VAULT_KEY_HEX` is required on the first start.
-3. Keynest creates the keyring, imports `KEYNEST_VAULT_KEY_HEX` and `KEYNEST_VAULT_KEY_ID` as the legacy key, and logs the file's path with a reminder to keep it on a persistent volume and back it up.
+1. If per-user data keys exist (below), startup refuses, **even with `KEYNEST_VAULT_KEY_HEX` set**: only the lost keyring's master keys can open those items. Restore the keyring backup. Keynest never writes a new keyring in this case.
+2. If vault items exist and `KEYNEST_VAULT_KEY_HEX` is not set, startup refuses: without the key, the items could never be opened. Restore the keyring file, or set the key.
+3. Keynest creates the keyring and logs the file's path with a reminder to keep it on a persistent volume and back it up. If `KEYNEST_VAULT_KEY_HEX` is set, it is imported with `KEYNEST_VAULT_KEY_ID` as the legacy key. A new installation does not need it: its keyring then holds master keys only.
 
 The key ID must not start with `mk:` or `dk:`, which the keyring reserves, and must be 1 to 255 UTF-8 bytes without NUL. The documented demo key is imported with a demo mark. The `prod` and `production` profiles refuse a keyring that holds a demo-marked key, and so does any configuration that forbids the demo key (`keynest.vault.allow-demo-key=false`; the Docker profile sets it from `KEYNEST_ALLOW_DEMO_VAULT_KEY`, which defaults to `false`), even after the environment key is removed. Keynest refuses such a key before it writes any keyring file.
 
@@ -63,7 +65,24 @@ The key ID must not start with `mk:` or `dk:`, which the keyring reserves, and m
 - If `KEYNEST_VAULT_KEY_HEX` is still set, it and `KEYNEST_VAULT_KEY_ID` must match the legacy key exactly, or startup refuses. A changed environment key is therefore never used by mistake. The message does not say which value differs and never shows either one.
 - You may remove `KEYNEST_VAULT_KEY_HEX` once you have a backup of the state directory. Startup then logs that the legacy key comes from the keyring. In this step, keep an offline copy of the key's hex value anyway: turning the keyring off, or going back to a Keynest version without it, needs the key in the environment again, and Keynest has no command yet that exports it from the keyring file.
 
-**Turning it off again** is safe in this step: the keyring holds only the environment key, and items are still sealed with it. Set the key back in the environment first. Later steps make turning it off refuse once per-user data keys exist.
+**Turning it off again** is refused once per-user data keys exist (a row in `user_data_keys` or an item sealed with one): those items open only with the keyring. Until then, an upgraded installation can still turn it off; set the key back in the environment first.
+
+## Per-user data keys
+
+With the keyring on, each user's items can be sealed with that user's own 256-bit **data key**. The data key is stored in the database table `user_data_keys`, wrapped (encrypted and bound to the user and the key's ID) under the keyring's active master key. Only the wrapped form is ever stored, and nothing about it is logged.
+
+**Which installations use them.** Keynest looks at the stored items at startup:
+- When no item uses the legacy key, which is always the case on a **new installation**, every new or changed item is sealed with its owner's data key, always in the Seal v2 format whatever `keynest.vault.seal-format` says. The log says "New vault items are sealed with per-user data keys, always as Seal v2."
+- On an **upgraded installation**, whose items use the legacy key, new items keep using the legacy key and the configured Seal format, exactly as before. The log says so. Moving existing items to data keys comes in the next step.
+
+**How they work.**
+- A user's first data key is created with their first vault write, in the same database transaction. Each user has exactly one active data key.
+- Every encryption is counted. After 2^28 (268,435,456) encryptions the key is retired and the next write creates a new one; items sealed with the old key still open with it.
+- A read uses the key that the item's envelope names, and looks it up only among the item owner's own data keys. An item that names another user's key, or a key of the wrong kind, is refused.
+- Unwrapped data keys stay in memory only, at most `keynest.keyring.cache.max-entries` of them, each for at most `keynest.keyring.cache.idle-timeout` without use. They are cleared at shutdown.
+- Deleting an account deletes its data keys with it.
+
+**Backups.** A database backup now holds the wrapped data keys, and only the keyring file can unwrap them. Keep both backups, separately: either one alone cannot open the vault, and losing the keyring file loses every item sealed with a data key.
 
 ## Hosts without a persistent disk
 

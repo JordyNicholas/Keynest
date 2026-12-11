@@ -186,7 +186,7 @@ class FirstOwnerBootstrapTest {
     var db = new JdbcTemplate(upgrade);
     db.update("INSERT INTO users (id, email, password_hash, created_at, legacy_access_granted) "
       + "VALUES (?, 'existing@example.invalid', 'h', CURRENT_TIMESTAMP, TRUE)", UUID.randomUUID());
-    assertThat(Flyway.configure().dataSource(upgrade).load().migrate().migrationsExecuted).isEqualTo(2);
+    assertThat(Flyway.configure().dataSource(upgrade).load().migrate().migrationsExecuted).isEqualTo(3);
     assertThat(db.queryForObject("SELECT COUNT(*) FROM installation_bootstrap WHERE owner_id IS NULL", Integer.class))
       .isEqualTo(1);
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM installation_bootstrap", Integer.class)).isZero();

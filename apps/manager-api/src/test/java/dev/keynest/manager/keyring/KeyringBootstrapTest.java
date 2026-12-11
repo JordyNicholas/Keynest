@@ -138,9 +138,28 @@ class KeyringBootstrapTest {
   }
 
   @Test
-  void thisSliceNeedsTheEnvironmentKeyOnTheFirstStart() {
-    assertThatThrownBy(() -> open(inputs(null, "vault-v1", 0)))
-      .hasMessageContaining("needs KEYNEST_VAULT_KEY_HEX on the first start");
+  void aNewInstallationWithoutTheEnvironmentKeyCreatesAKeyringOfMasterKeysOnly() throws IOException {
+    KeyringBootstrap.Result first = open(inputs(null, "vault-v1", 0));
+
+    assertThat(first.created()).isTrue();
+    assertThat(first.keyring().legacy()).isEmpty();
+    assertThat(first.keyring().active().id()).startsWith("mk:");
+    assertThat(first.keyring().pending().id()).startsWith("mk:");
+    assertThat(mode(state.resolve("keyring/keyring.v1"))).isEqualTo("rw-------");
+    assertThat(open(inputs("", "vault-v1", 0)).created()).isFalse();
+  }
+
+  @Test
+  void dataKeysWithoutAKeyringFailClosedEvenWithTheEnvironmentKey() {
+    String refused = "keyring refused: per-user data keys exist but there is no keyring file; restore the keyring backup";
+    // A data key row with no item yet, an item naming a data key, or both: the environment key cannot open either.
+    for (var inventory : new VaultEnvelopeInventory[]{new VaultEnvelopeInventory(0, 0, 0, 1),
+      new VaultEnvelopeInventory(1, 1, 0, 0), new VaultEnvelopeInventory(5, 2, 3, 2)}) {
+      assertThatThrownBy(() -> open(new KeyringBootstrap.Inputs(KEY_HEX, "vault-v1", false, false, inventory)))
+        .hasMessage(refused);
+      assertThatThrownBy(() -> open(new KeyringBootstrap.Inputs(null, "vault-v1", false, false, inventory)))
+        .hasMessage(refused);
+    }
     assertNoKeyringFile();
   }
 
@@ -185,8 +204,10 @@ class KeyringBootstrapTest {
 
     assertThatThrownBy(() -> open(inputs(KEY_HEX, "vault-v1", 0)))
       .hasMessageContaining("KEYNEST_VAULT_KEY_HEX is set but the keyring has no legacy key");
-    assertThatThrownBy(() -> open(inputs("", "vault-v1", 0)))
-      .hasMessageContaining("writes items with the legacy key, and the keyring has none");
+    assertThatThrownBy(() -> open(inputs("", "vault-v1", 3)))
+      .hasMessageContaining("vault items use the legacy key, and the keyring has none");
+    // With no item under the legacy key, a keyring of master keys only is all the vault needs.
+    assertThat(open(inputs("", "vault-v1", 0)).keyring().legacy()).isEmpty();
   }
 
   @Test
