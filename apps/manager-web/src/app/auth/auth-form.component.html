@@ -18,7 +18,7 @@
     <p>We will email a verification link. Choose your password only after opening it; then sign in normally. Use one ASCII mailbox, without a display name or address list.</p>
   }
   @if (pending()) {
-    <p role="status">{{ mode() === 'signup' ? 'Requesting a verification link…' : 'Signing in…' }}</p>
+    <p role="status">{{ waiting() ? startingWait : mode() === 'signup' ? 'Requesting a verification link…' : 'Signing in…' }}</p>
   }
   <div class="auth-actions">
     <button mat-flat-button type="submit" [disabled]="pending() || browserUnsupported || (browserCookie && mode() === 'signup')">{{ mode() === 'signup' ? 'Email verification link' : 'Sign in' }}</button>

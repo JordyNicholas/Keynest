@@ -1,10 +1,11 @@
 import { Component, DestroyRef, effect, inject, model, output, signal, untracked } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { Subscription, timeout } from 'rxjs';
 import { API_BASE_URL } from '../injectionTokens';
 import { InlineErrorComponent } from '../pages/inline-error.component';
+import { API_READY_SIGN_IN_AGAIN, API_STARTING_WAIT, API_STILL_STARTING, ApiStarting, apiStarting, untilApiReady } from './api-wake';
 import { AuthService } from './auth.service';
 import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BrowserSessionService } from './browser-session.service';
 
@@ -37,6 +38,9 @@ export class AuthFormComponent {
   readonly pending = signal(false);
   readonly error = signal('');
   readonly notice = signal('');
+  /** The API answered with a host's "starting" page; the form waits for it before signing in (#467). */
+  readonly waiting = signal(false);
+  readonly startingWait = API_STARTING_WAIT;
 
   constructor() {
     effect(() => {
@@ -67,21 +71,54 @@ export class AuthFormComponent {
     const attempt = ++this.attempt;
     this.requestToken = this.auth.token();
     this.pending.set(true);
-    this.request = this.http.post<AuthResponse>(`${this.api}/auth/login`, {
-      email: this.email().trim(), password: this.password(),
-    }).pipe(timeout(20000)).subscribe({
+    this.bearerSignIn(email, this.password(), attempt, false);
+  }
+
+  /**
+   * Bearer sign-in. When a host answered in the API's place (`not-reached`), it waits for the API and sends the request
+   * once more; when a gateway gave up (`maybe-reached`), it waits but leaves the next attempt to the owner (#467).
+   */
+  private bearerSignIn(email: string, password: string, attempt: number, resent: boolean): void {
+    this.request = this.http.post<AuthResponse>(`${this.api}/auth/login`, { email, password }).pipe(timeout(20000)).subscribe({
       next: (body) => {
         if (attempt !== this.attempt || this.auth.token() !== this.requestToken) return;
         this.pending.set(false);this.password.set('');this.error.set('');
         this.auth.setSession(body.token, body.email);
         this.authenticated.emit();
       },
-      error: ({ status }) => {
+      error: (failure: unknown) => {
         if (attempt !== this.attempt || this.auth.token() !== this.requestToken) return;
+        const starting = apiStarting(failure);
+        if (starting) {
+          this.afterApiStarts(attempt, starting, resent,
+            () => this.bearerSignIn(email, password, attempt, true),
+            () => this.auth.token() === this.requestToken);
+          return;
+        }
         this.pending.set(false);
-        this.error.set(signInError(status));
+        this.error.set(signInError(failure instanceof HttpErrorResponse ? failure.status : 0));
       },
     });
+  }
+
+  /**
+   * Waits for the API to answer its health check, then either sends the sign-in once more (only when the first one
+   * never reached the API and has not been sent again yet) or asks the owner to sign in again. Bounded by
+   * {@link untilApiReady}; cancel, mode change and destruction unsubscribe it.
+   */
+  private afterApiStarts(attempt: number, starting: ApiStarting, resent: boolean, resend: () => void, current: () => boolean): void {
+    if (resent) { this.finishWaiting(API_STILL_STARTING);return; }
+    this.waiting.set(true);
+    this.request = untilApiReady(this.http, this.api).subscribe(ready => {
+      if (attempt !== this.attempt || !current()) return;
+      if (!ready) { this.finishWaiting(API_STILL_STARTING);return; }
+      if (starting === 'not-reached') { this.waiting.set(false);resend();return; }
+      this.finishWaiting(API_READY_SIGN_IN_AGAIN);
+    });
+  }
+
+  private finishWaiting(message: string): void {
+    this.waiting.set(false);this.pending.set(false);this.error.set(message);
   }
 
   private browserSignIn(email: string): void {
@@ -90,8 +127,16 @@ export class AuthFormComponent {
     const password = this.password();
     this.password.set('');
     this.pending.set(true);
+    this.browserAttempt(email, password, attempt, false);
+  }
+
+  private browserAttempt(email: string, password: string, attempt: number, resent: boolean): void {
     void this.browserSessions.signIn(email, password).then(result => {
       if (attempt !== this.attempt) return;
+      if (result.outcome === 'starting') {
+        this.afterApiStarts(attempt, result.starting, resent, () => this.browserAttempt(email, password, attempt, true), () => true);
+        return;
+      }
       this.pending.set(false);
       if (result.outcome === 'signed-in') { this.error.set('');this.authenticated.emit();return; }
       this.error.set(result.outcome === 'unsupported' ? BROWSER_SESSION_UNSUPPORTED
@@ -134,7 +179,7 @@ export class AuthFormComponent {
 
   private resetAttempt(): void {
     ++this.attempt;this.request?.unsubscribe();this.request = undefined;
-    this.pending.set(false);this.password.set('');this.error.set('');this.notice.set('');
+    this.waiting.set(false);this.pending.set(false);this.password.set('');this.error.set('');this.notice.set('');
   }
 }
 

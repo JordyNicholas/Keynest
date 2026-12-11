@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Web sign-in waits for a starting API (#467).** When a host answers in the API's place while the API starts or wakes (a non-JSON 502, 503 or 504, or a non-JSON page), the sign-in form says Manager is starting up and polls the public health check for at most 100 seconds instead of showing "Could not connect". It sends the sign-in once more, at most once per attempt, only when the first one most likely never reached the API: a bearer login answered by a non-JSON 503 or page, or a browser-session bootstrap that failed before the password was sent. Otherwise (a 502 or 504, or any host page in answer to the browser-session login) it waits but asks the owner to sign in again. The API's own JSON answers, network errors and timeouts keep their current messages.
+
 - **Vault selection bar (#468, first part).** While Vault items are selected, a bar stays in view at the top of the Vault with the count, **Export selected** (opens Export with *Selected items* chosen) and **Clear selection**. It replaces the passive "N selected for export" line. Batch delete is still open on #468.
 
 - `scripts/vercel_proxy_config.py --stage` now also rewrites the exported folder's `.vercelignore` without negations, so a Vercel command-line upload from Windows keeps the default policy file (#469). `--api-origin` is optional: without it, only `.vercelignore` is rewritten, for the first deploy in the [test deployment guide](docs/operators/test-deployment.md).
