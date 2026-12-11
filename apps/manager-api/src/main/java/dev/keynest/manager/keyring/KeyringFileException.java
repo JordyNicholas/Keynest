@@ -11,7 +11,7 @@ public final class KeyringFileException extends RuntimeException {
     /** The SHA-256 checksum does not match: the file is damaged or was edited. */
     BAD_CHECKSUM("keyring file refused: the checksum does not match; restore the keyring backup"),
     /** The file is not a keyring file, or its version or mode is not supported. */
-    NOT_A_KEYRING("keyring file refused: it is not a version 1 keyring file"),
+    NOT_A_KEYRING("keyring file refused: it is not a keyring file of a supported version"),
     /** The file is structurally broken. */
     MALFORMED("keyring file refused: the file is malformed"),
     /** The file parses but breaks a keyring invariant. */

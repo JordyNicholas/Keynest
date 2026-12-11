@@ -1,0 +1,303 @@
+package dev.keynest.manager.keyring;
+
+import dev.keynest.manager.state.StateDirectory;
+import dev.keynest.manager.state.StateDirectoryLocation;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.ZoneOffset;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static dev.keynest.manager.keyring.SweepFixture.NOW;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** The startup keyring operations (ADR-0026 §3) against a real state directory and an in-memory data key table. */
+@ExtendWith(OutputCaptureExtension.class)
+class KeyringOperationsTest {
+
+  private static final Duration YEAR = Duration.ofDays(365);
+  private static final Pattern CODE_LINE = Pattern.compile("(?m)^code=([A-Z2-7]{16})$");
+
+  @TempDir
+  Path temp;
+  private StateDirectory directory;
+  private Path file;
+  private final SweepFixture db = new SweepFixture();
+
+  @BeforeEach
+  void open() throws IOException {
+    Path state = Files.createDirectory(temp.resolve("state"));
+    Files.setPosixFilePermissions(state, PosixFilePermissions.fromString("rwx------"));
+    directory = StateDirectory.open(new StateDirectoryLocation(state, false));
+    file = directory.subdirectory(KeyringFile.DIRECTORY).resolve(KeyringFile.FILE_NAME);
+  }
+
+  @AfterEach
+  void close() {
+    directory.close();
+  }
+
+  @Test
+  void aRotationRequestWithoutABackupWritesBothCodesAndStopsWithoutLoggingThem(CapturedOutput output)
+    throws IOException {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, null));
+    byte[] before = Files.readAllBytes(file);
+
+    assertThatThrownBy(() -> operations().run(keyring, settings("request", "", "")))
+      .isInstanceOf(KeyringOperations.CodeIssued.class).hasMessageContaining(codeFile("rotate").toString())
+      .hasMessageContaining(codeFile("rotate-unbacked").toString()).hasMessageContaining("No confirmed backup");
+
+    String rotate = code("rotate");
+    String unbacked = code("rotate-unbacked");
+    assertThat(rotate).isNotEqualTo(unbacked);
+    assertThat(mode(codeFile("rotate"))).isEqualTo("rw-------");
+    assertThat(mode(codeFile("rotate").getParent())).isEqualTo("rwx------");
+    assertThat(Files.readAllBytes(file)).as("a request changes nothing").isEqualTo(before);
+    assertThat(output.getAll()).contains("Keyring one-time code for rotate issued").doesNotContain(rotate)
+      .doesNotContain(unbacked);
+  }
+
+  @Test
+  void aRotationActivatesThePendingKeyRewrapsEveryDataKeyAndRetiresTheOldKey(CapturedOutput output) {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, null));
+    String oldActive = keyring.active().id();
+    String pending = keyring.pending().id();
+    String first = db.store(keyring.active());
+    String second = db.store(keyring.active());
+    requestRotation(keyring);
+    String rotate = code("rotate");
+    String unbacked = code("rotate-unbacked");
+
+    KeyringFile rotated = operations().run(reopen(), settings(rotate.toLowerCase(), " " + unbacked + " ", ""));
+
+    assertThat(rotated.active().id()).isEqualTo(pending);
+    assertThat(rotated.counter()).isEqualTo(1);
+    assertThat(rotated.keys()).filteredOn(key -> key.id().equals(oldActive)).singleElement().satisfies(key -> {
+      assertThat(key.state()).isEqualTo(MasterKeyState.RETIRED);
+      assertThat(key.hasKeyBytes()).as("retention keeps the bytes").isTrue();
+    });
+    assertThat(rotated.pending().id()).isNotIn(oldActive, pending);
+    for (String id : new String[]{first, second}) {
+      assertThat(db.wrappingKeyId(id)).isEqualTo(pending);
+      assertThat(db.unwrapWith(id, rotated.active())).isEqualTo(SweepFixture.dataKey(id));
+    }
+    assertThat(KeyringFile.decode(directory.read(file, KeyringFile.MAX_FILE_BYTES)).encode())
+      .isEqualTo(rotated.encode());
+    assertThat(codeFile("rotate")).doesNotExist();
+    assertThat(codeFile("rotate-unbacked")).doesNotExist();
+    assertThat(output.getAll()).contains("Master key rotated").doesNotContain(rotate).doesNotContain(unbacked);
+
+    // The codes are spent: left set, they refuse the next start.
+    assertThatThrownBy(() -> operations().run(reopen(), settings(rotate, unbacked, "")))
+      .hasMessageStartingWith("keynest.keyring.rotate refused: the code does not match");
+  }
+
+  @Test
+  void anUnbackedRotationNeedsTheAcknowledgementCode() {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, null));
+    requestRotation(keyring);
+    String rotate = code("rotate");
+    String unbacked = code("rotate-unbacked");
+
+    assertThatThrownBy(() -> operations().run(reopen(), settings(rotate, "", "")))
+      .hasMessageStartingWith("keynest.keyring.rotate refused: no confirmed backup")
+      .hasMessageContaining(codeFile("rotate-unbacked").toString()).hasMessageNotContaining(unbacked);
+    assertThatThrownBy(() -> operations().run(reopen(), settings(rotate, rotate, "")))
+      .hasMessageStartingWith("keynest.keyring.rotate-unbacked refused: the code does not match");
+    assertThatThrownBy(() -> operations().run(reopen(), settings(unbacked, unbacked, "")))
+      .as("a code for one action never works for another")
+      .hasMessageStartingWith("keynest.keyring.rotate refused: the code does not match");
+    assertThat(reopen().counter()).isZero();
+  }
+
+  @Test
+  void aWrongCodeIsRefusedAndChangesNothing() throws IOException {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, NOW));
+    byte[] before = Files.readAllBytes(file);
+
+    assertThatThrownBy(() -> operations().run(keyring, settings("ABCDEFGHIJKLMNOP", "", "")))
+      .hasMessage("keynest.keyring.rotate refused: the code does not match. A code works once, and only until the "
+        + "next keyring operation; remove the setting, or start with keynest.keyring.rotate=request for a new code");
+    assertThat(Files.readAllBytes(file)).isEqualTo(before);
+  }
+
+  @Test
+  void aBackedUpRotationNeedsOneCodeAndRefusesAnAcknowledgement() {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, NOW));
+    // An acknowledgement file left from an earlier request goes away.
+    new KeyringCodeFiles(directory).issue(KeyringCodes.Action.ROTATE_UNBACKED, KeyringCodes.ALL, keyring.epoch(),
+      keyring.counter(), "ABCDEFGHIJKLMNOP");
+
+    assertThatThrownBy(() -> operations().run(keyring, settings("request", "", "")))
+      .isInstanceOf(KeyringOperations.CodeIssued.class).hasMessageNotContaining("No confirmed backup");
+    assertThat(codeFile("rotate-unbacked")).doesNotExist();
+    String rotate = code("rotate");
+    assertThatThrownBy(() -> operations().run(reopen(), settings(rotate, "ABCDEFGHIJKLMNOP", "")))
+      .hasMessageStartingWith("keynest.keyring.rotate-unbacked refused: a confirmed backup holds");
+
+    KeyringFile rotated = operations().run(reopen(), settings(rotate, "", ""));
+    assertThat(rotated.counter()).isEqualTo(1);
+    assertThat(rotated.pendingKeyBackedUp()).isFalse();
+  }
+
+  @Test
+  void aBackupConfirmationIsCountedAndCoversThePendingKey(CapturedOutput output) {
+    KeyringFile keyring = stored(SweepFixture.keyring(4, null));
+
+    assertThatThrownBy(() -> operations().run(keyring, settings("", "", "request")))
+      .isInstanceOf(KeyringOperations.CodeIssued.class).hasMessageContaining(codeFile("backup-confirmed").toString());
+    String code = code("backup-confirmed");
+    assertThatThrownBy(() -> operations().run(reopen(), settings("", "", "ZZZZZZZZZZZZZZZZ")))
+      .hasMessageStartingWith("keynest.keyring.backup-confirmed refused: the code does not match");
+
+    KeyringFile confirmed = operations().run(reopen(), settings("", "", code));
+
+    assertThat(confirmed.counter()).isEqualTo(5);
+    assertThat(confirmed.lastBackup()).contains(NOW);
+    assertThat(confirmed.pendingKeyBackedUp()).isTrue();
+    assertThat(reopen().lastBackup()).contains(NOW);
+    assertThat(codeFile("backup-confirmed")).doesNotExist();
+    assertThat(output.getAll()).contains("Backup of the Keynest state directory confirmed").doesNotContain(code);
+    assertThatThrownBy(() -> operations().run(reopen(), settings("", "", code)))
+      .hasMessageStartingWith("keynest.keyring.backup-confirmed refused");
+  }
+
+  @Test
+  void codeFilesFromAnEarlierOperationAreDeletedAtStartup() {
+    KeyringFile keyring = stored(SweepFixture.keyring(2, null));
+    var codes = new KeyringCodeFiles(directory);
+    codes.issue(KeyringCodes.Action.ROTATE, KeyringCodes.ALL, keyring.epoch(), 1, "ABCDEFGHIJKLMNOP");
+    codes.issue(KeyringCodes.Action.BACKUP_CONFIRMED, KeyringCodes.ALL, keyring.epoch(), 2, "ABCDEFGHIJKLMNOP");
+
+    operations().run(keyring, settings("", "", ""));
+
+    assertThat(codeFile("rotate")).doesNotExist();
+    assertThat(codeFile("backup-confirmed")).exists();
+  }
+
+  @Test
+  void anActionDeletesTheCodeFilesItMadeStale() {
+    KeyringFile keyring = stored(SweepFixture.keyring(2, null));
+    assertThatThrownBy(() -> operations().run(keyring, settings("", "", "request")))
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+    String backup = code("backup-confirmed");
+    requestRotation(reopen());
+    String rotate = code("rotate");
+    String unbacked = code("rotate-unbacked");
+
+    operations().run(reopen(), settings(rotate, unbacked, ""));
+
+    assertThat(codeFile("backup-confirmed")).as("its code no longer matches").doesNotExist();
+    assertThatThrownBy(() -> operations().run(reopen(), settings("", "", backup)))
+      .hasMessageStartingWith("keynest.keyring.backup-confirmed refused");
+  }
+
+  @Test
+  void retiredKeyBytesAreRemovedAfterRetentionUnlessStillNeeded() {
+    MasterKey old = SweepFixture.master(MasterKeyState.RETIRED, NOW.minus(YEAR));
+    MasterKey recent = SweepFixture.master(MasterKeyState.RETIRED, NOW.minus(YEAR).plusSeconds(1));
+    MasterKey stuck = SweepFixture.master(MasterKeyState.RETIRED, NOW.minus(YEAR).minusSeconds(1));
+    KeyringFile keyring = stored(SweepFixture.keyring(3, null, old, recent, stuck));
+    String unreadable = db.store(stuck);
+    db.jdbc.update("UPDATE user_data_keys SET user_id = ? WHERE data_key_id = ?", java.util.UUID.randomUUID(),
+      unreadable);
+
+    KeyringFile after = operations().run(keyring, settings("", "", ""));
+
+    assertThat(key(after, old.id()).hasKeyBytes()).isFalse();
+    assertThat(key(after, old.id()).state()).isEqualTo(MasterKeyState.RETIRED);
+    assertThat(key(after, old.id()).since()).isEqualTo(NOW.minus(YEAR));
+    assertThat(key(after, recent.id()).hasKeyBytes()).isTrue();
+    assertThat(key(after, stuck.id()).hasKeyBytes()).as("a stored data key still names it").isTrue();
+    assertThat(key(after, stuck.id()).state()).isEqualTo(MasterKeyState.RETIRING);
+    assertThat(after.counter()).as("housekeeping counts no operation").isEqualTo(3);
+    assertThat(reopen().encode()).isEqualTo(after.encode());
+  }
+
+  @Test
+  void restoredRowsUnderARetiredKeyAreRewrappedAndTheKeyStaysRetired() {
+    MasterKey retired = SweepFixture.master(MasterKeyState.RETIRED, NOW.minusSeconds(60));
+    KeyringFile keyring = stored(SweepFixture.keyring(3, null, retired));
+    String restored = db.store(retired);
+
+    KeyringFile after = operations().run(keyring, settings("", "", ""));
+
+    assertThat(db.wrappingKeyId(restored)).isEqualTo(after.active().id());
+    assertThat(key(after, retired.id()).state()).isEqualTo(MasterKeyState.RETIRED);
+    assertThat(key(after, retired.id()).hasKeyBytes()).isTrue();
+  }
+
+  @Test
+  void aRetiringKeyStaysUntilEveryDataKeyMoves() {
+    MasterKey retiring = SweepFixture.master(MasterKeyState.RETIRING, NOW.minusSeconds(60));
+    KeyringFile keyring = stored(SweepFixture.keyring(3, null, retiring));
+    String bad = db.store(retiring);
+    db.jdbc.update("UPDATE user_data_keys SET user_id = ? WHERE data_key_id = ?", java.util.UUID.randomUUID(), bad);
+
+    KeyringFile after = operations().run(keyring, settings("", "", ""));
+
+    assertThat(key(after, retiring.id()).state()).isEqualTo(MasterKeyState.RETIRING);
+    db.jdbc.update("DELETE FROM user_data_keys WHERE data_key_id = ?", bad);
+    KeyringFile later = operations().run(reopen(), settings("", "", ""));
+    assertThat(key(later, retiring.id()).state()).isEqualTo(MasterKeyState.RETIRED);
+    assertThat(key(later, retiring.id()).since()).isEqualTo(NOW);
+  }
+
+  private KeyringOperations operations() {
+    return new KeyringOperations(directory, file, db.sweep(2), new SecureRandom(), Clock.fixed(NOW, ZoneOffset.UTC));
+  }
+
+  private static KeyringOperations.Settings settings(String rotate, String unbacked, String backup) {
+    return new KeyringOperations.Settings(rotate, unbacked, backup, YEAR);
+  }
+
+  private KeyringFile stored(KeyringFile keyring) {
+    KeyringBootstrap.write(directory, file, keyring);
+    return keyring;
+  }
+
+  private KeyringFile reopen() {
+    return KeyringFile.decode(directory.read(file, KeyringFile.MAX_FILE_BYTES));
+  }
+
+  private void requestRotation(KeyringFile keyring) {
+    assertThatThrownBy(() -> operations().run(keyring, settings("request", "", "")))
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+  }
+
+  private Path codeFile(String action) {
+    return file.getParent().resolve("codes").resolve(action + ".code");
+  }
+
+  private String code(String action) {
+    try {
+      Matcher matcher = CODE_LINE.matcher(Files.readString(codeFile(action)));
+      assertThat(matcher.find()).isTrue();
+      return matcher.group(1);
+    } catch (IOException e) {
+      throw new AssertionError(e);
+    }
+  }
+
+  private static MasterKey key(KeyringFile keyring, String id) {
+    return keyring.keys().stream().filter(key -> key.id().equals(id)).findFirst().orElseThrow();
+  }
+
+  private static String mode(Path path) throws IOException {
+    return PosixFilePermissions.toString(Files.getPosixFilePermissions(path));
+  }
+}

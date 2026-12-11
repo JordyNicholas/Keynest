@@ -107,20 +107,30 @@ final class KeyringBootstrap {
     KeyringFile keyring = inputs.environmentKeySet()
       ? generateWithLegacyKey(inputs, random, clock)
       : KeyringFile.generate(random, clock.instant(), null);
+    try {
+      write(directory, file, keyring);
+    } catch (RuntimeException e) {
+      keyring.destroy();
+      throw e;
+    }
+    return keyring;
+  }
+
+  /** Replaces the keyring file atomically and checks that it reads back unchanged. */
+  static void write(StateDirectory directory, Path file, KeyringFile keyring) {
     byte[] encoded = keyring.encode();
     try {
       directory.writeAtomically(file, encoded);
       byte[] written = directory.read(file, KeyringFile.MAX_FILE_BYTES);
-      if (written == null || !Arrays.equals(written, encoded))
-        throw new IllegalStateException("keyring refused: the new keyring file did not read back unchanged");
+      if (written == null || !Arrays.equals(written, encoded)) {
+        if (written != null)
+          Arrays.fill(written, (byte) 0);
+        throw new IllegalStateException("keyring refused: the keyring file did not read back unchanged");
+      }
       Arrays.fill(written, (byte) 0);
-    } catch (RuntimeException e) {
-      keyring.destroy();
-      throw e;
     } finally {
       Arrays.fill(encoded, (byte) 0);
     }
-    return keyring;
   }
 
   private static KeyringFile generateWithLegacyKey(Inputs inputs, SecureRandom random, Clock clock) {

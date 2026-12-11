@@ -24,7 +24,7 @@ import java.util.Set;
  *
  * <pre>
  * magic        8   "KNKEYRNG"
- * version      1   1
+ * version      1   2 (version 1 files, which lack {@code since}, are still read)
  * mode         1   0 (default mode: plain, protected by file permissions)
  * epoch        16  random; renewed by an unlock change or a restore
  * counter      8   non-negative operation counter, big-endian
@@ -36,6 +36,7 @@ import java.util.Set;
  *   state      1   {@link MasterKeyState} code
  *   flags      1   bit 0: demo key; other bits zero
  *   createdAt  8   epoch milliseconds, big-endian
+ *   since      8   epoch milliseconds the key entered its state, big-endian (version 2 only; createdAt in version 1)
  *   keyLength  1   32, or 0 for a retired key whose bytes were removed
  *   key        n   key bytes
  * checksum     32  SHA-256 of every byte before it
@@ -53,7 +54,8 @@ public final class KeyringFile {
   public static final String FILE_NAME = "keyring.v1";
   static final int MAX_FILE_BYTES = 64 * 1024;
   static final int EPOCH_BYTES = 16;
-  static final int VERSION = 1;
+  static final int VERSION = 2;
+  static final int VERSION_1 = 1;
   static final int MODE_PLAIN = 0;
   static final int MAX_KEYS = 64;
   private static final byte[] MAGIC = "KNKEYRNG".getBytes(StandardCharsets.US_ASCII);
@@ -142,6 +144,54 @@ public final class KeyringFile {
     return keys.stream().anyMatch(MasterKey::demo);
   }
 
+  /**
+   * Whether a confirmed backup of the state directory holds the pending key: the backup was confirmed after the pending
+   * key was generated (ADR-0026 §3). A confirmation at the same instant does not count, so a doubt asks for the
+   * acknowledgement. A rotation that activates a key no confirmed backup holds needs that acknowledgement.
+   */
+  public boolean pendingKeyBackedUp() {
+    return lastBackup != null && lastBackup.isAfter(pending().since());
+  }
+
+  /**
+   * ADR-0026 §3: activates the pending key, moves the active key to {@code retiring}, generates the next pending key
+   * and counts the operation. The epoch stays. This object is left as it was; the caller destroys it.
+   */
+  KeyringFile rotated(SecureRandom random, Instant now) {
+    List<MasterKey> next = new ArrayList<>(keys.size() + 1);
+    for (MasterKey key : keys) {
+      next.add(switch (key.state()) {
+        case PENDING -> key.inState(MasterKeyState.ACTIVE, now);
+        case ACTIVE -> key.inState(MasterKeyState.RETIRING, now);
+        default -> key.inState(key.state(), key.since());
+      });
+    }
+    next.add(newMasterKey(random, MasterKeyState.PENDING, now));
+    return copyWith(counter + 1, lastBackup, next);
+  }
+
+  /** Records a confirmed backup of the state directory at {@code now} and counts the operation (ADR-0026 §3). */
+  KeyringFile backupConfirmed(Instant now) {
+    return copyWith(counter + 1, now, keys.stream().map(key -> key.inState(key.state(), key.since())).toList());
+  }
+
+  /**
+   * The same keyring with {@code keys} in place of its keys: a housekeeping change (retirement, removal of retired key
+   * bytes), which counts no operation. The caller destroys this object; {@code keys} must be fresh copies.
+   */
+  KeyringFile withKeys(List<MasterKey> keys) {
+    return copyWith(counter, lastBackup, keys);
+  }
+
+  private KeyringFile copyWith(long counter, Instant lastBackup, List<MasterKey> keys) {
+    try {
+      return new KeyringFile(epoch, counter, lastBackup, keys);
+    } catch (RuntimeException e) {
+      keys.forEach(MasterKey::destroy);
+      throw e;
+    }
+  }
+
   private Optional<MasterKey> only(MasterKeyState state) {
     return keys.stream().filter(key -> key.state() == state).findFirst();
   }
@@ -170,6 +220,7 @@ public final class KeyringFile {
       out.write(key.state().code());
       out.write(key.demo() ? FLAG_DEMO : 0);
       out.writeBytes(ByteBuffer.allocate(Long.BYTES).putLong(key.createdAt().toEpochMilli()).array());
+      out.writeBytes(ByteBuffer.allocate(Long.BYTES).putLong(key.since().toEpochMilli()).array());
       byte[] bytes = key.keyBytesForEncoding();
       out.write(bytes == null ? 0 : bytes.length);
       if (bytes != null)
@@ -202,7 +253,8 @@ public final class KeyringFile {
       throw new KeyringFileException(file.length > MAX_FILE_BYTES
         ? KeyringFileException.Reason.MALFORMED
         : KeyringFileException.Reason.NOT_A_KEYRING);
-    if (!Arrays.equals(file, 0, MAGIC.length, MAGIC, 0, MAGIC.length) || file[MAGIC.length] != VERSION
+    int version = file[MAGIC.length];
+    if (!Arrays.equals(file, 0, MAGIC.length, MAGIC, 0, MAGIC.length) || version != VERSION && version != VERSION_1
       || file[MAGIC.length + 1] != MODE_PLAIN)
       throw new KeyringFileException(KeyringFileException.Reason.NOT_A_KEYRING);
     int bodyLength = file.length - CHECKSUM_BYTES;
@@ -224,7 +276,7 @@ public final class KeyringFile {
       if (count < 1 || count > MAX_KEYS)
         throw new KeyringFileException(KeyringFileException.Reason.MALFORMED);
       for (int i = 0; i < count; i++)
-        keys.add(readKey(in));
+        keys.add(readKey(in, version));
       if (in.hasRemaining())
         throw new KeyringFileException(KeyringFileException.Reason.MALFORMED);
       KeyringFile keyring;
@@ -243,7 +295,7 @@ public final class KeyringFile {
     }
   }
 
-  private static MasterKey readKey(ByteBuffer in) {
+  private static MasterKey readKey(ByteBuffer in, int version) {
     int idLength = Byte.toUnsignedInt(in.get());
     if (idLength == 0)
       throw new KeyringFileException(KeyringFileException.Reason.MALFORMED);
@@ -253,6 +305,7 @@ public final class KeyringFile {
     MasterKeyState state = MasterKeyState.fromCode(Byte.toUnsignedInt(in.get()));
     int flags = Byte.toUnsignedInt(in.get());
     long createdMillis = in.getLong();
+    long sinceMillis = version == VERSION_1 ? createdMillis : in.getLong();
     int keyLength = Byte.toUnsignedInt(in.get());
     if (state == null || (flags & ~FLAG_DEMO) != 0 || keyLength != 0 && keyLength != MasterKey.KEY_LENGTH)
       throw new KeyringFileException(KeyringFileException.Reason.MALFORMED);
@@ -262,7 +315,8 @@ public final class KeyringFile {
       in.get(key);
     }
     try {
-      return new MasterKey(id, state, (flags & FLAG_DEMO) != 0, Instant.ofEpochMilli(createdMillis), key);
+      return new MasterKey(id, state, (flags & FLAG_DEMO) != 0, Instant.ofEpochMilli(createdMillis),
+        Instant.ofEpochMilli(sinceMillis), key);
     } finally {
       if (key != null)
         Arrays.fill(key, (byte) 0);
