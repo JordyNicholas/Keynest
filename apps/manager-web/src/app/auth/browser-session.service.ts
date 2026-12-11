@@ -20,8 +20,9 @@ export const BROWSER_SESSION_UNSUPPORTED =
 
 /**
  * Result of a sign-in attempt. `unknown`: no answer arrived; the result is never retried automatically.
- * `starting`: a host answered in the API's place (#467). A failed bootstrap never sent the password, so it is always
- * `not-reached`; a login answer keeps its own classification.
+ * `starting`: a host answered in the API's place (#467). A failed bootstrap never sent the password, so it is
+ * `not-reached`; a host page in answer to the login itself is always `maybe-reached`, since the bootstrap had just
+ * reached the API, and is never resent automatically.
  */
 export type BrowserSignIn = { outcome: 'signed-in' } | { outcome: 'refused'; status: number }
   | { outcome: 'unknown' } | { outcome: 'unsupported' } | { outcome: 'starting'; starting: ApiStarting };
@@ -110,6 +111,8 @@ export class BrowserSessionService implements OnDestroy {
         this.announce('signed-in');
         return { outcome: 'signed-in' };
       } catch (failure) {
+        // The bootstrap just answered, so a host page now may come after the login was passed on: never resend it.
+        if (apiStarting(failure)) { this.auth.clearSession();return { outcome: 'starting', starting: 'maybe-reached' }; }
         return this.failed(failure);
       }
     });
@@ -251,13 +254,6 @@ export class BrowserSessionService implements OnDestroy {
   }
 
   private failed(failure: unknown): BrowserSignIn {
-    const starting = apiStarting(failure);
-    if (starting === 'not-reached') return { outcome: 'starting', starting };
-    if (starting === 'maybe-reached') {
-      // A gateway gave up: the API may have signed in. Drop local state, as for no answer; the form waits, then asks.
-      this.auth.clearSession();
-      return { outcome: 'starting', starting };
-    }
     const status = (failure as { status?: unknown } | null)?.status;
     if (typeof status === 'number' && status > 0) return { outcome: 'refused', status };
     // No answer: the server may have signed in. Drop local state and let explicit discovery reconcile.

@@ -147,6 +147,11 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     (await next(LOGIN)).flush(page, { status: 504, statusText: 'Gateway Timeout' });
     expect(await result).toEqual({ outcome: 'starting', starting: 'maybe-reached' });
     expect(auth.signedIn()).toBeFalse();
+    // After a bootstrap reached the API, even a host's 503 page for the login is treated as possibly passed on.
+    result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    (await next(LOGIN)).flush(page, { status: 503, statusText: 'Service Unavailable' });
+    expect(await result).toEqual({ outcome: 'starting', starting: 'maybe-reached' });
     result = sessions.signIn('owner@example.invalid', PASSWORD);
     (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
     (await next(LOGIN)).flush({ error: 'browser_password_busy' }, { status: 503, statusText: 'Unavailable' });

@@ -2,7 +2,7 @@ import { HttpErrorResponse, HttpHeaders, provideHttpClient } from '@angular/comm
 import { HttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
-import { API_READINESS_DELAYS_MS, apiStarting, untilApiReady } from './api-wake';
+import { API_READINESS_DELAYS_MS, API_READINESS_MAX_WAIT_MS, apiStarting, untilApiReady } from './api-wake';
 
 const HTML = '<!doctype html><title>Service waking up</title>';
 
@@ -59,10 +59,19 @@ describe('API starting detection (#467)', () => {
         http.expectOne('/api/v1/tools/health').error(new ProgressEvent('error'), { status: 0, statusText: 'Offline' });
       }
       expect(results).toEqual([false]);
-      expect(API_READINESS_DELAYS_MS.reduce((sum, delay) => sum + delay, 0)).toBeLessThanOrEqual(95000);
+      expect(API_READINESS_DELAYS_MS.reduce((sum, delay) => sum + delay, 0)).toBeLessThan(API_READINESS_MAX_WAIT_MS);
       const stopped = untilApiReady(TestBed.inject(HttpClient), '/api/v1').subscribe();
       tick(1000);const probe = http.expectOne('/api/v1/tools/health');
       stopped.unsubscribe();expect(probe.cancelled).toBeTrue();
+      tick(60000);http.expectNone('/api/v1/tools/health');
+    }));
+
+    it('ends the whole wait at its hard limit when probes hang', fakeAsync(() => {
+      const http = TestBed.inject(HttpTestingController);
+      const results: boolean[] = [];
+      untilApiReady(TestBed.inject(HttpClient), '/api/v1').subscribe(ready => results.push(ready));
+      tick(API_READINESS_MAX_WAIT_MS - 1);expect(results).toEqual([]);
+      tick(1);expect(results).toEqual([false]);
       tick(60000);http.expectNone('/api/v1/tools/health');
     }));
   });
