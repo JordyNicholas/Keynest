@@ -4,6 +4,9 @@
 .selection-summary:focus-visible { outline: 2px solid var(--kn-color-accent); outline-offset: 3px; border-radius: 0.25rem; }
 .selection-scope { color: var(--kn-color-muted); }
 .selection-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+/* Keep focus targets clear of the sticky bar when keyboard focus scrolls them to the top. */
+.browse-controls *, .expiry-filters *, .results-heading *, .export-item * { scroll-margin-block-start: 7rem; }
+@media (max-height: 32rem) { .selection-bar.active { position: static; } }
 @media (prefers-reduced-motion: no-preference) {
   .selection-bar { transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease; }
 }

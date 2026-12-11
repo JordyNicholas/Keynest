@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Vault selection bar (#468, first part).** While Vault items are selected, a bar stays in view at the top of the Vault with the count, **Export selected** (opens Export with *Selected items* chosen) and **Clear selection**. It replaces the passive "N selected for export" line. Batch delete is still open on #468.
+
 - `scripts/vercel_proxy_config.py --stage` now also rewrites the exported folder's `.vercelignore` without negations, so a Vercel command-line upload from Windows keeps the default policy file (#469). `--api-origin` is optional: without it, only `.vercelignore` is rewritten, for the first deploy in the [test deployment guide](docs/operators/test-deployment.md).
 
 - **Private test deployment guide** ([docs/operators/test-deployment.md](docs/operators/test-deployment.md)). It covers:
