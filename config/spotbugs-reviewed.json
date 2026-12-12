@@ -719,7 +719,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.KeyringProperties",
-    "source_sha256": "51a5ec1cdf4c0724fbf88cbd601c023da4369071d257ec95724290d5a718cb32",
+    "source_sha256": "010cf464dbd9969f9e48a211fb94b703530c3e6fd337179c1ece35a681af04e7",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",

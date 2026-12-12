@@ -61,15 +61,18 @@ services:
       KEYNEST_DB_PASSWORD: ${KEYNEST_DB_PASSWORD:?Set a database password in this environment's private env file}
       KEYNEST_CORS_ALLOWED_ORIGINS: ${KEYNEST_CORS_ALLOWED_ORIGINS:?Set the exact Manager Web origins for this environment}
       KEYNEST_RATE_LIMIT_TRUSTED_PROXIES: ${KEYNEST_RATE_LIMIT_TRUSTED_PROXIES:-}
-      KEYNEST_VAULT_KEY_HEX: ${KEYNEST_VAULT_KEY_HEX:?Set a distinct vault key for this environment}
-      KEYNEST_VAULT_KEY_ID: ${KEYNEST_VAULT_KEY_ID:?Set the stable ID for this environment's vault key}
+      # Optional with the keyring on: a new installation keeps its keys in the keyring. Set both to import an existing
+      # environment key, and both when KEYNEST_KEYRING_ENABLED=false (docs/operators/keyring.md).
+      KEYNEST_VAULT_KEY_HEX: ${KEYNEST_VAULT_KEY_HEX:-}
+      KEYNEST_VAULT_KEY_ID: ${KEYNEST_VAULT_KEY_ID:-}
       KEYNEST_VAULT_SEAL_FORMAT: ${KEYNEST_VAULT_SEAL_FORMAT:-v1}
       KEYNEST_VAULT_SEAL_FLOOR: ${KEYNEST_VAULT_SEAL_FLOOR:-v1}
       KEYNEST_VAULT_SEAL_MIGRATION_ENABLED: ${KEYNEST_VAULT_SEAL_MIGRATION_ENABLED:-false}
       KEYNEST_VAULT_SEAL_MIGRATION_BATCH_SIZE: ${KEYNEST_VAULT_SEAL_MIGRATION_BATCH_SIZE:-100}
       KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS: ${KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS:-5000}
-      # Keyring (ADR-0026, docs/operators/keyring.md): off until the first implementation slice is complete.
-      KEYNEST_KEYRING_ENABLED: ${KEYNEST_KEYRING_ENABLED:-false}
+      # Keyring (ADR-0026, docs/operators/keyring.md): on by default, in the keynest_state volume. Set false only on a
+      # host without a persistent disk.
+      KEYNEST_KEYRING_ENABLED: ${KEYNEST_KEYRING_ENABLED:-true}
       KEYNEST_KEYRING_CACHE_MAX_ENTRIES: ${KEYNEST_KEYRING_CACHE_MAX_ENTRIES:-1024}
       KEYNEST_KEYRING_CACHE_IDLE_TIMEOUT: ${KEYNEST_KEYRING_CACHE_IDLE_TIMEOUT:-10m}
       KEYNEST_KEYRING_MIGRATION_ENABLED: ${KEYNEST_KEYRING_MIGRATION_ENABLED:-false}

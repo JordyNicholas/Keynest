@@ -14,6 +14,8 @@ import dev.keynest.manager.testing.TestAccounts;
 import dev.keynest.manager.vault.VaultItemRepository;
 import dev.keynest.manager.vault.VaultService;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.Files;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -62,7 +64,9 @@ class H2ConnectionLifecycleTest {
     UUID item;
     String expected;
     byte[] envelope;
-    try (var first = start(url, key)) {
+    Path state = Files.createDirectory(directory.resolve("state"),
+      PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+    try (var first = start(url, key, state)) {
       session = first.getBean(TestAccounts.class).register("file-" + UUID.randomUUID() + "@example.invalid", password);
       var owner = first.getBean(AuthService.class).requireUser(session.token());
       var vault = first.getBean(VaultService.class);
@@ -72,7 +76,7 @@ class H2ConnectionLifecycleTest {
       envelope = first.getBean(VaultItemRepository.class).findByIdAndUserId(item, owner.getId()).orElseThrow()
         .getEnvelopeBytes().clone();
     }
-    try (var restarted = start(url, key)) {
+    try (var restarted = start(url, key, state)) {
       var source = restarted.getBean(HikariDataSource.class);
       restarted.getBean(Flyway.class).validate();
       var owner = restarted.getBean(AuthService.class).requireUser(session.token());
@@ -166,11 +170,13 @@ class H2ConnectionLifecycleTest {
     }
   }
 
-  private static ConfigurableApplicationContext start(String url, String key) {
+  /** The keyring is on by default (ADR-0026): its state directory persists next to the file database. */
+  private static ConfigurableApplicationContext start(String url, String key, Path state) {
     return new SpringApplicationBuilder(ManagerApiApplication.class).web(WebApplicationType.NONE).run(
       "--spring.datasource.url=" + url, "--spring.datasource.username=sa", "--spring.datasource.password=",
       "--spring.datasource.driver-class-name=org.h2.Driver", "--spring.flyway.baseline-on-migrate=false",
       "--keynest.vault.key-hex=" + key, "--keynest.vault.key-id=lifecycle-rehearsal",
-      "--keynest.vault.allow-demo-key=false", "--keynest.tools.demo.enabled=false", "--spring.main.banner-mode=off");
+      "--keynest.vault.allow-demo-key=false", "--keynest.tools.demo.enabled=false", "--spring.main.banner-mode=off",
+      "--keynest.state-dir=" + state);
   }
 }

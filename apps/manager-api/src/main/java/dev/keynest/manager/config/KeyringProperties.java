@@ -30,7 +30,7 @@ public class KeyringProperties {
   }
 
   /** With {@code false}, the vault key lives only in {@code keynest.vault.key-hex}, as before ADR-0026. */
-  private boolean enabled;
+  private boolean enabled = true;
 
   private final Cache cache = new Cache();
 

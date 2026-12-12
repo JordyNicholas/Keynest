@@ -105,7 +105,7 @@ abstract class AccountEligibilityMigrationContract {
         + (url().startsWith("jdbc:h2:") ? "org.h2.Driver" : "org.postgresql.Driver"),
       "--spring.jpa.hibernate.ddl-auto=validate", "--spring.flyway.baseline-on-migrate=false",
       "--keynest.vault.key-hex=" + HexFormat.of().formatHex(key), "--keynest.vault.key-id=upgrade-v1",
-      "--spring.main.banner-mode=off", "--logging.level.root=OFF")) {
+      "--spring.main.banner-mode=off", "--logging.level.root=OFF", "--keynest.keyring.enabled=false")) {
       var auth = context.getBean(AuthService.class);
       var retained = auth.requireUser("Bearer " + bearer);
       assertThat(retained.getId()).isEqualTo(owner);

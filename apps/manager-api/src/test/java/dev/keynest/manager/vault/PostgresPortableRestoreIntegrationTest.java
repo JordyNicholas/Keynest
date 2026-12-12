@@ -220,7 +220,7 @@ class PostgresPortableRestoreIntegrationTest {
       "--spring.datasource.driver-class-name=org.postgresql.Driver", "--spring.jpa.hibernate.ddl-auto=validate",
       "--spring.flyway.baseline-on-migrate=false", "--keynest.vault.key-hex=" + keyHex,
       "--keynest.vault.key-id=" + keyId, "--keynest.vault.allow-demo-key=false", "--keynest.tools.demo.enabled=false",
-      "--spring.main.banner-mode=off");
+      "--spring.main.banner-mode=off", "--keynest.keyring.enabled=false");
   }
 
   private static String key() {

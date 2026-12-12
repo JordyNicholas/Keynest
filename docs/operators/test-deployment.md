@@ -36,7 +36,7 @@ git checkout origin/main
 git rev-parse HEAD
 ```
 
-The printed SHA is `REVISION`. Render, Vercel and the local checker build all use this exact commit. If you move to a newer commit later, redeploy both services and rerun the checks.
+The printed SHA is `REVISION`. Render, Vercel and the local checker build all use this exact commit. If you move to a newer commit later, first check that Render has `KEYNEST_KEYRING_ENABLED=false` (step 3), then redeploy both services and rerun the checks.
 
 ## 1. Supabase (database)
 
@@ -121,7 +121,7 @@ This test needs its **own** Vercel project, deployed only from the command line.
    To make the vault key, run `python -c "import secrets; print(secrets.token_hex(32))"` (`python3` on macOS or Linux). Paste the 64 hex characters straight into Render, and keep one copy offline. Without it, the stored items can't be read.
 
    About the other values:
-   - **`KEYNEST_KEYRING_ENABLED=false`** keeps the vault key in the environment. Render's free instance has no persistent disk, so a keyring file would be lost at the next deploy ([keyring](keyring.md)). It is the default today; set it anyway so the service keeps working when the default changes.
+   - **`KEYNEST_KEYRING_ENABLED=false`** keeps the vault key in the environment. Render's free instance has no persistent disk, so a keyring file would be lost at the next deploy ([keyring](keyring.md)). The keyring is on by default since the last step of ADR-0026's first slice, so this setting is required: without it, the API would create a keyring file that the next restart loses, and once anyone saves an item every later start refuses. A service created before this line existed must get the variable before it deploys a newer commit ([Hosts without a persistent disk](keyring.md#hosts-without-a-persistent-disk)).
    - **`JAVA_TOOL_OPTIONS`** replaces the Dockerfile value, so the flags it already sets are repeated.
    - **`sslmode=require`** encrypts the database connection but doesn't verify Supabase's certificate. That is acceptable for synthetic data only; see the known limits.
    - **`KEYNEST_CORS_ALLOWED_ORIGINS`** is needed even though the browser sees one origin. Vercel forwards the browser's `Origin` to Render, where it looks like a cross-origin call.

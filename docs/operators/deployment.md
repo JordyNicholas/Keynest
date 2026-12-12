@@ -28,7 +28,7 @@ For a deployment candidate on `main`, use GitHub **Actions → CI → Run workfl
 
 The Docker host needs HTTPS ingress with separate test and production hostnames. For each hostname, route `/api/v1/**` to the corresponding API loopback port, preserving the request path and query. Keep the Spring Actuator probe endpoints on loopback. Preserve the API's cache-control headers and bypass shared caching for `/api/v1/**`. Follow the [trusted proxy guidance](web-deployment.md#reverse-proxies-and-rate-limit-identity) before configuring any forwarded addresses.
 
-Use a clean shell and an environment file stored privately on the Docker host. Compose gives exported shell values precedence over the file. Use a distinct, strong database password and random 32-byte hex vault key per environment, with a stable key ID. Keep the database password, vault key and volume on updates so existing data remains usable. For local files, names ending in `.local` are ignored by Git when the file name starts with `.env`.
+Use a clean shell and an environment file stored privately on the Docker host. Compose gives exported shell values precedence over the file. Use a distinct, strong database password per environment. The keyring is on by default ([keyring](keyring.md)): a new environment needs no vault key, and keeps its keys in the `keynest_state` volume. An environment that already has items keeps its `KEYNEST_VAULT_KEY_HEX` and `KEYNEST_VAULT_KEY_ID` at its first start with the keyring, which imports them. Keep the database password, the vault key if set, both volumes and a [keyring backup](keyring.md#keyring-backups) on updates so existing data remains usable. For local files, names ending in `.local` are ignored by Git when the file name starts with `.env`.
 
 | Required setting | Test | Production |
 | --- | --- | --- |
@@ -36,8 +36,8 @@ Use a clean shell and an environment file stored privately on the Docker host. C
 | `KEYNEST_API_PORT` | e.g. `8081` | e.g. `8082` |
 | `KEYNEST_CORS_ALLOWED_ORIGINS` | Exact preview web origin, no path or trailing slash | Exact production web origin, no path or trailing slash |
 | `KEYNEST_DB_PASSWORD` | Test PostgreSQL password | Production PostgreSQL password |
-| `KEYNEST_VAULT_KEY_HEX` | Test vault key | Production vault key |
-| `KEYNEST_VAULT_KEY_ID` | Stable test key ID | Stable production key ID |
+
+Only for an environment that already has items under an environment key, or one that runs with `KEYNEST_KEYRING_ENABLED=false`: `KEYNEST_VAULT_KEY_HEX` (a distinct random 32-byte hex key per environment) and `KEYNEST_VAULT_KEY_ID` (a stable key ID).
 
 Optional: `KEYNEST_VAULT_SEAL_FORMAT` selects the Seal format for new vault writes, `v1` (default) or `v2`. `KEYNEST_VAULT_SEAL_MIGRATION_ENABLED` runs the migration to v2, and `KEYNEST_VAULT_SEAL_FLOOR` sets the lowest format the API accepts. Read [Seal format rollout](seal-format.md) before changing any of them.
 
@@ -61,7 +61,7 @@ The readiness check retries while Spring starts. On Linux, supply the private en
 
 ## Local test fallback
 
-Use Docker Desktop with Linux containers on Windows. Use the same hosted Compose file and test image digest. Set the local test env file's `KEYNEST_API_PORT` to `8080` and `KEYNEST_CORS_ALLOWED_ORIGINS` to `http://localhost:4200`. Use local test credentials and a new vault key. Port 8080 must be available. If the development stack is using it, stop that API from the repository root with `docker compose -p keynest-local -f deploy/docker-compose.yml stop manager-api`.
+Use Docker Desktop with Linux containers on Windows. Use the same hosted Compose file and test image digest. Set the local test env file's `KEYNEST_API_PORT` to `8080` and `KEYNEST_CORS_ALLOWED_ORIGINS` to `http://localhost:4200`. Use local test credentials. Port 8080 must be available. If the development stack is using it, stop that API from the repository root with `docker compose -p keynest-local -f deploy/docker-compose.yml stop manager-api`.
 
 Run the test commands above using `-p keynest-test-local` and the local test env file, and probe port 8080 instead of 8081. From `apps/manager-web`, run `npm ci` and `npm start`, then open `http://localhost:4200`. Record this as local verification.
 

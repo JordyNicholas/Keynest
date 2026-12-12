@@ -315,6 +315,8 @@ The upgrade path is drilled too: an installation on the environment key migrates
 
 The drill runs in CI, like the ADR-0024 rehearsal, and the operator page repeats it as a manual drill.
 
+- **As built (first slice).** `KeyringRotationDrillTest` starts the real API for each step against one H2 database file and one state directory, backs up the database with `SCRIPT TO` and restores it with `RUNSCRIPT FROM`. Step 5 rotates a data key at the threshold: the drill sets the key's encryption count to 2^28 and checks that the next write uses a new data key and leaves the old one retiring and readable. Data key rotation by code is second-slice work, so the drill adds it then. Step 7 is skipped until ADR-0025 part 3. The upgrade drill writes Seal v1 and v2 items under the environment key with the keyring off, migrates with it on, raises both floors, restores the database from before the migration, checks the legacy floor's refusal with its count, then lowers the floors, migrates again and raises them. Every test also checks that no key, code, passphrase or secret reaches the log. The keyring is on by default from the same change.
+
 ## Consequences
 
 - **Benefits.**

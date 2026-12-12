@@ -188,6 +188,13 @@ jobs:
           python3 scripts/check-container-runtime.py
           python3 scripts/compose-smoke.py --disposable
 
+      - name: Per-user data keys survive an API restart with the keyring on (ADR-0026)
+        run: |
+          count() { docker compose -f deploy/docker-compose.yml exec -T postgres psql -U keynest -d keynest -tAc "$1"; }
+          test "$(count 'select count(*) from user_data_keys')" -gt 0
+          python3 scripts/compose-smoke.py --disposable --keyring-restart
+          python3 scripts/check-container-runtime.py
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
@@ -251,19 +258,17 @@ jobs:
       KEYNEST_API_IMAGE: keynest-manager-api:ci
       KEYNEST_API_PORT: "8080"
       KEYNEST_CORS_ALLOWED_ORIGINS: https://keynest-test.example.invalid
-      KEYNEST_VAULT_KEY_ID: ci-v1
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - name: Set disposable database and vault credentials
+      - name: Set a disposable database password
+        # No vault key: with the keyring on (ADR-0026), a new hosted installation keeps its keys in the keyring.
         run: |
-          for name in KEYNEST_DB_PASSWORD KEYNEST_VAULT_KEY_HEX; do
-            value=$(openssl rand -hex 32)
-            echo "::add-mask::$value"
-            echo "$name=$value" >> "$GITHUB_ENV"
-          done
+          value=$(openssl rand -hex 32)
+          echo "::add-mask::$value"
+          echo "KEYNEST_DB_PASSWORD=$value" >> "$GITHUB_ENV"
 
       - name: Build and start the deployable Manager API
         run: |

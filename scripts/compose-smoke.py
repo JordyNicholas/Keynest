@@ -303,15 +303,41 @@ def run(cors_origin, compose_file):
   print('PASS: packaged API health, auth, vault CRUD, bounded metadata queries, encrypted export/restore, identical-entry skips, confirmed replacements, replay refusal, no-store and tenant isolation')
 
 
+def keyring_restart(compose_file):
+  """ADR-0026: an item sealed under a per-user data key still opens after the API restarts with its keyring volume."""
+  wait_until_ready()
+  email = 'keyring-' + secrets.token_hex(12) + '@example.invalid'
+  seed(email, compose_file)
+  _, signed_in = expect('POST', API + '/auth/login', {'email': email, 'password': FIXTURE_PASSWORD})
+  _, item = expect('POST', API + '/vault/items', {'label': 'Keyring restart item', 'generate': True}, signed_in['token'])
+  item_path = API + '/vault/items/' + item['id']
+  _, before = expect('POST', item_path + '/reveal', token=signed_in['token'])
+  restarted = subprocess.run(['docker', 'compose', '-f', compose_file, 'restart', 'manager-api'],
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=120)
+  check(restarted.returncode == 0, 'API container must restart')
+  wait_until_ready()
+  _, again = expect('POST', API + '/auth/login', {'email': email, 'password': FIXTURE_PASSWORD})
+  _, after = expect('POST', item_path + '/reveal', token=again['token'])
+  check(after['password'] == before['password'], 'item must open with the same secret after a restart')
+  expect('DELETE', item_path, token=again['token'])
+  expect('POST', API + '/auth/logout', token=again['token'])
+  print('PASS: an item sealed with a per-user data key opens after an API restart with the keyring volume')
+
+
 if __name__ == '__main__':
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument('--disposable', action='store_true', required=True,
     help='confirm localhost:8080 belongs to a fresh disposable Compose project')
   parser.add_argument('--cors-origin', help='expected browser origin for a hosted Compose preflight')
   parser.add_argument('--compose-file', choices=('deploy/docker-compose.yml', 'deploy/docker-compose.hosted.yml'), default='deploy/docker-compose.yml')
+  parser.add_argument('--keyring-restart', action='store_true',
+    help='only check that an item still opens after the API container restarts (ADR-0026)')
   args = parser.parse_args()
   try:
-    run(args.cors_origin, args.compose_file)
+    if args.keyring_restart:
+      keyring_restart(args.compose_file)
+    else:
+      run(args.cors_origin, args.compose_file)
   except SmokeFailure as error:
     print('FAIL: ' + str(error), file=sys.stderr)
     sys.exit(1)

@@ -53,7 +53,7 @@ class VaultKeyValidatorTest {
     MockEnvironment environment = new MockEnvironment();
     environment.setActiveProfiles("prod");
 
-    assertThatThrownBy(() -> new VaultKeyValidator(properties, new KeyringProperties(), environment).validate())
+    assertThatThrownBy(() -> new VaultKeyValidator(properties, keyringOff(), environment).validate())
       .isInstanceOf(IllegalStateException.class).hasMessageContaining("demo vault key is forbidden");
   }
 
@@ -124,7 +124,7 @@ class VaultKeyValidatorTest {
 
   @Test
   void keyringOnAllowsARemovedEnvironmentKeyButStillChecksSealSettings() {
-    KeyringProperties keyring = new KeyringProperties();
+    KeyringProperties keyring = keyringOff();
     keyring.setEnabled(true);
     for (String blank : new String[]{null, "", "  "}) {
       VaultKeyProperties properties = properties(blank, false);
@@ -145,7 +145,7 @@ class VaultKeyValidatorTest {
 
   @Test
   void keyringOnStillChecksASetEnvironmentKey() {
-    KeyringProperties keyring = new KeyringProperties();
+    KeyringProperties keyring = keyringOff();
     keyring.setEnabled(true);
     VaultKeyProperties shortKey = properties("ab".repeat(31), false);
     assertThatThrownBy(() -> new VaultKeyValidator(shortKey, keyring, new MockEnvironment()).validate())
@@ -157,7 +157,7 @@ class VaultKeyValidatorTest {
 
   @Test
   void theKeyringMigrationNeedsTheKeyringAndTheV2Writer() {
-    KeyringProperties keyring = new KeyringProperties();
+    KeyringProperties keyring = keyringOff();
     keyring.getMigration().setEnabled(true);
     VaultKeyProperties v2 = properties("ab".repeat(32), false);
     v2.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
@@ -174,7 +174,7 @@ class VaultKeyValidatorTest {
 
   @Test
   void theLegacyFloorNeedsTheKeyringAndTheSealFloorFirst() {
-    KeyringProperties keyring = new KeyringProperties();
+    KeyringProperties keyring = keyringOff();
     keyring.setLegacyFloor(KeyringProperties.LegacyFloor.REFUSE);
     VaultKeyProperties floored = properties("", false);
     floored.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
@@ -193,7 +193,7 @@ class VaultKeyValidatorTest {
 
   @Test
   void withTheLegacyFloorRaisedTheEnvironmentKeyIsNotRead() {
-    KeyringProperties keyring = new KeyringProperties();
+    KeyringProperties keyring = keyringOff();
     keyring.setEnabled(true);
     keyring.setLegacyFloor(KeyringProperties.LegacyFloor.REFUSE);
     // Values that would be refused if they were read: they are left alone, and the operator can remove them.
@@ -210,7 +210,7 @@ class VaultKeyValidatorTest {
 
   @Test
   void anUnsetLegacyFloorIsRefused() {
-    KeyringProperties keyring = new KeyringProperties();
+    KeyringProperties keyring = keyringOff();
     keyring.setLegacyFloor(null);
     assertThatThrownBy(
       () -> new VaultKeyValidator(properties("ab".repeat(32), false), keyring, new MockEnvironment()).validate())
@@ -220,7 +220,7 @@ class VaultKeyValidatorTest {
   @Test
   void keyringCodeActionsNeedTheKeyringAndTakeRequestOrACode() {
     VaultKeyProperties vault = properties("ab".repeat(32), false);
-    KeyringProperties off = new KeyringProperties();
+    KeyringProperties off = keyringOff();
     off.setRotate("request");
     assertThatThrownBy(() -> new VaultKeyValidator(vault, off, new MockEnvironment()).validate())
       .hasMessage("keyring code actions require keynest.keyring.enabled=true");
@@ -279,7 +279,7 @@ class VaultKeyValidatorTest {
   @Test
   void backupAndRestoreNeedTheKeyringAPassphraseFileAndRunAlone() {
     VaultKeyProperties vault = properties("ab".repeat(32), false);
-    KeyringProperties off = new KeyringProperties();
+    KeyringProperties off = keyringOff();
     off.setBackup("/backups/keyring.knbackup");
     off.setBackupPassphraseFile("/run/secrets/passphrase");
     assertThatThrownBy(() -> new VaultKeyValidator(vault, off, new MockEnvironment()).validate())
@@ -338,7 +338,7 @@ class VaultKeyValidatorTest {
   @Test
   void retiredRetentionMustNotBeNegative() {
     VaultKeyProperties vault = properties("ab".repeat(32), false);
-    KeyringProperties keyring = new KeyringProperties();
+    KeyringProperties keyring = keyringOff();
     assertThat(keyring.getRetiredRetention()).isEqualTo(java.time.Duration.ofDays(365));
     keyring.setRetiredRetention(java.time.Duration.ofSeconds(-1));
     assertThatThrownBy(() -> new VaultKeyValidator(vault, keyring, new MockEnvironment()).validate())
@@ -349,13 +349,26 @@ class VaultKeyValidatorTest {
   }
 
   private static KeyringProperties keyring() {
-    KeyringProperties keyring = new KeyringProperties();
+    KeyringProperties keyring = keyringOff();
     keyring.setEnabled(true);
     return keyring;
   }
 
+  @Test
+  void theKeyringIsOnByDefault() {
+    // ADR-0026 §2: keynest.keyring.enabled defaults to true; application.properties and the Docker profile agree.
+    assertThat(new KeyringProperties().isEnabled()).isTrue();
+  }
+
+  /** The keyring switched off, as most cases here assume; the ones about the keyring turn it on again. */
+  private static KeyringProperties keyringOff() {
+    KeyringProperties keyring = new KeyringProperties();
+    keyring.setEnabled(false);
+    return keyring;
+  }
+
   private static VaultKeyValidator validator(VaultKeyProperties properties) {
-    return new VaultKeyValidator(properties, new KeyringProperties(), new MockEnvironment());
+    return new VaultKeyValidator(properties, keyringOff(), new MockEnvironment());
   }
 
   private static VaultKeyProperties properties(String keyHex, boolean allowDemoKey) {
