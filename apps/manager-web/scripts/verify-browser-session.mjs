@@ -105,13 +105,18 @@ async function fillIn(page, selector, value) {
   }
 }
 
-/** Waits until an open Material dialog has finished opening and holds the focus, so typing is not interrupted. */
+/**
+ * Waits until a Material dialog has finished opening (open, no longer opening), then two more frames, so its own
+ * initial focus has run before anything is typed. Focus is not required inside: an autoFocus selector that matches
+ * nothing leaves it on the opener. fillIn still checks that each value landed.
+ */
 async function dialogSettled(page) {
   await page.waitForFunction(() => {
     const container = document.querySelector('mat-dialog-container');
-    return container !== null && !container.classList.contains('mdc-dialog--opening')
-      && container.contains(document.activeElement);
+    return container !== null && container.classList.contains('mdc-dialog--open')
+      && !container.classList.contains('mdc-dialog--opening');
   });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 
 /** Direct API call from Node; `tls` sends it through the TLS front, as a hostile non-browser client would. */
