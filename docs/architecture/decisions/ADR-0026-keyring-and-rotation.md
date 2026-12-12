@@ -47,7 +47,7 @@ This revision left one question, where codes are shown. D18 settled it (part 3).
 - **Where the key sits.** It is in plain form in the server environment. Anyone who can read that environment and a database backup can decrypt everything.
 - **Nonce limit.** With random 96-bit GCM nonces, NIST SP 800-38D limits one key to 2^32 encryptions. A single key for every write is the worst position against that bound.
 - **Prerequisites already in place.** [ADR-0024](ADR-0024-seal-v2-envelope.md) authenticated the envelope key ID, which is the prerequisite for selecting keys by ID.
-- **ADR-0025.** [ADR-0025](ADR-0025-vault-rollback-detection.md) (proposed) adds the Keynest state directory and derives its anchor and confirmation keys from "the vault key". This ADR amends that derivation (part 2).
+- **ADR-0025.** [ADR-0025](ADR-0025-vault-rollback-detection.md) (accepted December 12, D22) adds the Keynest state directory and derives its anchor and confirmation keys from "the vault key". This ADR amends that derivation (part 2).
 
 ## Decision
 

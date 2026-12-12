@@ -2,11 +2,13 @@
 
 ## Status
 
-**Proposed** — December 7, 2026 (America/Sao_Paulo), #453. It is not accepted, and nothing in it is implemented or approved by inference. Acceptance needs a recorded maintainer decision on the PR that changes this status. Implementation then goes through focused major PRs that each carry the evidence listed below.
+**Accepted** — December 12, 2026 (America/Sao_Paulo), #453, owner decision D22 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed on December 7, 2026. Acceptance fixes the design below; it is not evidence of implementation, and nothing in it is implemented yet. Implementation goes through focused major PRs (M-b) in the build order of part 6. Each carries the evidence listed below, and each needs the owner's yes before it merges (D17).
 
-The Keynest state directory rules in part 2 (location and defaults, startup checks, owner-only permissions, the single-writer lock and atomic replacement) were accepted on December 11, 2026 through [ADR-0026](ADR-0026-keyring-and-rotation.md) (D18), which relies on them. The rest of this ADR stays proposed.
+**Owner decision, December 12, 2026 (D22).** Asked whether to accept this ADR as it stands after D21, the owner answered: "OWNER_ANSWER".
 
-**Readiness revision, December 12, 2026 (#453).** ADR-0026 was accepted and its first slice merged before this ADR, so this revision brings in what that acceptance already settled for the anchor. The status stays **Proposed**.
+The Keynest state directory rules in part 2 (location and defaults, startup checks, owner-only permissions, the single-writer lock and atomic replacement) were accepted on December 11, 2026 through [ADR-0026](ADR-0026-keyring-and-rotation.md) (D18), which relies on them. The rest was accepted with D22.
+
+**Readiness revision, December 12, 2026 (#453).** ADR-0026 was accepted and its first slice merged before this ADR, so this revision brings in what that acceptance already settled for the anchor. The status stayed **Proposed** in that revision.
 - The anchor and confirmation keys derive from the keyring's active master key, and each log names that key (part 2).
 - Confirmation codes go to an owner-only file in the state directory and never to the API log, as D18 decided for keyring codes (part 4).
 - The AAD v2 migration, the floors and the database-backup procedure follow ADR-0026's single migration pass, floor order and restore steps (parts 2 and 4).
@@ -20,7 +22,7 @@ The four questions this revision left open were settled by the owner the same da
 3. **Build order.** The anchor is built first. Item AAD v2 and the browser check follow together as a second slice (Build order, below).
 4. **The browser check is on for every account,** with no setting (part 3).
 
-The status stays **Proposed** until the owner accepts this ADR.
+The owner then accepted this ADR (D22).
 
 The owner set the direction on December 7, 2026 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions), D13).
 
@@ -291,7 +293,7 @@ Each slice carries the evidence below that applies to it. The keyring's own seco
 
 **Settled.** The four questions in #453 (on by default, write cost and file format, a second reseal for item AAD v2, item details) were answered on December 7 (Status). The state directory rules were accepted with ADR-0026 (D18), and the December 12 readiness revision brings in what that acceptance settled for keys, codes, migration and backups. Running several API instances stays with the M2 shared-state work (E3), as the owner agreed on December 11. The four questions that revision left open were settled by D21 (Status): the keyring's second slice goes ahead without waiting, the anchor follows the keyring, the anchor is built first, and the browser check is on for every account.
 
-No question is open. Acceptance of this ADR is the owner's decision.
+No question is open. The owner accepted this ADR on December 12 (D22).
 
 ## Deferred to later designs
 
