@@ -61,8 +61,9 @@ let diagnose = async () => '';
 let counts = '';
 
 function fail(category, detail) {
-  // Paths only: the fixture's routes carry no identifiers or values in their query or path.
-  const where = pages.map(page => { try { return new URL(page.url()).pathname; } catch { return '?'; } }).join(',');
+  // Paths only, with the one item id in a route replaced: no identifier or value is printed.
+  const where = pages.map(page => { try { return new URL(page.url()).pathname.replace(/^\/vault\/edit\/[^/]+$/, '/vault/edit/:id'); }
+    catch { return '?'; } }).join(',');
   console.error('KEYNEST_BROWSER_SESSION_FAIL_' + stage + category + (detail ? ': ' + detail : '') + ' [' + where + ']');
   process.exit(1);
 }
@@ -76,24 +77,42 @@ async function act(page, selector, action) {
   const started = Date.now();
   for (;;) {
     const element = await page.waitForSelector(selector, { visible: true });
-    const ready = await element.evaluate(node => new Promise(done => requestAnimationFrame(() => {
+    const ready = await Promise.race([new Promise(done => setTimeout(() => done(false), 1000)),
+      element.evaluate(node => new Promise(done => requestAnimationFrame(() => {
       const first = node.getBoundingClientRect();
       requestAnimationFrame(() => {
         const second = node.getBoundingClientRect();
         done(node.isConnected && !node.hasAttribute('disabled') && first.x === second.x && first.y === second.y
           && first.width === second.width && first.height === second.height);
       });
-    }))).catch(() => false);
+    })))]).catch(() => false);
     if (ready) return action(element);
     if (Date.now() - started > 20000) throw Object.assign(new Error('element never settled'), { name: 'TimeoutError' });
     await new Promise(done => setTimeout(done, 100));
   }
 }
 const clickOn = (page, selector) => act(page, selector, element => element.click());
-const fillIn = (page, selector, value) => act(page, selector, async element => {
-  await element.evaluate(input => { input.value = ''; });
-  await element.type(value);
-});
+async function fillIn(page, selector, value) {
+  // A dialog can still move focus, or clear its fields, while typing starts; a fill never submits, so retry it once.
+  for (let attempt = 1; ; attempt++) {
+    const landed = await act(page, selector, async element => {
+      await element.evaluate(input => { input.value = ''; });
+      await element.type(value);
+      return element.evaluate((input, expected) => input.value === expected && document.activeElement === input, value);
+    });
+    if (landed) return;
+    assert.ok(attempt < 2, 'typed value landed in its field');
+  }
+}
+
+/** Waits until an open Material dialog has finished opening and holds the focus, so typing is not interrupted. */
+async function dialogSettled(page) {
+  await page.waitForFunction(() => {
+    const container = document.querySelector('mat-dialog-container');
+    return container !== null && !container.classList.contains('mdc-dialog--opening')
+      && container.contains(document.activeElement);
+  });
+}
 
 /** Direct API call from Node; `tls` sends it through the TLS front, as a hostile non-browser client would. */
 function call(method, path, { headers = {}, body, tls = false } = {}) {
@@ -293,8 +312,10 @@ async function main() {
         document.visibilityState === 'visible' ? 'visible' : 'hidden', document.querySelectorAll('form:invalid').length,
         document.querySelectorAll('[aria-busy="true"]').length,
         [...document.querySelectorAll('kn-inline-error, [role="alert"]')].filter(node => node.textContent.trim()).length]);
-      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${dialogs}, auth query ${authQuery}, `
-        + `${visibility}, invalid forms ${invalid}, busy ${busy}, shown errors ${errors}`;
+      const count = value => (Number.isInteger(value) ? value : -1);
+      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${count(dialogs)}, `
+        + `auth query ${authQuery === true}, ${visibility === 'visible' ? 'visible' : 'hidden'}, `
+        + `invalid forms ${count(invalid)}, busy ${count(busy)}, shown errors ${count(errors)}`;
     };
     const requests = [];
     a.on('request', request => {
@@ -314,6 +335,7 @@ async function main() {
     await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     stage = 'SIGN_IN_DIALOG';
     await a.waitForSelector('#auth-email', { visible: true });
+    await dialogSettled(a);
     stage = 'SIGN_IN_FILL';
     await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', PASSWORD);
     stage = 'SIGN_IN_SUBMIT';
@@ -550,6 +572,7 @@ async function main() {
     await a.bringToFront();
     await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
+    await dialogSettled(a);
     await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', PASSWORD);
     await clickOn(a, '[role="dialog"] button[type="submit"]');
     // Start tab B only once A's sign-in is held at the front, so B's discovery is necessarily concurrent with it.
@@ -597,6 +620,7 @@ async function main() {
     await a.bringToFront();
     await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
+    await dialogSettled(a);
     await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', PASSWORD);
     await clickOn(a, '[role="dialog"] button[type="submit"]');
     await a.waitForSelector('.shell.authenticated', { visible: true });
@@ -611,6 +635,7 @@ async function main() {
     stage = 'OWNER_PASSWORD_OPEN';
     await clickOn(a, '#open-change-password');
     await a.waitForSelector('#change-current-password', { visible: true });
+    await dialogSettled(a);
     stage = 'OWNER_PASSWORD_FILL';
     await fillIn(a, '#change-current-password', PASSWORD);
     await fillIn(a, '#change-new-password', replacement);
@@ -648,6 +673,7 @@ async function main() {
     await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
     await clickOn(a, '#open-sign-out-devices');
     await a.waitForSelector('#sign-out-devices-password', { visible: true });
+    await dialogSettled(a);
     await fillIn(a, '#sign-out-devices-password', replacement);
     const revokeResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/logout-all');
     await clickOn(a, 'button[form="sign-out-devices-form"]');
