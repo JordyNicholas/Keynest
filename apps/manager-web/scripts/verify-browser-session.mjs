@@ -59,6 +59,8 @@ let shortSeen = false;
 /** Counts only, read when a stage fails: they say where a browser differs without printing any page content. */
 let diagnose = async () => '';
 let counts = '';
+/** The last step a probed action reached, for the failure line. */
+let probe = 'none';
 
 function fail(category, detail) {
   // Paths only: the fixture's routes carry no identifiers or values in their query or path.
@@ -262,7 +264,7 @@ async function main() {
     diagnose = async () => {
       const [dialogs, authQuery, visibility] = await a.evaluate(() => [document.querySelectorAll('mat-dialog-container').length,
         new URLSearchParams(location.search).has('auth'), document.visibilityState === 'visible' ? 'visible' : 'hidden']);
-      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${dialogs}, auth query ${authQuery}, ${visibility}`;
+      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${dialogs}, auth query ${authQuery}, ${visibility}, step ${probe}`;
     };
     const requests = [];
     a.on('request', request => {
@@ -279,7 +281,28 @@ async function main() {
 
     // Sub-stages only name the step that failed, so a failure in one browser points at its cause (D20).
     stage = 'SIGN_IN_LINK';
-    await a.locator('kn-public-header a[href*="auth=signin"]').click();
+    // Step by step rather than through a locator, so a browser-specific stall names its step (D20).
+    {
+      const step = name => { probe = name; };
+      const withTimeout = (work, ms) => Promise.race([work, new Promise((_, reject) =>
+        setTimeout(() => reject(Object.assign(new Error('step timed out'), { name: 'StepTimeout' })), ms))]);
+      try {
+        step('find');
+        const link = await a.waitForSelector('kn-public-header a[href*="auth=signin"]', { visible: true });
+        step('intersect');
+        const inView = await withTimeout(link.isIntersectingViewport({ threshold: 0 }), 5000);
+        step(inView ? 'frames' : 'frames after scroll');
+        if (!inView) await withTimeout(link.scrollIntoView(), 5000);
+        await withTimeout(link.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))), 5000);
+        step('click');
+        await withTimeout(link.click(), 10000);
+        step('clicked');
+      } catch (error) {
+        const said = String(error?.message ?? '').split('\n')[0].toLowerCase().replace(/[^a-z ]/g, '').slice(0, 60);
+        probe += ' ' + (/^[A-Za-z]{1,40}$/.test(error?.name ?? '') ? error.name : 'error') + ' ' + said;
+        throw error;
+      }
+    }
     stage = 'SIGN_IN_DIALOG';
     await a.waitForSelector('#auth-email', { visible: true });
     stage = 'SIGN_IN_FILL';
@@ -670,5 +693,5 @@ try {
   const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(first)
     ? first : '';
   fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER',
-    fixed || (typeof counts === 'string' && /^[a-z0-9 ,]{1,120}$/.test(counts) ? counts : ''));
+    fixed || (typeof counts === 'string' && /^[A-Za-z0-9 ,]{1,220}$/.test(counts) ? counts : ''));
 }
