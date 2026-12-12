@@ -288,9 +288,13 @@ async function main() {
     a.on('pageerror', () => { pageErrors++; });
     a.on('console', message => { if (message.type() === 'error') consoleErrors++; });
     diagnose = async () => {
-      const [dialogs, authQuery, visibility] = await a.evaluate(() => [document.querySelectorAll('mat-dialog-container').length,
-        new URLSearchParams(location.search).has('auth'), document.visibilityState === 'visible' ? 'visible' : 'hidden']);
-      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${dialogs}, auth query ${authQuery}, ${visibility}`;
+      const [dialogs, authQuery, visibility, invalid, busy, errors] = await a.evaluate(() => [
+        document.querySelectorAll('mat-dialog-container').length, new URLSearchParams(location.search).has('auth'),
+        document.visibilityState === 'visible' ? 'visible' : 'hidden', document.querySelectorAll('form:invalid').length,
+        document.querySelectorAll('[aria-busy="true"]').length,
+        [...document.querySelectorAll('kn-inline-error, [role="alert"]')].filter(node => node.textContent.trim()).length]);
+      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${dialogs}, auth query ${authQuery}, `
+        + `${visibility}, invalid forms ${invalid}, busy ${busy}, shown errors ${errors}`;
     };
     const requests = [];
     a.on('request', request => {
@@ -604,16 +608,21 @@ async function main() {
     remember(freshBearer);
     await a.bringToFront();
     await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
+    stage = 'OWNER_PASSWORD_OPEN';
     await clickOn(a, '#open-change-password');
     await a.waitForSelector('#change-current-password', { visible: true });
+    stage = 'OWNER_PASSWORD_FILL';
     await fillIn(a, '#change-current-password', PASSWORD);
     await fillIn(a, '#change-new-password', replacement);
     await fillIn(a, '#change-confirm-password', replacement);
+    stage = 'OWNER_PASSWORD_SUBMIT';
     const changeResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/password');
     await clickOn(a, 'button[form="change-password-form"]');
     assert.equal((await changeResponse).status(), 200, 'cookie password change');
+    stage = 'OWNER_PASSWORD_CLOSE';
     await a.waitForSelector('#change-current-password', { hidden: true });
     await a.waitForSelector('.shell.authenticated', { visible: true });
+    stage = 'OWNER_PASSWORD';
     for (const entry of await cookies()) remember(entry.value);
     const oldBearer = await call('POST', '/api/v1/auth/me', { headers: { Authorization: 'Bearer ' + freshBearer } });
     assert.equal(oldBearer.status, 401, 'password change revokes bearer sessions');
