@@ -140,11 +140,11 @@ export class AuthFormComponent {
       this.pending.set(false);
       if (result.outcome === 'signed-in') { this.error.set('');this.authenticated.emit();return; }
       this.error.set(result.outcome === 'unsupported' ? BROWSER_SESSION_UNSUPPORTED
+        : result.outcome === 'off' ? BROWSER_SESSIONS_OFF
         : result.outcome === 'unknown'
           ? 'Manager did not answer, so the sign-in result is unknown. It will not be retried automatically. Reload this page to check whether you are signed in.'
           : result.status === 403 ? 'Manager refused this browser request. Reload this page and sign in again from the configured Keynest address.'
           : result.status === 409 ? 'This browser is already signed in from another tab. Reload this page.'
-          : result.status === 404 ? BROWSER_SESSIONS_OFF
           : signInError(result.status));
     });
   }

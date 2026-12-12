@@ -117,6 +117,39 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     expect(auth.signedIn()).toBeFalse();
   });
 
+  it('reports browser sessions off when the bootstrap is refused outside the browser routes (D20)', async () => {
+    configure();
+    // Routes not registered: the API answers like any unknown route, before and after the one renewal.
+    let result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ error: 'authentication_required' }, { status: 401, statusText: 'Unauthorized' });
+    (await next(BOOTSTRAP)).flush({ error: 'authentication_required' }, { status: 401, statusText: 'Unauthorized' });
+    expect(await result).toEqual({ outcome: 'off' });
+    // Behind a TLS-terminating proxy, the disabled CORS entry refuses with plain text.
+    result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush('Invalid CORS request', { status: 403, statusText: 'Forbidden' });
+    expect(await result).toEqual({ outcome: 'off' });
+    result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush(null, { status: 404, statusText: 'Not Found' });
+    expect(await result).toEqual({ outcome: 'off' });
+    http.expectNone(LOGIN);
+    expect(auth.signedIn()).toBeFalse();
+  });
+
+  it('keeps browser lifecycle refusals as refusals, on the bootstrap and on sign-in', async () => {
+    configure();
+    let result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ error: 'browser_request_forbidden' }, { status: 403, statusText: 'Forbidden' });
+    expect(await result).toEqual({ outcome: 'refused', status: 403 });
+    result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ error: 'browser_rate_limited' }, { status: 429, statusText: 'Too Many Requests' });
+    expect(await result).toEqual({ outcome: 'refused', status: 429 });
+    // A wrong password after a working bootstrap is never read as browser sessions off.
+    result = sessions.signIn('owner@example.invalid', 'wrong synthetic password');
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    (await next(LOGIN)).flush({ error: 'authentication_required' }, { status: 401, statusText: 'Unauthorized' });
+    expect(await result).toEqual({ outcome: 'refused', status: 401 });
+  });
+
   it('treats a lost answer as unknown, clears local state and does not retry', async () => {
     configure();
     // Any local view of a session is uncertain after a lost answer and is discarded.

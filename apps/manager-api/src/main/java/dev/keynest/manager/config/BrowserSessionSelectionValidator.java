@@ -14,6 +14,8 @@ import org.springframework.stereotype.Component;
 public final class BrowserSessionSelectionValidator {
   public BrowserSessionSelectionValidator(Environment environment) {
     String raw = environment.getProperty("keynest.browser-session.enabled", "false");
+    if (raw.equals("auto"))
+      throw new IllegalStateException("keynest.browser-session.enabled=auto was not resolved at startup");
     if (!raw.equals("true") && !raw.equals("false"))
       throw new IllegalStateException("keynest.browser-session.enabled must be exactly true, false or auto");
     // A bare number would be read as milliseconds by the scheduler and contend for the shared gate row.

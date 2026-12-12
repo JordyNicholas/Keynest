@@ -60,7 +60,7 @@ describe('Browser-cookie builds', () => {
     it('explains refusals and an unknown result without retrying', async () => {
       const { form: entry } = form();
       for (const [result, text] of [[{ outcome: 'refused', status: 401 }, 'incorrect'], [{ outcome: 'refused', status: 403 }, 'refused this browser request'],
-        [{ outcome: 'refused', status: 409 }, 'already signed in'], [{ outcome: 'refused', status: 404 }, 'KEYNEST_BROWSER_ORIGIN'],
+        [{ outcome: 'refused', status: 409 }, 'already signed in'], [{ outcome: 'off' }, 'KEYNEST_BROWSER_ORIGIN'],
         [{ outcome: 'unknown' }, 'will not be retried']] as const) {
         signIn.and.resolveTo(result);
         entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');entry.submit();

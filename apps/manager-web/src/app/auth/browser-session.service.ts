@@ -13,11 +13,14 @@ type Notice = 'signed-in' | 'signed-out';
 /** Message for a feature whose API route does not accept browser-session authority yet (#413). */
 export const BROWSER_SESSION_UNAVAILABLE = 'Not available in browser-session mode yet.';
 /**
- * Shown when the API has no browser routes (`404`): this same-origin build defaults to browser sessions (D20), but the
- * API was started without `KEYNEST_BROWSER_ORIGIN` or with browser sessions turned off. Nothing falls back to bearer.
+ * Shown when the bootstrap is refused without a browser lifecycle code (`off`). The API answers a disabled browser route
+ * like any unknown route (`401 authentication_required`, or a plain CORS `403` behind a TLS-terminating proxy), and an
+ * enabled one opened from another address can get the same plain CORS `403`, so the message covers both. This
+ * same-origin build defaults to browser sessions (D20); nothing falls back to bearer.
  */
-export const BROWSER_SESSIONS_OFF = 'This Keynest server has browser sessions turned off, so this page cannot sign in. '
-  + 'Its operator can set KEYNEST_BROWSER_ORIGIN on the API, or rebuild this page with KEYNEST_SESSION_TRANSPORT=bearer.';
+export const BROWSER_SESSIONS_OFF = 'Keynest could not start a browser sign-in here. Open Keynest at its usual address. '
+  + 'If you already are, browser sessions are turned off on this server: its operator can set KEYNEST_BROWSER_ORIGIN on '
+  + 'the API, or rebuild this page with KEYNEST_SESSION_TRANSPORT=bearer.';
 
 /** Shown when this browser cannot serialize session changes across tabs. Sign-in is refused rather than risked. */
 export const BROWSER_SESSION_UNSUPPORTED =
@@ -31,7 +34,21 @@ export const BROWSER_SESSION_UNSUPPORTED =
  * reached the API, and is never resent automatically.
  */
 export type BrowserSignIn = { outcome: 'signed-in' } | { outcome: 'refused'; status: number }
-  | { outcome: 'unknown' } | { outcome: 'unsupported' } | { outcome: 'starting'; starting: ApiStarting };
+  | { outcome: 'unknown' } | { outcome: 'unsupported' } | { outcome: 'starting'; starting: ApiStarting }
+  | { outcome: 'off' };
+
+/**
+ * The bootstrap was refused without a `browser_*` code. Every refusal from the browser lifecycle routes carries one, so
+ * this answer came from outside them: the routes are not registered (browser sessions off, D20) or a CORS check refused
+ * the request first. The password was never sent.
+ */
+function browserRoutesAbsent(failure: unknown): boolean {
+  const status = (failure as { status?: unknown } | null)?.status;
+  if (status !== 401 && status !== 403 && status !== 404) return false;
+  const body = (failure as { error?: unknown }).error;
+  const code = typeof body === 'object' && body !== null ? (body as { error?: unknown }).error : undefined;
+  return !(typeof code === 'string' && code.startsWith('browser_'));
+}
 
 /** `uncertain`: the server did not confirm revocation, so this browser may still be signed in. */
 export type BrowserSignOut = 'signed-out' | 'uncertain';
@@ -109,6 +126,7 @@ export class BrowserSessionService implements OnDestroy {
       } catch (failure) {
         // The bootstrap carries no credential, so an API that is starting gets the whole sign-in again later.
         if (apiStarting(failure)) return { outcome: 'starting', starting: 'not-reached' };
+        if (browserRoutesAbsent(failure)) return { outcome: 'off' };
         return this.failed(failure);
       }
       try {

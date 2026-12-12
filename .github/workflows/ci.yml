@@ -98,7 +98,7 @@ jobs:
           npm run test:ci
           npm run test:build-config
 
-      - name: Share the verified same-origin public Web build
+      - name: Share the verified same-origin public Web build (explicit bearer since D20; the default is the browser-cookie build)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verified-web-build
