@@ -12,7 +12,15 @@ The Keynest state directory rules in part 2 (location and defaults, startup chec
 - The AAD v2 migration, the floors and the database-backup procedure follow ADR-0026's single migration pass, floor order and restore steps (parts 2 and 4).
 - Restoring the state directory from a file backup rolls the anchor back too, which startup reports like any rollback (part 4).
 
-Four questions remain for the owner (Questions).
+The four questions this revision left open were settled by the owner the same day (D21, below).
+
+**Owner decisions, December 12, 2026 (D21).** The maintainer put four questions with a suggestion each, and the owner answered: "Agree with all four". So:
+1. **The keyring's second slice does not wait for this ADR.** Scheduled rotation, unlock at startup, the compromise procedure and data key rotation by code go ahead now. Only the anchor steps of ADR-0026 (re-signing logs during rotation, the retirement check on logs, step 7 of the rotation drill and the anchor counts in a keyring restore) land with the anchor.
+2. **The anchor follows the keyring.** With the keyring switched off, the anchor is off too, and the startup log says that rollback detection is off (part 2).
+3. **Build order.** The anchor is built first. Item AAD v2 and the browser check follow together as a second slice (Build order, below).
+4. **The browser check is on for every account,** with no setting (part 3).
+
+The status stays **Proposed** until the owner accepts this ADR.
 
 The owner set the direction on December 7, 2026 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions), D13).
 
@@ -107,7 +115,7 @@ Records are chained. Each record carries `HMAC-SHA-256(userKey, previousMac || r
   - **Each log names its key.** Every snapshot record, and the first record of a new log, carries the ID of the master key its keys derive from. Verification looks that key up in the keyring. A log whose key the keyring lacks is reported as an `unverifiable log` (ADR-0026 part 5), and only a re-anchor (part 4) rebuilds it.
   - **Rotation.** A master key rotation re-signs every log from the verified in-memory anchor state (ADR-0026 part 3, step 3). A retiring master key is not retired, and its bytes are not removed, while any log still names it.
   - Using the master key both to wrap data keys (AES-GCM) and as HKDF input is acceptable: the two are unrelated primitives with no known cross-use attack, and HKDF's info labels separate the derived keys.
-  - With the keyring switched off (ADR-0026 part 2) there is no master key and no state directory. What the anchor does then is question 2.
+  - **Keyring switched off (D21).** With `keynest.keyring.enabled=false` (ADR-0026 part 2) there is no master key and no state directory, so the anchor is off too: such hosts have no persistent disk to keep it on. The startup log says that rollback detection is off along with the keyring. Setting `keynest.vault.anchor.enabled=true` explicitly while the keyring is off refuses startup with a fixed message, so the two settings never silently disagree.
 - **No public-key cryptography.** D11 does not apply.
 
 A user's **current anchor** is the result of replaying that user's log in order. Per-user logs keep files small, and compaction works user by user. An administrator- or company-level summary over these logs is out of scope here. It is designed together with the administrator features the owner planned from the start.
@@ -151,6 +159,7 @@ Then the API reports the result. Multi-row writes, such as a restore or a migrat
 - **New installation** (an empty vault and no anchor): the anchor starts automatically.
 - **Existing installation** (vault rows but no anchor): the first start refuses and issues a one-time confirmation code (part 4). Starting again with that code (part 4) creates the first anchor from the database as it is then. That is the one explicit step that decides what is trusted.
 - **Operators who must defer** can set `keynest.vault.anchor.enabled=false`. The operator page explains what that leaves open.
+- **Keyring switched off:** the anchor is off as well (part 2, D21).
 - **Order for existing installations:**
   1. confirm the first anchor;
   2. later, with `seal-format=v2`, run the AAD v2 migration and raise the AAD floor.
@@ -158,7 +167,9 @@ Then the API reports the result. Multi-row writes, such as a restore or a migrat
   The anchor does not need item AAD v2 to detect rollback. Item AAD v2 adds authenticated generations for the browser check.
 - **One migration pass.** The AAD v2 migration is not a separate job. It joins ADR-0026's single migration pass, which reseals each row once, straight to its target (Seal v2, the user's data key, item AAD v2), and never downgrades. The floors are raised in ADR-0026's order: the Seal floor, then the AAD floor, then the legacy-key floor (ADR-0026 part 4).
 
-### 3. Optional browser check
+### 3. Browser check
+
+**On for every account (D21).** The Web client runs the check for every signed-in account. There is no setting to turn it off or on.
 
 - **What it stores.** The Web client keeps, per account, the highest **revealed** generation it has seen for each item, in the browser's local storage.
   - Revealed generations are authenticated by item AAD v2. Generations in list responses are not, because lists do not decrypt, so the check uses only revealed ones.
@@ -205,6 +216,13 @@ The same mechanism confirms the first anchor of an existing installation (part 2
 
 - **Exports.** Export snapshots already digest the envelope bytes, so a new generation changes the snapshot without a format change. If the generation is ever added to the snapshot explicitly, the snapshot label version is increased.
 - **Multiple instances.** The advisory lock limits each state directory to one writing instance. D7 excludes a hosted instance, but self-hosters may still run replicas. Before several replicas become a supported statement, the anchor must move to a store that serializes writers across instances. That store is decided with the M2 shared-state work (E3).
+
+### 6. Build order (D21)
+
+1. **First slice, the anchor:** the per-user logs, the write order and reconciliation, the checks at read and at startup, compaction, confirmation codes and re-anchoring, the first anchor of an existing installation, and ADR-0026's anchor steps (re-signing during rotation, the retirement check on logs, step 7 of the rotation drill and the anchor counts in a keyring restore).
+2. **Second slice:** item AAD v2 (joining ADR-0026's single migration pass and the AAD floor) together with the browser check, which needs its authenticated generations.
+
+Each slice carries the evidence below that applies to it. The keyring's own second slice does not wait for either.
 
 ## Consequences
 
@@ -271,24 +289,9 @@ The same mechanism confirms the first anchor of an existing installation (part 2
 
 ## Questions
 
-**Settled.** The four questions in #453 (on by default, write cost and file format, a second reseal for item AAD v2, item details) were answered on December 7 (Status). The state directory rules were accepted with ADR-0026 (D18), and the readiness revision brings in what that acceptance settled for keys, codes, migration and backups. Running several API instances stays with the M2 shared-state work (E3), as the owner agreed on December 11.
+**Settled.** The four questions in #453 (on by default, write cost and file format, a second reseal for item AAD v2, item details) were answered on December 7 (Status). The state directory rules were accepted with ADR-0026 (D18), and the December 12 readiness revision brings in what that acceptance settled for keys, codes, migration and backups. Running several API instances stays with the M2 shared-state work (E3), as the owner agreed on December 11. The four questions that revision left open were settled by D21 (Status): the keyring's second slice goes ahead without waiting, the anchor follows the keyring, the anchor is built first, and the browser check is on for every account.
 
-**Open, for the owner.**
-1. **Does the keyring's second slice wait for this ADR?** Only its anchor steps need the anchor: re-signing logs during rotation, the retirement check on logs, step 7 of the rotation drill and the anchor counts in a keyring restore. Scheduled rotation, unlock at startup, the compromise procedure and data key rotation by code do not.
-   - (a) Wait until this ADR is accepted and built, as the roadmap says today.
-   - (b) Build those four parts now, and add the anchor steps when the anchor lands. *Maintainer's suggestion*, because nothing in them depends on the anchor.
-2. **What does the anchor do when the keyring is switched off?** Keyring-off mode exists for hosts without a persistent disk, such as the Render test deployment. It has no master key and no state directory.
-   - (a) The anchor follows the keyring: keyring off means anchor off, and the startup log says that rollback detection is off too. *Maintainer's suggestion*: one key path, nothing new to set on such hosts, and an anchor could not survive a restart there anyway.
-   - (b) The anchor runs on the environment vault key with a state directory of its own. This adds a second key path and a later move to the master key, and still fails on hosts without a persistent disk.
-   - (c) Startup refuses unless the operator also sets `keynest.vault.anchor.enabled=false`. Most explicit, but one more required setting on every such host.
-3. **In what order are the three layers built?**
-   - (a) The anchor first (logs, write order, checks, codes, compaction), then item AAD v2 and the browser check together as a later slice. *Maintainer's suggestion*: the anchor is the actual protection, and item AAD v2 matters only for the browser check.
-   - (b) Item AAD v2 first, so that installations which have not yet migrated to data keys reseal only once. The only known deployment, the test deployment, keeps the keyring off, so few installations would gain.
-   - (c) All three in one slice. One release, but a much larger security change to review at once.
-4. **Is the browser check on for everyone?** It keeps item IDs and revealed generations (never labels or secrets) in the browser's local storage, and only warns.
-   - (a) On for every account, with no setting. *Maintainer's suggestion*, in line with "on by default, no setup" (D13).
-   - (b) Off until the user turns it on in the Manager's settings. Fewer devices keep any data, but few users would turn it on.
-   - (c) Not built. Rollback of the database and the state directory together then goes unnoticed.
+No question is open. Acceptance of this ADR is the owner's decision.
 
 ## Deferred to later designs
 
