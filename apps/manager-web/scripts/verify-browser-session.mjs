@@ -59,8 +59,6 @@ let shortSeen = false;
 /** Counts only, read when a stage fails: they say where a browser differs without printing any page content. */
 let diagnose = async () => '';
 let counts = '';
-/** The last step a probed action reached, for the failure line. */
-let probe = 'none';
 
 function fail(category, detail) {
   // Paths only: the fixture's routes carry no identifiers or values in their query or path.
@@ -68,6 +66,34 @@ function fail(category, detail) {
   console.error('KEYNEST_BROWSER_SESSION_FAIL_' + stage + category + (detail ? ': ' + detail : '') + ' [' + where + ']');
   process.exit(1);
 }
+
+/**
+ * Waits for a visible, enabled element whose box has settled, then acts on it once. Used in place of Puppeteer locators,
+ * which stall in Firefox through WebDriver BiDi: a direct click works there, a locator click never ends (D20). Only the
+ * wait is retried (the app can re-render the element), never the action, so a submit is never sent twice.
+ */
+async function act(page, selector, action) {
+  const started = Date.now();
+  for (;;) {
+    const element = await page.waitForSelector(selector, { visible: true });
+    const ready = await element.evaluate(node => new Promise(done => requestAnimationFrame(() => {
+      const first = node.getBoundingClientRect();
+      requestAnimationFrame(() => {
+        const second = node.getBoundingClientRect();
+        done(node.isConnected && !node.hasAttribute('disabled') && first.x === second.x && first.y === second.y
+          && first.width === second.width && first.height === second.height);
+      });
+    }))).catch(() => false);
+    if (ready) return action(element);
+    if (Date.now() - started > 20000) throw Object.assign(new Error('element never settled'), { name: 'TimeoutError' });
+    await new Promise(done => setTimeout(done, 100));
+  }
+}
+const clickOn = (page, selector) => act(page, selector, element => element.click());
+const fillIn = (page, selector, value) => act(page, selector, async element => {
+  await element.evaluate(input => { input.value = ''; });
+  await element.type(value);
+});
 
 /** Direct API call from Node; `tls` sends it through the TLS front, as a hostile non-browser client would. */
 function call(method, path, { headers = {}, body, tls = false } = {}) {
@@ -264,7 +290,7 @@ async function main() {
     diagnose = async () => {
       const [dialogs, authQuery, visibility] = await a.evaluate(() => [document.querySelectorAll('mat-dialog-container').length,
         new URLSearchParams(location.search).has('auth'), document.visibilityState === 'visible' ? 'visible' : 'hidden']);
-      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${dialogs}, auth query ${authQuery}, ${visibility}, step ${probe}`;
+      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${dialogs}, auth query ${authQuery}, ${visibility}`;
     };
     const requests = [];
     a.on('request', request => {
@@ -281,35 +307,14 @@ async function main() {
 
     // Sub-stages only name the step that failed, so a failure in one browser points at its cause (D20).
     stage = 'SIGN_IN_LINK';
-    // Step by step rather than through a locator, so a browser-specific stall names its step (D20).
-    {
-      const step = name => { probe = name; };
-      const withTimeout = (work, ms) => Promise.race([work, new Promise((_, reject) =>
-        setTimeout(() => reject(Object.assign(new Error('step timed out'), { name: 'StepTimeout' })), ms))]);
-      try {
-        step('find');
-        const link = await a.waitForSelector('kn-public-header a[href*="auth=signin"]', { visible: true });
-        step('intersect');
-        const inView = await withTimeout(link.isIntersectingViewport({ threshold: 0 }), 5000);
-        step(inView ? 'frames' : 'frames after scroll');
-        if (!inView) await withTimeout(link.scrollIntoView(), 5000);
-        await withTimeout(link.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))), 5000);
-        step('click');
-        await withTimeout(link.click(), 10000);
-        step('clicked');
-      } catch (error) {
-        const said = String(error?.message ?? '').split('\n')[0].toLowerCase().replace(/[^a-z ]/g, '').slice(0, 60);
-        probe += ' ' + (/^[A-Za-z]{1,40}$/.test(error?.name ?? '') ? error.name : 'error') + ' ' + said;
-        throw error;
-      }
-    }
+    await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     stage = 'SIGN_IN_DIALOG';
     await a.waitForSelector('#auth-email', { visible: true });
     stage = 'SIGN_IN_FILL';
-    await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
+    await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', PASSWORD);
     stage = 'SIGN_IN_SUBMIT';
     const loginResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/login');
-    await a.locator('[role="dialog"] button[type="submit"]').click();
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
     const login = await loginResponse;
     stage = 'SIGN_IN_RESPONSE';
     assert.equal(login.status(), 200);
@@ -341,31 +346,31 @@ async function main() {
     assert.ok(!storage.includes('keynest.token'), 'no bearer storage');
 
     stage = 'REVEAL';
-    await a.locator('nav a[href="/vault"]').click();
+    await clickOn(a, 'nav a[href="/vault"]');
     await a.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
-    await a.locator('.vault-card mat-expansion-panel-header').click();
+    await clickOn(a, '.vault-card mat-expansion-panel-header');
     // The disclosure opens with a clipped height transition: wait until a click at the centre reaches the button and
     // every animation has finished, so the panel's opened state is committed before Reveal is pressed (#328).
     await settled(a, '.reveal-action');
     const revealResponse = a.waitForResponse(response => /\/reveal$/.test(new URL(response.url()).pathname));
-    await a.locator('.reveal-action').click();
+    await clickOn(a, '.reveal-action');
     const reveal = await revealResponse;
     assert.equal(reveal.status(), 200);
     assert.equal(reveal.headers()['cache-control'], 'no-store');
     await a.waitForFunction(value => document.querySelector('output.secret')?.textContent === value, {}, secret);
-    await a.locator('.reveal-action').click();await a.waitForSelector('output.secret', { hidden: true });
+    await clickOn(a, '.reveal-action');await a.waitForSelector('output.secret', { hidden: true });
 
     // #413 slice 6: add, edit and delete a Vault item through the cookie Web, checked with the bearer.
     stage = 'VAULT_CREATE';
     // The default policy refuses ambiguous characters such as 0 and 1.
     const typed = remember(`Synth-${randomUUID().replace(/[-01]/g, '')}-Aa7!`);
-    await a.locator('a[href="/vault/new"]').click();
+    await clickOn(a, 'a[href="/vault/new"]');
     await a.waitForSelector('form input[name="label"]', { visible: true });
-    await a.locator('form input[name="label"]').fill('Cookie-added item');
-    await a.locator('form input[type="password"]').fill(typed);
+    await fillIn(a, 'form input[name="label"]', 'Cookie-added item');
+    await fillIn(a, 'form input[type="password"]', typed);
     const createResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/vault/items'
       && response.request().method() === 'POST');
-    await a.locator('form button[type="submit"]').click();
+    await clickOn(a, 'form button[type="submit"]');
     const createdByCookie = await createResponse;
     assert.equal(createdByCookie.status(), 200, 'cookie create');
     const addedId = JSON.parse(await createdByCookie.text()).id;
@@ -376,22 +381,22 @@ async function main() {
     stage = 'VAULT_UPDATE';
     await a.goto(`${ORIGIN}/vault/edit/${addedId}`, { waitUntil: 'networkidle0' });
     await a.waitForSelector('form input[name="label"]', { visible: true });
-    await a.locator('form input[name="label"]').fill('Cookie-renamed item');
+    await fillIn(a, 'form input[name="label"]', 'Cookie-renamed item');
     const updateResponse = a.waitForResponse(response => response.request().method() === 'PUT'
       && new URL(response.url()).pathname === `/api/v1/vault/items/${addedId}`);
-    await a.locator('form button[type="submit"]').click();
+    await clickOn(a, 'form button[type="submit"]');
     assert.equal((await updateResponse).status(), 200, 'cookie update');
     await a.waitForFunction(() => location.pathname === '/vault');
     const renamed = await call('GET', `/api/v1/vault/items/${addedId}`, { headers: { Authorization: 'Bearer ' + bearer } });
     assert.equal(JSON.parse(renamed.text).label, 'Cookie-renamed item', 'cookie rename persisted');
 
     stage = 'VAULT_DELETE';
-    await a.locator('.vault-card mat-expansion-panel-header ::-p-text(Cookie-renamed item)').click();
+    await clickOn(a, '.vault-card mat-expansion-panel-header ::-p-text(Cookie-renamed item)');
     a.once('dialog', dialog => dialog.accept());
     await settled(a, 'button[aria-label="Delete item Cookie-renamed item"]');
     const deleteResponse = a.waitForResponse(response => response.request().method() === 'DELETE'
       && new URL(response.url()).pathname === `/api/v1/vault/items/${addedId}`);
-    await a.locator('button[aria-label="Delete item Cookie-renamed item"]').click();
+    await clickOn(a, 'button[aria-label="Delete item Cookie-renamed item"]');
     assert.equal((await deleteResponse).status(), 200, 'cookie delete');
     const gone = await call('GET', `/api/v1/vault/items/${addedId}`, { headers: { Authorization: 'Bearer ' + bearer } });
     assert.equal(gone.status, 404, 'cookie delete persisted');
@@ -522,7 +527,7 @@ async function main() {
     stage = 'CROSS_TAB_SIGN_OUT';
     // Background tabs throttle animation frames, which Puppeteer's actionability checks wait for.
     await a.bringToFront();
-    await a.locator('.session-controls button').click();
+    await clickOn(a, '.session-controls button');
     await a.waitForSelector('#home-heading', { visible: true });
     stage = 'CROSS_TAB_OTHER_TAB';
     await b.bringToFront();
@@ -539,10 +544,10 @@ async function main() {
     timeline.length = 0;
     delayLogin = 3000;
     await a.bringToFront();
-    await a.locator('kn-public-header a[href*="auth=signin"]').click();
+    await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
-    await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
-    await a.locator('[role="dialog"] button[type="submit"]').click();
+    await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', PASSWORD);
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
     // Start tab B only once A's sign-in is held at the front, so B's discovery is necessarily concurrent with it.
     for (const started = Date.now(); !timeline.some(entry => entry.path === '/api/v1/browser/login');)
       { assert.ok(Date.now() - started < 15000, 'sign-in reached the front');await new Promise(done => setTimeout(done, 20)); }
@@ -559,7 +564,7 @@ async function main() {
     assert.ok(lateDiscovery.every(entry => entry.arrived >= signIn.done), 'discovery waited for the delayed answer');
     for (const page of [a, b]) {
       await page.bringToFront();
-      await page.locator('nav a[href="/vault"]').click();
+      await clickOn(page, 'nav a[href="/vault"]');
       await page.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
     }
     for (const entry of await cookies()) remember(entry.value);
@@ -572,7 +577,7 @@ async function main() {
 
     stage = 'CLEAR_AFTER_SIGN_OUT';
     await a.bringToFront();
-    await a.locator('.session-controls button').click();
+    await clickOn(a, '.session-controls button');
     await a.waitForSelector('#home-heading', { visible: true });
     await b.bringToFront();
     await b.waitForSelector('#home-heading', { visible: true });
@@ -586,10 +591,10 @@ async function main() {
     stage = 'OWNER_PASSWORD';
     const replacement = remember(`Synth-${randomUUID().replace(/[-01]/g, '')}-Bb8!`);
     await a.bringToFront();
-    await a.locator('kn-public-header a[href*="auth=signin"]').click();
+    await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
-    await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
-    await a.locator('[role="dialog"] button[type="submit"]').click();
+    await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', PASSWORD);
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
     await a.waitForSelector('.shell.authenticated', { visible: true });
     await b.bringToFront();
     await b.goto(ORIGIN + '/vault', { waitUntil: 'networkidle0' });
@@ -599,13 +604,13 @@ async function main() {
     remember(freshBearer);
     await a.bringToFront();
     await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
-    await a.locator('#open-change-password').click();
+    await clickOn(a, '#open-change-password');
     await a.waitForSelector('#change-current-password', { visible: true });
-    await a.locator('#change-current-password').fill(PASSWORD);
-    await a.locator('#change-new-password').fill(replacement);
-    await a.locator('#change-confirm-password').fill(replacement);
+    await fillIn(a, '#change-current-password', PASSWORD);
+    await fillIn(a, '#change-new-password', replacement);
+    await fillIn(a, '#change-confirm-password', replacement);
     const changeResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/password');
-    await a.locator('button[form="change-password-form"]').click();
+    await clickOn(a, 'button[form="change-password-form"]');
     assert.equal((await changeResponse).status(), 200, 'cookie password change');
     await a.waitForSelector('#change-current-password', { hidden: true });
     await a.waitForSelector('.shell.authenticated', { visible: true });
@@ -618,11 +623,11 @@ async function main() {
     // The other tab reconciles to the fresh session the change issued (one cookie per browser): a new in-app
     // navigation makes it send its in-memory CSRF value, which must be the fresh one.
     await b.bringToFront();
-    await b.locator('nav a[href="/account"]').click();
+    await clickOn(b, 'nav a[href="/account"]');
     await b.waitForFunction(() => location.pathname === '/account');
     const reconciledList = b.waitForResponse(response => new URL(response.url()).pathname.startsWith('/api/v1/vault/')
       && response.request().method() !== 'OPTIONS');
-    await b.locator('nav a[href="/vault"]').click();
+    await clickOn(b, 'nav a[href="/vault"]');
     assert.equal((await reconciledList).status(), 200, 'other tab uses the fresh CSRF value');
     await b.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
 
@@ -632,11 +637,11 @@ async function main() {
     remember(newBearer);
     await a.bringToFront();
     await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
-    await a.locator('#open-sign-out-devices').click();
+    await clickOn(a, '#open-sign-out-devices');
     await a.waitForSelector('#sign-out-devices-password', { visible: true });
-    await a.locator('#sign-out-devices-password').fill(replacement);
+    await fillIn(a, '#sign-out-devices-password', replacement);
     const revokeResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/logout-all');
-    await a.locator('button[form="sign-out-devices-form"]').click();
+    await clickOn(a, 'button[form="sign-out-devices-form"]');
     assert.equal((await revokeResponse).status(), 204, 'cookie logout-all');
     await a.waitForSelector('#home-heading', { visible: true });
     await b.bringToFront();
