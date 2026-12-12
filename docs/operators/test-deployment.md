@@ -264,6 +264,8 @@ Run every line in each browser. Lines marked **(cookie)** apply only to the brow
 
 Anything that fails: note the line, the browser and what you saw, and leave out secrets. Each failure gets its own issue.
 
+To re-test the fixes for the wake-up sign-in (#467), the passphrase save prompt (#466) and session failures on Vault actions (#435), and to confirm the keyring stays off here, use the [re-test checklist](test-deployment-retest.md). It gives each case's requirements, inputs, steps and expected result.
+
 ## Known limits of this test setup
 
 These are properties of the free hosting choice, not Keynest defects. They are listed so you can read the results correctly.
