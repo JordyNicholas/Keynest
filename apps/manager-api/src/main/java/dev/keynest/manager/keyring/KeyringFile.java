@@ -179,6 +179,14 @@ public final class KeyringFile {
   }
 
   /**
+   * The same keyring with the operation counted: an operation that changes the database rather than the keys, such as
+   * a data key rotation by code (ADR-0026 §3). The caller destroys this object.
+   */
+  KeyringFile counted() {
+    return copyWith(counter + 1, lastBackup, keys.stream().map(key -> key.inState(key.state(), key.since())).toList());
+  }
+
+  /**
    * The same keyring with {@code keys} in place of its keys: a housekeeping change (retirement, removal of retired key
    * bytes), which counts no operation. The caller destroys this object; {@code keys} must be fresh copies.
    */

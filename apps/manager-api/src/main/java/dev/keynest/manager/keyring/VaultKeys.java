@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -257,6 +258,47 @@ public final class VaultKeys implements AutoCloseable {
     return keyring.keys().stream()
       .filter(key -> key.id().equals(masterKeyId) && UNWRAPPING_STATES.contains(key.state()) && key.hasKeyBytes())
       .findFirst();
+  }
+
+  /**
+   * The data key ID {@code envelope} names, when it is a Seal v2 envelope under a per-user data key. Bookkeeping only:
+   * reads still resolve the key among its owner's rows.
+   */
+  public static Optional<String> dataKeyIdOf(byte[] envelope) {
+    return VaultEnvelopeInventory.dataKeyIdOf(envelope);
+  }
+
+  /**
+   * Whether {@code envelope}, an item of {@code userId}, is sealed with one of that user's retiring data keys, so the
+   * background reseal moves it to the user's active key (ADR-0026 §3).
+   */
+  public boolean namesRetiringDataKey(UUID userId, byte[] envelope) {
+    if (store == null)
+      return false;
+    Optional<String> dataKeyId = dataKeyIdOf(envelope);
+    return dataKeyId.isPresent()
+      && store.find(userId, dataKeyId.get()).map(row -> UserDataKeyStore.RETIRING.equals(row.state())).orElse(false);
+  }
+
+  /** Users that still have retiring data keys, in ID order after {@code after} ({@code null} for the first page). */
+  public List<UUID> usersWithRetiringDataKeys(UUID after, int limit) {
+    return store == null ? List.of() : store.usersWithRetiringKeys(after, limit);
+  }
+
+  /** The IDs of {@code userId}'s retiring data keys. */
+  public List<String> retiringDataKeyIds(UUID userId) {
+    return store == null ? List.of() : store.retiringKeyIds(userId);
+  }
+
+  /**
+   * Deletes {@code userId}'s retiring data key {@code dataKeyId}, which no stored item names any more (ADR-0026 §3), and
+   * drops it from the cache. The caller checks the items in the same transaction, under the owner lock.
+   */
+  public boolean deleteRetiringDataKey(UUID userId, String dataKeyId) {
+    if (store == null || !store.deleteRetiring(userId, dataKeyId))
+      return false;
+    cache.remove(userId, dataKeyId);
+    return true;
   }
 
   /** Drops cached data keys that have been idle too long; called on a schedule so idle keys leave without traffic. */
