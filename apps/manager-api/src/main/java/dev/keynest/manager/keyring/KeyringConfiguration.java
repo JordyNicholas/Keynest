@@ -65,6 +65,12 @@ class KeyringConfiguration {
       String environmentKeyId = legacyRefused ? null : vaultProperties.getKeyId();
       var inputs = new KeyringBootstrap.Inputs(environmentKey, environmentKeyId, vaultProperties.isAllowDemoKey(),
         environment.acceptsProfiles(Profiles.of("prod", "production")), inventory);
+      var backups = new KeyringBackups(directory, new KeyringBackupFile(seal, KeyringBackupFile.ARGON2ID),
+        new SecureRandom(), Clock.systemUTC());
+      // ADR-0026 §5: a restore runs before the keyring is opened, so it also works when the keyring file was lost.
+      if (!blank(keyringProperties.getRestore()))
+        backups.restore(keyringProperties.getRestore(), keyringProperties.getRestoreFrom(),
+          keyringProperties.getBackupPassphraseFile(), inputs);
       KeyringBootstrap.Result opened = KeyringBootstrap.open(directory, inputs, new SecureRandom(), Clock.systemUTC());
       if (directory.temporary())
         LOG.info("Keyring created in a temporary state directory for the in-memory database: {}", opened.file());
@@ -81,6 +87,13 @@ class KeyringConfiguration {
         new KeyringOperations.Settings(keyringProperties.getRotate(), keyringProperties.getRotateUnbacked(),
           keyringProperties.getBackupConfirmed(), keyringProperties.getRetiredRetention()));
       opened = new KeyringBootstrap.Result(keyring, opened.file(), opened.created());
+      if (!blank(keyringProperties.getBackup())) {
+        try {
+          backups.backup(keyring, keyringProperties.getBackup(), keyringProperties.getBackupPassphraseFile());
+        } finally {
+          keyring.destroy();
+        }
+      }
       if (legacyRefused)
         LOG.info("The legacy floor is raised: items under the legacy key are refused, and KEYNEST_VAULT_KEY_HEX is "
           + "not read.");
@@ -114,6 +127,10 @@ class KeyringConfiguration {
       directory.close();
       throw e;
     }
+  }
+
+  private static boolean blank(String value) {
+    return value == null || value.isBlank();
   }
 
   /** The key chooser the vault seals and opens items with. */

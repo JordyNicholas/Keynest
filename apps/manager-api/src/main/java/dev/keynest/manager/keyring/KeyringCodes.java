@@ -47,7 +47,9 @@ public final class KeyringCodes {
     /** Acknowledges that a rotation activates a key no confirmed backup holds. */
     ROTATE_UNBACKED("rotate-unbacked"),
     /** Records that the state directory was backed up since the last rotation. */
-    BACKUP_CONFIRMED("backup-confirmed");
+    BACKUP_CONFIRMED("backup-confirmed"),
+    /** Restores a keyring backup (ADR-0026 §5). Its key and MAC input differ: see {@link KeyringBackups}. */
+    RESTORE("restore");
 
     private final String id;
 
@@ -81,6 +83,17 @@ public final class KeyringCodes {
       throw new IllegalArgumentException("counter must not be negative");
     byte[] input = ByteBuffer.allocate(1 + scopeBytes.length + epoch.length + Long.BYTES).put((byte) scopeBytes.length)
       .put(scopeBytes).put(epoch).putLong(counter).array();
+    return compute(masterKey, action, input);
+  }
+
+  /**
+   * The code for {@code action} over an action-specific MAC {@code input}: the restore code (ADR-0026 §5), whose key
+   * comes from the backup's active master key and whose input binds the backup, the current keyring and the merge.
+   */
+  static String compute(byte[] masterKey, Action action, byte[] input) {
+    Objects.requireNonNull(masterKey, "masterKey");
+    Objects.requireNonNull(action, "action");
+    Objects.requireNonNull(input, "input");
     byte[] key = hkdf(masterKey, action.label().getBytes(StandardCharsets.US_ASCII), KEY_BYTES);
     byte[] mac = null;
     try {

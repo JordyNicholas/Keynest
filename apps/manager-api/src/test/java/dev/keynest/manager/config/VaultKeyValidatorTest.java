@@ -255,7 +255,7 @@ class VaultKeyValidatorTest {
     both.setRotate("request");
     both.setBackupConfirmed("request");
     assertThatThrownBy(() -> new VaultKeyValidator(vault, both, new MockEnvironment()).validate()).hasMessage(
-      "keynest.keyring.rotate and keynest.keyring.backup-confirmed cannot be set together; run one per start");
+      "keynest.keyring.rotate, backup-confirmed, backup and restore cannot be set together; run one per start");
 
     KeyringProperties alone = keyring();
     alone.setRotateUnbacked("ABCDEFGHIJKLMNOP");
@@ -274,6 +274,65 @@ class VaultKeyValidatorTest {
     requested.setRotateUnbacked("QRSTUVWXYZ234567");
     assertThatCode(() -> new VaultKeyValidator(vault, requested, new MockEnvironment()).validate())
       .doesNotThrowAnyException();
+  }
+
+  @Test
+  void backupAndRestoreNeedTheKeyringAPassphraseFileAndRunAlone() {
+    VaultKeyProperties vault = properties("ab".repeat(32), false);
+    KeyringProperties off = new KeyringProperties();
+    off.setBackup("/backups/keyring.knbackup");
+    off.setBackupPassphraseFile("/run/secrets/passphrase");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, off, new MockEnvironment()).validate())
+      .hasMessage("keyring code actions require keynest.keyring.enabled=true");
+
+    KeyringProperties noPassphrase = keyring();
+    noPassphrase.setBackup("/backups/keyring.knbackup");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, noPassphrase, new MockEnvironment()).validate())
+      .hasMessageStartingWith(
+        "keynest.keyring.backup and keynest.keyring.restore require " + "KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE");
+    noPassphrase.setBackupPassphraseFile("/run/secrets/passphrase");
+    assertThatCode(() -> new VaultKeyValidator(vault, noPassphrase, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+
+    KeyringProperties restore = keyring();
+    restore.setRestore("request");
+    restore.setBackupPassphraseFile("/run/secrets/passphrase");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, restore, new MockEnvironment()).validate())
+      .hasMessageStartingWith("keynest.keyring.restore requires keynest.keyring.restore-from");
+    restore.setRestoreFrom("/backups/keyring.knbackup");
+    assertThatCode(() -> new VaultKeyValidator(vault, restore, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+    restore.setRestore("ABCDEFGHIJKLMNOP");
+    assertThatCode(() -> new VaultKeyValidator(vault, restore, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+    restore.setRestore("yes");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, restore, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.restore must be request or a code of 16 letters and digits");
+    restore.setBackupPassphraseFile(" ");
+    restore.setRestore("request");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, restore, new MockEnvironment()).validate())
+      .hasMessageStartingWith("keynest.keyring.backup and keynest.keyring.restore require");
+
+    KeyringProperties fromAlone = keyring();
+    fromAlone.setRestoreFrom("/backups/keyring.knbackup");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, fromAlone, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.restore-from requires keynest.keyring.restore");
+
+    for (String other : new String[]{"rotate", "backup-confirmed", "restore"}) {
+      KeyringProperties together = keyring();
+      together.setBackup("/backups/keyring.knbackup");
+      together.setBackupPassphraseFile("/run/secrets/passphrase");
+      together.setRestoreFrom("/backups/old.knbackup");
+      switch (other) {
+        case "rotate" -> together.setRotate("request");
+        case "backup-confirmed" -> together.setBackupConfirmed("request");
+        default -> together.setRestore("request");
+      }
+      if (!other.equals("restore"))
+        together.setRestoreFrom("");
+      assertThatThrownBy(() -> new VaultKeyValidator(vault, together, new MockEnvironment()).validate()).hasMessage(
+        "keynest.keyring.rotate, backup-confirmed, backup and restore cannot be set together; run one per start");
+    }
   }
 
   @Test

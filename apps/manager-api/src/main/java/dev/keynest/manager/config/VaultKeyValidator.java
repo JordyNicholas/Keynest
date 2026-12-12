@@ -129,15 +129,30 @@ public class VaultKeyValidator {
     String rotate = strip(keyring.getRotate());
     String rotateUnbacked = strip(keyring.getRotateUnbacked());
     String backupConfirmed = strip(keyring.getBackupConfirmed());
-    if (rotate.isEmpty() && rotateUnbacked.isEmpty() && backupConfirmed.isEmpty())
+    String backup = strip(keyring.getBackup());
+    String restore = strip(keyring.getRestore());
+    String restoreFrom = strip(keyring.getRestoreFrom());
+    if (!restoreFrom.isEmpty() && restore.isEmpty())
+      throw new IllegalStateException("keynest.keyring.restore-from requires keynest.keyring.restore");
+    if (rotate.isEmpty() && rotateUnbacked.isEmpty() && backupConfirmed.isEmpty() && backup.isEmpty()
+      && restore.isEmpty())
       return;
     if (!keyring.isEnabled())
       throw new IllegalStateException("keyring code actions require keynest.keyring.enabled=true");
-    if (!rotate.isEmpty() && !backupConfirmed.isEmpty())
+    int actions = (rotate.isEmpty() ? 0 : 1) + (backupConfirmed.isEmpty() ? 0 : 1) + (backup.isEmpty() ? 0 : 1)
+      + (restore.isEmpty() ? 0 : 1);
+    if (actions > 1)
       throw new IllegalStateException(
-        "keynest.keyring.rotate and keynest.keyring.backup-confirmed cannot be set together; run one per start");
+        "keynest.keyring.rotate, backup-confirmed, backup and restore cannot be set " + "together; run one per start");
     requestOrCode("keynest.keyring.rotate", rotate);
     requestOrCode("keynest.keyring.backup-confirmed", backupConfirmed);
+    requestOrCode("keynest.keyring.restore", restore);
+    if (!restore.isEmpty() && restoreFrom.isEmpty())
+      throw new IllegalStateException(
+        "keynest.keyring.restore requires keynest.keyring.restore-from, the keyring " + "backup file to restore");
+    if ((!backup.isEmpty() || !restore.isEmpty()) && strip(keyring.getBackupPassphraseFile()).isEmpty())
+      throw new IllegalStateException("keynest.keyring.backup and keynest.keyring.restore require "
+        + "KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE (keynest.keyring.backup-passphrase-file)");
     if (!rotateUnbacked.isEmpty()) {
       if (!KeyringProperties.isCode(rotateUnbacked))
         throw new IllegalStateException("keynest.keyring.rotate-unbacked must be a code of 16 letters and digits");
