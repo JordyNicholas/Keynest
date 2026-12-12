@@ -58,6 +58,7 @@ const proxiedBodies = [];
 let shortSeen = false;
 /** Counts only, read when a stage fails: they say where a browser differs without printing any page content. */
 let diagnose = async () => '';
+let counts = '';
 
 function fail(category, detail) {
   // Paths only: the fixture's routes carry no identifiers or values in their query or path.
@@ -645,6 +646,10 @@ async function main() {
     stage = 'LOGS';
     noSecretIn(apiLogs(), 'no credential, CSRF value or secret in API logs');
     return 'KEYNEST_BROWSER_SESSION_PASS';
+  } catch (error) {
+    // Read the counts while the page is still open; the outer handler prints them.
+    counts = await Promise.race([diagnose(), new Promise(done => setTimeout(() => done(''), 2000))]).catch(() => '');
+    throw error;
   } finally {
     if (browser) await browser.close().catch(() => {});
     front.close();hostile.close();
@@ -662,8 +667,6 @@ try {
   const first = String(error?.message ?? '').split('\n')[0];
   const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(first)
     ? first : '';
-  const counts = fixed ? '' : await Promise.race([diagnose(), new Promise(done => setTimeout(() => done(''), 2000))])
-    .catch(() => '');
   fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER',
-    fixed || (/^[a-z0-9 ,]{1,120}$/.test(counts) ? counts : ''));
+    fixed || (typeof counts === 'string' && /^[a-z0-9 ,]{1,120}$/.test(counts) ? counts : ''));
 }
