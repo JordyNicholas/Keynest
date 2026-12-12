@@ -56,6 +56,8 @@ const remember = value => {
 const issuedCookies = new Set();
 const proxiedBodies = [];
 let shortSeen = false;
+/** Counts only, read when a stage fails: they say where a browser differs without printing any page content. */
+let diagnose = async () => '';
 
 function fail(category, detail) {
   // Paths only: the fixture's routes carry no identifiers or values in their query or path.
@@ -251,6 +253,14 @@ async function main() {
     a.setDefaultTimeout(20000);
     await a.setViewport({ width: 1280, height: 900 });
     pages.push(a);
+    let pageErrors = 0, consoleErrors = 0;
+    a.on('pageerror', () => { pageErrors++; });
+    a.on('console', message => { if (message.type() === 'error') consoleErrors++; });
+    diagnose = async () => {
+      const [dialogs, authQuery] = await a.evaluate(() => [document.querySelectorAll('mat-dialog-container').length,
+        new URLSearchParams(location.search).has('auth')]);
+      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${dialogs}, auth query ${authQuery}`;
+    };
     const requests = [];
     a.on('request', request => {
       const url = new URL(request.url());
@@ -265,8 +275,9 @@ async function main() {
     assert.deepEqual(await cookies(), [], 'the public home page allocates no browser state');
 
     // Sub-stages only name the step that failed, so a failure in one browser points at its cause (D20).
-    stage = 'SIGN_IN_OPEN';
+    stage = 'SIGN_IN_LINK';
     await a.locator('kn-public-header a[href*="auth=signin"]').click();
+    stage = 'SIGN_IN_DIALOG';
     await a.waitForSelector('#auth-email', { visible: true });
     stage = 'SIGN_IN_FILL';
     await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
@@ -651,5 +662,8 @@ try {
   const first = String(error?.message ?? '').split('\n')[0];
   const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(first)
     ? first : '';
-  fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER', fixed);
+  const counts = fixed ? '' : await Promise.race([diagnose(), new Promise(done => setTimeout(() => done(''), 2000))])
+    .catch(() => '');
+  fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER',
+    fixed || (/^[a-z0-9 ,]{1,120}$/.test(counts) ? counts : ''));
 }
