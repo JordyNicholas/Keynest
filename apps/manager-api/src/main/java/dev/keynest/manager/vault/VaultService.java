@@ -4,6 +4,7 @@ import dev.keynest.generate.PasswordGenerator;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.auth.UserAccountRepository;
 import dev.keynest.manager.config.VaultKeyProperties;
+import dev.keynest.manager.keyring.VaultKeys;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
 import dev.keynest.policy.PasswordValidator;
 import dev.keynest.policy.PasswordPolicy;
@@ -21,7 +22,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.EnumSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -35,24 +35,21 @@ public class VaultService {
   private final AccountPasswordPolicyService accountPolicies;
   private final PasswordGenerator passwordGenerator;
   private final KeynestSeal seal;
-  private final byte[] vaultKey;
-  private final String vaultKeyId;
+  private final VaultKeys keys;
   private final boolean writeSealV2;
   private final Set<SealFormat> readable;
   private final UserAccountRepository users;
 
   public VaultService(VaultItemRepository items, PasswordGenerator passwordGenerator, KeynestSeal seal,
-    VaultKeyProperties vaultKeyProperties, AccountPasswordPolicyService accountPolicies, UserAccountRepository users) {
+    VaultKeyProperties vaultKeyProperties, VaultKeys keys, AccountPasswordPolicyService accountPolicies,
+    UserAccountRepository users) {
     this.items = items;
     this.users = users;
     this.accountPolicies = accountPolicies;
     this.passwordGenerator = passwordGenerator;
     this.seal = seal;
-    this.vaultKey = HexFormat.of().parseHex(vaultKeyProperties.getKeyHex());
-    if (this.vaultKey.length != 32) {
-      throw new IllegalStateException("keynest.vault.key-hex must decode to 32 bytes");
-    }
-    this.vaultKeyId = vaultKeyProperties.getKeyId();
+    // ADR-0026 §1 and §4: the key for each item, from the keyring or from keynest.vault.key-hex when it is off.
+    this.keys = keys;
     this.writeSealV2 = vaultKeyProperties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2;
     // ADR-0024 format floor: with v2, v1 envelopes are refused on every read path (reveal, export, restore, duplicates).
     this.readable = vaultKeyProperties.getSealFloor() == VaultKeyProperties.SealWriteFormat.V2
@@ -227,15 +224,17 @@ public class VaultService {
   static final class DuplicateItem extends RuntimeException {
   }
 
-  // Package-local restore reuses the existing instance key and receiver/item AAD.
+  /**
+   * Package-local restore reuses this with the receiver's ID and item AAD. With per-user data keys this counts an
+   * encryption, so callers run it inside their write transaction, under the owner lock.
+   */
   byte[] sealPassword(String password, UUID userId, UUID itemId, String policyId) {
     byte[] aad = VaultItemAad.itemV1(userId, itemId, policyId);
     byte[] plaintext = password.getBytes(StandardCharsets.UTF_8);
-    try {
-      // ADR-0024 writer switch: v1 unless the operator selected v2. The caller AAD is item AAD v1 either way.
-      return writeSealV2
-        ? seal.sealV2(plaintext, vaultKey, vaultKeyId, aad).toBytes()
-        : seal.seal(plaintext, vaultKey, vaultKeyId, aad).toBytes();
+    try (VaultKeys.WriteKey key = keys.forWrite(userId)) {
+      // ADR-0024 writer switch: v1 unless the operator selected v2; data keys always write v2 (ADR-0026 §4). The
+      // caller AAD is item AAD v1 either way.
+      return key.seal(seal, plaintext, aad, writeSealV2);
     } finally {
       Arrays.fill(plaintext, (byte) 0);
     }
@@ -258,7 +257,13 @@ public class VaultService {
       default -> throw new IllegalStateException("unsupported vault item AAD version: " + item.getAadVersion());
     };
     // Dual read (ADR-0024 §5): v1 and v2 rows open whichever format new writes use, down to the operator floor.
-    return seal.open(item.getEnvelopeBytes(), vaultKey, aad, readable);
+    // ADR-0026 §1: the envelope's key ID picks the key, and a data key resolves only within the item's own user.
+    byte[] key = keys.forRead(item.getUserId(), item.getEnvelopeBytes());
+    try {
+      return seal.open(item.getEnvelopeBytes(), key, aad, readable);
+    } finally {
+      Arrays.fill(key, (byte) 0);
+    }
   }
 
   /** Whether the Seal v2 migration still has to rewrite this row: not v2, or not on item AAD v1. */
@@ -269,6 +274,19 @@ public class VaultService {
   }
 
   /**
+   * Whether the migration still has to rewrite this row: to Seal v2 with item AAD v1, and with data key writes also to
+   * the owner's data key (ADR-0026 §4).
+   */
+  boolean needsMigration(VaultItem item) {
+    return needsSealMigration(item) || keys.dataKeyWrites() && !VaultKeys.namesDataKey(item.getEnvelopeBytes());
+  }
+
+  /** Whether the migration pass also moves rows to per-user data keys. */
+  boolean migratesToDataKeys() {
+    return keys.dataKeyWrites();
+  }
+
+  /**
    * ADR-0024 §5 migration step: opens with the row's recorded AAD (legacy {@code policyId} or item AAD v1) and seals the
    * same plaintext as Seal v2 under item AAD v1. The caller sets {@code aad_version} in the same transaction.
    */
@@ -276,9 +294,8 @@ public class VaultService {
     if (!writeSealV2)
       throw new IllegalStateException("the Seal v2 migration requires keynest.vault.seal-format=v2");
     byte[] plaintext = openPasswordBytes(item);
-    try {
-      return seal.sealV2(plaintext, vaultKey, vaultKeyId,
-        VaultItemAad.itemV1(item.getUserId(), item.getId(), item.getPolicyId())).toBytes();
+    try (VaultKeys.WriteKey key = keys.forWrite(item.getUserId())) {
+      return key.seal(seal, plaintext, VaultItemAad.itemV1(item.getUserId(), item.getId(), item.getPolicyId()), true);
     } finally {
       Arrays.fill(plaintext, (byte) 0);
     }

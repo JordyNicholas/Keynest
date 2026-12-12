@@ -36,6 +36,23 @@ public interface VaultItemRepository extends JpaRepository<VaultItem, UUID> {
   @Query("select count(item) from VaultItem item where " + SEAL_MIGRATION_PENDING)
   long countSealMigrationPending();
 
+  /**
+   * ADR-0026 §4: with data key writes the migration also moves rows whose envelope names the legacy key (or has not
+   * been recorded yet) to the owner's data key. One target per row: Seal v2, item AAD v1, data key.
+   */
+  String DATA_KEY_MIGRATION_PENDING = "(" + SEAL_MIGRATION_PENDING
+    + " or item.dataKeySealed is null or item.dataKeySealed = false)";
+
+  @Query("select item.id from VaultItem item where " + DATA_KEY_MIGRATION_PENDING + " order by item.id")
+  List<UUID> findDataKeyMigrationCandidates(Limit limit);
+
+  @Query("select item.id from VaultItem item where " + DATA_KEY_MIGRATION_PENDING
+    + " and item.id > :after order by item.id")
+  List<UUID> findDataKeyMigrationCandidatesAfter(UUID after, Limit limit);
+
+  @Query("select count(item) from VaultItem item where " + DATA_KEY_MIGRATION_PENDING)
+  long countDataKeyMigrationPending();
+
   @Query("select item.userId from VaultItem item where item.id = :id")
   Optional<UUID> findOwnerIdById(UUID id);
 }

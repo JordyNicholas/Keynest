@@ -1,5 +1,6 @@
 package dev.keynest.manager.migration;
 
+import dev.keynest.manager.testing.TestStateDirectories;
 import com.jayway.jsonpath.JsonPath;
 import dev.keynest.manager.http.ApiPaths;
 import org.flywaydb.core.Flyway;
@@ -39,6 +40,7 @@ class PostgresMigrationIntegrationTest {
   @DynamicPropertySource
   static void postgresProperties(DynamicPropertyRegistry registry) {
     registry.add("spring.datasource.url", postgres::getJdbcUrl);
+    TestStateDirectories.register(registry);
     registry.add("spring.datasource.username", postgres::getUsername);
     registry.add("spring.datasource.password", postgres::getPassword);
     registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
@@ -57,11 +59,11 @@ class PostgresMigrationIntegrationTest {
 
   @Test
   void freshPostgresSchemaMigratesAndSupportsCoreVaultFlow() throws Exception {
-    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("14");
+    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("16");
     assertThat(jdbcTemplate.queryForObject("""
       SELECT COUNT(*) FROM flyway_schema_history
       WHERE success = TRUE AND version IS NOT NULL
-      """, Long.class)).isEqualTo(14L);
+      """, Long.class)).isEqualTo(16L);
     assertThat(jdbcTemplate.queryForObject("SELECT current_database()", String.class)).isEqualTo("keynest_test");
 
     String token = mockMvc.getDispatcherServlet().getWebApplicationContext()

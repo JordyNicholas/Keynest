@@ -1,13 +1,16 @@
 package dev.keynest.manager.vault;
 
 import dev.keynest.manager.auth.UserAccountRepository;
+import dev.keynest.manager.keyring.VaultKeys;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Migrates one vault row to Seal v2 with item AAD v1 (ADR-0024 §5) in its own transaction, under the same owner lock
- * as user edits. Idempotent: a row already on v2 and item AAD v1 is only recorded as such.
+ * Migrates one vault row to Seal v2 with item AAD v1 (ADR-0024 §5), and with data key writes to the owner's data key
+ * (ADR-0026 §4), in its own transaction, under the same owner lock as user edits. One target per row, never
+ * downgraded. Idempotent: a row already on its target is only recorded as such.
  */
 @Service
 public class VaultSealMigrator {
@@ -39,11 +42,13 @@ public class VaultSealMigrator {
     VaultItem item = items.findById(itemId).orElse(null);
     if (item == null || !owner.equals(item.getUserId()))
       return Outcome.GONE;
-    if (!VaultService.needsSealMigration(item)) {
-      // Re-record whenever the stored value disagrees with the bytes (NULL, or left stale by a pre-V14 build or a
+    if (!vault.needsMigration(item)) {
+      // Re-record whenever a stored value disagrees with the bytes (NULL, or left stale by an older build or a
       // database writer), so the row leaves the pending set.
-      if (!java.util.Objects.equals(item.getSealVersion(), VaultItem.sealVersionOf(item.getEnvelopeBytes())))
-        item.setEnvelopeBytes(item.getEnvelopeBytes());
+      byte[] envelope = item.getEnvelopeBytes();
+      if (!Objects.equals(item.getSealVersion(), VaultItem.sealVersionOf(envelope))
+        || !Objects.equals(item.getDataKeySealed(), VaultKeys.namesDataKey(envelope)))
+        item.setEnvelopeBytes(envelope);
       return Outcome.ALREADY_CURRENT;
     }
     item.setEnvelopeBytes(vault.resealForMigration(item));

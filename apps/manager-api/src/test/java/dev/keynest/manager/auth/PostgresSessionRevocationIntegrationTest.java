@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth;
 
+import dev.keynest.manager.testing.TestStateDirectories;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -40,6 +41,7 @@ class PostgresSessionRevocationIntegrationTest {
   @DynamicPropertySource
   static void database(DynamicPropertyRegistry registry) {
     registry.add("spring.datasource.url", postgres::getJdbcUrl);
+    TestStateDirectories.register(registry);
     registry.add("spring.datasource.username", postgres::getUsername);
     registry.add("spring.datasource.password", postgres::getPassword);
     registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");

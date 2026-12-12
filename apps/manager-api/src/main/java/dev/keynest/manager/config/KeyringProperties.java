@@ -1,0 +1,231 @@
+package dev.keynest.manager.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.time.Duration;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/**
+ * The keyring (ADR-0026 §2) and the Keynest state directory that holds it (ADR-0025 §2).
+ *
+ * <p>
+ * ADR-0026 makes the keyring the default. During the first implementation slice it stays off by default, so that each
+ * pull request ships a complete, reversible step; the last pull request of the slice turns it on.
+ */
+@ConfigurationProperties(prefix = "keynest.keyring")
+public class KeyringProperties {
+
+  /** The value of a code action setting that asks a start to issue a one-time code and stop. */
+  public static final String REQUEST = "request";
+
+  private static final Pattern CODE = Pattern.compile("[A-Z2-7]{16}");
+
+  /**
+   * Whether {@code value} has the form of a keyring one-time code: 16 base32 characters, case and surrounding space
+   * ignored. Only the form is checked here; the keyring checks the code itself.
+   */
+  public static boolean isCode(String value) {
+    return value != null && CODE.matcher(value.strip().toUpperCase(Locale.ROOT)).matches();
+  }
+
+  /** With {@code false}, the vault key lives only in {@code keynest.vault.key-hex}, as before ADR-0026. */
+  private boolean enabled = true;
+
+  private final Cache cache = new Cache();
+
+  private final Migration migration = new Migration();
+
+  /**
+   * ADR-0026 §4: {@code allow} reads items still sealed with the legacy key; {@code refuse} refuses them, and startup
+   * refuses it while any stored item still uses that key. Raised after {@code keynest.vault.seal-floor=v2}.
+   */
+  private LegacyFloor legacyFloor = LegacyFloor.ALLOW;
+
+  /**
+   * ADR-0026 §3: a manual master key rotation. {@code request} writes a one-time code to
+   * {@code keyring/codes/rotate.code} in the state directory and stops; the code performs the rotation.
+   */
+  private String rotate = "";
+
+  /**
+   * The acknowledgement that a rotation activates a master key no confirmed backup of the state directory holds: the
+   * code a rotation request writes to {@code keyring/codes/rotate-unbacked.code} in that case.
+   */
+  private String rotateUnbacked = "";
+
+  /**
+   * ADR-0026 §3: records that the state directory was backed up since the last rotation. {@code request} writes a
+   * one-time code to {@code keyring/codes/backup-confirmed.code} and stops; the code records the confirmation.
+   */
+  private String backupConfirmed = "";
+
+  /** How long a retired master key keeps its bytes, so older database backups can still be restored (ADR-0026 §3). */
+  private Duration retiredRetention = Duration.ofDays(365);
+
+  /**
+   * ADR-0026 §5: a path to write an encrypted copy of the keyring to. The start writes it, never over an existing file,
+   * and stops; left set, the next start refuses because the file exists.
+   */
+  private String backup = "";
+
+  /**
+   * The file that holds the keyring backup passphrase ({@code KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE}), for a backup or
+   * a restore. Remove it after that start.
+   */
+  private String backupPassphraseFile = "";
+
+  /**
+   * ADR-0026 §5: restores the keyring backup at {@link #getRestoreFrom()}. {@code request} works out the merged keyring,
+   * writes a one-time code to {@code keyring/codes/restore.code} and stops; the code performs the restore.
+   */
+  private String restore = "";
+
+  /**
+   * The keyring backup file a restore reads. ADR-0026 §5 names it {@code keynest.keyring.restore.from}; it is
+   * {@code restore-from} here because {@code restore} is itself a value.
+   */
+  private String restoreFrom = "";
+
+  public String getRotate() {
+    return rotate;
+  }
+
+  public void setRotate(String rotate) {
+    this.rotate = rotate;
+  }
+
+  public String getRotateUnbacked() {
+    return rotateUnbacked;
+  }
+
+  public void setRotateUnbacked(String rotateUnbacked) {
+    this.rotateUnbacked = rotateUnbacked;
+  }
+
+  public String getBackupConfirmed() {
+    return backupConfirmed;
+  }
+
+  public void setBackupConfirmed(String backupConfirmed) {
+    this.backupConfirmed = backupConfirmed;
+  }
+
+  public Duration getRetiredRetention() {
+    return retiredRetention;
+  }
+
+  public void setRetiredRetention(Duration retiredRetention) {
+    this.retiredRetention = retiredRetention;
+  }
+
+  public String getBackup() {
+    return backup;
+  }
+
+  public void setBackup(String backup) {
+    this.backup = backup;
+  }
+
+  public String getBackupPassphraseFile() {
+    return backupPassphraseFile;
+  }
+
+  public void setBackupPassphraseFile(String backupPassphraseFile) {
+    this.backupPassphraseFile = backupPassphraseFile;
+  }
+
+  public String getRestore() {
+    return restore;
+  }
+
+  public void setRestore(String restore) {
+    this.restore = restore;
+  }
+
+  public String getRestoreFrom() {
+    return restoreFrom;
+  }
+
+  public void setRestoreFrom(String restoreFrom) {
+    this.restoreFrom = restoreFrom;
+  }
+
+  /** The legacy key floor values. */
+  public enum LegacyFloor {
+    ALLOW, REFUSE
+  }
+
+  public Migration getMigration() {
+    return migration;
+  }
+
+  public LegacyFloor getLegacyFloor() {
+    return legacyFloor;
+  }
+
+  public void setLegacyFloor(LegacyFloor legacyFloor) {
+    this.legacyFloor = legacyFloor;
+  }
+
+  /** Whether reads refuse the legacy key (ADR-0026 §4). */
+  public boolean legacyRefused() {
+    return legacyFloor == LegacyFloor.REFUSE;
+  }
+
+  public Cache getCache() {
+    return cache;
+  }
+
+  public boolean isEnabled() {
+    return enabled;
+  }
+
+  public void setEnabled(boolean enabled) {
+    this.enabled = enabled;
+  }
+
+  /**
+   * Moving an upgraded installation from the legacy key to per-user data keys (ADR-0026 §4). The pass itself is the
+   * ADR-0024 Seal migration, which then reseals each row to its user's data key.
+   */
+  public static class Migration {
+
+    /** With {@code true}, new writes use data keys and the migration pass moves stored items to them. */
+    private boolean enabled;
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+  }
+
+  /** The in-memory cache of unwrapped data keys (ADR-0026 §1). */
+  public static class Cache {
+
+    /** The most unwrapped data keys held at once. */
+    private int maxEntries = 1024;
+
+    /** How long an unused data key stays cached. */
+    private Duration idleTimeout = Duration.ofMinutes(10);
+
+    public int getMaxEntries() {
+      return maxEntries;
+    }
+
+    public void setMaxEntries(int maxEntries) {
+      this.maxEntries = maxEntries;
+    }
+
+    public Duration getIdleTimeout() {
+      return idleTimeout;
+    }
+
+    public void setIdleTimeout(Duration idleTimeout) {
+      this.idleTimeout = idleTimeout;
+    }
+  }
+}

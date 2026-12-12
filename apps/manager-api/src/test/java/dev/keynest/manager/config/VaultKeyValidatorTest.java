@@ -53,7 +53,7 @@ class VaultKeyValidatorTest {
     MockEnvironment environment = new MockEnvironment();
     environment.setActiveProfiles("prod");
 
-    assertThatThrownBy(() -> new VaultKeyValidator(properties, environment).validate())
+    assertThatThrownBy(() -> new VaultKeyValidator(properties, keyringOff(), environment).validate())
       .isInstanceOf(IllegalStateException.class).hasMessageContaining("demo vault key is forbidden");
   }
 
@@ -122,8 +122,266 @@ class VaultKeyValidatorTest {
     assertThatCode(() -> validator(edges).validate()).doesNotThrowAnyException();
   }
 
+  @Test
+  void keyringOnAllowsARemovedEnvironmentKeyButStillChecksSealSettings() {
+    KeyringProperties keyring = keyringOff();
+    keyring.setEnabled(true);
+    for (String blank : new String[]{null, "", "  "}) {
+      VaultKeyProperties properties = properties(blank, false);
+      assertThatCode(() -> new VaultKeyValidator(properties, keyring, new MockEnvironment()).validate())
+        .doesNotThrowAnyException();
+    }
+    VaultKeyProperties badFloor = properties("", false);
+    badFloor.setSealFloor(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatThrownBy(() -> new VaultKeyValidator(badFloor, keyring, new MockEnvironment()).validate())
+      .hasMessageContaining("seal-floor=v2 requires");
+  }
+
+  @Test
+  void keyringOffStillRequiresTheEnvironmentKey() {
+    VaultKeyProperties properties = properties("", false);
+    assertThatThrownBy(() -> validator(properties).validate()).hasMessageContaining("key-hex is required");
+  }
+
+  @Test
+  void keyringOnStillChecksASetEnvironmentKey() {
+    KeyringProperties keyring = keyringOff();
+    keyring.setEnabled(true);
+    VaultKeyProperties shortKey = properties("ab".repeat(31), false);
+    assertThatThrownBy(() -> new VaultKeyValidator(shortKey, keyring, new MockEnvironment()).validate())
+      .hasMessageContaining("32 bytes");
+    VaultKeyProperties demo = properties(VaultKeyProperties.DEMO_KEY_HEX, false);
+    assertThatThrownBy(() -> new VaultKeyValidator(demo, keyring, new MockEnvironment()).validate())
+      .hasMessageContaining("demo vault key is forbidden");
+  }
+
+  @Test
+  void keyringOnRefusesASetEnvironmentKeyWithABlankKeyId() {
+    // The hosted Compose file passes an empty KEYNEST_VAULT_KEY_ID when it is not set: a key without its ID is refused.
+    KeyringProperties keyring = keyringOff();
+    keyring.setEnabled(true);
+    for (String blank : new String[]{null, "", "  "}) {
+      VaultKeyProperties properties = properties("ab".repeat(32), false);
+      properties.setKeyId(blank);
+      assertThatThrownBy(() -> new VaultKeyValidator(properties, keyring, new MockEnvironment()).validate())
+        .hasMessage("keynest.vault.key-id is required");
+    }
+  }
+
+  @Test
+  void theKeyringMigrationNeedsTheKeyringAndTheV2Writer() {
+    KeyringProperties keyring = keyringOff();
+    keyring.getMigration().setEnabled(true);
+    VaultKeyProperties v2 = properties("ab".repeat(32), false);
+    v2.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatThrownBy(() -> new VaultKeyValidator(v2, keyring, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.migration.enabled requires keynest.keyring.enabled=true");
+
+    keyring.setEnabled(true);
+    VaultKeyProperties v1 = properties("ab".repeat(32), false);
+    assertThatThrownBy(() -> new VaultKeyValidator(v1, keyring, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.migration.enabled requires keynest.vault.seal-format=v2");
+    assertThatCode(() -> new VaultKeyValidator(v2, keyring, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+  }
+
+  @Test
+  void theLegacyFloorNeedsTheKeyringAndTheSealFloorFirst() {
+    KeyringProperties keyring = keyringOff();
+    keyring.setLegacyFloor(KeyringProperties.LegacyFloor.REFUSE);
+    VaultKeyProperties floored = properties("", false);
+    floored.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
+    floored.setSealFloor(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatThrownBy(() -> new VaultKeyValidator(floored, keyring, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.legacy-floor=refuse requires keynest.keyring.enabled=true");
+
+    keyring.setEnabled(true);
+    VaultKeyProperties sealFloorV1 = properties("", false);
+    sealFloorV1.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatThrownBy(() -> new VaultKeyValidator(sealFloorV1, keyring, new MockEnvironment()).validate()).hasMessage(
+      "keynest.keyring.legacy-floor=refuse requires keynest.vault.seal-floor=v2; raise the Seal floor first");
+    assertThatCode(() -> new VaultKeyValidator(floored, keyring, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+  }
+
+  @Test
+  void withTheLegacyFloorRaisedTheEnvironmentKeyIsNotRead() {
+    KeyringProperties keyring = keyringOff();
+    keyring.setEnabled(true);
+    keyring.setLegacyFloor(KeyringProperties.LegacyFloor.REFUSE);
+    // Values that would be refused if they were read: they are left alone, and the operator can remove them.
+    for (String ignored : new String[]{"ab", VaultKeyProperties.DEMO_KEY_HEX, "not hex"}) {
+      VaultKeyProperties properties = properties(ignored, false);
+      properties.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
+      properties.setSealFloor(VaultKeyProperties.SealWriteFormat.V2);
+      MockEnvironment production = new MockEnvironment();
+      production.setActiveProfiles("prod");
+      assertThatCode(() -> new VaultKeyValidator(properties, keyring, production).validate())
+        .doesNotThrowAnyException();
+    }
+  }
+
+  @Test
+  void anUnsetLegacyFloorIsRefused() {
+    KeyringProperties keyring = keyringOff();
+    keyring.setLegacyFloor(null);
+    assertThatThrownBy(
+      () -> new VaultKeyValidator(properties("ab".repeat(32), false), keyring, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.legacy-floor must be allow or refuse");
+  }
+
+  @Test
+  void keyringCodeActionsNeedTheKeyringAndTakeRequestOrACode() {
+    VaultKeyProperties vault = properties("ab".repeat(32), false);
+    KeyringProperties off = keyringOff();
+    off.setRotate("request");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, off, new MockEnvironment()).validate())
+      .hasMessage("keyring code actions require keynest.keyring.enabled=true");
+
+    for (String good : new String[]{"request", "REQUEST", " abcdefghijklmn27 ", "ABCDEFGHIJKLMNOP"}) {
+      KeyringProperties keyring = keyring();
+      keyring.setRotate(good);
+      assertThatCode(() -> new VaultKeyValidator(vault, keyring, new MockEnvironment()).validate())
+        .doesNotThrowAnyException();
+      KeyringProperties backup = keyring();
+      backup.setBackupConfirmed(good);
+      assertThatCode(() -> new VaultKeyValidator(vault, backup, new MockEnvironment()).validate())
+        .doesNotThrowAnyException();
+    }
+    for (String bad : new String[]{"yes", "ABCDEFGHIJKLMNO", "ABCDEFGHIJKLMNO1", "ABCDEFGH IJKLMNOP",
+      "secret-value-0"}) {
+      KeyringProperties keyring = keyring();
+      keyring.setRotate(bad);
+      assertThatThrownBy(() -> new VaultKeyValidator(vault, keyring, new MockEnvironment()).validate())
+        .hasMessage("keynest.keyring.rotate must be request or a code of 16 letters and digits");
+      KeyringProperties backup = keyring();
+      backup.setBackupConfirmed(bad);
+      assertThatThrownBy(() -> new VaultKeyValidator(vault, backup, new MockEnvironment()).validate())
+        .hasMessage("keynest.keyring.backup-confirmed must be request or a code of 16 letters and digits");
+    }
+  }
+
+  @Test
+  void oneKeyringActionRunsPerStartAndTheAcknowledgementGoesWithARotationCode() {
+    VaultKeyProperties vault = properties("ab".repeat(32), false);
+    KeyringProperties both = keyring();
+    both.setRotate("request");
+    both.setBackupConfirmed("request");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, both, new MockEnvironment()).validate()).hasMessage(
+      "keynest.keyring.rotate, backup-confirmed, backup and restore cannot be set together; run one per start");
+
+    KeyringProperties alone = keyring();
+    alone.setRotateUnbacked("ABCDEFGHIJKLMNOP");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, alone, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.rotate-unbacked requires keynest.keyring.rotate set to a code");
+    KeyringProperties withRequest = keyring();
+    withRequest.setRotate("request");
+    withRequest.setRotateUnbacked("ABCDEFGHIJKLMNOP");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, withRequest, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.rotate-unbacked requires keynest.keyring.rotate set to a code");
+    KeyringProperties requested = keyring();
+    requested.setRotate("ABCDEFGHIJKLMNOP");
+    requested.setRotateUnbacked("request");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, requested, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.rotate-unbacked must be a code of 16 letters and digits");
+    requested.setRotateUnbacked("QRSTUVWXYZ234567");
+    assertThatCode(() -> new VaultKeyValidator(vault, requested, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+  }
+
+  @Test
+  void backupAndRestoreNeedTheKeyringAPassphraseFileAndRunAlone() {
+    VaultKeyProperties vault = properties("ab".repeat(32), false);
+    KeyringProperties off = keyringOff();
+    off.setBackup("/backups/keyring.knbackup");
+    off.setBackupPassphraseFile("/run/secrets/passphrase");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, off, new MockEnvironment()).validate())
+      .hasMessage("keyring code actions require keynest.keyring.enabled=true");
+
+    KeyringProperties noPassphrase = keyring();
+    noPassphrase.setBackup("/backups/keyring.knbackup");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, noPassphrase, new MockEnvironment()).validate())
+      .hasMessageStartingWith(
+        "keynest.keyring.backup and keynest.keyring.restore require " + "KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE");
+    noPassphrase.setBackupPassphraseFile("/run/secrets/passphrase");
+    assertThatCode(() -> new VaultKeyValidator(vault, noPassphrase, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+
+    KeyringProperties restore = keyring();
+    restore.setRestore("request");
+    restore.setBackupPassphraseFile("/run/secrets/passphrase");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, restore, new MockEnvironment()).validate())
+      .hasMessageStartingWith("keynest.keyring.restore requires keynest.keyring.restore-from");
+    restore.setRestoreFrom("/backups/keyring.knbackup");
+    assertThatCode(() -> new VaultKeyValidator(vault, restore, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+    restore.setRestore("ABCDEFGHIJKLMNOP");
+    assertThatCode(() -> new VaultKeyValidator(vault, restore, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+    restore.setRestore("yes");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, restore, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.restore must be request or a code of 16 letters and digits");
+    restore.setBackupPassphraseFile(" ");
+    restore.setRestore("request");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, restore, new MockEnvironment()).validate())
+      .hasMessageStartingWith("keynest.keyring.backup and keynest.keyring.restore require");
+
+    KeyringProperties fromAlone = keyring();
+    fromAlone.setRestoreFrom("/backups/keyring.knbackup");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, fromAlone, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.restore-from requires keynest.keyring.restore");
+
+    for (String other : new String[]{"rotate", "backup-confirmed", "restore"}) {
+      KeyringProperties together = keyring();
+      together.setBackup("/backups/keyring.knbackup");
+      together.setBackupPassphraseFile("/run/secrets/passphrase");
+      together.setRestoreFrom("/backups/old.knbackup");
+      switch (other) {
+        case "rotate" -> together.setRotate("request");
+        case "backup-confirmed" -> together.setBackupConfirmed("request");
+        default -> together.setRestore("request");
+      }
+      if (!other.equals("restore"))
+        together.setRestoreFrom("");
+      assertThatThrownBy(() -> new VaultKeyValidator(vault, together, new MockEnvironment()).validate()).hasMessage(
+        "keynest.keyring.rotate, backup-confirmed, backup and restore cannot be set together; run one per start");
+    }
+  }
+
+  @Test
+  void retiredRetentionMustNotBeNegative() {
+    VaultKeyProperties vault = properties("ab".repeat(32), false);
+    KeyringProperties keyring = keyringOff();
+    assertThat(keyring.getRetiredRetention()).isEqualTo(java.time.Duration.ofDays(365));
+    keyring.setRetiredRetention(java.time.Duration.ofSeconds(-1));
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, keyring, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.retired-retention must not be negative");
+    keyring.setRetiredRetention(java.time.Duration.ZERO);
+    assertThatCode(() -> new VaultKeyValidator(vault, keyring, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+  }
+
+  private static KeyringProperties keyring() {
+    KeyringProperties keyring = keyringOff();
+    keyring.setEnabled(true);
+    return keyring;
+  }
+
+  @Test
+  void theKeyringIsOnByDefault() {
+    // ADR-0026 §2: keynest.keyring.enabled defaults to true; application.properties and the Docker profile agree.
+    assertThat(new KeyringProperties().isEnabled()).isTrue();
+  }
+
+  /** The keyring switched off, as most cases here assume; the ones about the keyring turn it on again. */
+  private static KeyringProperties keyringOff() {
+    KeyringProperties keyring = new KeyringProperties();
+    keyring.setEnabled(false);
+    return keyring;
+  }
+
   private static VaultKeyValidator validator(VaultKeyProperties properties) {
-    return new VaultKeyValidator(properties, new MockEnvironment());
+    return new VaultKeyValidator(properties, keyringOff(), new MockEnvironment());
   }
 
   private static VaultKeyProperties properties(String keyHex, boolean allowDemoKey) {

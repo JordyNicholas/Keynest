@@ -6,8 +6,10 @@
 | Deploy an isolated test or production stack | [Manager deployment](deployment.md) |
 | Check the selected HTTPS ingress response contracts | [Opt-in HTTPS ingress verification](https-ingress.md) |
 | Run a private test deployment on Vercel, Render and Supabase, with the browser-session switch and walkthrough | [Private test deployment](test-deployment.md) |
+| Re-test the wake-up sign-in, passphrase prompt and session-failure fixes on that deployment, and check the keyring stays off there | [Test deployment re-test checklist](test-deployment-retest.md) |
 | Build and serve the Angular frontend | [Web deployment and API connectivity](web-deployment.md) |
 | Back up, migrate, or restore PostgreSQL and the matching vault key | [Database migrations and recovery](database-migrations.md) |
+| Configure the keyring and the Keynest state directory (on by default; off only on hosts without a persistent disk) | [Keyring and state directory](keyring.md) |
 | Configure probes and investigate saturation or session issues | [Runtime operations](runtime.md) |
 | Rehearse expiry reminders with the console adapter | [Expiry reminders](expiry-reminders.md) |
 | Read or configure sanitized security event logging | [Security events](../security/events.md) |

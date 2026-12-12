@@ -44,3 +44,20 @@ class DisposableAccountGuards(unittest.TestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+
+class SmokeFixtureAddresses(unittest.TestCase):
+  def test_every_smoke_address_prefix_is_accepted_by_the_fixture_guard(self):
+    # compose-smoke.py seeds accounts in several flows (--keyring-restart included); each must pass the guard.
+    import re
+    source = (Path(__file__).resolve().parents[1] / 'compose-smoke.py').read_text(encoding='utf-8')
+    prefixes = []
+    for function in source.split('\ndef '):
+      seeded = set(re.findall(r'\bseed\((\w+),', function))
+      prefixes += [prefix for name, prefix in re.findall(
+        r"(\w+) = '([a-z]+-)' \+ secrets\.token_hex\(12\) \+ '@example\.invalid'", function) if name in seeded]
+    self.assertGreaterEqual(len(prefixes), 3)
+    with patch.dict(accounts.os.environ, {'COMPOSE_PROJECT_NAME': 'keynest-ci-1-1'}):
+      for prefix in prefixes:
+        with self.subTest(prefix=prefix):
+          accounts.validate_fixture_environment(prefix + 'a' * 24 + '@example.invalid')

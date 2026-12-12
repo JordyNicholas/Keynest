@@ -344,13 +344,21 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyValidator",
-    "source_sha256": "2ef3ec5940adc13436a962c38f5e30c971e518fe820f5898b0351a5d17b2eaf7",
+    "source_sha256": "ab07d97641597dbd501d8fa3e072223677204619d565114c75598564c95615bc",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
         "priority": 2,
         "method": "<init>",
         "field": "properties",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "keyring",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -474,7 +482,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultItem",
-    "source_sha256": "10b91c098257bd1759c3e0ab7f65d0ff83599aa0a73e30579590a9bf1c451688",
+    "source_sha256": "87a9f9b1aec6ef425600fe40ec4003097def47e4469708eefc7f3a3e23324eb9",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -627,21 +635,6 @@
   },
   {
     "module": "apps/manager-api",
-    "class": "dev.keynest.manager.vault.VaultService",
-    "source_sha256": "7ca3096254a7d91ac294612b956aa2e98ee5ff63bf1a132e11dd23a7f7876ca8",
-    "findings": [
-      {
-        "type": "CT_CONSTRUCTOR_THROW",
-        "priority": 2,
-        "method": "<init>",
-        "field": "",
-        "count": 1,
-        "reason": "startup-validation"
-      }
-    ]
-  },
-  {
-    "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.export.PortableVaultFormat",
     "source_sha256": "95d755a08b1bdfae3bb6a3e81e297fe08b76b0341816f49ae4a5787cc85598d4",
     "findings": [
@@ -695,8 +688,8 @@
   },
   {
     "module": "apps/manager-api",
-    "class": "dev.keynest.manager.vault.VaultSealMigrator",
-    "source_sha256": "ffafb9ff75d50b450675c795737f3d45292f7b366dff6f309f4712c0ae647254",
+    "class": "dev.keynest.manager.vault.VaultSealMigration",
+    "source_sha256": "79d7c2ca1577a52a70b554a650c528830e257b1e5e5b860d92e52e8eea57cd42",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -705,6 +698,44 @@
         "field": "vault",
         "count": 1,
         "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultSealMigrator",
+    "source_sha256": "f511db2fa502767deb0329dc4e106665b798aa69d08deb4709ba233c289fe11c",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "vault",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.config.KeyringProperties",
+    "source_sha256": "010cf464dbd9969f9e48a211fb94b703530c3e6fd337179c1ece35a681af04e7",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "getCache",
+        "field": "cache",
+        "count": 1,
+        "reason": "operator-configuration-binding"
+      },
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "getMigration",
+        "field": "migration",
+        "count": 1,
+        "reason": "operator-configuration-binding"
       }
     ]
   }

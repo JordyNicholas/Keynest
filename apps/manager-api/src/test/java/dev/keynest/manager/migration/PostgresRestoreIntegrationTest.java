@@ -97,7 +97,7 @@ class PostgresRestoreIntegrationTest {
       try (ConfigurableApplicationContext restored = startManager(RESTORED_DB, keyHex)) {
         JdbcTemplate jdbc = restored.getBean(JdbcTemplate.class);
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class)).isEqualTo(RESTORED_DB);
-        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("14");
+        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("16");
         restored.getBean(Flyway.class).validate();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isEqualTo(1L);
@@ -185,7 +185,9 @@ class PostgresRestoreIntegrationTest {
       "--spring.datasource.driver-class-name=org.postgresql.Driver", "--spring.jpa.hibernate.ddl-auto=validate",
       "--spring.flyway.baseline-on-migrate=false", "--keynest.vault.key-hex=" + keyHex,
       "--keynest.vault.key-id=restore-rehearsal", "--keynest.vault.allow-demo-key=false",
-      "--keynest.tools.demo.enabled=false", "--spring.main.banner-mode=off");
+      "--keynest.tools.demo.enabled=false", "--spring.main.banner-mode=off",
+      // This rehearsal is about the environment key: the keyring stays off (ADR-0026 keyring-off mode).
+      "--keynest.keyring.enabled=false");
   }
 
   private static void runPostgres(String... command) throws Exception {

@@ -52,7 +52,7 @@ For Vercel or another build service, set `KEYNEST_API_BASE_URL` in that project'
 
 ### CORS
 
-For separate web/API origins, run the deployed API with Spring profiles `docker,prod` and set `KEYNEST_CORS_ALLOWED_ORIGINS` to the exact web origin (comma-separated if needed). Supply a randomly generated 32-byte hex `KEYNEST_VAULT_KEY_HEX` and a stable `KEYNEST_VAULT_KEY_ID`; keep `KEYNEST_ALLOW_DEMO_VAULT_KEY` unset/false. Local default remains `http://localhost:4200` → `http://localhost:8080`. Key requirements and recovery implications are documented in [ADR-0006](../architecture/decisions/ADR-0006-manager-vault-key-and-aad.md).
+For separate web/API origins, run the deployed API with Spring profiles `docker,prod` and set `KEYNEST_CORS_ALLOWED_ORIGINS` to the exact web origin (comma-separated if needed). With the keyring on (the default), a new installation needs no `KEYNEST_VAULT_KEY_HEX`; on a host without a persistent disk, switch the keyring off and supply a randomly generated 32-byte hex `KEYNEST_VAULT_KEY_HEX` and a stable `KEYNEST_VAULT_KEY_ID` ([keyring](keyring.md#hosts-without-a-persistent-disk)). Outside the API image, the `docker` profile also needs `KEYNEST_STATE_DIR` pointing at an existing owner-only directory ([state directory](keyring.md#the-state-directory)). Keep `KEYNEST_ALLOW_DEMO_VAULT_KEY` unset/false. Local default remains `http://localhost:4200` → `http://localhost:8080`. Key requirements and recovery implications are documented in [ADR-0006](../architecture/decisions/ADR-0006-manager-vault-key-and-aad.md).
 
 ### Optional same-host CORS diagnostic
 

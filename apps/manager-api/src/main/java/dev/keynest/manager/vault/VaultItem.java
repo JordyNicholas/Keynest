@@ -1,5 +1,7 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.keyring.VaultKeys;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -43,6 +45,9 @@ public class VaultItem {
   @Column(name = "seal_version")
   private Short sealVersion;
 
+  @Column(name = "data_key_sealed")
+  private Boolean dataKeySealed;
+
   @Column(name = "expires_at")
   private Instant expiresAt;
 
@@ -71,6 +76,7 @@ public class VaultItem {
     this.username = username;
     this.envelopeBytes = envelopeBytes;
     this.sealVersion = sealVersionOf(envelopeBytes);
+    this.dataKeySealed = VaultKeys.namesDataKey(envelopeBytes);
     this.policyId = policyId;
     this.aadVersion = aadVersion;
     this.expiresAt = expiresAt;
@@ -119,6 +125,12 @@ public class VaultItem {
   public void setEnvelopeBytes(byte[] envelopeBytes) {
     this.envelopeBytes = envelopeBytes;
     this.sealVersion = sealVersionOf(envelopeBytes);
+    this.dataKeySealed = VaultKeys.namesDataKey(envelopeBytes);
+  }
+
+  /** Whether the envelope names a per-user data key (ADR-0026 §4); null until recorded. Bookkeeping only. */
+  public Boolean getDataKeySealed() {
+    return dataKeySealed;
   }
 
   public Short getSealVersion() {

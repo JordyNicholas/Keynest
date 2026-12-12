@@ -44,7 +44,7 @@ abstract class VerificationTransportMigrationContract {
       var sessions = snapshot(db, "SELECT * FROM auth_sessions ORDER BY id");
       var accounts = snapshot(db, "SELECT * FROM users ORDER BY id");
       var quotas = snapshot(db, "SELECT * FROM verification_admissions ORDER BY id");
-      assertThat(latest.migrate().migrationsExecuted).isEqualTo(3);
+      assertThat(latest.migrate().migrationsExecuted).isEqualTo(5);
       latest.validate();
       assertThat(snapshot(db, challengeQuery).equals(challenges)).isTrue();
       assertThat(snapshot(db, jobQuery).equals(jobs)).isTrue();

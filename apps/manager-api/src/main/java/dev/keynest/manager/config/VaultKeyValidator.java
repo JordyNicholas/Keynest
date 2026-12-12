@@ -10,6 +10,7 @@ import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HexFormat;
 
@@ -18,17 +19,28 @@ import java.util.HexFormat;
 public class VaultKeyValidator {
 
   private final VaultKeyProperties properties;
+  private final KeyringProperties keyring;
   private final Environment environment;
 
-  public VaultKeyValidator(VaultKeyProperties properties, Environment environment) {
+  public VaultKeyValidator(VaultKeyProperties properties, KeyringProperties keyring, Environment environment) {
     this.properties = properties;
+    this.keyring = keyring;
     this.environment = environment;
   }
 
   @PostConstruct
   void validate() {
+    validateSealSettings();
+    validateKeyringSettings();
+    // ADR-0026 §4: with the legacy floor raised, the API no longer reads the environment key at all.
+    if (keyring.isEnabled() && keyring.legacyRefused())
+      return;
     String keyHex = properties.getKeyHex();
     if (keyHex == null || keyHex.isBlank()) {
+      // ADR-0026 §2: once the keyring holds the legacy key, the operator may remove the environment key. The keyring
+      // startup refuses a keyring that cannot supply it.
+      if (keyring.isEnabled())
+        return;
       throw new IllegalStateException("keynest.vault.key-hex is required");
     }
 
@@ -50,6 +62,19 @@ public class VaultKeyValidator {
     if (keyId == null || keyId.isBlank()) {
       throw new IllegalStateException("keynest.vault.key-id is required");
     }
+    if (properties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2 && !sealV2KeyId(keyId)) {
+      throw new IllegalStateException(
+        "keynest.vault.key-id must be 1 to 255 UTF-8 bytes without NUL when keynest.vault.seal-format=v2");
+    }
+
+    boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
+    boolean demoKey = VaultKeyProperties.DEMO_KEY_HEX.equalsIgnoreCase(keyHex);
+    if (demoKey && (production || !properties.isAllowDemoKey())) {
+      throw new IllegalStateException("the documented demo vault key is forbidden; configure KEYNEST_VAULT_KEY_HEX");
+    }
+  }
+
+  private void validateSealSettings() {
     if (properties.getSealFormat() == null) {
       throw new IllegalStateException("keynest.vault.seal-format must be v1 or v2");
     }
@@ -70,16 +95,80 @@ public class VaultKeyValidator {
     if (migration.getIntervalMillis() < 100 || migration.getIntervalMillis() > 3_600_000) {
       throw new IllegalStateException("keynest.vault.seal-migration.interval-millis must be 100 to 3600000");
     }
-    if (properties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2 && !sealV2KeyId(keyId)) {
-      throw new IllegalStateException(
-        "keynest.vault.key-id must be 1 to 255 UTF-8 bytes without NUL when keynest.vault.seal-format=v2");
-    }
+  }
 
-    boolean production = environment.acceptsProfiles(Profiles.of("prod", "production"));
-    boolean demoKey = VaultKeyProperties.DEMO_KEY_HEX.equalsIgnoreCase(keyHex);
-    if (demoKey && (production || !properties.isAllowDemoKey())) {
-      throw new IllegalStateException("the documented demo vault key is forbidden; configure KEYNEST_VAULT_KEY_HEX");
+  /** ADR-0026 §4: the migration and the legacy floor need the keyring, Seal v2 writes, and the floors in order. */
+  private void validateKeyringSettings() {
+    if (keyring.getLegacyFloor() == null)
+      throw new IllegalStateException("keynest.keyring.legacy-floor must be allow or refuse");
+    boolean v2Writer = properties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2;
+    if (keyring.getMigration().isEnabled()) {
+      if (!keyring.isEnabled())
+        throw new IllegalStateException("keynest.keyring.migration.enabled requires keynest.keyring.enabled=true");
+      if (!v2Writer)
+        throw new IllegalStateException("keynest.keyring.migration.enabled requires keynest.vault.seal-format=v2");
     }
+    validateKeyringActions();
+    if (keyring.legacyRefused()) {
+      if (!keyring.isEnabled())
+        throw new IllegalStateException("keynest.keyring.legacy-floor=refuse requires keynest.keyring.enabled=true");
+      if (properties.getSealFloor() != VaultKeyProperties.SealWriteFormat.V2)
+        throw new IllegalStateException(
+          "keynest.keyring.legacy-floor=refuse requires keynest.vault.seal-floor=v2; raise the Seal floor first");
+    }
+  }
+
+  /**
+   * ADR-0026 §3: the code actions need the keyring; each value is {@code request} or a code, and one action runs per
+   * start. Values are never repeated in a message.
+   */
+  private void validateKeyringActions() {
+    Duration retention = keyring.getRetiredRetention();
+    if (retention == null || retention.isNegative())
+      throw new IllegalStateException("keynest.keyring.retired-retention must not be negative");
+    String rotate = strip(keyring.getRotate());
+    String rotateUnbacked = strip(keyring.getRotateUnbacked());
+    String backupConfirmed = strip(keyring.getBackupConfirmed());
+    String backup = strip(keyring.getBackup());
+    String restore = strip(keyring.getRestore());
+    String restoreFrom = strip(keyring.getRestoreFrom());
+    if (!restoreFrom.isEmpty() && restore.isEmpty())
+      throw new IllegalStateException("keynest.keyring.restore-from requires keynest.keyring.restore");
+    if (rotate.isEmpty() && rotateUnbacked.isEmpty() && backupConfirmed.isEmpty() && backup.isEmpty()
+      && restore.isEmpty())
+      return;
+    if (!keyring.isEnabled())
+      throw new IllegalStateException("keyring code actions require keynest.keyring.enabled=true");
+    int actions = (rotate.isEmpty() ? 0 : 1) + (backupConfirmed.isEmpty() ? 0 : 1) + (backup.isEmpty() ? 0 : 1)
+      + (restore.isEmpty() ? 0 : 1);
+    if (actions > 1)
+      throw new IllegalStateException(
+        "keynest.keyring.rotate, backup-confirmed, backup and restore cannot be set " + "together; run one per start");
+    requestOrCode("keynest.keyring.rotate", rotate);
+    requestOrCode("keynest.keyring.backup-confirmed", backupConfirmed);
+    requestOrCode("keynest.keyring.restore", restore);
+    if (!restore.isEmpty() && restoreFrom.isEmpty())
+      throw new IllegalStateException(
+        "keynest.keyring.restore requires keynest.keyring.restore-from, the keyring " + "backup file to restore");
+    if ((!backup.isEmpty() || !restore.isEmpty()) && strip(keyring.getBackupPassphraseFile()).isEmpty())
+      throw new IllegalStateException("keynest.keyring.backup and keynest.keyring.restore require "
+        + "KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE (keynest.keyring.backup-passphrase-file)");
+    if (!rotateUnbacked.isEmpty()) {
+      if (!KeyringProperties.isCode(rotateUnbacked))
+        throw new IllegalStateException("keynest.keyring.rotate-unbacked must be a code of 16 letters and digits");
+      if (rotate.isEmpty() || KeyringProperties.REQUEST.equalsIgnoreCase(rotate))
+        throw new IllegalStateException(
+          "keynest.keyring.rotate-unbacked requires keynest.keyring.rotate set to a code");
+    }
+  }
+
+  private static void requestOrCode(String setting, String value) {
+    if (!value.isEmpty() && !KeyringProperties.REQUEST.equalsIgnoreCase(value) && !KeyringProperties.isCode(value))
+      throw new IllegalStateException(setting + " must be request or a code of 16 letters and digits");
+  }
+
+  private static String strip(String value) {
+    return value == null ? "" : value.strip();
   }
 
   /** Seal v2 key IDs (ADR-0024 §1): 1 to 255 bytes of strict UTF-8 without NUL. */
