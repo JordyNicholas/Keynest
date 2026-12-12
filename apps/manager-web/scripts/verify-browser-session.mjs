@@ -264,17 +264,22 @@ async function main() {
     await a.waitForSelector('#home-heading', { visible: true });
     assert.deepEqual(await cookies(), [], 'the public home page allocates no browser state');
 
-    stage = 'SIGN_IN';
+    // Sub-stages only name the step that failed, so a failure in one browser points at its cause (D20).
+    stage = 'SIGN_IN_OPEN';
     await a.locator('kn-public-header a[href*="auth=signin"]').click();
     await a.waitForSelector('#auth-email', { visible: true });
+    stage = 'SIGN_IN_FILL';
     await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
+    stage = 'SIGN_IN_SUBMIT';
     const loginResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/login');
     await a.locator('[role="dialog"] button[type="submit"]').click();
     const login = await loginResponse;
+    stage = 'SIGN_IN_RESPONSE';
     assert.equal(login.status(), 200);
     assert.equal(login.headers()['cache-control'], 'no-store');
     const loginText = await login.text();
     const csrf = remember(JSON.parse(loginText).csrf);
+    stage = 'SIGN_IN_SHELL';
     await a.waitForSelector('.shell.authenticated', { visible: true });
 
     stage = 'COOKIE_FLAGS';
