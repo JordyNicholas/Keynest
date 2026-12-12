@@ -12,6 +12,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -113,6 +114,18 @@ record VaultEnvelopeInventory(long rows, long dataKeyEnvelopes, long legacyEnvel
       return SealV2Envelope.fromBytes(envelope).keyId().startsWith(KeyringKeyIds.DATA_PREFIX);
     } catch (RuntimeException e) {
       return false;
+    }
+  }
+
+  /** The data key ID {@code envelope} names: a Seal v2 envelope whose key ID is a {@code dk:} ID. */
+  static Optional<String> dataKeyIdOf(byte[] envelope) {
+    if (envelope == null || envelope.length == 0 || envelope[0] != SealV2Envelope.VERSION_V2)
+      return Optional.empty();
+    try {
+      String keyId = SealV2Envelope.fromBytes(envelope).keyId();
+      return KeyringKeyIds.isDataKeyId(keyId) ? Optional.of(keyId) : Optional.empty();
+    } catch (RuntimeException e) {
+      return Optional.empty();
     }
   }
 

@@ -1,8 +1,8 @@
 # Keyring and the Keynest state directory (ADR-0026)
 
-[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, the retention of retired keys, keyring backup and restore, and the rotation drill.
+[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, data key rotation, the retention of retired keys, keyring backup and restore, and the rotation drill.
 
-**Status.** The keyring is **on by default**. A new installation needs no `KEYNEST_VAULT_KEY_HEX`: its first start creates the keyring, and every user's items are sealed with that user's own data key. An upgraded installation imports its environment key at the first start with this version (below). Switch the keyring off only on a host without a persistent disk ([below](#hosts-without-a-persistent-disk)), and switch it off **before** you upgrade such a host: once data keys exist, Keynest refuses to start without the keyring file. Scheduled rotation, the compromise procedure, the unlock with a secret and data key rotation on request come after this first slice.
+**Status.** The keyring is **on by default**. A new installation needs no `KEYNEST_VAULT_KEY_HEX`: its first start creates the keyring, and every user's items are sealed with that user's own data key. An upgraded installation imports its environment key at the first start with this version (below). Switch the keyring off only on a host without a persistent disk ([below](#hosts-without-a-persistent-disk)), and switch it off **before** you upgrade such a host: once data keys exist, Keynest refuses to start without the keyring file. Data key rotation by one-time code is part of the second slice (below); scheduled rotation, the compromise procedure and the unlock with a secret come next.
 
 | Setting (Docker environment variable) | Default | Effect |
 | --- | --- | --- |
@@ -15,6 +15,9 @@
 | `keynest.keyring.rotate` (`KEYNEST_KEYRING_ROTATE`) | empty | `request`, then a one-time code: rotates the master key (below). |
 | `keynest.keyring.rotate-unbacked` (`KEYNEST_KEYRING_ROTATE_UNBACKED`) | empty | A one-time code: rotates even though no confirmed backup holds the next key (below). |
 | `keynest.keyring.backup-confirmed` (`KEYNEST_KEYRING_BACKUP_CONFIRMED`) | empty | `request`, then a one-time code: records a backup of the state directory (below). |
+| `keynest.keyring.rotate-data-keys` (`KEYNEST_KEYRING_ROTATE_DATA_KEYS`) | empty | `request`, then a one-time code: gives users new data keys (below). |
+| `keynest.keyring.scope` (`KEYNEST_KEYRING_SCOPE`) | empty (`all`) | Whose data keys `rotate-data-keys` rotates: `all`, or one user ID. |
+| `keynest.keyring.reseal.interval-millis` (`KEYNEST_KEYRING_RESEAL_INTERVAL_MILLIS`) | `30000` | How often the background reseal moves items off retiring data keys (below). |
 | `keynest.keyring.retired-retention` (`KEYNEST_KEYRING_RETIRED_RETENTION`) | `365d` | How long a retired master key keeps its bytes (below). |
 | `keynest.keyring.backup` (`KEYNEST_KEYRING_BACKUP`) | empty | A file path: writes an encrypted keyring backup there, then stops (below). |
 | `keynest.keyring.backup-passphrase-file` (`KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE`) | empty | The file holding the keyring backup passphrase, for a backup or a restore. |
@@ -126,7 +129,7 @@ Keyring operations that change keys are confirmed with a one-time code, so that 
 
 **Where codes are shown.** Codes are never written to the log, and never shown in an error message: the log says only that a code was issued, for which action, and the file's path. The code file has mode `0600` in a `keyring/codes/` directory with mode `0700`, like the rest of the state directory. It is written atomically; the code is on its `code=` line, and the other lines record the action, epoch and operation counter it was made for.
 
-**When codes stop working.** A code works only until the next keyring operation. Any start whose operation counter or epoch no longer matches a code file deletes that file, and an action deletes the files it made stale. A second request for the same action writes the same code again until the counter moves; use the latest file. A code for one action never works for another.
+**When codes stop working.** A code works only until the next keyring operation. Any start whose operation counter or epoch no longer matches a code file deletes that file, and an action deletes the files it made stale. A second request for the same action writes the same code again until the counter moves; use the latest file. A code for one action never works for another, and a code issued for one scope (`keynest.keyring.scope`) never works for another scope.
 
 **Reading a code with Docker.** Stop the API first: the state directory allows one instance at a time. Then run the request start, read the file and run the start with the code, all with `docker compose run`:
 
@@ -151,7 +154,7 @@ Back up the state directory after it is created and after every rotation, then t
 2. Start with `keynest.keyring.backup-confirmed=request` (`KEYNEST_KEYRING_BACKUP_CONFIRMED=request`) and read `keyring/codes/backup-confirmed.code`.
 3. Start with `keynest.keyring.backup-confirmed=<code>`. The keyring records the date of the confirmation, and the log says so.
 
-A confirmation counts for the next rotation when it is later than the moment the pending master key was generated: such a backup holds the key that the rotation will activate. Rotation, backup confirmation, keyring backup and restore cannot be set in the same start: run one per start.
+A confirmation counts for the next rotation when it is later than the moment the pending master key was generated: such a backup holds the key that the rotation will activate. Rotation, backup confirmation, data key rotation, keyring backup and restore cannot be set in the same start: run one per start.
 
 **Restoring a state directory backup by copying files back** works only for a backup taken after the last rotation. Startup refuses an older one, because the database already names a key that was still pending in that backup. The key is in the backup, so nothing is lost: move the copied keyring file out of the state directory again and restore a [keyring backup](#restoring-a-keyring-backup) with no keyring file in place, which completes the rotation.
 
@@ -164,11 +167,26 @@ A rotation activates the pending master key, moves the active key to **retiring*
 2. **Rotate.** Start with `keynest.keyring.rotate=<code>`, plus `keynest.keyring.rotate-unbacked=<code>` (`KEYNEST_KEYRING_ROTATE_UNBACKED`) when step 1 asked for it. The acknowledgement is refused when a confirmed backup holds the key, and a rotation without it is refused when none does. The keyring file is written atomically before anything else changes. The log names the new active key and the retiring one, and asks for a backup.
 3. **Re-wrap.** In the same start, before the API serves requests, Keynest re-wraps every data key that is not under the active key, 200 rows per database transaction. Progress is judged by the master key ID inside each wrapped key, never by the `master_key_id` column, so an edited column cannot make a row look finished. A row is only replaced if it is still the one read, so a concurrent change is never overwritten. If the start stops halfway, the next start goes on with the rows that are left.
 4. **Retire.** When every `user_data_keys` row is under the active key and unwraps with it, the retiring key becomes **retired**. A row that cannot be re-wrapped, or that names the active key but does not unwrap with it, is counted in the log as a warning and keeps the old key retiring; restore it from a matching database backup.
-
-The keyring file holds at most 64 master keys. Retired keys keep their place after losing their bytes, so after about 60 rotations the request start refuses with a message that says so.
 5. **Back up** the state directory and confirm it.
 
+The keyring file holds at most 64 master keys. Retired keys keep their place after losing their bytes, so after about 60 rotations the request start refuses with a message that says so.
+
 **Every start** also re-wraps any data key that is not under the active key, for example after a database backup was restored. A retired key that restored rows still name, and that cannot be re-wrapped, goes back to retiring until they move.
+
+## Rotating data keys
+
+A data key rotation gives users new data keys and moves their items to them. Use it when one user's data key, or every user's, may have been exposed, for example through a memory dump of the running API. It does not change master keys, and it does not help against a leaked state directory: rotate the master key for that.
+
+1. **Request.** Start with `keynest.keyring.rotate-data-keys=request` (`KEYNEST_KEYRING_ROTATE_DATA_KEYS=request`). `keynest.keyring.scope` (`KEYNEST_KEYRING_SCOPE`) chooses whose keys: `all` (or empty) for every user, or one user's ID (the UUID in `users.id`). The start writes `keyring/codes/rotate-data-keys.code`, with the scope on its `scope=` line. It refuses when no user in the scope has an active data key, and refuses a scope that is neither `all` nor a user ID.
+2. **Rotate.** Start with `keynest.keyring.rotate-data-keys=<code>` and the **same** scope. The code was made for that scope: a code requested for one user does not rotate everyone's keys, and the other way round. Each active data key in the scope becomes **retiring** in one database transaction, before the keyring's operation counter moves, and the log says how many. Nothing else changes in that start, and the API starts as usual.
+3. **Move the items.** From then on, a user's next write creates a new active data key. A background job, every `keynest.keyring.reseal.interval-millis` (default 30 seconds) and at most `keynest.vault.seal-migration.batch-size` items per batch, reseals every item whose envelope names a retiring data key with its owner's active key, creating one if needed. Each item is moved under its owner's lock, like an edit, so the two never overwrite each other. Progress is judged by the key ID inside each envelope, never by a column. When none of a user's items names a retiring key any more, the retiring key is deleted from `user_data_keys`. The log reports each pass: how many items moved, how many keys were deleted, and how many could not be moved yet.
+4. **Remove the settings**, and check the log for a pass with nothing left to move.
+
+**An item that does not open** is counted in the log, never named, and keeps its retiring key in the database, so the item stays as it was; a later pass tries again. Restore that item from a matching database backup.
+
+**A data key that reaches its encryption limit** (2^28 items sealed) becomes retiring by itself, and the same background job moves its items and deletes it.
+
+**Backups.** Database backups taken before the rotation still hold the old data keys, wrapped under master keys that the keyring keeps. Restoring one brings the retiring keys back, and the background job moves those items again. If a data key was exposed, treat those database backups as holding it.
 
 ## Keyring backups
 
@@ -249,7 +267,7 @@ ADR-0026 part 6 asks every operator to rehearse a rotation and its rollback on a
 2. **Back up the database** with your usual tool (`pg_dump`, or `SCRIPT TO` for H2).
 3. **Back up the keyring** with `KEYNEST_KEYRING_BACKUP` and `KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE` ([Keyring backups](#keyring-backups)), then [confirm the backup](#confirming-a-backup) with `KEYNEST_KEYRING_BACKUP_CONFIRMED=request` and then its code.
 4. **Rotate** with `KEYNEST_KEYRING_ROTATE=request` and then its code ([Rotating the master key](#rotating-the-master-key)). Because the backup from step 3 holds the pending key, no unbacked-rotation code is asked for. Every item still opens, every data key is now wrapped under the new active master key, and the old one is retired with its bytes kept.
-5. **Use it.** Create one more item, and check that every item opens. A data key that reaches its encryption limit is replaced by a new one at its next write; the old one stays readable.
+5. **Use it.** Create one more item, and check that every item opens. Then [rotate one user's data keys](#rotating-data-keys) with `KEYNEST_KEYRING_ROTATE_DATA_KEYS=request`, `KEYNEST_KEYRING_SCOPE=<user ID>` and then the code with the same scope. Wait for the reseal pass in the log, and check that every item opens and that the user's old data key is gone from `user_data_keys`.
 6. **Roll back the database** to the backup from step 2. The item from step 5 is gone, as expected.
 7. Re-anchoring is skipped until ADR-0025 part 3 exists.
 8. **Start again.** Every item from step 1 opens: the start re-wraps the restored data keys under the active master key.

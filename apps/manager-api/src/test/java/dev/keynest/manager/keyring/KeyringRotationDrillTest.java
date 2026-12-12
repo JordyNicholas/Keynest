@@ -4,6 +4,7 @@ import dev.keynest.manager.ManagerApiApplication;
 import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.testing.TestAccounts;
+import dev.keynest.manager.vault.VaultDataKeyReseal;
 import dev.keynest.manager.vault.VaultItemRepository;
 import dev.keynest.manager.vault.VaultSealMigration;
 import dev.keynest.manager.vault.VaultService;
@@ -30,9 +31,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -45,7 +48,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <li>back up the database and the keyring;</li>
  * <li>confirm the backup;</li>
  * <li>rotate the master key;</li>
- * <li>rotate a data key, at the encryption threshold;</li>
+ * <li>rotate a data key, at the encryption threshold and then by code for one user, with the background reseal moving
+ * the items and deleting the retiring keys;</li>
  * <li>restore the older database backup;</li>
  * <li>re-anchor: skipped until ADR-0025's anchor exists;</li>
  * <li>reveal every item.</li>
@@ -82,8 +86,11 @@ class KeyringRotationDrillTest {
 
     // 5. Rotate a data key: the write that crosses the threshold already uses the new key.
     UUID later;
+    UUID ownerId;
+    Map<UUID, String> all = new LinkedHashMap<>(drill.secrets());
     try (ConfigurableApplicationContext running = start(drill)) {
       UserAccount owner = owner(running, drill.tokens().getFirst());
+      ownerId = owner.getId();
       JdbcTemplate jdbc = running.getBean(JdbcTemplate.class);
       String before = jdbc.queryForObject(
         "SELECT data_key_id FROM user_data_keys WHERE user_id = ? AND state = 'active'", String.class, owner.getId());
@@ -95,13 +102,37 @@ class KeyringRotationDrillTest {
       assertThat(after).startsWith("dk:").isNotEqualTo(before);
       assertThat(jdbc.queryForObject("SELECT state FROM user_data_keys WHERE data_key_id = ?", String.class, before))
         .isEqualTo("retiring");
-      Map<UUID, String> all = new LinkedHashMap<>(drill.secrets());
       all.put(later, "dR3#afterBackup$6");
       assertRevealsAll(running, all, drill.tokens());
 
-      // 6. Restore the older database backup, from before the rotations.
-      restoreDatabase(running, drill.databaseBackup());
+      // The background reseal moves the user's older items to the new key, then deletes the retiring key.
+      runResealPass(running.getBean(VaultDataKeyReseal.class));
+      assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_data_keys WHERE data_key_id = ?", Long.class, before))
+        .isZero();
+      assertThat(ownerKeyIds(running, ownerId)).containsOnly(after);
+      assertRevealsAll(running, all, drill.tokens());
     }
+
+    // 5b. Rotate the same user's data key by code: a request start writes the code for that user and stops.
+    assertThatThrownBy(
+      () -> start(drill, "--keynest.keyring.rotate-data-keys=request", "--keynest.keyring.scope=" + ownerId))
+      .rootCause().isInstanceOf(KeyringOperations.CodeIssued.class);
+    String rotateDataKeys = code(drill.state(), "rotate-data-keys");
+    assertThat(Files.readString(codeFile(drill.state(), "rotate-data-keys"))).contains("scope=" + ownerId);
+    try (ConfigurableApplicationContext rotated = start(drill, "--keynest.keyring.rotate-data-keys=" + rotateDataKeys,
+      "--keynest.keyring.scope=" + ownerId)) {
+      String retiring = rotated.getBean(JdbcTemplate.class).queryForObject(
+        "SELECT data_key_id FROM user_data_keys WHERE user_id = ? AND state = 'retiring'", String.class, ownerId);
+      runResealPass(rotated.getBean(VaultDataKeyReseal.class));
+      assertThat(ownerKeyIds(rotated, ownerId)).hasSize(1).doesNotContain(retiring);
+      assertThat(rotated.getBean(JdbcTemplate.class)
+        .queryForObject("SELECT COUNT(*) FROM user_data_keys WHERE user_id = ?", Long.class, ownerId)).isOne();
+      assertRevealsAll(rotated, all, drill.tokens());
+
+      // 6. Restore the older database backup, from before the rotations.
+      restoreDatabase(rotated, drill.databaseBackup());
+    }
+    assertThat(codeFile(drill.state(), "rotate-data-keys")).doesNotExist();
 
     // 7. Re-anchoring waits for ADR-0025's anchor. 8. Every item from the backup reveals: the start re-wraps the
     // restored data keys under the active master key, whose predecessor still has its bytes.
@@ -401,6 +432,20 @@ class KeyringRotationDrillTest {
     }
   }
 
+  /** Runs data key reseal batches until a pass ends, as the scheduler would. */
+  private static void runResealPass(VaultDataKeyReseal reseal) {
+    for (int batches = 0; batches < 100; batches++)
+      if (reseal.runBatch().passComplete())
+        return;
+    throw new AssertionError("a reseal pass must end");
+  }
+
+  /** The data key IDs the envelopes of {@code userId}'s items name. */
+  private static Set<String> ownerKeyIds(ConfigurableApplicationContext context, UUID userId) {
+    return context.getBean(VaultItemRepository.class).findAll().stream().filter(item -> item.getUserId().equals(userId))
+      .map(item -> SealV2Envelope.fromBytes(item.getEnvelopeBytes()).keyId()).collect(Collectors.toSet());
+  }
+
   private static List<VaultSealMigration.Batch> runPass(VaultSealMigration runner) {
     List<VaultSealMigration.Batch> batches = new ArrayList<>();
     VaultSealMigration.Batch batch;
@@ -418,7 +463,8 @@ class KeyringRotationDrillTest {
     List<String> args = new ArrayList<>(
       List.of("--spring.datasource.url=jdbc:h2:mem:" + drill.database() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
         "--keynest.vault.key-hex=", "--keynest.vault.allow-demo-key=false", "--keynest.rate-limit.enabled=false",
-        "--spring.main.banner-mode=off", "--keynest.state-dir=" + drill.state()));
+        "--spring.main.banner-mode=off", "--keynest.state-dir=" + drill.state(),
+        "--keynest.vault.seal-migration.batch-size=2", "--keynest.keyring.reseal.interval-millis=3600000"));
     args.addAll(List.of(extra));
     return new SpringApplicationBuilder(ManagerApiApplication.class).web(WebApplicationType.NONE)
       .run(args.toArray(String[]::new));
@@ -426,11 +472,12 @@ class KeyringRotationDrillTest {
 
   /** A start of an upgraded installation, still with its environment key. */
   private static ConfigurableApplicationContext upgrade(String database, Path state, String... extra) {
-    List<String> args = new ArrayList<>(List.of(
-      "--spring.datasource.url=jdbc:h2:mem:" + database + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
-      "--keynest.vault.key-hex=" + KEY_HEX, "--keynest.vault.key-id=" + KEY_ID, "--keynest.vault.allow-demo-key=false",
-      "--keynest.rate-limit.enabled=false", "--spring.main.banner-mode=off", "--keynest.state-dir=" + state,
-      "--keynest.vault.seal-migration.batch-size=2", "--keynest.vault.seal-migration.interval-millis=3600000"));
+    List<String> args = new ArrayList<>(
+      List.of("--spring.datasource.url=jdbc:h2:mem:" + database + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+        "--keynest.vault.key-hex=" + KEY_HEX, "--keynest.vault.key-id=" + KEY_ID,
+        "--keynest.vault.allow-demo-key=false", "--keynest.rate-limit.enabled=false", "--spring.main.banner-mode=off",
+        "--keynest.state-dir=" + state, "--keynest.vault.seal-migration.batch-size=2",
+        "--keynest.vault.seal-migration.interval-millis=3600000", "--keynest.keyring.reseal.interval-millis=3600000"));
     args.addAll(List.of(extra));
     return new SpringApplicationBuilder(ManagerApiApplication.class).web(WebApplicationType.NONE)
       .run(args.toArray(String[]::new));
