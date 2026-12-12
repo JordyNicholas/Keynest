@@ -185,7 +185,9 @@ class PostgresRestoreIntegrationTest {
       "--spring.datasource.driver-class-name=org.postgresql.Driver", "--spring.jpa.hibernate.ddl-auto=validate",
       "--spring.flyway.baseline-on-migrate=false", "--keynest.vault.key-hex=" + keyHex,
       "--keynest.vault.key-id=restore-rehearsal", "--keynest.vault.allow-demo-key=false",
-      "--keynest.tools.demo.enabled=false", "--spring.main.banner-mode=off");
+      "--keynest.tools.demo.enabled=false", "--spring.main.banner-mode=off",
+      // This rehearsal is about the environment key: the keyring stays off (ADR-0026 keyring-off mode).
+      "--keynest.keyring.enabled=false");
   }
 
   private static void runPostgres(String... command) throws Exception {

@@ -66,7 +66,7 @@ docker compose -p keynest-local -f deploy/docker-compose.yml down
 
 ## Security and recovery
 
-Manager opens saved passwords on the API server with a server-wide key. Vault labels, website URLs, and usernames are plaintext database metadata. The browser keeps a tab-scoped bearer accessible to JavaScript. Keep the matching vault key separately from database backups. A passphrase-protected `.keynest` export restores selected items. For accounts and full-instance recovery, use the [database backup and recovery runbook](docs/operators/database-migrations.md).
+Manager opens saved passwords on the API server. Each user's items are sealed with that user's own data key, wrapped by master keys kept in a keyring file outside the database ([keyring](docs/operators/keyring.md)); the server still unwraps them, so Manager is server-managed, not zero knowledge. Vault labels, website URLs, and usernames are plaintext database metadata. The browser keeps a tab-scoped bearer accessible to JavaScript. Keep a keyring backup (or, with the keyring off, the vault key) separately from database backups. A passphrase-protected `.keynest` export restores selected items. For accounts and full-instance recovery, use the [database backup and recovery runbook](docs/operators/database-migrations.md).
 
 Password tools and the Vault work with AI disabled. Optional policy explanations use your own provider credentials. Live-provider verification is pending. Read the [security model](docs/security/overview.md) before using real credentials, and see the [security policy](SECURITY.md) for reporting a vulnerability.
 

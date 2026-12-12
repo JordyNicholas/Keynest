@@ -32,8 +32,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * batches, progress survives a restart, failures are counted and retried, and migrated rows still reveal. The
  * scheduler stays off: batches are driven directly. A database of its own keeps the pending counts exact.
  */
-@SpringBootTest(properties = {"keynest.rate-limit.enabled=false", "keynest.vault.seal-format=v2",
-  "keynest.vault.seal-migration.batch-size=2",
+// Legacy rows exist only with the environment key: the keyring stays off (ADR-0026 keyring-off mode).
+@SpringBootTest(properties = {"keynest.rate-limit.enabled=false", "keynest.keyring.enabled=false",
+  "keynest.vault.seal-format=v2", "keynest.vault.seal-migration.batch-size=2",
   "spring.datasource.url=jdbc:h2:mem:seal-migration;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"})
 class VaultSealMigrationIntegrationTest {
   private static final String ACCOUNT = "Synthetic master passphrase!42";

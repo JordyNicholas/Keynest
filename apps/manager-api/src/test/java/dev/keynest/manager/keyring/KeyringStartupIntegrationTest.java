@@ -89,7 +89,7 @@ class KeyringStartupIntegrationTest {
     String database = "keyring-off-" + UUID.randomUUID();
     String token;
     try (ConfigurableApplicationContext off = new SpringApplicationBuilder(ManagerApiApplication.class)
-      .web(WebApplicationType.NONE).run(common(database, null, KEY_HEX).toArray(String[]::new))) {
+      .web(WebApplicationType.NONE).run(off(database, null, KEY_HEX).toArray(String[]::new))) {
       token = off.getBean(TestAccounts.class)
         .register("rows-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
       UserAccount owner = off.getBean(AuthService.class).requireUser("Bearer " + token);
@@ -129,7 +129,7 @@ class KeyringStartupIntegrationTest {
 
     // ADR-0026 §2: with data keys in use the keyring cannot be switched off.
     assertThatThrownBy(() -> new SpringApplicationBuilder(ManagerApiApplication.class).web(WebApplicationType.NONE)
-      .run(common(database, state, KEY_HEX).toArray(String[]::new))).rootCause()
+      .run(off(database, state, KEY_HEX).toArray(String[]::new))).rootCause()
       .hasMessage("keyring refused: per-user data keys are in use, so the keyring cannot be switched off; set "
         + "keynest.keyring.enabled=true");
 
@@ -206,7 +206,7 @@ class KeyringStartupIntegrationTest {
     String database = "keyring-upgrade-" + UUID.randomUUID();
     String token;
     try (ConfigurableApplicationContext off = new SpringApplicationBuilder(ManagerApiApplication.class)
-      .web(WebApplicationType.NONE).run(common(database, null, KEY_HEX).toArray(String[]::new))) {
+      .web(WebApplicationType.NONE).run(off(database, null, KEY_HEX).toArray(String[]::new))) {
       token = off.getBean(TestAccounts.class)
         .register("upgrade-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
       UserAccount owner = off.getBean(AuthService.class).requireUser("Bearer " + token);
@@ -233,11 +233,22 @@ class KeyringStartupIntegrationTest {
   }
 
   @Test
-  void theKeyringIsOffByDefaultAndTouchesNoStateDirectory(CapturedOutput output) throws IOException {
-    Path state = temp.resolve("never-created");
+  void theKeyringIsOnByDefault() throws IOException {
+    Path state = ownerOnlyDirectory("default");
     try (ConfigurableApplicationContext context = new SpringApplicationBuilder(ManagerApiApplication.class)
       .web(WebApplicationType.NONE)
       .run(common("keyring-default-" + UUID.randomUUID(), state, KEY_HEX).toArray(String[]::new))) {
+      assertThat(context.getBean(KeyringRuntime.class).enabled()).isTrue();
+    }
+    assertThat(state.resolve("keyring/keyring.v1")).exists();
+  }
+
+  @Test
+  void switchedOffTheKeyringTouchesNoStateDirectory(CapturedOutput output) throws IOException {
+    Path state = temp.resolve("never-created");
+    try (ConfigurableApplicationContext context = new SpringApplicationBuilder(ManagerApiApplication.class)
+      .web(WebApplicationType.NONE)
+      .run(off("keyring-off-" + UUID.randomUUID(), state, KEY_HEX).toArray(String[]::new))) {
       assertThat(context.getBean(KeyringRuntime.class).enabled()).isFalse();
       assertThat(context.getBean(KeyringRuntime.class).legacyKey().orElseThrow().keyCopy())
         .isEqualTo(HexFormat.of().parseHex(KEY_HEX));
@@ -273,6 +284,13 @@ class KeyringStartupIntegrationTest {
     args.add("--keynest.keyring.enabled=true");
     return new SpringApplicationBuilder(ManagerApiApplication.class).web(WebApplicationType.NONE)
       .run(args.toArray(String[]::new));
+  }
+
+  /** The keyring switched off, as on a host without a persistent disk. */
+  private static List<String> off(String database, Path state, String keyHex) {
+    List<String> args = common(database, state, keyHex);
+    args.add("--keynest.keyring.enabled=false");
+    return args;
   }
 
   private static List<String> common(String database, Path state, String keyHex) {

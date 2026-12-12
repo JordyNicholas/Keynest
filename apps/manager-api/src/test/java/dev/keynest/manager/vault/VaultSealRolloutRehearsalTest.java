@@ -36,7 +36,9 @@ class VaultSealRolloutRehearsalTest {
 
   private static ConfigurableApplicationContext start(String... properties) {
     List<String> all = new ArrayList<>(
-      List.of("spring.datasource.url=" + DATABASE, "server.port=0", "keynest.rate-limit.enabled=false"));
+      List.of("spring.datasource.url=" + DATABASE, "server.port=0", "keynest.rate-limit.enabled=false",
+        // The ADR-0024 rollout is about the environment key: the keyring stays off (ADR-0026 keyring-off mode).
+        "keynest.keyring.enabled=false"));
     all.addAll(List.of(properties));
     // Command-line arguments outrank application.properties (builder default properties would not).
     return new SpringApplicationBuilder(ManagerApiApplication.class)

@@ -173,7 +173,7 @@ class KeyringRotationIntegrationTest {
   void codeActionsNeedTheKeyring() {
     assertThatThrownBy(() -> new SpringApplicationBuilder(ManagerApiApplication.class).web(WebApplicationType.NONE)
       .run(common("keyring-off-actions-" + UUID.randomUUID(), null, "--keynest.vault.key-hex=" + "ab".repeat(32),
-        "--keynest.keyring.rotate=request").toArray(String[]::new)))
+        "--keynest.keyring.enabled=false", "--keynest.keyring.rotate=request").toArray(String[]::new)))
       .rootCause().hasMessage("keyring code actions require keynest.keyring.enabled=true");
   }
 

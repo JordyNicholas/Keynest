@@ -4,6 +4,8 @@
 
 **Accepted** — December 11, 2026 (America/Sao_Paulo), #456, owner decision D18 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed on December 7, 2026. Acceptance fixes the design below; it is not evidence of implementation. Implementation goes through focused major PRs (M-b, plus M-c and M-d where they apply) that each carry the evidence listed below, and each needs the owner's yes before it merges (D17).
 
+**Implementation.** The first slice is merged (owner decision D19): data key wrapping vectors (#488), the state directory and keyring file (#489), per-user data keys (#490), the migration from the server-wide key (#491), manual master key rotation with one-time codes and retention (#492), keyring backup and restore (#493), and the keyring on by default with the rotation drill in CI (#494). The second slice is still to do: scheduled rotation and its backup gate, unlock at startup, the compromise procedure, data key rotation by code, and the anchor parts that wait for ADR-0025. The required evidence below is met for the first slice only.
+
 **Owner decision, December 11, 2026 (D18).** Asked whether to record this ADR as accepted, with the keyring's one-time codes in the API log and the keyring off on the Render test deployment, the owner answered: "You should. I'm just worried that if the keyring's one-time codes appear in the API logs exposes sensitive data somehow. But I trust your decision." Acting on that worry, the maintainer chose to keep codes out of the log (part 3). Acceptance also covers:
 - the Keynest state directory rules this ADR relies on, from ADR-0025 part 2: location and defaults, startup checks, owner-only permissions, the single-writer lock and atomic file replacement. The rest of ADR-0025 stays proposed;
 - the threat-model changes listed under Consequences. The threat model's text changes with the first implementation PR that writes a key file, because until then it remains true;
@@ -314,6 +316,8 @@ Two rollback variants restore the keyring backup as well:
 The upgrade path is drilled too: an installation on the environment key migrates to data keys, raises the legacy floor, then restores a database backup from before the migration with the floors lowered, and every item reveals.
 
 The drill runs in CI, like the ADR-0024 rehearsal, and the operator page repeats it as a manual drill.
+
+- **As built (first slice).** `KeyringRotationDrillTest` starts the real API for each step against one named in-memory H2 database (kept open between starts) and one state directory, backs up the database with `SCRIPT TO` and restores it with `RUNSCRIPT FROM`. Step 5 rotates a data key at the threshold: the drill sets the key's encryption count to 2^28 and checks that the next write uses a new data key and leaves the old one retiring and readable. Data key rotation by code is second-slice work, so the drill adds it then. Step 7 is skipped until ADR-0025 part 3. The upgrade drill writes Seal v1 and v2 items under the environment key with the keyring off, migrates with it on, raises both floors, restores the database from before the migration, checks the legacy floor's refusal with its count, then lowers the floors, migrates again and raises them. The lost-keyring variant then also restores the older database backup, and every item still reveals. Every test also checks that no master key (hex or Base64), code, passphrase or secret reaches the log. The keyring is on by default from the same change.
 
 ## Consequences
 
