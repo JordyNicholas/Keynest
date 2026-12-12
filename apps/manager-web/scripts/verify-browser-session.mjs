@@ -1,5 +1,5 @@
 /**
- * Isolated HTTPS browser fixture for opt-in browser cookie sessions (#413 slice 5).
+ * Isolated HTTPS browser fixture for browser cookie sessions (#413 slice 5; the same-origin default since D20).
  *
  * Disposable CI only. A local TLS front at https://localhost:8443 serves the default same-origin Web build (browser
  * cookies since D20) and forwards /api/v1 to the loopback Compose API, started with
@@ -171,6 +171,8 @@ async function rollback() {
       { headers: browser, ...(path === 'session' ? {} : { body: '{}' }) });
     assert.ok([401, 403, 404].includes(refused.status), 'no issuance route is served in rollback mode');
     assert.ok(!/csrf|authenticated/.test(refused.text), 'no lifecycle answer in rollback mode');
+    // Manager Web reads a refusal without a browser_ code as "browser sessions off" (D20).
+    assert.ok(!/browser_/.test(refused.text), 'no lifecycle refusal code in rollback mode');
     assert.equal(refused.headers['set-cookie'], undefined, path);
   }
   // Without an Origin (no CORS involved) the issuance routes must answer exactly like an unknown route.
@@ -180,6 +182,7 @@ async function rollback() {
   for (const path of ['bootstrap', 'login', 'logout']) {
     const answer = await call('POST', '/api/v1/browser/' + path, { headers: plain, body: '{}' });
     assert.ok(answer.status === unknown.status && answer.text === unknown.text, 'issuance route behaves like an unknown route');
+    assert.ok(!/browser_/.test(answer.text), 'no lifecycle refusal code in rollback mode');
     assert.equal(answer.headers['set-cookie'], undefined, path);
   }
   stage = 'ROLLBACK_FOREIGN_ORIGIN';

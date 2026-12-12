@@ -1213,6 +1213,8 @@ abstract class BrowserLifecycleHttpContract {
     // A stale session cookie at bootstrap is refused and its tuple expired, never promoted.
     var stale = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}").header("Cookie", sessionCookie));
     assertThat(stale.getStatus()).isEqualTo(401);
+    // Manager Web tells a lifecycle refusal from "browser sessions off" by this browser_ code (D20).
+    assertThat(stale.getContentAsString()).isEqualTo("{\"error\":\"browser_session_required\"}");
     assertThat(expires(stale, BrowserCredentialParser.SESSION_COOKIE)).isTrue();
   }
 

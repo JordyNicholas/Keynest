@@ -137,7 +137,15 @@ describe('BrowserSessionService (#413 slice 4)', () => {
 
   it('keeps browser lifecycle refusals as refusals, on the bootstrap and on sign-in', async () => {
     configure();
+    // A stale cookie twice in a row stays a lifecycle refusal after the one renewal.
     let result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ error: 'browser_session_required' }, { status: 401, statusText: 'Unauthorized' });
+    (await next(BOOTSTRAP)).flush({ error: 'browser_session_required' }, { status: 401, statusText: 'Unauthorized' });
+    expect(await result).toEqual({ outcome: 'refused', status: 401 });
+    result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ error: 'browser_unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+    expect(await result).toEqual({ outcome: 'refused', status: 503 });
+    result = sessions.signIn('owner@example.invalid', PASSWORD);
     (await next(BOOTSTRAP)).flush({ error: 'browser_request_forbidden' }, { status: 403, statusText: 'Forbidden' });
     expect(await result).toEqual({ outcome: 'refused', status: 403 });
     result = sessions.signIn('owner@example.invalid', PASSWORD);
