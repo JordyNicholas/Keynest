@@ -3,8 +3,9 @@
  *
  * Disposable CI only. A local TLS front at https://localhost:8443 serves the browser-cookie Web build and forwards
  * /api/v1 to the loopback Compose API, started with scripts/fixtures/compose.browser-session.yml. A real headless
- * Chrome then checks cookie attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out,
- * delayed-response ordering, the clear route and bounded maintenance. `--rollback` checks the clear-only mode instead.
+ * browser (Chrome by default; Firefox with KEYNEST_FIXTURE_BROWSER=firefox and FIREFOX_BIN, D20) then checks cookie
+ * attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out, delayed-response ordering,
+ * the clear route and bounded maintenance. `--rollback` checks the clear-only mode instead.
  *
  * Output is a fixed stage name only: never cookies, CSRF values, response bodies, DOM or credentials.
  */
@@ -22,6 +23,8 @@ import { waitHitTestable } from './hit-test.mjs';
 import { policyFile, staticHeaders, validatePolicy } from './web-security.mjs';
 
 const ORIGIN = 'https://localhost:8443';
+/** The browser under test: Chrome, or Firefox through WebDriver BiDi (D20). */
+const BROWSER = process.env.KEYNEST_FIXTURE_BROWSER ?? 'chrome';
 const API = 'http://127.0.0.1:8080';
 const SESSION = '__Host-keynest-session';
 const BOOTSTRAP = '__Host-keynest-bootstrap';
@@ -35,6 +38,8 @@ const args = process.argv.slice(2);
 assert.ok(args[0] === '--disposable' && (args.length === 1 || (args.length === 2 && args[1] === '--rollback')),
   'requires an explicitly disposable loopback Compose API');
 assert.match(process.env.COMPOSE_PROJECT_NAME ?? '', /^keynest-ci-[0-9]+-[0-9]+$/, 'requires a disposable CI project');
+assert.ok(BROWSER === 'chrome' || BROWSER === 'firefox', 'KEYNEST_FIXTURE_BROWSER is chrome or firefox');
+assert.ok(BROWSER !== 'firefox' || process.env.FIREFOX_BIN, 'Firefox needs FIREFOX_BIN');
 
 let stage = 'START';
 /** Open pages, so a failure can report where each one was (path only). */
@@ -51,12 +56,67 @@ const remember = value => {
 const issuedCookies = new Set();
 const proxiedBodies = [];
 let shortSeen = false;
+/** Counts only, read when a stage fails: they say where a browser differs without printing any page content. */
+let diagnose = async () => '';
+let counts = '';
 
 function fail(category, detail) {
-  // Paths only: the fixture's routes carry no identifiers or values in their query or path.
-  const where = pages.map(page => { try { return new URL(page.url()).pathname; } catch { return '?'; } }).join(',');
+  // Paths only, with the one item id in a route replaced: no identifier or value is printed.
+  const where = pages.map(page => { try { return new URL(page.url()).pathname.replace(/^\/vault\/edit\/[^/]+$/, '/vault/edit/:id'); }
+    catch { return '?'; } }).join(',');
   console.error('KEYNEST_BROWSER_SESSION_FAIL_' + stage + category + (detail ? ': ' + detail : '') + ' [' + where + ']');
   process.exit(1);
+}
+
+/**
+ * Waits for a visible, enabled element whose box has settled, then acts on it once. Used in place of Puppeteer locators,
+ * which stall in Firefox through WebDriver BiDi: a direct click works there, a locator click never ends (D20). Only the
+ * wait is retried (the app can re-render the element), never the action, so a submit is never sent twice.
+ */
+async function act(page, selector, action) {
+  const started = Date.now();
+  for (;;) {
+    const element = await page.waitForSelector(selector, { visible: true });
+    const ready = await Promise.race([new Promise(done => setTimeout(() => done(false), 1000)),
+      element.evaluate(node => new Promise(done => requestAnimationFrame(() => {
+      const first = node.getBoundingClientRect();
+      requestAnimationFrame(() => {
+        const second = node.getBoundingClientRect();
+        done(node.isConnected && !node.hasAttribute('disabled') && first.x === second.x && first.y === second.y
+          && first.width === second.width && first.height === second.height);
+      });
+    })))]).catch(() => false);
+    if (ready) return action(element);
+    if (Date.now() - started > 20000) throw Object.assign(new Error('element never settled'), { name: 'TimeoutError' });
+    await new Promise(done => setTimeout(done, 100));
+  }
+}
+const clickOn = (page, selector) => act(page, selector, element => element.click());
+async function fillIn(page, selector, value) {
+  // A dialog can still move focus, or clear its fields, while typing starts; a fill never submits, so retry it once.
+  for (let attempt = 1; ; attempt++) {
+    const landed = await act(page, selector, async element => {
+      await element.evaluate(input => { input.value = ''; });
+      await element.type(value);
+      return element.evaluate((input, expected) => input.value === expected && document.activeElement === input, value);
+    });
+    if (landed) return;
+    assert.ok(attempt < 2, 'typed value landed in its field');
+  }
+}
+
+/**
+ * Waits until a Material dialog has finished opening (open, no longer opening), then two more frames, so its own
+ * initial focus has run before anything is typed. Focus is not required inside: an autoFocus selector that matches
+ * nothing leaves it on the opener. fillIn still checks that each value landed.
+ */
+async function dialogSettled(page) {
+  await page.waitForFunction(() => {
+    const container = document.querySelector('mat-dialog-container');
+    return container !== null && container.classList.contains('mdc-dialog--open')
+      && !container.classList.contains('mdc-dialog--opening');
+  });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 
 /** Direct API call from Node; `tls` sends it through the TLS front, as a hostile non-browser client would. */
@@ -231,16 +291,37 @@ async function main() {
     const secret = remember(JSON.parse(seeded.text).password);
 
     stage = 'LAUNCH';
-    browser = await puppeteer.launch({
+    browser = await puppeteer.launch(BROWSER === 'firefox' ? {
+      // The front listens on IPv4 loopback only, so localhost must not resolve to ::1 first.
+      browser: 'firefox', executablePath: process.env.FIREFOX_BIN,
+      headless: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
+      extraPrefsFirefox: { 'network.dns.disableIPv6': true },
+    } : {
       ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' }),
       headless: true, pipe: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
       args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking', '--ignore-certificate-errors',
         '--host-resolver-rules=MAP localhost 127.0.0.1'],
     });
     const a = await browser.newPage();
+    // Firefox can open a new page behind the start tab, where rendering is throttled; Chrome headless never does.
+    await a.bringToFront();
     a.setDefaultTimeout(20000);
     await a.setViewport({ width: 1280, height: 900 });
     pages.push(a);
+    let pageErrors = 0, consoleErrors = 0;
+    a.on('pageerror', () => { pageErrors++; });
+    a.on('console', message => { if (message.type() === 'error') consoleErrors++; });
+    diagnose = async () => {
+      const [dialogs, authQuery, visibility, invalid, busy, errors] = await a.evaluate(() => [
+        document.querySelectorAll('mat-dialog-container').length, new URLSearchParams(location.search).has('auth'),
+        document.visibilityState === 'visible' ? 'visible' : 'hidden', document.querySelectorAll('form:invalid').length,
+        document.querySelectorAll('[aria-busy="true"]').length,
+        [...document.querySelectorAll('kn-inline-error, [role="alert"]')].filter(node => node.textContent.trim()).length]);
+      const count = value => (Number.isInteger(value) ? value : -1);
+      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${count(dialogs)}, `
+        + `auth query ${authQuery === true}, ${visibility === 'visible' ? 'visible' : 'hidden'}, `
+        + `invalid forms ${count(invalid)}, busy ${count(busy)}, shown errors ${count(errors)}`;
+    };
     const requests = [];
     a.on('request', request => {
       const url = new URL(request.url());
@@ -254,17 +335,24 @@ async function main() {
     await a.waitForSelector('#home-heading', { visible: true });
     assert.deepEqual(await cookies(), [], 'the public home page allocates no browser state');
 
-    stage = 'SIGN_IN';
-    await a.locator('kn-public-header a[href*="auth=signin"]').click();
+    // Sub-stages only name the step that failed, so a failure in one browser points at its cause (D20).
+    stage = 'SIGN_IN_LINK';
+    await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
+    stage = 'SIGN_IN_DIALOG';
     await a.waitForSelector('#auth-email', { visible: true });
-    await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
+    await dialogSettled(a);
+    stage = 'SIGN_IN_FILL';
+    await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', PASSWORD);
+    stage = 'SIGN_IN_SUBMIT';
     const loginResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/login');
-    await a.locator('[role="dialog"] button[type="submit"]').click();
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
     const login = await loginResponse;
+    stage = 'SIGN_IN_RESPONSE';
     assert.equal(login.status(), 200);
     assert.equal(login.headers()['cache-control'], 'no-store');
     const loginText = await login.text();
     const csrf = remember(JSON.parse(loginText).csrf);
+    stage = 'SIGN_IN_SHELL';
     await a.waitForSelector('.shell.authenticated', { visible: true });
 
     stage = 'COOKIE_FLAGS';
@@ -289,31 +377,31 @@ async function main() {
     assert.ok(!storage.includes('keynest.token'), 'no bearer storage');
 
     stage = 'REVEAL';
-    await a.locator('nav a[href="/vault"]').click();
+    await clickOn(a, 'nav a[href="/vault"]');
     await a.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
-    await a.locator('.vault-card mat-expansion-panel-header').click();
+    await clickOn(a, '.vault-card mat-expansion-panel-header');
     // The disclosure opens with a clipped height transition: wait until a click at the centre reaches the button and
     // every animation has finished, so the panel's opened state is committed before Reveal is pressed (#328).
     await settled(a, '.reveal-action');
     const revealResponse = a.waitForResponse(response => /\/reveal$/.test(new URL(response.url()).pathname));
-    await a.locator('.reveal-action').click();
+    await clickOn(a, '.reveal-action');
     const reveal = await revealResponse;
     assert.equal(reveal.status(), 200);
     assert.equal(reveal.headers()['cache-control'], 'no-store');
     await a.waitForFunction(value => document.querySelector('output.secret')?.textContent === value, {}, secret);
-    await a.locator('.reveal-action').click();await a.waitForSelector('output.secret', { hidden: true });
+    await clickOn(a, '.reveal-action');await a.waitForSelector('output.secret', { hidden: true });
 
     // #413 slice 6: add, edit and delete a Vault item through the cookie Web, checked with the bearer.
     stage = 'VAULT_CREATE';
     // The default policy refuses ambiguous characters such as 0 and 1.
     const typed = remember(`Synth-${randomUUID().replace(/[-01]/g, '')}-Aa7!`);
-    await a.locator('a[href="/vault/new"]').click();
+    await clickOn(a, 'a[href="/vault/new"]');
     await a.waitForSelector('form input[name="label"]', { visible: true });
-    await a.locator('form input[name="label"]').fill('Cookie-added item');
-    await a.locator('form input[type="password"]').fill(typed);
+    await fillIn(a, 'form input[name="label"]', 'Cookie-added item');
+    await fillIn(a, 'form input[type="password"]', typed);
     const createResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/vault/items'
       && response.request().method() === 'POST');
-    await a.locator('form button[type="submit"]').click();
+    await clickOn(a, 'form button[type="submit"]');
     const createdByCookie = await createResponse;
     assert.equal(createdByCookie.status(), 200, 'cookie create');
     const addedId = JSON.parse(await createdByCookie.text()).id;
@@ -324,22 +412,22 @@ async function main() {
     stage = 'VAULT_UPDATE';
     await a.goto(`${ORIGIN}/vault/edit/${addedId}`, { waitUntil: 'networkidle0' });
     await a.waitForSelector('form input[name="label"]', { visible: true });
-    await a.locator('form input[name="label"]').fill('Cookie-renamed item');
+    await fillIn(a, 'form input[name="label"]', 'Cookie-renamed item');
     const updateResponse = a.waitForResponse(response => response.request().method() === 'PUT'
       && new URL(response.url()).pathname === `/api/v1/vault/items/${addedId}`);
-    await a.locator('form button[type="submit"]').click();
+    await clickOn(a, 'form button[type="submit"]');
     assert.equal((await updateResponse).status(), 200, 'cookie update');
     await a.waitForFunction(() => location.pathname === '/vault');
     const renamed = await call('GET', `/api/v1/vault/items/${addedId}`, { headers: { Authorization: 'Bearer ' + bearer } });
     assert.equal(JSON.parse(renamed.text).label, 'Cookie-renamed item', 'cookie rename persisted');
 
     stage = 'VAULT_DELETE';
-    await a.locator('.vault-card mat-expansion-panel-header ::-p-text(Cookie-renamed item)').click();
+    await clickOn(a, '.vault-card mat-expansion-panel-header ::-p-text(Cookie-renamed item)');
     a.once('dialog', dialog => dialog.accept());
     await settled(a, 'button[aria-label="Delete item Cookie-renamed item"]');
     const deleteResponse = a.waitForResponse(response => response.request().method() === 'DELETE'
       && new URL(response.url()).pathname === `/api/v1/vault/items/${addedId}`);
-    await a.locator('button[aria-label="Delete item Cookie-renamed item"]').click();
+    await clickOn(a, 'button[aria-label="Delete item Cookie-renamed item"]');
     assert.equal((await deleteResponse).status(), 200, 'cookie delete');
     const gone = await call('GET', `/api/v1/vault/items/${addedId}`, { headers: { Authorization: 'Bearer ' + bearer } });
     assert.equal(gone.status, 404, 'cookie delete persisted');
@@ -470,7 +558,7 @@ async function main() {
     stage = 'CROSS_TAB_SIGN_OUT';
     // Background tabs throttle animation frames, which Puppeteer's actionability checks wait for.
     await a.bringToFront();
-    await a.locator('.session-controls button').click();
+    await clickOn(a, '.session-controls button');
     await a.waitForSelector('#home-heading', { visible: true });
     stage = 'CROSS_TAB_OTHER_TAB';
     await b.bringToFront();
@@ -487,15 +575,18 @@ async function main() {
     timeline.length = 0;
     delayLogin = 3000;
     await a.bringToFront();
-    await a.locator('kn-public-header a[href*="auth=signin"]').click();
+    await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
-    await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
-    await a.locator('[role="dialog"] button[type="submit"]').click();
+    await dialogSettled(a);
+    await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', PASSWORD);
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
     // Start tab B only once A's sign-in is held at the front, so B's discovery is necessarily concurrent with it.
     for (const started = Date.now(); !timeline.some(entry => entry.path === '/api/v1/browser/login');)
       { assert.ok(Date.now() - started < 15000, 'sign-in reached the front');await new Promise(done => setTimeout(done, 20)); }
     await b.goto(ORIGIN + '/vault', { waitUntil: 'domcontentloaded' });
     await a.waitForSelector('.shell.authenticated', { visible: true });
+    // A background tab's animation frames are throttled (Firefox: about one a second); A is settled, so bring B forward.
+    await b.bringToFront();
     await b.waitForSelector('.shell.authenticated', { visible: true });
     const signIn = timeline.find(entry => entry.path === '/api/v1/browser/login');
     const bootstraps = timeline.filter(entry => entry.path === '/api/v1/browser/bootstrap');
@@ -505,7 +596,7 @@ async function main() {
     assert.ok(lateDiscovery.every(entry => entry.arrived >= signIn.done), 'discovery waited for the delayed answer');
     for (const page of [a, b]) {
       await page.bringToFront();
-      await page.locator('nav a[href="/vault"]').click();
+      await clickOn(page, 'nav a[href="/vault"]');
       await page.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
     }
     for (const entry of await cookies()) remember(entry.value);
@@ -518,7 +609,7 @@ async function main() {
 
     stage = 'CLEAR_AFTER_SIGN_OUT';
     await a.bringToFront();
-    await a.locator('.session-controls button').click();
+    await clickOn(a, '.session-controls button');
     await a.waitForSelector('#home-heading', { visible: true });
     await b.bringToFront();
     await b.waitForSelector('#home-heading', { visible: true });
@@ -532,10 +623,11 @@ async function main() {
     stage = 'OWNER_PASSWORD';
     const replacement = remember(`Synth-${randomUUID().replace(/[-01]/g, '')}-Bb8!`);
     await a.bringToFront();
-    await a.locator('kn-public-header a[href*="auth=signin"]').click();
+    await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
-    await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
-    await a.locator('[role="dialog"] button[type="submit"]').click();
+    await dialogSettled(a);
+    await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', PASSWORD);
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
     await a.waitForSelector('.shell.authenticated', { visible: true });
     await b.bringToFront();
     await b.goto(ORIGIN + '/vault', { waitUntil: 'networkidle0' });
@@ -545,16 +637,22 @@ async function main() {
     remember(freshBearer);
     await a.bringToFront();
     await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
-    await a.locator('#open-change-password').click();
+    stage = 'OWNER_PASSWORD_OPEN';
+    await clickOn(a, '#open-change-password');
     await a.waitForSelector('#change-current-password', { visible: true });
-    await a.locator('#change-current-password').fill(PASSWORD);
-    await a.locator('#change-new-password').fill(replacement);
-    await a.locator('#change-confirm-password').fill(replacement);
+    await dialogSettled(a);
+    stage = 'OWNER_PASSWORD_FILL';
+    await fillIn(a, '#change-current-password', PASSWORD);
+    await fillIn(a, '#change-new-password', replacement);
+    await fillIn(a, '#change-confirm-password', replacement);
+    stage = 'OWNER_PASSWORD_SUBMIT';
     const changeResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/password');
-    await a.locator('button[form="change-password-form"]').click();
+    await clickOn(a, 'button[form="change-password-form"]');
     assert.equal((await changeResponse).status(), 200, 'cookie password change');
+    stage = 'OWNER_PASSWORD_CLOSE';
     await a.waitForSelector('#change-current-password', { hidden: true });
     await a.waitForSelector('.shell.authenticated', { visible: true });
+    stage = 'OWNER_PASSWORD';
     for (const entry of await cookies()) remember(entry.value);
     const oldBearer = await call('POST', '/api/v1/auth/me', { headers: { Authorization: 'Bearer ' + freshBearer } });
     assert.equal(oldBearer.status, 401, 'password change revokes bearer sessions');
@@ -564,11 +662,11 @@ async function main() {
     // The other tab reconciles to the fresh session the change issued (one cookie per browser): a new in-app
     // navigation makes it send its in-memory CSRF value, which must be the fresh one.
     await b.bringToFront();
-    await b.locator('nav a[href="/account"]').click();
+    await clickOn(b, 'nav a[href="/account"]');
     await b.waitForFunction(() => location.pathname === '/account');
     const reconciledList = b.waitForResponse(response => new URL(response.url()).pathname.startsWith('/api/v1/vault/')
       && response.request().method() !== 'OPTIONS');
-    await b.locator('nav a[href="/vault"]').click();
+    await clickOn(b, 'nav a[href="/vault"]');
     assert.equal((await reconciledList).status(), 200, 'other tab uses the fresh CSRF value');
     await b.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
 
@@ -578,11 +676,12 @@ async function main() {
     remember(newBearer);
     await a.bringToFront();
     await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
-    await a.locator('#open-sign-out-devices').click();
+    await clickOn(a, '#open-sign-out-devices');
     await a.waitForSelector('#sign-out-devices-password', { visible: true });
-    await a.locator('#sign-out-devices-password').fill(replacement);
+    await dialogSettled(a);
+    await fillIn(a, '#sign-out-devices-password', replacement);
     const revokeResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/logout-all');
-    await a.locator('button[form="sign-out-devices-form"]').click();
+    await clickOn(a, 'button[form="sign-out-devices-form"]');
     assert.equal((await revokeResponse).status(), 204, 'cookie logout-all');
     await a.waitForSelector('#home-heading', { visible: true });
     await b.bringToFront();
@@ -617,6 +716,10 @@ async function main() {
     stage = 'LOGS';
     noSecretIn(apiLogs(), 'no credential, CSRF value or secret in API logs');
     return 'KEYNEST_BROWSER_SESSION_PASS';
+  } catch (error) {
+    // Read the counts while the page is still open; the outer handler prints them.
+    counts = await Promise.race([diagnose(), new Promise(done => setTimeout(() => done(''), 2000))]).catch(() => '');
+    throw error;
   } finally {
     if (browser) await browser.close().catch(() => {});
     front.close();hostile.close();
@@ -634,5 +737,6 @@ try {
   const first = String(error?.message ?? '').split('\n')[0];
   const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(first)
     ? first : '';
-  fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER', fixed);
+  fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER',
+    fixed || (typeof counts === 'string' && /^[A-Za-z0-9 ,]{1,220}$/.test(counts) ? counts : ''));
 }
