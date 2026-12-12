@@ -80,25 +80,39 @@ public class VaultSealMigrator {
     return Outcome.MIGRATED;
   }
 
+  /** What {@link #deleteUnusedRetiringDataKeys} did: keys deleted, and unused keys left for a later pass. */
+  public record RetiringKeys(int deleted, Set<String> unused) {
+    public RetiringKeys {
+      unused = Set.copyOf(unused);
+    }
+  }
+
   /**
    * ADR-0026 §3: deletes each of {@code userId}'s retiring data keys that no stored item names, judged by the
-   * envelopes' authenticated key IDs and never by a bookkeeping column. Runs under the owner lock, so no write of that
-   * user runs meanwhile; writes only ever use the active key. Returns how many keys were deleted.
+   * envelopes' authenticated key IDs and never by a bookkeeping column, but only if an earlier pass already found it
+   * unused ({@code unusedBefore}). The delay lets a read that loaded an item just before its reseal still find the old
+   * key. Runs under the owner lock, so no write of that user runs meanwhile; writes only ever use the active key.
    */
   @Transactional
-  public int deleteUnusedRetiringDataKeys(UUID userId) {
+  public RetiringKeys deleteUnusedRetiringDataKeys(UUID userId, Set<String> unusedBefore) {
     if (users.findForPolicyUpdate(userId).isEmpty())
-      return 0;
+      return new RetiringKeys(0, Set.of());
     List<String> retiring = keys.retiringDataKeyIds(userId);
     if (retiring.isEmpty())
-      return 0;
+      return new RetiringKeys(0, Set.of());
     Set<String> named = new HashSet<>();
     for (VaultItemRepository.EnvelopeRow row : items.findEnvelopesByUserId(userId))
       VaultKeys.dataKeyIdOf(row.getEnvelopeBytes()).ifPresent(named::add);
     int deleted = 0;
-    for (String dataKeyId : retiring)
-      if (!named.contains(dataKeyId) && keys.deleteRetiringDataKey(userId, dataKeyId))
+    Set<String> unused = new HashSet<>();
+    for (String dataKeyId : retiring) {
+      if (named.contains(dataKeyId))
+        continue;
+      if (!unusedBefore.contains(dataKeyId))
+        unused.add(dataKeyId);
+      else if (keys.deleteRetiringDataKey(userId, dataKeyId))
         deleted++;
-    return deleted;
+    }
+    return new RetiringKeys(deleted, unused);
   }
 }

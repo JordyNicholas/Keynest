@@ -99,20 +99,30 @@ class KeyringDataKeyRotationIntegrationTest {
       // Items still reveal with their retiring keys before the reseal moves them.
       assertRevealsAll(rotated, secrets, tokens);
 
-      runResealPass(rotated.getBean(VaultDataKeyReseal.class));
+      VaultDataKeyReseal reseal = rotated.getBean(VaultDataKeyReseal.class);
+      runResealPass(reseal);
 
       Map<UUID, String> after = activeKeys(rotated);
       assertThat(after).hasSize(2);
       assertThat(after.values()).doesNotContainAnyElementsOf(before.values());
       for (UUID user : after.keySet())
         assertThat(itemKeyIds(rotated, user)).containsOnly(after.get(user));
+      // The first pass that finds an old key unused keeps it, so a read that loaded an item just before it moved
+      // still opens; the next pass deletes it.
+      assertThat(jdbc.queryForList("SELECT data_key_id FROM user_data_keys WHERE state = 'retiring'", String.class))
+        .containsExactlyInAnyOrderElementsOf(before.values());
+      runResealPass(reseal);
       assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_data_keys", Long.class)).isEqualTo(2);
+      assertThat(output).doesNotContain("no retiring data key is left");
+      runResealPass(reseal);
       assertRevealsAll(rotated, secrets, tokens);
     }
     assertThat(keyring(state).counter()).isEqualTo(1);
     assertThat(codeFile(state, "rotate-data-keys")).doesNotExist();
-    assertThat(output).contains("Data keys rotated for any user: 2 active data keys are retiring.")
-      .contains("Data key reseal pass: 6 items moved to their owners' active data keys, 2 retiring data keys deleted.");
+    assertThat(output).contains("Data keys rotated for every user: 2 active data keys are retiring.")
+      .contains("Data key reseal pass: 6 items moved to their owners' active data keys, 0 retiring data keys deleted.")
+      .contains("Data key reseal pass: 0 items moved to their owners' active data keys, 2 retiring data keys deleted.")
+      .contains("Data key reseal: no retiring data key is left; every item uses its owner's active data key.");
 
     // A code left set no longer matches.
     assertThatThrownBy(() -> start(database, state, "--keynest.keyring.rotate-data-keys=" + code)).rootCause()
@@ -176,6 +186,7 @@ class KeyringDataKeyRotationIntegrationTest {
       // Once it opens again, the next pass moves it and deletes the key.
       jdbc.update("UPDATE vault_items SET envelope_bytes = ? WHERE id = ?", envelope, broken);
       runResealPass(rotated.getBean(VaultDataKeyReseal.class));
+      runResealPass(rotated.getBean(VaultDataKeyReseal.class));
       Map<UUID, String> after = activeKeys(rotated);
       assertThat(after.get(target)).isNotEqualTo(before.get(target));
       assertThat(itemKeyIds(rotated, target)).containsOnly(after.get(target));
@@ -199,7 +210,7 @@ class KeyringDataKeyRotationIntegrationTest {
         .isZero();
     }
     assertThatThrownBy(() -> start(database, state, "--keynest.keyring.rotate-data-keys=request")).rootCause()
-      .hasMessage("keynest.keyring.rotate-data-keys refused: any user has no active data key to rotate");
+      .hasMessage("keynest.keyring.rotate-data-keys refused: no user has an active data key to rotate");
     String nobody = UUID.randomUUID().toString();
     assertThatThrownBy(
       () -> start(database, state, "--keynest.keyring.rotate-data-keys=request", "--keynest.keyring.scope=" + nobody))

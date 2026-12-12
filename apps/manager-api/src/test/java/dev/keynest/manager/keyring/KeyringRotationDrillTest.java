@@ -433,11 +433,14 @@ class KeyringRotationDrillTest {
   }
 
   /** Runs data key reseal batches until a pass ends, as the scheduler would. */
+  /** Runs two reseal passes: the first moves the items, the second deletes the keys the first found unused. */
   private static void runResealPass(VaultDataKeyReseal reseal) {
-    for (int batches = 0; batches < 100; batches++)
-      if (reseal.runBatch().passComplete())
-        return;
-    throw new AssertionError("a reseal pass must end");
+    for (int pass = 0; pass < 2; pass++) {
+      int batches = 0;
+      while (!reseal.runBatch().passComplete())
+        if (++batches == 100)
+          throw new AssertionError("a reseal pass must end");
+    }
   }
 
   /** The data key IDs the envelopes of {@code userId}'s items name. */

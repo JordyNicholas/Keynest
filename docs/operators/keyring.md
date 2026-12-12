@@ -17,7 +17,7 @@
 | `keynest.keyring.backup-confirmed` (`KEYNEST_KEYRING_BACKUP_CONFIRMED`) | empty | `request`, then a one-time code: records a backup of the state directory (below). |
 | `keynest.keyring.rotate-data-keys` (`KEYNEST_KEYRING_ROTATE_DATA_KEYS`) | empty | `request`, then a one-time code: gives users new data keys (below). |
 | `keynest.keyring.scope` (`KEYNEST_KEYRING_SCOPE`) | empty (`all`) | Whose data keys `rotate-data-keys` rotates: `all`, or one user ID. |
-| `keynest.keyring.reseal.interval-millis` (`KEYNEST_KEYRING_RESEAL_INTERVAL_MILLIS`) | `30000` | How often the background reseal moves items off retiring data keys (below). |
+| `keynest.keyring.reseal.interval-millis` (`KEYNEST_KEYRING_RESEAL_INTERVAL_MILLIS`) | `30000` | How often the background reseal moves items off retiring data keys, 1000 to 3600000 (below). |
 | `keynest.keyring.retired-retention` (`KEYNEST_KEYRING_RETIRED_RETENTION`) | `365d` | How long a retired master key keeps its bytes (below). |
 | `keynest.keyring.backup` (`KEYNEST_KEYRING_BACKUP`) | empty | A file path: writes an encrypted keyring backup there, then stops (below). |
 | `keynest.keyring.backup-passphrase-file` (`KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE`) | empty | The file holding the keyring backup passphrase, for a backup or a restore. |
@@ -179,14 +179,16 @@ A data key rotation gives users new data keys and moves their items to them. Use
 
 1. **Request.** Start with `keynest.keyring.rotate-data-keys=request` (`KEYNEST_KEYRING_ROTATE_DATA_KEYS=request`). `keynest.keyring.scope` (`KEYNEST_KEYRING_SCOPE`) chooses whose keys: `all` (or empty) for every user, or one user's ID (the UUID in `users.id`). The start writes `keyring/codes/rotate-data-keys.code`, with the scope on its `scope=` line. It refuses when no user in the scope has an active data key, and refuses a scope that is neither `all` nor a user ID.
 2. **Rotate.** Start with `keynest.keyring.rotate-data-keys=<code>` and the **same** scope. The code was made for that scope: a code requested for one user does not rotate everyone's keys, and the other way round. Each active data key in the scope becomes **retiring** in one database transaction, before the keyring's operation counter moves, and the log says how many. Nothing else changes in that start, and the API starts as usual.
-3. **Move the items.** From then on, a user's next write creates a new active data key. A background job, every `keynest.keyring.reseal.interval-millis` (default 30 seconds) and at most `keynest.vault.seal-migration.batch-size` items per batch, reseals every item whose envelope names a retiring data key with its owner's active key, creating one if needed. Each item is moved under its owner's lock, like an edit, so the two never overwrite each other. Progress is judged by the key ID inside each envelope, never by a column. When none of a user's items names a retiring key any more, the retiring key is deleted from `user_data_keys`. The log reports each pass: how many items moved, how many keys were deleted, and how many could not be moved yet.
-4. **Remove the settings**, and check the log for a pass with nothing left to move.
+3. **Move the items.** From then on, a user's next write creates a new active data key. A background job, every `keynest.keyring.reseal.interval-millis` (default 30 seconds) and at most `keynest.vault.seal-migration.batch-size` items per batch, reseals every item whose envelope names a retiring data key with its owner's active key, creating one if needed. Each item is moved under its owner's lock, like an edit, so the two never overwrite each other. Progress is judged by the key ID inside each envelope, never by a column. When none of a user's items names a retiring key any more, the key is deleted from `user_data_keys` on the next pass, so that a read that loaded an item just before it moved can still open it. The log reports each pass that did something: how many items moved, how many keys were deleted, and how many could not be moved yet.
+4. **Remove the settings**, and wait for the log line "Data key reseal: no retiring data key is left". It comes once, on the first pass that finds no retiring key after a pass that did work.
 
 **An item that does not open** is counted in the log, never named, and keeps its retiring key in the database, so the item stays as it was; a later pass tries again. Restore that item from a matching database backup.
 
 **A data key that reaches its encryption limit** (2^28 items sealed) becomes retiring by itself, and the same background job moves its items and deletes it.
 
-**Backups.** Database backups taken before the rotation still hold the old data keys, wrapped under master keys that the keyring keeps. Restoring one brings the retiring keys back, and the background job moves those items again. If a data key was exposed, treat those database backups as holding it.
+The request and the rotation log the scope, which for one user is that user's ID. Codes, keys and item contents are never logged.
+
+**Backups.** Database backups taken before the rotation still hold the old data keys, wrapped under master keys that the keyring keeps, and in those backups the old keys are still **active**. After restoring such a backup, new writes use the old keys again: rotate the data keys again. A backup taken while the reseal was running holds retiring keys, and the background job moves those items again. If a data key was exposed, treat every database backup from before the rotation as holding it.
 
 ## Keyring backups
 

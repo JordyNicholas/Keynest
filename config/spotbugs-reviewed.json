@@ -712,7 +712,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultSealMigrator",
-    "source_sha256": "2c03e64ac901b3727e779e7252258b4cb8ea4156f2e1c106572b4d66cd6577e9",
+    "source_sha256": "1f56314a1a89070e0cdbaacbc68d9df4d2ac25e0015f57887bd5117cb53da2d9",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -758,7 +758,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultDataKeyReseal",
-    "source_sha256": "a01e6e09442c50556a4cc0790f38ccc09f10d8cf45ccf9c4f2f24ebdbf0cf259",
+    "source_sha256": "c8045740669b53da9797fd6d0519bc70b400b2578b863aaaace9f6acec498a48",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

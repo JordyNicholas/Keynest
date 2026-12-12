@@ -258,11 +258,11 @@ final class KeyringOperations {
   private KeyringFile rotateDataKeys(KeyringFile keyring, String value, String scope) {
     if (dataKeys == null)
       throw new IllegalStateException("keynest.keyring.rotate-data-keys refused: no data key table");
-    String what = KeyringCodes.ALL.equals(scope) ? "any user" : "user " + scope;
+    boolean all = KeyringCodes.ALL.equals(scope);
     if (KeyringCodes.REQUEST.equalsIgnoreCase(value)) {
       if (dataKeys.count(scope) == 0)
-        throw new IllegalStateException(
-          "keynest.keyring.rotate-data-keys refused: " + what + " has no active data key to rotate");
+        throw new IllegalStateException("keynest.keyring.rotate-data-keys refused: "
+          + (all ? "no user has an" : "user " + scope + " has no") + " active data key to rotate");
       String code = code(keyring, KeyringCodes.Action.ROTATE_DATA_KEYS, scope);
       Path path = codes.issue(KeyringCodes.Action.ROTATE_DATA_KEYS, scope, keyring.epoch(), keyring.counter(), code);
       LOG.warn("Keyring one-time code for {} ({}) issued: read it from {}.", KeyringCodes.Action.ROTATE_DATA_KEYS.id(),
@@ -283,7 +283,7 @@ final class KeyringOperations {
     LOG.warn(
       "Data keys rotated for {}: {} active data keys are retiring. New writes use new data keys, and the "
         + "background reseal moves the stored items to them; a retiring key is deleted once no item uses it.",
-      what, retired);
+      all ? "every user" : "user " + scope, retired);
     keyring.destroy();
     return counted;
   }

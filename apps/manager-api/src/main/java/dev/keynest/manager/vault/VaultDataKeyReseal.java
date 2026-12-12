@@ -2,8 +2,10 @@ package dev.keynest.manager.vault;
 
 import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.keyring.VaultKeys;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -14,7 +16,8 @@ import org.springframework.stereotype.Component;
  * Moves items off retiring data keys (ADR-0026 §3). A data key becomes {@code retiring} when it reaches the encryption
  * threshold or when the operator rotates data keys by code; new writes already use the user's next key. This job, in
  * bounded batches, reseals each item whose envelope names a retiring key of its owner with the owner's active key, then
- * deletes each retiring key that no stored item names any more.
+ * deletes each retiring key that no stored item names any more. A key is deleted only on the pass after the one that
+ * first found it unused, so a read that loaded an item just before it moved can still open it.
  *
  * <p>
  * Progress lives in the rows: resealed items name the active key, and deleted keys leave the table, so a restart
@@ -35,7 +38,12 @@ public class VaultDataKeyReseal {
   private long resealedThisPass;
   private long failedThisPass;
   private long deletedThisPass;
-  private long lastReportedFailures = -1;
+  private long lastReportedFailures;
+  /** Whether a pass moved, deleted or failed anything since the last "nothing left" line. */
+  private boolean workSinceIdle;
+  /** Retiring keys found unused per user on the last complete pass: deleted on this pass if still unused. */
+  private Map<UUID, Set<String>> unusedLastPass = new HashMap<>();
+  private Map<UUID, Set<String>> unusedThisPass = new HashMap<>();
 
   /**
    * What one batch did: items visited and resealed, failures, retiring keys deleted, and whether the users with
@@ -60,6 +68,10 @@ public class VaultDataKeyReseal {
     if (!keys.keyringEnabled())
       return new Batch(0, 0, 0, 0, true);
     List<UUID> users = keys.usersWithRetiringDataKeys(cursor, batchSize);
+    if (cursor == null && users.isEmpty() && workSinceIdle) {
+      workSinceIdle = false;
+      LOG.info("Data key reseal: no retiring data key is left; every item uses its owner's active data key.");
+    }
     int visited = 0;
     int resealed = 0;
     int failed = 0;
@@ -96,7 +108,11 @@ public class VaultDataKeyReseal {
         break;
       }
       try {
-        deleted += migrator.deleteUnusedRetiringDataKeys(user);
+        VaultSealMigrator.RetiringKeys result = migrator.deleteUnusedRetiringDataKeys(user,
+          unusedLastPass.getOrDefault(user, Set.of()));
+        deleted += result.deleted();
+        if (!result.unused().isEmpty())
+          unusedThisPass.put(user, result.unused());
       } catch (RuntimeException failure) {
         failed++;
       }
@@ -105,11 +121,15 @@ public class VaultDataKeyReseal {
     resealedThisPass += resealed;
     failedThisPass += failed;
     deletedThisPass += deleted;
+    if (resealed > 0 || deleted > 0 || failed > 0)
+      workSinceIdle = true;
     boolean passComplete = usersDone && users.size() < batchSize;
     if (passComplete) {
       report();
       cursor = null;
       failedIds.clear();
+      unusedLastPass = unusedThisPass;
+      unusedThisPass = new HashMap<>();
       resealedThisPass = 0;
       failedThisPass = 0;
       deletedThisPass = 0;

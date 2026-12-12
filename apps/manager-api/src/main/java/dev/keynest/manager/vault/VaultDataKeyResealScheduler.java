@@ -2,6 +2,7 @@ package dev.keynest.manager.vault;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -19,7 +20,10 @@ class VaultDataKeyResealScheduler {
   private static final Logger LOG = LoggerFactory.getLogger(VaultDataKeyResealScheduler.class);
   private final VaultDataKeyReseal reseal;
 
-  VaultDataKeyResealScheduler(VaultDataKeyReseal reseal) {
+  VaultDataKeyResealScheduler(VaultDataKeyReseal reseal,
+    @Value("${keynest.keyring.reseal.interval-millis:30000}") long intervalMillis) {
+    if (intervalMillis < 1000 || intervalMillis > 3_600_000)
+      throw new IllegalStateException("keynest.keyring.reseal.interval-millis must be 1000 to 3600000");
     this.reseal = reseal;
   }
 
