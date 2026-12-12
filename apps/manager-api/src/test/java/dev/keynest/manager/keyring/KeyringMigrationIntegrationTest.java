@@ -70,11 +70,13 @@ class KeyringMigrationIntegrationTest {
     String secondToken;
 
     // Before the keyring: one item as Seal v1, then two as Seal v2, all under the environment key.
-    try (ConfigurableApplicationContext off = run(database, null, KEY_HEX, "--keynest.vault.seal-format=v1")) {
+    try (ConfigurableApplicationContext off = run(database, null, KEY_HEX, "--keynest.keyring.enabled=false",
+      "--keynest.vault.seal-format=v1")) {
       firstToken = register(off, "first");
       secrets.put(create(off, firstToken, "Old format", "mG4#migrateFirst$7"), "mG4#migrateFirst$7");
     }
-    try (ConfigurableApplicationContext off = run(database, null, KEY_HEX, "--keynest.vault.seal-format=v2")) {
+    try (ConfigurableApplicationContext off = run(database, null, KEY_HEX, "--keynest.keyring.enabled=false",
+      "--keynest.vault.seal-format=v2")) {
       secondToken = register(off, "second");
       secrets.put(create(off, secondToken, "Second user", "pQ8#secondUser$5"), "pQ8#secondUser$5");
       secrets.put(create(off, secondToken, "Third entry", "wX6#thirdEntry$3"), "wX6#thirdEntry$3");
@@ -84,9 +86,9 @@ class KeyringMigrationIntegrationTest {
     assertThatThrownBy(() -> run(database, state, KEY_HEX, "--keynest.keyring.enabled=true",
       "--keynest.keyring.migration.enabled=true", "--keynest.vault.seal-format=v1")).rootCause()
       .hasMessage("keynest.keyring.migration.enabled requires keynest.vault.seal-format=v2");
-    assertThatThrownBy(
-      () -> run(database, state, KEY_HEX, "--keynest.vault.seal-format=v2", "--keynest.keyring.migration.enabled=true"))
-      .rootCause().hasMessage("keynest.keyring.migration.enabled requires keynest.keyring.enabled=true");
+    assertThatThrownBy(() -> run(database, state, KEY_HEX, "--keynest.keyring.enabled=false",
+      "--keynest.vault.seal-format=v2", "--keynest.keyring.migration.enabled=true")).rootCause()
+      .hasMessage("keynest.keyring.migration.enabled requires keynest.keyring.enabled=true");
     assertThatThrownBy(() -> run(database, state, KEY_HEX, "--keynest.keyring.enabled=true",
       "--keynest.vault.seal-format=v2", "--keynest.keyring.legacy-floor=refuse")).rootCause().hasMessage(
         "keynest.keyring.legacy-floor=refuse requires keynest.vault.seal-floor=v2; raise the Seal floor first");
@@ -213,7 +215,8 @@ class KeyringMigrationIntegrationTest {
     String database = "keyring-migration-edit-" + UUID.randomUUID();
     String token;
     UUID id;
-    try (ConfigurableApplicationContext off = run(database, null, KEY_HEX, "--keynest.vault.seal-format=v2")) {
+    try (ConfigurableApplicationContext off = run(database, null, KEY_HEX, "--keynest.keyring.enabled=false",
+      "--keynest.vault.seal-format=v2")) {
       token = register(off, "edit");
       id = create(off, token, "Edited", "kT3#beforeEdit$6");
     }

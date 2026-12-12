@@ -1,0 +1,449 @@
+package dev.keynest.manager.keyring;
+
+import dev.keynest.manager.ManagerApiApplication;
+import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.UserAccount;
+import dev.keynest.manager.testing.TestAccounts;
+import dev.keynest.manager.vault.VaultItemRepository;
+import dev.keynest.manager.vault.VaultSealMigration;
+import dev.keynest.manager.vault.VaultService;
+import dev.keynest.seal.SealV2Envelope;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * ADR-0026 §6, the rotation drill, with real API starts and the default keyring settings:
+ *
+ * <ol>
+ * <li>create items;</li>
+ * <li>back up the database and the keyring;</li>
+ * <li>confirm the backup;</li>
+ * <li>rotate the master key;</li>
+ * <li>rotate a data key, at the encryption threshold;</li>
+ * <li>restore the older database backup;</li>
+ * <li>re-anchor: skipped until ADR-0025's anchor exists;</li>
+ * <li>reveal every item.</li>
+ * </ol>
+ *
+ * The two rollback variants restore the keyring backup as well: merged onto the newer keyring after the old key's bytes
+ * were removed, and onto no keyring at all, which completes the rotation. The upgrade drill moves an installation on
+ * the environment key to data keys, raises both floors, then restores a database backup from before the migration with
+ * the floors lowered. Every item reveals in each, and no code, passphrase or secret reaches the log. The operator page
+ * (docs/operators/keyring.md, "The rotation drill") repeats this by hand.
+ */
+@ExtendWith(OutputCaptureExtension.class)
+class KeyringRotationDrillTest {
+
+  private static final String ACCOUNT = "Synthetic master passphrase!42";
+  private static final String PASSPHRASE = "Synthetic keyring drill passphrase 9";
+  private static final String KEY_HEX = "5c".repeat(32);
+  private static final String KEY_ID = "vault-keyring-drill";
+  private static final Pattern CODE_LINE = Pattern.compile("(?m)^code=([A-Z2-7]{16})$");
+
+  @TempDir
+  Path temp;
+
+  private final List<String> codesSeen = new ArrayList<>();
+
+  /** Where steps 1 to 4 leave an installation. */
+  private record Drilled(String database, Path state, Path databaseBackup, Path keyringBackup, Path passphrase,
+    Map<UUID, String> secrets, List<String> tokens, String firstActive, String firstPending) {
+  }
+
+  @Test
+  void rotationDrill(CapturedOutput output) throws Exception {
+    Drilled drill = createBackUpConfirmAndRotate();
+
+    // 5. Rotate a data key: the write that crosses the threshold already uses the new key.
+    UUID later;
+    try (ConfigurableApplicationContext running = start(drill)) {
+      UserAccount owner = owner(running, drill.tokens().getFirst());
+      JdbcTemplate jdbc = running.getBean(JdbcTemplate.class);
+      String before = jdbc.queryForObject(
+        "SELECT data_key_id FROM user_data_keys WHERE user_id = ? AND state = 'active'", String.class, owner.getId());
+      // The counter is bookkeeping, not authenticated: setting it is how the drill reaches 2^28 encryptions.
+      assertThat(jdbc.update("UPDATE user_data_keys SET encryption_count = ? WHERE data_key_id = ?",
+        VaultKeys.ENCRYPTION_THRESHOLD, before)).isEqualTo(1);
+      later = create(running, drill.tokens().getFirst(), "After the backup", "dR3#afterBackup$6");
+      String after = dataKeyId(running, later);
+      assertThat(after).startsWith("dk:").isNotEqualTo(before);
+      assertThat(jdbc.queryForObject("SELECT state FROM user_data_keys WHERE data_key_id = ?", String.class, before))
+        .isEqualTo("retiring");
+      Map<UUID, String> all = new LinkedHashMap<>(drill.secrets());
+      all.put(later, "dR3#afterBackup$6");
+      assertRevealsAll(running, all, drill.tokens());
+
+      // 6. Restore the older database backup, from before the rotations.
+      restoreDatabase(running, drill.databaseBackup());
+    }
+
+    // 7. Re-anchoring waits for ADR-0025's anchor. 8. Every item from the backup reveals: the start re-wraps the
+    // restored data keys under the active master key, whose predecessor still has its bytes.
+    String active = keyring(drill.state()).active().id();
+    assertThat(active).isEqualTo(drill.firstPending());
+    try (ConfigurableApplicationContext restored = start(drill)) {
+      assertRevealsAll(restored, drill.secrets(), drill.tokens());
+      assertThat(restored.getBean(VaultItemRepository.class).findById(later)).isEmpty();
+      assertThat(wrappedRows(restored).values())
+        .allSatisfy(wrapped -> assertThat(VaultEnvelopeInventory.wrappingKeyId(wrapped)).isEqualTo(active));
+    }
+    assertNothingSecretLogged(output, drill);
+  }
+
+  @Test
+  void rollbackMergesTheKeyringBackupOntoTheNewerKeyring(CapturedOutput output) throws Exception {
+    Drilled drill = createBackUpConfirmAndRotate();
+
+    // Retention removes the old key's bytes; the older database backup then needs the keyring backup.
+    try (ConfigurableApplicationContext kept = start(drill, "--keynest.keyring.retired-retention=0s")) {
+      assertRevealsAll(kept, drill.secrets(), drill.tokens());
+      assertThat(key(keyring(drill.state()), drill.firstActive()).hasKeyBytes()).isFalse();
+      restoreDatabase(kept, drill.databaseBackup());
+    }
+    assertThatThrownBy(() -> start(drill)).rootCause()
+      .hasMessage("keyring refused: stored data keys are wrapped with a master key this keyring does not have; "
+        + "restore the keyring backup that belongs to this database");
+
+    String active = keyring(drill.state()).active().id();
+    try (ConfigurableApplicationContext merged = restoreKeyringBackup(drill)) {
+      assertRevealsAll(merged, drill.secrets(), drill.tokens());
+      assertThat(wrappedRows(merged).values())
+        .allSatisfy(wrapped -> assertThat(VaultEnvelopeInventory.wrappingKeyId(wrapped)).isEqualTo(active));
+    }
+    KeyringFile after = keyring(drill.state());
+    assertThat(after.active().id()).isEqualTo(active);
+    assertThat(key(after, drill.firstActive()).hasKeyBytes()).isTrue();
+    assertNothingSecretLogged(output, drill);
+  }
+
+  @Test
+  void rollbackWithALostKeyringCompletesTheRotationFromTheBackup(CapturedOutput output) throws Exception {
+    Drilled drill = createBackUpConfirmAndRotate();
+
+    Files.delete(keyringPath(drill.state()));
+    assertThatThrownBy(() -> start(drill)).rootCause()
+      .hasMessageContaining("per-user data keys exist but there is no keyring file");
+
+    try (ConfigurableApplicationContext restored = restoreKeyringBackup(drill)) {
+      assertRevealsAll(restored, drill.secrets(), drill.tokens());
+      // Then the older database backup too: its rows still name the retired key, which kept its bytes.
+      restoreDatabase(restored, drill.databaseBackup());
+    }
+    assertThat(output).contains("rotation completed from the backup's pending key: yes, master keys still missing: 0");
+    try (ConfigurableApplicationContext rolledBack = start(drill)) {
+      assertRevealsAll(rolledBack, drill.secrets(), drill.tokens());
+      assertThat(wrappedRows(rolledBack).values()).allSatisfy(
+        wrapped -> assertThat(VaultEnvelopeInventory.wrappingKeyId(wrapped)).isEqualTo(drill.firstPending()));
+    }
+    KeyringFile after = keyring(drill.state());
+    assertThat(after.active().id()).isEqualTo(drill.firstPending());
+    assertThat(after.pending().id()).isNotIn(drill.firstActive(), drill.firstPending());
+    assertThat(key(after, drill.firstActive()).state()).isEqualTo(MasterKeyState.RETIRED);
+    assertNothingSecretLogged(output, drill);
+  }
+
+  @Test
+  void upgradeDrillRestoresADatabaseBackupFromBeforeTheMigrationWithTheFloorsLowered(CapturedOutput output)
+    throws Exception {
+    Path state = ownerOnlyDirectory("upgrade-state");
+    Path databaseBackup = temp.resolve("pre-migration.sql");
+    String database = "keyring-upgrade-drill-" + UUID.randomUUID();
+    Map<UUID, String> secrets = new LinkedHashMap<>();
+    List<String> tokens = new ArrayList<>();
+
+    // An installation on the environment key, keyring off, with one Seal v1 item and two Seal v2 items.
+    try (ConfigurableApplicationContext off = upgrade(database, state, "--keynest.keyring.enabled=false",
+      "--keynest.vault.seal-format=v1")) {
+      tokens.add(register(off, "first"));
+      secrets.put(create(off, tokens.getFirst(), "Old format", "uP2#priorFormat$5"), "uP2#priorFormat$5");
+    }
+    try (ConfigurableApplicationContext off = upgrade(database, state, "--keynest.keyring.enabled=false",
+      "--keynest.vault.seal-format=v2")) {
+      tokens.add(register(off, "second"));
+      secrets.put(create(off, tokens.get(1), "Second user", "uP7#secondUser$3"), "uP7#secondUser$3");
+      secrets.put(create(off, tokens.get(1), "Third entry", "uP4#thirdEntry$8"), "uP4#thirdEntry$8");
+      off.getBean(JdbcTemplate.class).execute("SCRIPT TO '" + databaseBackup + "'");
+    }
+
+    // The keyring on (the default) with the migration, then the Seal floor and the legacy floor.
+    try (ConfigurableApplicationContext migrating = upgrade(database, state, "--keynest.vault.seal-format=v2",
+      "--keynest.keyring.migration.enabled=true")) {
+      runPass(migrating.getBean(VaultSealMigration.class));
+      assertThat(migrating.getBean(VaultItemRepository.class).countDataKeyMigrationPending()).isZero();
+    }
+    try (ConfigurableApplicationContext floored = floored(database, state)) {
+      assertRevealsAll(floored, secrets, tokens);
+      assertThat(floored.getBean(VaultItemRepository.class).findAll())
+        .allSatisfy(row -> assertThat(SealV2Envelope.fromBytes(row.getEnvelopeBytes()).keyId()).startsWith("dk:"));
+      restoreDatabase(floored, databaseBackup);
+    }
+
+    // The restored rows use the legacy key again: the raised legacy floor refuses to start.
+    assertThatThrownBy(() -> floored(database, state)).rootCause()
+      .hasMessage("keynest.keyring.legacy-floor=refuse refused: 3 vault items still use the legacy key; finish the "
+        + "migration with keynest.keyring.migration.enabled=true first");
+
+    // With the floors lowered, every item reveals.
+    try (ConfigurableApplicationContext lowered = upgrade(database, state, "--keynest.vault.seal-format=v2")) {
+      assertRevealsAll(lowered, secrets, tokens);
+    }
+    // Migrating again and raising the floors again ends where the upgrade did.
+    try (ConfigurableApplicationContext migrating = upgrade(database, state, "--keynest.vault.seal-format=v2",
+      "--keynest.keyring.migration.enabled=true")) {
+      runPass(migrating.getBean(VaultSealMigration.class));
+    }
+    try (ConfigurableApplicationContext floored = floored(database, state)) {
+      assertRevealsAll(floored, secrets, tokens);
+    }
+    assertThat(output).doesNotContain(KEY_HEX);
+    assertNoMasterKeyLogged(output, state);
+    for (String secret : secrets.values())
+      assertThat(output).doesNotContain(secret);
+  }
+
+  /** Steps 1 to 4 on a new installation with the default keyring settings and no environment key. */
+  private Drilled createBackUpConfirmAndRotate() throws Exception {
+    Path state = ownerOnlyDirectory("state-" + UUID.randomUUID());
+    Path backups = Files.createDirectory(temp.resolve("backups-" + UUID.randomUUID()));
+    Path databaseBackup = backups.resolve("database.sql");
+    Path keyringBackup = backups.resolve("keyring.knbackup");
+    Path passphrase = backups.resolve("passphrase");
+    Files.writeString(passphrase, PASSPHRASE + "\n");
+    Map<UUID, String> secrets = new LinkedHashMap<>();
+    List<String> tokens = new ArrayList<>();
+    Drilled drill = new Drilled("keyring-drill-" + UUID.randomUUID(), state, databaseBackup, keyringBackup, passphrase,
+      secrets, tokens, null, null);
+
+    // 1. Create items, and 2. back up the database.
+    try (ConfigurableApplicationContext first = start(drill)) {
+      for (String name : List.of("first", "second")) {
+        String token = register(first, name);
+        tokens.add(token);
+        for (int i = 0; i < 2; i++) {
+          String secret = "dK" + (i + 2) + "#" + name + "Rotate$" + (i + 4);
+          secrets.put(create(first, token, name + " item " + i, secret), secret);
+        }
+      }
+      assertRevealsAll(first, secrets, tokens);
+      assertThat(wrappedRows(first)).hasSize(2);
+      first.getBean(JdbcTemplate.class).execute("SCRIPT TO '" + databaseBackup + "'");
+    }
+    KeyringFile created = keyring(state);
+    assertThat(created.legacy()).isEmpty();
+
+    // 2. Back up the keyring.
+    assertThatThrownBy(() -> start(drill, "--keynest.keyring.backup=" + keyringBackup,
+      "--keynest.keyring.backup-passphrase-file=" + passphrase)).rootCause()
+      .isInstanceOf(KeyringBackups.BackupWritten.class);
+
+    // 3. Confirm the backup.
+    assertThatThrownBy(() -> start(drill, "--keynest.keyring.backup-confirmed=request")).rootCause()
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+    String confirm = code(state, "backup-confirmed");
+    try (ConfigurableApplicationContext confirmed = start(drill, "--keynest.keyring.backup-confirmed=" + confirm)) {
+      assertThat(keyring(state).lastBackup()).isPresent();
+    }
+
+    // 4. Rotate the master key: the confirmed backup holds the pending key, so one code is enough.
+    assertThatThrownBy(() -> start(drill, "--keynest.keyring.rotate=request")).rootCause()
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+    assertThat(codeFile(state, "rotate-unbacked")).doesNotExist();
+    String rotate = code(state, "rotate");
+    try (ConfigurableApplicationContext rotated = start(drill, "--keynest.keyring.rotate=" + rotate)) {
+      assertRevealsAll(rotated, secrets, tokens);
+      assertThat(wrappedRows(rotated).values()).allSatisfy(
+        wrapped -> assertThat(VaultEnvelopeInventory.wrappingKeyId(wrapped)).isEqualTo(created.pending().id()));
+    }
+    KeyringFile rotatedKeyring = keyring(state);
+    assertThat(rotatedKeyring.active().id()).isEqualTo(created.pending().id());
+    assertThat(key(rotatedKeyring, created.active().id()).state()).isEqualTo(MasterKeyState.RETIRED);
+    assertThat(key(rotatedKeyring, created.active().id()).hasKeyBytes()).isTrue();
+    return new Drilled(drill.database(), state, databaseBackup, keyringBackup, passphrase, secrets, tokens,
+      created.active().id(), created.pending().id());
+  }
+
+  /** The two starts of a keyring restore; the second is returned running. */
+  private ConfigurableApplicationContext restoreKeyringBackup(Drilled drill) throws IOException {
+    assertThatThrownBy(
+      () -> start(drill, "--keynest.keyring.restore=request", "--keynest.keyring.restore-from=" + drill.keyringBackup(),
+        "--keynest.keyring.backup-passphrase-file=" + drill.passphrase()))
+      .rootCause().isInstanceOf(KeyringOperations.CodeIssued.class);
+    String restore = code(drill.state(), "restore");
+    return start(drill, "--keynest.keyring.restore=" + restore,
+      "--keynest.keyring.restore-from=" + drill.keyringBackup(),
+      "--keynest.keyring.backup-passphrase-file=" + drill.passphrase());
+  }
+
+  private static void restoreDatabase(ConfigurableApplicationContext running, Path backup) {
+    JdbcTemplate jdbc = running.getBean(JdbcTemplate.class);
+    jdbc.execute("DROP ALL OBJECTS");
+    jdbc.execute("RUNSCRIPT FROM '" + backup + "'");
+  }
+
+  private void assertNothingSecretLogged(CapturedOutput output, Drilled drill) throws IOException {
+    for (String code : codesSeen)
+      assertThat(output).doesNotContain(code).doesNotContain(code.toLowerCase());
+    assertThat(output).doesNotContain(PASSPHRASE);
+    for (String secret : drill.secrets().values())
+      assertThat(output).doesNotContain(secret);
+    assertNoMasterKeyLogged(output, drill.state());
+  }
+
+  /** No master key in the current keyring file, which holds every key the drill made, reaches the log. */
+  private static void assertNoMasterKeyLogged(CapturedOutput output, Path state) throws IOException {
+    int checked = 0;
+    for (MasterKey key : keyring(state).keys()) {
+      if (!key.hasKeyBytes())
+        continue;
+      byte[] bytes = key.keyCopy();
+      try {
+        String hex = HexFormat.of().formatHex(bytes);
+        assertThat(output).doesNotContain(hex).doesNotContain(hex.toUpperCase(Locale.ROOT))
+          .doesNotContain(Base64.getEncoder().encodeToString(bytes))
+          .doesNotContain(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
+        checked++;
+      } finally {
+        Arrays.fill(bytes, (byte) 0);
+      }
+    }
+    assertThat(checked).isGreaterThanOrEqualTo(2);
+  }
+
+  private static Map<String, byte[]> wrappedRows(ConfigurableApplicationContext context) {
+    Map<String, byte[]> rows = new LinkedHashMap<>();
+    context.getBean(JdbcTemplate.class).query("SELECT data_key_id, wrapped_key FROM user_data_keys", rs -> {
+      rows.put(rs.getString(1), rs.getBytes(2));
+    });
+    return rows;
+  }
+
+  private static String dataKeyId(ConfigurableApplicationContext context, UUID item) {
+    return SealV2Envelope
+      .fromBytes(context.getBean(VaultItemRepository.class).findById(item).orElseThrow().getEnvelopeBytes()).keyId();
+  }
+
+  private static Path keyringPath(Path state) throws IOException {
+    return state.toRealPath().resolve("keyring/keyring.v1");
+  }
+
+  private static KeyringFile keyring(Path state) throws IOException {
+    return KeyringFile.decode(Files.readAllBytes(keyringPath(state)));
+  }
+
+  private static MasterKey key(KeyringFile keyring, String id) {
+    return keyring.keys().stream().filter(key -> key.id().equals(id)).findFirst().orElseThrow();
+  }
+
+  private static Path codeFile(Path state, String action) throws IOException {
+    return state.toRealPath().resolve("keyring/codes/" + action + ".code");
+  }
+
+  private String code(Path state, String action) throws IOException {
+    Matcher matcher = CODE_LINE.matcher(Files.readString(codeFile(state, action)));
+    assertThat(matcher.find()).isTrue();
+    codesSeen.add(matcher.group(1));
+    return matcher.group(1);
+  }
+
+  private static String register(ConfigurableApplicationContext context, String name) {
+    return context.getBean(TestAccounts.class).register(name + "-" + UUID.randomUUID() + "@example.invalid", ACCOUNT)
+      .token();
+  }
+
+  private static UserAccount owner(ConfigurableApplicationContext context, String token) {
+    return context.getBean(AuthService.class).requireUser("Bearer " + token);
+  }
+
+  private static UUID create(ConfigurableApplicationContext context, String token, String label, String secret) {
+    return context.getBean(VaultService.class).create(owner(context, token),
+      new VaultService.CreateVaultItemRequest(label, null, null, secret, false, null, null, 14)).id();
+  }
+
+  private static void assertRevealsAll(ConfigurableApplicationContext context, Map<UUID, String> secrets,
+    List<String> tokens) {
+    VaultService vault = context.getBean(VaultService.class);
+    VaultItemRepository items = context.getBean(VaultItemRepository.class);
+    Map<UUID, UserAccount> owners = new LinkedHashMap<>();
+    for (String token : tokens) {
+      UserAccount account = owner(context, token);
+      owners.put(account.getId(), account);
+    }
+    for (var entry : secrets.entrySet()) {
+      UserAccount owner = owners.get(items.findById(entry.getKey()).orElseThrow().getUserId());
+      assertThat(owner).isNotNull();
+      assertThat(vault.reveal(owner, entry.getKey()).password()).isEqualTo(entry.getValue());
+    }
+  }
+
+  private static List<VaultSealMigration.Batch> runPass(VaultSealMigration runner) {
+    List<VaultSealMigration.Batch> batches = new ArrayList<>();
+    VaultSealMigration.Batch batch;
+    do {
+      batch = runner.runBatch();
+      batches.add(batch);
+      assertThat(batches).as("a pass must end").hasSizeLessThan(100);
+    } while (!batch.passComplete());
+    assertThat(batch.remaining()).isZero();
+    return batches;
+  }
+
+  /** A start with the default keyring settings and no environment key: a new installation. */
+  private static ConfigurableApplicationContext start(Drilled drill, String... extra) {
+    List<String> args = new ArrayList<>(
+      List.of("--spring.datasource.url=jdbc:h2:mem:" + drill.database() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+        "--keynest.vault.key-hex=", "--keynest.vault.allow-demo-key=false", "--keynest.rate-limit.enabled=false",
+        "--spring.main.banner-mode=off", "--keynest.state-dir=" + drill.state()));
+    args.addAll(List.of(extra));
+    return new SpringApplicationBuilder(ManagerApiApplication.class).web(WebApplicationType.NONE)
+      .run(args.toArray(String[]::new));
+  }
+
+  /** A start of an upgraded installation, still with its environment key. */
+  private static ConfigurableApplicationContext upgrade(String database, Path state, String... extra) {
+    List<String> args = new ArrayList<>(List.of(
+      "--spring.datasource.url=jdbc:h2:mem:" + database + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+      "--keynest.vault.key-hex=" + KEY_HEX, "--keynest.vault.key-id=" + KEY_ID, "--keynest.vault.allow-demo-key=false",
+      "--keynest.rate-limit.enabled=false", "--spring.main.banner-mode=off", "--keynest.state-dir=" + state,
+      "--keynest.vault.seal-migration.batch-size=2", "--keynest.vault.seal-migration.interval-millis=3600000"));
+    args.addAll(List.of(extra));
+    return new SpringApplicationBuilder(ManagerApiApplication.class).web(WebApplicationType.NONE)
+      .run(args.toArray(String[]::new));
+  }
+
+  private static ConfigurableApplicationContext floored(String database, Path state) {
+    return upgrade(database, state, "--keynest.vault.seal-format=v2", "--keynest.vault.seal-floor=v2",
+      "--keynest.keyring.legacy-floor=refuse");
+  }
+
+  private Path ownerOnlyDirectory(String name) throws IOException {
+    Path path = Files.createDirectory(temp.resolve(name));
+    Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rwx------"));
+    return path;
+  }
+}

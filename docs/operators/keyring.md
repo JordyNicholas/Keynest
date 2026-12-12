@@ -1,12 +1,12 @@
 # Keyring and the Keynest state directory (ADR-0026)
 
-[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers what exists today: the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, the retention of retired keys, and keyring backup and restore.
+[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, the retention of retired keys, keyring backup and restore, and the rotation drill.
 
-**Status.** The keyring is being built in steps, and it stays **off by default** until the last step. With the keyring off, nothing on this page applies and the API works exactly as before. Turn it on only to try it on a disposable installation. The rotation drill comes in the next step, together with turning the keyring on by default. Scheduled rotation, the compromise procedure and the unlock with a secret come after this first slice.
+**Status.** The keyring is **on by default**. A new installation needs no `KEYNEST_VAULT_KEY_HEX`: its first start creates the keyring, and every user's items are sealed with that user's own data key. An upgraded installation imports its environment key at the first start with this version (below). Switch the keyring off only on a host without a persistent disk ([below](#hosts-without-a-persistent-disk)), and switch it off **before** you upgrade such a host: once data keys exist, Keynest refuses to start without the keyring file. Scheduled rotation, the compromise procedure, the unlock with a secret and data key rotation on request come after this first slice.
 
 | Setting (Docker environment variable) | Default | Effect |
 | --- | --- | --- |
-| `keynest.keyring.enabled` (`KEYNEST_KEYRING_ENABLED`) | `false` | Keeps the vault key in a keyring file in the state directory. |
+| `keynest.keyring.enabled` (`KEYNEST_KEYRING_ENABLED`) | `true` | Keeps the vault key in a keyring file in the state directory. `false` only on a host without a persistent disk. |
 | `keynest.state-dir` (`KEYNEST_STATE_DIR`) | see below | The Keynest state directory. |
 | `keynest.keyring.cache.max-entries` (`KEYNEST_KEYRING_CACHE_MAX_ENTRIES`) | `1024` | The most unwrapped data keys kept in memory. |
 | `keynest.keyring.cache.idle-timeout` (`KEYNEST_KEYRING_CACHE_IDLE_TIMEOUT`) | `10m` | How long an unused data key stays in memory. |
@@ -23,10 +23,10 @@
 
 ## The state directory
 
-The state directory is Keynest's one location for security state that must not live in the database ([ADR-0025 part 2](../architecture/decisions/ADR-0025-vault-rollback-detection.md), accepted through ADR-0026). It is only opened while the keyring is on.
+The state directory is Keynest's one location for security state that must not live in the database ([ADR-0025 part 2](../architecture/decisions/ADR-0025-vault-rollback-detection.md), accepted through ADR-0026). It is opened while the keyring is on, which is the default.
 
 **Where it is.**
-- **Docker:** `/var/lib/keynest/state`. The API image creates it owned by its user (uid 10001) with mode `0700`, and sets `KEYNEST_STATE_DIR`. Both Compose files mount the named volume `keynest_state` there. It is separate from the database volume, so a database backup never contains it.
+- **Docker:** `/var/lib/keynest/state`. The API image creates it owned by its user (uid 10001) with mode `0700`, and sets `KEYNEST_STATE_DIR`. The `docker` Spring profile uses that path by default too, so running the JAR with the `docker` profile outside the image needs `KEYNEST_STATE_DIR` set to an existing owner-only directory. Both Compose files mount the named volume `keynest_state` there. It is separate from the database volume, so a database backup never contains it.
 - **Outside Docker, with a persistent database:** `~/.keynest/state`, created with mode `0700` when missing.
 - **With the in-memory H2 database** (the development default, a `jdbc:h2:mem:` URL): a new temporary directory with an unpredictable name and owner-only permissions. It is removed when the API stops; nothing removes it after a crash. The database itself does not survive a restart either.
 - **A configured path** must already exist. Keynest creates only its defaults.
@@ -107,7 +107,7 @@ An upgraded installation moves its stored items from the legacy key to per-user 
 2. **Raise the Seal floor.** Set `keynest.vault.seal-floor=v2`, as in the [Seal rollout](seal-format.md#rollout). Startup refuses it while any row still needs the Seal migration.
 3. **Raise the legacy floor.** Set `keynest.keyring.legacy-floor=refuse` (`KEYNEST_KEYRING_LEGACY_FLOOR=refuse`). Startup refuses it without the Seal floor at v2, and while any stored item still uses the legacy key, with their count. From then on:
    - the legacy key is no longer used: it is not given to the vault, and any read of an item under it is refused with a fixed message. Its bytes stay in the keyring file, and in memory with the rest of the file, until a later step removes them after a retention period;
-   - `KEYNEST_VAULT_KEY_HEX` and `KEYNEST_VAULT_KEY_ID` are not read, so you can remove them; a value left there is ignored and never compared. The hosted Compose file still asks for both until the last step of the slice, so keep them there for now;
+   - `KEYNEST_VAULT_KEY_HEX` and `KEYNEST_VAULT_KEY_ID` are not read, so you can remove them; a value left there is ignored and never compared. Both Compose files treat them as optional;
    - an item put back under the legacy key, for example by restoring an older database backup, stops startup until you lower the floor and migrate again. A migration start also finds rows recorded as on a data key whose envelope uses the legacy key, logs their count and moves them. A row that does not open is counted in the log, stays where it is and keeps the floor refused: restore it from a matching backup.
 
 Once data keys are in use, the [Seal migration](seal-format.md) (`keynest.vault.seal-migration.enabled`) also moves rows to data keys, since new items already use them. You can leave `keynest.keyring.migration.enabled` on after step 1; with nothing left to move, a pass visits no rows. The legacy key stays in the keyring file for now: removing it after a retention period is a later step.
@@ -241,6 +241,29 @@ A retired master key stays in the keyring file for `keynest.keyring.retired-rete
 
 Only keyring master keys (IDs starting `mk:`) lose their bytes here. The legacy key is never retired by this step, and would keep its bytes even if it were: its removal after the migration comes later.
 
+## The rotation drill
+
+ADR-0026 part 6 asks every operator to rehearse a rotation and its rollback on a disposable installation before relying on it, and CI runs the same drill on every change (`KeyringRotationDrillTest`). Use a copy of your setup with synthetic data, never the production installation. Each step is a start of the API with the settings named; keep the passphrase file and the backups outside the state directory.
+
+1. **Create.** Start a new installation with the keyring on and no `KEYNEST_VAULT_KEY_HEX`. Create two users with a few items each and note their secrets.
+2. **Back up the database** with your usual tool (`pg_dump`, or `SCRIPT TO` for H2).
+3. **Back up the keyring** with `KEYNEST_KEYRING_BACKUP` and `KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE` ([Keyring backups](#keyring-backups)), then [confirm the backup](#confirming-a-backup) with `KEYNEST_KEYRING_BACKUP_CONFIRMED=request` and then its code.
+4. **Rotate** with `KEYNEST_KEYRING_ROTATE=request` and then its code ([Rotating the master key](#rotating-the-master-key)). Because the backup from step 3 holds the pending key, no unbacked-rotation code is asked for. Every item still opens, every data key is now wrapped under the new active master key, and the old one is retired with its bytes kept.
+5. **Use it.** Create one more item, and check that every item opens. A data key that reaches its encryption limit is replaced by a new one at its next write; the old one stays readable.
+6. **Roll back the database** to the backup from step 2. The item from step 5 is gone, as expected.
+7. Re-anchoring is skipped until ADR-0025 part 3 exists.
+8. **Start again.** Every item from step 1 opens: the start re-wraps the restored data keys under the active master key.
+
+**Rollback variants.** Rehearse both:
+- **Merge.** Before step 6, start once with `KEYNEST_KEYRING_RETIRED_RETENTION=0s` so the retired key loses its bytes. After restoring the database, startup refuses: the database names a master key without bytes. [Restore the keyring backup](#restoring-a-keyring-backup) from step 3 (`KEYNEST_KEYRING_RESTORE=request`, then the code). The restore merges it into the newer file: the old key gets its bytes back, the active key stays the same, and every item opens.
+- **Lost keyring.** After step 4, delete `keyring/keyring.v1`. Startup refuses because data keys exist without a keyring file. Restore the keyring backup from step 3. Because the backup holds the key that step 4 made active, the restore completes the rotation from it, and its log line says so. Every item opens. Then restore the database backup from step 2 as well: every item still opens, because the retired key kept its bytes.
+
+**Upgrade drill.** To rehearse the move of an upgraded installation, start a disposable installation with the keyring off and an environment key, create items in Seal v1 and v2, and back up the database. Then follow [Moving an upgraded installation](#moving-an-upgraded-installation-to-data-keys) to the legacy floor. Restore the database backup: startup refuses with the count of items under the legacy key. Lower the floors, migrate again and raise them, and every item opens.
+
+At no step does the log show a key, a code, a passphrase or a secret.
+
 ## Hosts without a persistent disk
 
-Some free container hosts, Render's free tier among them, start each deploy on a fresh file system. A keyring file there would be lost at the next restart, together with the only copy of the master keys. Keep `KEYNEST_KEYRING_ENABLED=false` on such hosts; the [private test deployment](test-deployment.md) does.
+Some free container hosts, Render's free tier among them, start each deploy on a fresh file system. A keyring file there would be lost at the next restart, together with the only copy of the master keys. On such hosts set `KEYNEST_KEYRING_ENABLED=false` together with `KEYNEST_VAULT_KEY_HEX` and `KEYNEST_VAULT_KEY_ID`; the [private test deployment](test-deployment.md) does.
+
+**Set it before you upgrade.** The keyring is on by default. A host that starts the new version without the setting creates a keyring file that the next restart loses. On a new installation, or one whose items have all moved to data keys, the first saved item creates a data key, and every later start then refuses, because data keys exist without the keyring file. (An upgraded installation that still has items under the environment key, with the migration off, keeps writing with that key, so it only re-imports it at the next start.) If startup refuses, set `KEYNEST_KEYRING_ENABLED=false` and restore the database from before the upgrade: items saved under the lost keyring cannot be opened again.

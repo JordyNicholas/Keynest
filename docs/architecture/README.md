@@ -22,7 +22,7 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 
 [0024 Seal v2 envelope](decisions/ADR-0024-seal-v2-envelope.md) was **accepted** on December 5, 2026 by the maintainer under the owner's delegation (D12, #432, refs #415): an authenticated header (key ID, suite, extensions), a suite registry with reserved post-quantum and hybrid key-wrapping suites, dual read, a migration that also strengthens legacy item AAD, and an operator-held format floor. Implemented and merged December 6–7 (#444, #446, #448, #451, #452), with the owner's smoke run and evidence follow-ups open in #449. The v2 writer, the migration and the floor are operator settings that default off.
 
-[0026 Keyring, per-user data keys and rotation](decisions/ADR-0026-keyring-and-rotation.md) was **accepted** on December 11, 2026 (#456; owner decisions D14 and D18). Acceptance also covers the Keynest state directory rules it uses from ADR-0025 part 2. Implementation has not started. It covers:
+[0026 Keyring, per-user data keys and rotation](decisions/ADR-0026-keyring-and-rotation.md) was **accepted** on December 11, 2026 (#456; owner decisions D14 and D18). Acceptance also covers the Keynest state directory rules it uses from ADR-0025 part 2. Its first slice is implemented (#488 to #494, D19), and the keyring is on by default; the second slice (scheduled rotation, unlock at startup, the compromise procedure, data key rotation by code) is still to come. It covers:
 - a master key in an automatic key file in the Keynest state directory, with optional unlock at startup;
 - per-user data keys wrapped by the master key;
 - manual and six-monthly scheduled rotation, with retired keys retained for restores;

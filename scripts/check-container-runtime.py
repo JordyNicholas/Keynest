@@ -60,13 +60,17 @@ try:
   check(any(mount.get('Destination') == '/var/lib/keynest/state' and mount.get('Type') == 'volume'
     for mount in json.loads(output('docker', 'inspect', '--format', '{{json .Mounts}}', container))),
     'state directory must be a named volume')
+  # ADR-0026: the keyring is on by default and lives in that volume, readable only by the API user.
+  check(output('docker', 'exec', container, 'stat', '-c', '%u %a', '/var/lib/keynest/state/keyring/keyring.v1')
+    == '10001 600', 'keyring file must exist, owned by UID 10001 with mode 0600')
 
   flags = output('docker', 'exec', container, 'java', '-XX:+PrintFlagsFinal', '-version')
   for name, value in [('HeapDumpOnOutOfMemoryError', 'false'), ('CreateCoredumpOnCrash', 'false'),
     ('DisableAttachMechanism', 'true')]:
     check(bool(re.search(r'\b' + name + r'\s*:?=\s*' + value + r'\b', flags)), 'unexpected JVM diagnostic flag: ' + name)
   check(bool(re.search(r'\bErrorFile\s*:?=\s*/dev/null\b', flags)), 'fatal error files must be suppressed')
-  print('PASS: non-root runtime, read-only filesystem, state volume, privilege/resource bounds and JVM diagnostic controls')
+  print('PASS: non-root runtime, read-only filesystem, state volume, keyring file, privilege/resource bounds and JVM'
+    ' diagnostic controls')
 except Exception:
   print('FAIL: container security controls differ from the reviewed contract (configuration suppressed)', file=sys.stderr)
   sys.exit(1)

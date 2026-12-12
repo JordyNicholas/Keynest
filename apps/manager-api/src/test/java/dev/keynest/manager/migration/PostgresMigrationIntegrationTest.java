@@ -1,5 +1,6 @@
 package dev.keynest.manager.migration;
 
+import dev.keynest.manager.testing.TestStateDirectories;
 import com.jayway.jsonpath.JsonPath;
 import dev.keynest.manager.http.ApiPaths;
 import org.flywaydb.core.Flyway;
@@ -39,6 +40,7 @@ class PostgresMigrationIntegrationTest {
   @DynamicPropertySource
   static void postgresProperties(DynamicPropertyRegistry registry) {
     registry.add("spring.datasource.url", postgres::getJdbcUrl);
+    TestStateDirectories.register(registry);
     registry.add("spring.datasource.username", postgres::getUsername);
     registry.add("spring.datasource.password", postgres::getPassword);
     registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");

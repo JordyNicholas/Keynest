@@ -18,7 +18,7 @@ curl --fail http://localhost:8080/actuator/health/readiness
 
 The first build downloads Maven dependencies and images. PostgreSQL must pass `pg_isready` before the API starts. Flyway migrates the fresh database and Hibernate validates it. Wait until readiness returns `{"status":"UP"}`; a refused connection during startup is not readiness. If startup fails, inspect container status and local logs privately. Never paste vault keys, tokens, request bodies or database dumps into an issue.
 
-The database lives in the project-scoped `keynest_pg` volume. For an existing installation, follow the [migration and backup runbook](database-migrations.md) before rebuilding against a new revision. Keep the exact vault key with any database you expect to open later.
+The database lives in the project-scoped `keynest_pg` volume, and the keyring (on by default) in the `keynest_state` volume; the API imports the demo key into its keyring with a demo mark, which the `prod` profile refuses. For an existing installation, follow the [migration and backup runbook](database-migrations.md) before rebuilding against a new revision. Keep the keyring (the `keynest_state` volume or a [keyring backup](keyring.md#keyring-backups)) with any database you expect to open later.
 
 ## Create the first owner
 
@@ -81,7 +81,7 @@ docker compose -p keynest-local -f deploy/docker-compose.yml down
 docker compose -p keynest-local -f deploy/docker-compose.yml up -d
 ```
 
-These commands retain the local database volume. Never remove that volume as an upgrade or recovery shortcut. Restarting with a different vault key makes existing envelopes unreadable.
+These commands retain the local database and state volumes. Never remove either volume as an upgrade or recovery shortcut: without the state volume's keyring, items under per-user data keys cannot be opened, and restarting with a different vault key makes existing envelopes unreadable.
 
 For separate test and production environments, use the [hosted Compose workflow](deployment.md) with an HTTPS ingress and distinct state and keys. Rehearse backups with separately retained key material. The local sample has no API healthcheck or restart policy. Manager Web runs separately.
 
