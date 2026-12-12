@@ -156,6 +156,19 @@ class VaultKeyValidatorTest {
   }
 
   @Test
+  void keyringOnRefusesASetEnvironmentKeyWithABlankKeyId() {
+    // The hosted Compose file passes an empty KEYNEST_VAULT_KEY_ID when it is not set: a key without its ID is refused.
+    KeyringProperties keyring = keyringOff();
+    keyring.setEnabled(true);
+    for (String blank : new String[]{null, "", "  "}) {
+      VaultKeyProperties properties = properties("ab".repeat(32), false);
+      properties.setKeyId(blank);
+      assertThatThrownBy(() -> new VaultKeyValidator(properties, keyring, new MockEnvironment()).validate())
+        .hasMessage("keynest.vault.key-id is required");
+    }
+  }
+
+  @Test
   void theKeyringMigrationNeedsTheKeyringAndTheV2Writer() {
     KeyringProperties keyring = keyringOff();
     keyring.getMigration().setEnabled(true);

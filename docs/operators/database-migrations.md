@@ -12,7 +12,7 @@ This upgrade changes the physical session column from `token` to `token_digest` 
 
 1. Stop every Manager API writer.
 2. Back up the PostgreSQL database using the platform's verified backup/export mechanism.
-3. Back up the exact `KEYNEST_VAULT_KEY_HEX` and `KEYNEST_VAULT_KEY_ID` through the operator's secret-management process. Do not put them in the database dump, repository, logs or support messages.
+3. Back up the exact `KEYNEST_VAULT_KEY_HEX` and `KEYNEST_VAULT_KEY_ID` through the operator's secret-management process, and, with the keyring on (the default), write a [keyring backup](keyring.md#keyring-backups). Do not put them in the database dump, repository, logs or support messages.
 4. Confirm the target database is the intended Keynest database and contains `users`, `auth_sessions` and `vault_items`.
 5. Check for orphaned rows; both results must be zero:
 
@@ -64,6 +64,8 @@ V14 adds the nullable `vault_items.seal_version` (1 or 2), which records each en
 V15 adds the `user_data_keys` table for per-user data keys ([keyring](keyring.md#per-user-data-keys), ADR-0026). It is empty while the keyring is off; with the keyring on, the default, a user gets a row on their first vault write. Rows are removed with their user. It changes no existing row. Once it holds rows, those items cannot be read by a build without V15, so roll back only to a build that has it, and keep the keyring file.
 
 V16 adds the nullable `vault_items.data_key_sealed`, which records whether each envelope names a per-user data key, for the [keyring migration](keyring.md#moving-an-upgraded-installation-to-data-keys) (ADR-0026). Existing rows stay NULL until a V16-aware build rewrites them or the migration records them. Envelopes are not rewritten by Flyway. The value is bookkeeping only: reads, and the legacy floor at startup, judge each envelope from its bytes.
+
+**Keyring and database backups.** With the keyring on, the default since ADR-0026's first slice, the database holds per-user data keys wrapped under master keys that only the keyring file in the state directory has. A database backup alone therefore cannot open those items: keep a [keyring backup](keyring.md#keyring-backups) from after the latest rotation, stored apart from database backups, and restore a database backup as [the keyring page](keyring.md#restoring-a-keyring-backup) describes. The [rotation drill](keyring.md#the-rotation-drill) rehearses both.
 
 ## Rollback
 

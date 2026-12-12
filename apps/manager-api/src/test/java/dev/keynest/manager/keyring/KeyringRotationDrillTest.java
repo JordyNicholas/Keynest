@@ -23,8 +23,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -122,7 +126,9 @@ class KeyringRotationDrillTest {
       assertThat(key(keyring(drill.state()), drill.firstActive()).hasKeyBytes()).isFalse();
       restoreDatabase(kept, drill.databaseBackup());
     }
-    assertThatThrownBy(() -> start(drill)).rootCause().hasMessageContaining("keyring refused");
+    assertThatThrownBy(() -> start(drill)).rootCause()
+      .hasMessage("keyring refused: stored data keys are wrapped with a master key this keyring does not have; "
+        + "restore the keyring backup that belongs to this database");
 
     String active = keyring(drill.state()).active().id();
     try (ConfigurableApplicationContext merged = restoreKeyringBackup(drill)) {
@@ -146,8 +152,15 @@ class KeyringRotationDrillTest {
 
     try (ConfigurableApplicationContext restored = restoreKeyringBackup(drill)) {
       assertRevealsAll(restored, drill.secrets(), drill.tokens());
+      // Then the older database backup too: its rows still name the retired key, which kept its bytes.
+      restoreDatabase(restored, drill.databaseBackup());
     }
     assertThat(output).contains("rotation completed from the backup's pending key: yes, master keys still missing: 0");
+    try (ConfigurableApplicationContext rolledBack = start(drill)) {
+      assertRevealsAll(rolledBack, drill.secrets(), drill.tokens());
+      assertThat(wrappedRows(rolledBack).values()).allSatisfy(
+        wrapped -> assertThat(VaultEnvelopeInventory.wrappingKeyId(wrapped)).isEqualTo(drill.firstPending()));
+    }
     KeyringFile after = keyring(drill.state());
     assertThat(after.active().id()).isEqualTo(drill.firstPending());
     assertThat(after.pending().id()).isNotIn(drill.firstActive(), drill.firstPending());
@@ -209,6 +222,7 @@ class KeyringRotationDrillTest {
       assertRevealsAll(floored, secrets, tokens);
     }
     assertThat(output).doesNotContain(KEY_HEX);
+    assertNoMasterKeyLogged(output, state);
     for (String secret : secrets.values())
       assertThat(output).doesNotContain(secret);
   }
@@ -292,12 +306,33 @@ class KeyringRotationDrillTest {
     jdbc.execute("RUNSCRIPT FROM '" + backup + "'");
   }
 
-  private void assertNothingSecretLogged(CapturedOutput output, Drilled drill) {
+  private void assertNothingSecretLogged(CapturedOutput output, Drilled drill) throws IOException {
     for (String code : codesSeen)
       assertThat(output).doesNotContain(code).doesNotContain(code.toLowerCase());
     assertThat(output).doesNotContain(PASSPHRASE);
     for (String secret : drill.secrets().values())
       assertThat(output).doesNotContain(secret);
+    assertNoMasterKeyLogged(output, drill.state());
+  }
+
+  /** No master key in the current keyring file, which holds every key the drill made, reaches the log. */
+  private static void assertNoMasterKeyLogged(CapturedOutput output, Path state) throws IOException {
+    int checked = 0;
+    for (MasterKey key : keyring(state).keys()) {
+      if (!key.hasKeyBytes())
+        continue;
+      byte[] bytes = key.keyCopy();
+      try {
+        String hex = HexFormat.of().formatHex(bytes);
+        assertThat(output).doesNotContain(hex).doesNotContain(hex.toUpperCase(Locale.ROOT))
+          .doesNotContain(Base64.getEncoder().encodeToString(bytes))
+          .doesNotContain(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
+        checked++;
+      } finally {
+        Arrays.fill(bytes, (byte) 0);
+      }
+    }
+    assertThat(checked).isGreaterThanOrEqualTo(2);
   }
 
   private static Map<String, byte[]> wrappedRows(ConfigurableApplicationContext context) {

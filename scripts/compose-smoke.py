@@ -306,7 +306,7 @@ def run(cors_origin, compose_file):
 def keyring_restart(compose_file):
   """ADR-0026: an item sealed under a per-user data key still opens after the API restarts with its keyring volume."""
   wait_until_ready()
-  email = 'keyring-' + secrets.token_hex(12) + '@example.invalid'
+  email = 'compose-' + secrets.token_hex(12) + '@example.invalid'
   seed(email, compose_file)
   _, signed_in = expect('POST', API + '/auth/login', {'email': email, 'password': FIXTURE_PASSWORD})
   _, item = expect('POST', API + '/vault/items', {'label': 'Keyring restart item', 'generate': True}, signed_in['token'])
