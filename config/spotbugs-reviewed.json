@@ -792,5 +792,20 @@
         "reason": "managed-dependency"
       }
     ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultDataKeyResealScheduler",
+    "source_sha256": "2240feb8da6a829c9906bb650513c7d8a5b02d9b7816e5c1f10f4224e7865684",
+    "findings": [
+      {
+        "type": "CT_CONSTRUCTOR_THROW",
+        "priority": 2,
+        "method": "<init>",
+        "field": "",
+        "count": 1,
+        "reason": "startup-validation"
+      }
+    ]
   }
 ]
