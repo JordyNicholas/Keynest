@@ -199,7 +199,7 @@ Run one API instance against the database. An instance started with the flag off
 
 ## HTTPS browser fixture (CI)
 
-The Packaged Compose smoke job runs `apps/manager-web/scripts/verify-browser-session.mjs` against a disposable API. The API is started with `scripts/fixtures/compose.browser-session.yml`, which sets the flag, the origin `https://localhost:8443`, that origin in the CORS allow-list and a two-second maintenance delay. A local TLS front with a throw-away certificate serves the browser-cookie Web build and forwards `/api/v1` to the API. Headless Chrome, and then headless Firefox on a fresh account (D20), each check:
+The Packaged Compose smoke job runs `apps/manager-web/scripts/verify-browser-session.mjs` against a disposable API. The API is started with `scripts/fixtures/compose.browser-session.yml`, which sets the flag, the origin `https://localhost:8443`, that origin in the CORS allow-list and a two-second maintenance delay. A local TLS front with a throw-away certificate serves the browser-cookie Web build and forwards `/api/v1` to the API. Headless Chrome, and then headless Firefox with Puppeteer's automation profile on a fresh account (D20), each check (the owner's manual Firefox walkthrough is tracked separately on #278):
 
 - the public home page sets no cookie;
 - sign-in through the Web sets exactly one `__Host-keynest-session` cookie: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, host-only, no `Max-Age`; the bootstrap cookie is consumed; scripts cannot read either;

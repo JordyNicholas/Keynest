@@ -233,7 +233,10 @@ jobs:
           python3 scripts/check-container-runtime.py
           node apps/manager-web/scripts/verify-browser-session.mjs --disposable
           # The same journey in the runner's preinstalled Firefox (D20), on a fresh disposable account.
-          FIREFOX_BIN="$(command -v firefox)" KEYNEST_FIXTURE_BROWSER=firefox \
+          FIREFOX_BIN="$(command -v firefox)"; test -n "$FIREFOX_BIN"
+          case "$(readlink -f "$FIREFOX_BIN")" in /snap/*) echo "snap Firefox is not supported"; exit 1;; esac
+          "$FIREFOX_BIN" --version
+          FIREFOX_BIN="$FIREFOX_BIN" KEYNEST_FIXTURE_BROWSER=firefox \
             node apps/manager-web/scripts/verify-browser-session.mjs --disposable
           node apps/manager-web/scripts/verify-authenticated-csp.mjs --disposable
 

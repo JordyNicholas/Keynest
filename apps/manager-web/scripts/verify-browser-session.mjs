@@ -3,8 +3,9 @@
  *
  * Disposable CI only. A local TLS front at https://localhost:8443 serves the browser-cookie Web build and forwards
  * /api/v1 to the loopback Compose API, started with scripts/fixtures/compose.browser-session.yml. A real headless
- * browser (Chrome by default; Firefox with KEYNEST_FIXTURE_BROWSER=firefox and FIREFOX_BIN, D20) then checks cookie attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out,
- * delayed-response ordering, the clear route and bounded maintenance. `--rollback` checks the clear-only mode instead.
+ * browser (Chrome by default; Firefox with KEYNEST_FIXTURE_BROWSER=firefox and FIREFOX_BIN, D20) then checks cookie
+ * attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out, delayed-response ordering,
+ * the clear route and bounded maintenance. `--rollback` checks the clear-only mode instead.
  *
  * Output is a fixed stage name only: never cookies, CSRF values, response bodies, DOM or credentials.
  */
@@ -505,6 +506,8 @@ async function main() {
       { assert.ok(Date.now() - started < 15000, 'sign-in reached the front');await new Promise(done => setTimeout(done, 20)); }
     await b.goto(ORIGIN + '/vault', { waitUntil: 'domcontentloaded' });
     await a.waitForSelector('.shell.authenticated', { visible: true });
+    // A background tab's animation frames are throttled (Firefox: about one a second); A is settled, so bring B forward.
+    await b.bringToFront();
     await b.waitForSelector('.shell.authenticated', { visible: true });
     const signIn = timeline.find(entry => entry.path === '/api/v1/browser/login');
     const bootstraps = timeline.filter(entry => entry.path === '/api/v1/browser/bootstrap');
