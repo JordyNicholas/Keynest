@@ -3,8 +3,9 @@
  *
  * Disposable CI only. A local TLS front at https://localhost:8443 serves the browser-cookie Web build and forwards
  * /api/v1 to the loopback Compose API, started with scripts/fixtures/compose.browser-session.yml. A real headless
- * Chrome then checks cookie attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out,
- * delayed-response ordering, the clear route and bounded maintenance. `--rollback` checks the clear-only mode instead.
+ * browser (Chrome by default; Firefox with KEYNEST_FIXTURE_BROWSER=firefox and FIREFOX_BIN, D20) then checks cookie
+ * attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out, delayed-response ordering,
+ * the clear route and bounded maintenance. `--rollback` checks the clear-only mode instead.
  *
  * Output is a fixed stage name only: never cookies, CSRF values, response bodies, DOM or credentials.
  */
@@ -22,6 +23,8 @@ import { waitHitTestable } from './hit-test.mjs';
 import { policyFile, staticHeaders, validatePolicy } from './web-security.mjs';
 
 const ORIGIN = 'https://localhost:8443';
+/** The browser under test: Chrome, or Firefox through WebDriver BiDi (D20). */
+const BROWSER = process.env.KEYNEST_FIXTURE_BROWSER ?? 'chrome';
 const API = 'http://127.0.0.1:8080';
 const SESSION = '__Host-keynest-session';
 const BOOTSTRAP = '__Host-keynest-bootstrap';
@@ -35,6 +38,8 @@ const args = process.argv.slice(2);
 assert.ok(args[0] === '--disposable' && (args.length === 1 || (args.length === 2 && args[1] === '--rollback')),
   'requires an explicitly disposable loopback Compose API');
 assert.match(process.env.COMPOSE_PROJECT_NAME ?? '', /^keynest-ci-[0-9]+-[0-9]+$/, 'requires a disposable CI project');
+assert.ok(BROWSER === 'chrome' || BROWSER === 'firefox', 'KEYNEST_FIXTURE_BROWSER is chrome or firefox');
+assert.ok(BROWSER !== 'firefox' || process.env.FIREFOX_BIN, 'Firefox needs FIREFOX_BIN');
 
 let stage = 'START';
 /** Open pages, so a failure can report where each one was (path only). */
@@ -51,6 +56,9 @@ const remember = value => {
 const issuedCookies = new Set();
 const proxiedBodies = [];
 let shortSeen = false;
+/** Counts only, read when a stage fails: they say where a browser differs without printing any page content. */
+let diagnose = async () => '';
+let counts = '';
 
 function fail(category, detail) {
   // Paths only: the fixture's routes carry no identifiers or values in their query or path.
@@ -231,7 +239,12 @@ async function main() {
     const secret = remember(JSON.parse(seeded.text).password);
 
     stage = 'LAUNCH';
-    browser = await puppeteer.launch({
+    browser = await puppeteer.launch(BROWSER === 'firefox' ? {
+      // The front listens on IPv4 loopback only, so localhost must not resolve to ::1 first.
+      browser: 'firefox', executablePath: process.env.FIREFOX_BIN,
+      headless: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
+      extraPrefsFirefox: { 'network.dns.disableIPv6': true },
+    } : {
       ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' }),
       headless: true, pipe: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
       args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking', '--ignore-certificate-errors',
@@ -241,6 +254,14 @@ async function main() {
     a.setDefaultTimeout(20000);
     await a.setViewport({ width: 1280, height: 900 });
     pages.push(a);
+    let pageErrors = 0, consoleErrors = 0;
+    a.on('pageerror', () => { pageErrors++; });
+    a.on('console', message => { if (message.type() === 'error') consoleErrors++; });
+    diagnose = async () => {
+      const [dialogs, authQuery] = await a.evaluate(() => [document.querySelectorAll('mat-dialog-container').length,
+        new URLSearchParams(location.search).has('auth')]);
+      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${dialogs}, auth query ${authQuery}`;
+    };
     const requests = [];
     a.on('request', request => {
       const url = new URL(request.url());
@@ -254,17 +275,23 @@ async function main() {
     await a.waitForSelector('#home-heading', { visible: true });
     assert.deepEqual(await cookies(), [], 'the public home page allocates no browser state');
 
-    stage = 'SIGN_IN';
+    // Sub-stages only name the step that failed, so a failure in one browser points at its cause (D20).
+    stage = 'SIGN_IN_LINK';
     await a.locator('kn-public-header a[href*="auth=signin"]').click();
+    stage = 'SIGN_IN_DIALOG';
     await a.waitForSelector('#auth-email', { visible: true });
+    stage = 'SIGN_IN_FILL';
     await a.locator('#auth-email').fill(email);await a.locator('#auth-password').fill(PASSWORD);
+    stage = 'SIGN_IN_SUBMIT';
     const loginResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/login');
     await a.locator('[role="dialog"] button[type="submit"]').click();
     const login = await loginResponse;
+    stage = 'SIGN_IN_RESPONSE';
     assert.equal(login.status(), 200);
     assert.equal(login.headers()['cache-control'], 'no-store');
     const loginText = await login.text();
     const csrf = remember(JSON.parse(loginText).csrf);
+    stage = 'SIGN_IN_SHELL';
     await a.waitForSelector('.shell.authenticated', { visible: true });
 
     stage = 'COOKIE_FLAGS';
@@ -496,6 +523,8 @@ async function main() {
       { assert.ok(Date.now() - started < 15000, 'sign-in reached the front');await new Promise(done => setTimeout(done, 20)); }
     await b.goto(ORIGIN + '/vault', { waitUntil: 'domcontentloaded' });
     await a.waitForSelector('.shell.authenticated', { visible: true });
+    // A background tab's animation frames are throttled (Firefox: about one a second); A is settled, so bring B forward.
+    await b.bringToFront();
     await b.waitForSelector('.shell.authenticated', { visible: true });
     const signIn = timeline.find(entry => entry.path === '/api/v1/browser/login');
     const bootstraps = timeline.filter(entry => entry.path === '/api/v1/browser/bootstrap');
@@ -617,6 +646,10 @@ async function main() {
     stage = 'LOGS';
     noSecretIn(apiLogs(), 'no credential, CSRF value or secret in API logs');
     return 'KEYNEST_BROWSER_SESSION_PASS';
+  } catch (error) {
+    // Read the counts while the page is still open; the outer handler prints them.
+    counts = await Promise.race([diagnose(), new Promise(done => setTimeout(() => done(''), 2000))]).catch(() => '');
+    throw error;
   } finally {
     if (browser) await browser.close().catch(() => {});
     front.close();hostile.close();
@@ -634,5 +667,6 @@ try {
   const first = String(error?.message ?? '').split('\n')[0];
   const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(first)
     ? first : '';
-  fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER', fixed);
+  fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER',
+    fixed || (typeof counts === 'string' && /^[a-z0-9 ,]{1,120}$/.test(counts) ? counts : ''));
 }
