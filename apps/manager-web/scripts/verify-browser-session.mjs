@@ -3,7 +3,7 @@
  *
  * Disposable CI only. A local TLS front at https://localhost:8443 serves the browser-cookie Web build and forwards
  * /api/v1 to the loopback Compose API, started with scripts/fixtures/compose.browser-session.yml. A real headless
- * Chrome then checks cookie attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out,
+ * browser (Chrome by default; Firefox with KEYNEST_FIXTURE_BROWSER=firefox and FIREFOX_BIN, D20) then checks cookie attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out,
  * delayed-response ordering, the clear route and bounded maintenance. `--rollback` checks the clear-only mode instead.
  *
  * Output is a fixed stage name only: never cookies, CSRF values, response bodies, DOM or credentials.
@@ -22,6 +22,8 @@ import { waitHitTestable } from './hit-test.mjs';
 import { policyFile, staticHeaders, validatePolicy } from './web-security.mjs';
 
 const ORIGIN = 'https://localhost:8443';
+/** The browser under test: Chrome, or Firefox through WebDriver BiDi (D20). */
+const BROWSER = process.env.KEYNEST_FIXTURE_BROWSER ?? 'chrome';
 const API = 'http://127.0.0.1:8080';
 const SESSION = '__Host-keynest-session';
 const BOOTSTRAP = '__Host-keynest-bootstrap';
@@ -35,6 +37,8 @@ const args = process.argv.slice(2);
 assert.ok(args[0] === '--disposable' && (args.length === 1 || (args.length === 2 && args[1] === '--rollback')),
   'requires an explicitly disposable loopback Compose API');
 assert.match(process.env.COMPOSE_PROJECT_NAME ?? '', /^keynest-ci-[0-9]+-[0-9]+$/, 'requires a disposable CI project');
+assert.ok(BROWSER === 'chrome' || BROWSER === 'firefox', 'KEYNEST_FIXTURE_BROWSER is chrome or firefox');
+assert.ok(BROWSER !== 'firefox' || process.env.FIREFOX_BIN, 'Firefox needs FIREFOX_BIN');
 
 let stage = 'START';
 /** Open pages, so a failure can report where each one was (path only). */
@@ -231,7 +235,12 @@ async function main() {
     const secret = remember(JSON.parse(seeded.text).password);
 
     stage = 'LAUNCH';
-    browser = await puppeteer.launch({
+    browser = await puppeteer.launch(BROWSER === 'firefox' ? {
+      // The front listens on IPv4 loopback only, so localhost must not resolve to ::1 first.
+      browser: 'firefox', executablePath: process.env.FIREFOX_BIN,
+      headless: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
+      extraPrefsFirefox: { 'network.dns.disableIPv6': true },
+    } : {
       ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' }),
       headless: true, pipe: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
       args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking', '--ignore-certificate-errors',

@@ -224,7 +224,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --prefix apps/manager-web
           node apps/manager-web/scripts/verify-authenticated-csp.mjs --disposable
 
-      - name: HTTPS browser-session fixture, then bearer paths with the mode on (#413)
+      - name: HTTPS browser-session fixture in Chrome and Firefox, then bearer paths with the mode on (#413)
         env:
           KEYNEST_FIXTURE_BROWSER_SESSION_ENABLED: "true"
         run: |
@@ -232,6 +232,9 @@ jobs:
           scripts/fixtures/wait-api-ready.sh
           python3 scripts/check-container-runtime.py
           node apps/manager-web/scripts/verify-browser-session.mjs --disposable
+          # The same journey in the runner's preinstalled Firefox (D20), on a fresh disposable account.
+          FIREFOX_BIN="$(command -v firefox)" KEYNEST_FIXTURE_BROWSER=firefox \
+            node apps/manager-web/scripts/verify-browser-session.mjs --disposable
           node apps/manager-web/scripts/verify-authenticated-csp.mjs --disposable
 
       - name: Browser-session rollback mode, then bearer paths again (#413)
