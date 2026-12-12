@@ -3,7 +3,7 @@
 services:
   manager-api:
     environment:
-      KEYNEST_BROWSER_SESSION_ENABLED: ${KEYNEST_FIXTURE_BROWSER_SESSION_ENABLED:?Set true for the fixture or false for its rollback check}
+      KEYNEST_BROWSER_SESSION_ENABLED: ${KEYNEST_FIXTURE_BROWSER_SESSION_ENABLED:?Set auto for the fixture (the D20 default) or false for its rollback check}
       KEYNEST_BROWSER_ORIGIN: https://localhost:8443
       # The TLS front terminates HTTPS, so the API sees a cross-origin request; operators list the Web origin too.
       KEYNEST_CORS_ALLOWED_ORIGINS: http://localhost:4200,https://localhost:8443

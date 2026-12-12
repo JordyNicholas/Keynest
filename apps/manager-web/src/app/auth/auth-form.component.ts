@@ -7,7 +7,7 @@ import { API_BASE_URL } from '../injectionTokens';
 import { InlineErrorComponent } from '../pages/inline-error.component';
 import { API_READY_SIGN_IN_AGAIN, API_STARTING_WAIT, API_STILL_STARTING, ApiStarting, apiStarting, untilApiReady } from './api-wake';
 import { AuthService } from './auth.service';
-import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BrowserSessionService } from './browser-session.service';
+import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SESSIONS_OFF, BrowserSessionService } from './browser-session.service';
 
 export type AuthMode = 'signin' | 'signup';
 type AuthResponse = { userId: string; email: string; token: string; expiresAt: string };
@@ -144,6 +144,7 @@ export class AuthFormComponent {
           ? 'Manager did not answer, so the sign-in result is unknown. It will not be retried automatically. Reload this page to check whether you are signed in.'
           : result.status === 403 ? 'Manager refused this browser request. Reload this page and sign in again from the configured Keynest address.'
           : result.status === 409 ? 'This browser is already signed in from another tab. Reload this page.'
+          : result.status === 404 ? BROWSER_SESSIONS_OFF
           : signInError(result.status));
     });
   }

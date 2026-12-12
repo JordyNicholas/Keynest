@@ -12,6 +12,12 @@ type Notice = 'signed-in' | 'signed-out';
 
 /** Message for a feature whose API route does not accept browser-session authority yet (#413). */
 export const BROWSER_SESSION_UNAVAILABLE = 'Not available in browser-session mode yet.';
+/**
+ * Shown when the API has no browser routes (`404`): this same-origin build defaults to browser sessions (D20), but the
+ * API was started without `KEYNEST_BROWSER_ORIGIN` or with browser sessions turned off. Nothing falls back to bearer.
+ */
+export const BROWSER_SESSIONS_OFF = 'This Keynest server has browser sessions turned off, so this page cannot sign in. '
+  + 'Its operator can set KEYNEST_BROWSER_ORIGIN on the API, or rebuild this page with KEYNEST_SESSION_TRANSPORT=bearer.';
 
 /** Shown when this browser cannot serialize session changes across tabs. Sign-in is refused rather than risked. */
 export const BROWSER_SESSION_UNSUPPORTED =

@@ -14,7 +14,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** #413: browser sessions are off by default, and an enabled mode needs one canonical HTTPS origin. */
+/**
+ * #413, D20: without an origin, the {@code auto} default leaves browser sessions off; an enabled mode needs one canonical
+ * HTTPS origin.
+ */
 @SpringBootTest(properties = "keynest.rate-limit.enabled=false")
 @AutoConfigureMockMvc
 class BrowserSessionSelectionTest {
@@ -25,6 +28,7 @@ class BrowserSessionSelectionTest {
 
   @Test
   void browserRoutesDoNotExistByDefault() throws Exception {
+    assertThat(context.getEnvironment().getProperty("keynest.browser-session.enabled")).isEqualTo("false");
     assertThat(context.getBeansOfType(BrowserSessionConfiguration.class)).isEmpty();
     var unknown = http.perform(post(ApiPaths.API_V1 + "/not-a-route").header("Origin", "https://keynest.example")
       .header("X-Keynest-Browser", "1").contentType("application/json").content("{}")).andReturn().getResponse();
@@ -48,6 +52,33 @@ class BrowserSessionSelectionTest {
       new dev.keynest.manager.config.BrowserSessionSelectionValidator(
         new org.springframework.mock.env.MockEnvironment().withProperty("keynest.browser-session.enabled", value));
     new dev.keynest.manager.config.BrowserSessionSelectionValidator(new org.springframework.mock.env.MockEnvironment());
+  }
+
+  @Test
+  void autoFollowsTheOriginAndExplicitValuesAreKept() {
+    for (String origin : List.of("https://keynest.example", "https://keynest.example:8443"))
+      assertThat(resolved("auto", origin)).as(origin).isEqualTo("true");
+    for (String origin : new String[]{null, "", "  "})
+      assertThat(resolved("auto", origin)).as("[" + origin + "]").isEqualTo("false");
+    // An explicit choice wins over the origin, so rollback (false with the origin kept) still works.
+    assertThat(resolved("false", "https://keynest.example")).isEqualTo("false");
+    assertThat(resolved("true", "")).isEqualTo("true");
+    // Anything else is left as given, for the validator to refuse; resolution is exact and case-sensitive.
+    for (String value : List.of("AUTO", "Auto", " auto", ""))
+      assertThat(resolved(value, "https://keynest.example")).as("[" + value + "]").isEqualTo(value);
+    var unresolved = new org.springframework.mock.env.MockEnvironment().withProperty("keynest.browser-session.enabled",
+      "auto");
+    assertThatThrownBy(() -> new dev.keynest.manager.config.BrowserSessionSelectionValidator(unresolved))
+      .as("unresolved auto").isInstanceOf(IllegalStateException.class);
+  }
+
+  private static String resolved(String enabled, String origin) {
+    var environment = new org.springframework.mock.env.MockEnvironment().withProperty("keynest.browser-session.enabled",
+      enabled);
+    if (origin != null)
+      environment.setProperty("keynest.browser-session.origin", origin);
+    new dev.keynest.manager.config.BrowserSessionModeResolver().postProcessEnvironment(environment, null);
+    return environment.getProperty("keynest.browser-session.enabled");
   }
 
   @Test

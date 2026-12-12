@@ -1,8 +1,9 @@
 /**
  * Isolated HTTPS browser fixture for opt-in browser cookie sessions (#413 slice 5).
  *
- * Disposable CI only. A local TLS front at https://localhost:8443 serves the browser-cookie Web build and forwards
- * /api/v1 to the loopback Compose API, started with scripts/fixtures/compose.browser-session.yml. A real headless
+ * Disposable CI only. A local TLS front at https://localhost:8443 serves the default same-origin Web build (browser
+ * cookies since D20) and forwards /api/v1 to the loopback Compose API, started with
+ * scripts/fixtures/compose.browser-session.yml (origin set, flag left at its auto default). A real headless
  * browser (Chrome by default; Firefox with KEYNEST_FIXTURE_BROWSER=firefox and FIREFOX_BIN, D20) then checks cookie
  * attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out, delayed-response ordering,
  * the clear route and bounded maintenance. `--rollback` checks the clear-only mode instead.
