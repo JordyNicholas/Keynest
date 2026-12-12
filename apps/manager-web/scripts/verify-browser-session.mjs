@@ -251,6 +251,8 @@ async function main() {
         '--host-resolver-rules=MAP localhost 127.0.0.1'],
     });
     const a = await browser.newPage();
+    // Firefox can open a new page behind the start tab, where rendering is throttled; Chrome headless never does.
+    await a.bringToFront();
     a.setDefaultTimeout(20000);
     await a.setViewport({ width: 1280, height: 900 });
     pages.push(a);
@@ -258,9 +260,9 @@ async function main() {
     a.on('pageerror', () => { pageErrors++; });
     a.on('console', message => { if (message.type() === 'error') consoleErrors++; });
     diagnose = async () => {
-      const [dialogs, authQuery] = await a.evaluate(() => [document.querySelectorAll('mat-dialog-container').length,
-        new URLSearchParams(location.search).has('auth')]);
-      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${dialogs}, auth query ${authQuery}`;
+      const [dialogs, authQuery, visibility] = await a.evaluate(() => [document.querySelectorAll('mat-dialog-container').length,
+        new URLSearchParams(location.search).has('auth'), document.visibilityState === 'visible' ? 'visible' : 'hidden']);
+      return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${dialogs}, auth query ${authQuery}, ${visibility}`;
     };
     const requests = [];
     a.on('request', request => {
