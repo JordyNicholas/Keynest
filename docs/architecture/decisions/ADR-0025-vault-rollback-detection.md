@@ -6,6 +6,14 @@
 
 The Keynest state directory rules in part 2 (location and defaults, startup checks, owner-only permissions, the single-writer lock and atomic replacement) were accepted on December 11, 2026 through [ADR-0026](ADR-0026-keyring-and-rotation.md) (D18), which relies on them. The rest of this ADR stays proposed.
 
+**Readiness revision, December 12, 2026 (#453).** ADR-0026 was accepted and its first slice merged before this ADR, so this revision brings in what that acceptance already settled for the anchor. The status stays **Proposed**.
+- The anchor and confirmation keys derive from the keyring's active master key, and each log names that key (part 2).
+- Confirmation codes go to an owner-only file in the state directory and never to the API log, as D18 decided for keyring codes (part 4).
+- The AAD v2 migration, the floors and the database-backup procedure follow ADR-0026's single migration pass, floor order and restore steps (parts 2 and 4).
+- Restoring the state directory from a file backup rolls the anchor back too, which startup reports like any rollback (part 4).
+
+Four questions remain for the owner (Questions).
+
 The owner set the direction on December 7, 2026 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions), D13).
 
 First set of decisions:
@@ -95,9 +103,11 @@ Later the same day, the owner settled the design questions:
   - Out of scope: the account password policy and the expiry-notification outbox.
 
 Records are chained. Each record carries `HMAC-SHA-256(userKey, previousMac || record)`.
-- **Keys.** `userKey` is derived with HKDF-SHA-256 from the vault key, with salt `keynest-state/v1` and info `keynest-anchor/v1/user` followed by the user ID as 16 bytes.
-  - Using the vault key both for AES-GCM and as HKDF input is acceptable: the two are unrelated primitives with no known cross-use attack, and HKDF's info label separates the derived keys.
-  - When the M2 keyring lands, the input key follows what the keyring ADR decides, and a key rotation re-signs the anchor atomically.
+- **Keys.** `userKey` is derived with HKDF-SHA-256 from the keyring's **active master key** ([ADR-0026](ADR-0026-keyring-and-rotation.md) part 2, which landed first), with salt `keynest-state/v1` and info `keynest-anchor/v1/user` followed by the user ID as 16 bytes.
+  - **Each log names its key.** Every snapshot record, and the first record of a new log, carries the ID of the master key its keys derive from. Verification looks that key up in the keyring. A log whose key the keyring lacks is reported as an `unverifiable log` (ADR-0026 part 5), and only a re-anchor (part 4) rebuilds it.
+  - **Rotation.** A master key rotation re-signs every log from the verified in-memory anchor state (ADR-0026 part 3, step 3). A retiring master key is not retired, and its bytes are not removed, while any log still names it.
+  - Using the master key both to wrap data keys (AES-GCM) and as HKDF input is acceptable: the two are unrelated primitives with no known cross-use attack, and HKDF's info labels separate the derived keys.
+  - With the keyring switched off (ADR-0026 part 2) there is no master key and no state directory. What the anchor does then is question 2.
 - **No public-key cryptography.** D11 does not apply.
 
 A user's **current anchor** is the result of replaying that user's log in order. Per-user logs keep files small, and compaction works user by user. An administrator- or company-level summary over these logs is out of scope here. It is designed together with the administrator features the owner planned from the start.
@@ -116,7 +126,7 @@ The chain itself does not detect a cleanly cut-off tail, because nothing commits
 - on the schedule `keynest.vault.anchor.compaction.cron`, a Spring 6-field cron expression (seconds first, the format ADR-0026 uses) in server time, defaulting to nightly at 03:30 (`0 30 3 * * *`);
 - and only for logs that have grown past `keynest.vault.anchor.compaction.min-records` (default 1000).
 
-The schedule decides only when files are tidied. It never delays recording. Compaction takes the writer lock one user at a time, so vault writes are paused only briefly. It writes the snapshot from the anchor state held in memory, which includes commits whose `commit` append failed, and it never drops a pending record. These are operator settings today. An administrator settings screen can expose them once administrator features exist.
+The schedule decides only when files are tidied. It never delays recording. Compaction takes the writer lock one user at a time, so vault writes are paused only briefly. It never runs at the same time as a key rotation or a migration job (ADR-0026 part 3). It writes the snapshot from the anchor state held in memory, which includes commits whose `commit` append failed, and it never drops a pending record. These are operator settings today. An administrator settings screen can expose them once administrator features exist.
 
 **Write order, intent first.** Every write that changes an item's envelope, details or existence takes a process-wide writer lock for vault writes and follows these steps. That covers create, password update, detail edits, delete, native restore (new rows and overwrites), and migration reseals. Future account deletion, which cascades to `vault_items`, will follow it too.
 
@@ -139,13 +149,14 @@ Then the API reports the result. Multi-row writes, such as a restore or a migrat
 
 **On by default.** `keynest.vault.anchor.enabled` defaults to `true`. It becomes the shipped default once the evidence below exists.
 - **New installation** (an empty vault and no anchor): the anchor starts automatically.
-- **Existing installation** (vault rows but no anchor): the first start refuses and prints a one-time confirmation code. Starting again with that code (part 4) creates the first anchor from the database as it is then. That is the one explicit step that decides what is trusted.
+- **Existing installation** (vault rows but no anchor): the first start refuses and issues a one-time confirmation code (part 4). Starting again with that code (part 4) creates the first anchor from the database as it is then. That is the one explicit step that decides what is trusted.
 - **Operators who must defer** can set `keynest.vault.anchor.enabled=false`. The operator page explains what that leaves open.
 - **Order for existing installations:**
   1. confirm the first anchor;
   2. later, with `seal-format=v2`, run the AAD v2 migration and raise the AAD floor.
 
   The anchor does not need item AAD v2 to detect rollback. Item AAD v2 adds authenticated generations for the browser check.
+- **One migration pass.** The AAD v2 migration is not a separate job. It joins ADR-0026's single migration pass, which reseals each row once, straight to its target (Seal v2, the user's data key, item AAD v2), and never downgrades. The floors are raised in ADR-0026's order: the Seal floor, then the AAD floor, then the legacy-key floor (ADR-0026 part 4).
 
 ### 3. Optional browser check
 
@@ -160,9 +171,14 @@ Then the API reports the result. Multi-row writes, such as a restore or a migrat
 
 ### 4. Confirmation codes, database-backup restore and re-anchoring
 
-Restoring a database backup legitimately rolls rows back, so startup refuses afterwards. The refused start prints:
-- a mismatch summary, with counts per kind;
-- a **confirmation code**: an HMAC-SHA-256 over the **full mismatch set** (for every affected row: user ID, item ID, kind, generation, envelope digest and details digest) and the current log positions, under a key derived from the vault key with HKDF info `keynest-anchor/v1/confirm`. It is shown as at least 80 bits (16 base32 characters).
+Restoring a database backup legitimately rolls rows back, so startup refuses afterwards. The same happens after restoring the state directory from a file backup: the anchor then replays to an older state, and the database's rows look newer than it. The refused start issues:
+- a mismatch summary in the log, with counts per kind, including `unverifiable log` (part 2);
+- a **confirmation code**: an HMAC-SHA-256 over the **full mismatch set** (for every affected row: user ID, item ID, kind, generation, envelope digest and details digest) and the current log positions, under a key derived from the active master key with HKDF info `keynest-anchor/v1/confirm`. It is shown as at least 80 bits (16 base32 characters).
+
+**Where the code is shown.** As D18 decided for keyring codes (ADR-0026 part 3), the code never appears in the API log.
+- The refused start writes it to `anchor/codes/reanchor.code` in the state directory, with atomic replacement. The directory is mode `0700` and the file `0600`, both owned by the API user. Each refused start replaces the file.
+- The log records only that a code was issued and the file's path.
+- The file is deleted when its code is used. A stale file does no harm, because the confirmed start recomputes the code and refuses one that no longer matches.
 
   A database writer can see every input, but not the key. So the writer cannot predict the code, or search for database changes that produce the same code.
 
@@ -176,12 +192,14 @@ The operator then starts once with `keynest.vault.anchor.reanchor=<that code>`.
   - a database change between the refused start and the confirmed start is not accepted along with it;
   - a value left behind in an environment file cannot silently switch detection off.
 
-The same mechanism confirms the first anchor of an existing installation (part 2). The operator page frames re-anchoring as *accepting the current database as the truth*, only after a deliberate restore. In the ADR-0024 database-backup procedure, re-anchoring comes right after the restore:
-1. lower the floors;
-2. restore;
-3. re-anchor with the code;
-4. migrate;
-5. raise the floors.
+The same mechanism confirms the first anchor of an existing installation (part 2). The operator page frames re-anchoring as *accepting the current database as the truth*, only after a deliberate restore. The database-backup procedure is ADR-0026's (part 5):
+1. stop the API and lower the floors in reverse order;
+2. restore the database;
+3. restore a keyring backup only if startup reports a missing master key;
+4. start, so that the sweep re-wraps restored data keys;
+5. re-anchor with the code;
+6. run the migration again for rows from before it;
+7. raise the floors in order.
 
 ### 5. Exports and multiple instances
 
@@ -204,7 +222,7 @@ The same mechanism confirms the first anchor of an existing installation (part 2
 - **Residual risks.**
   - Rolling back the database and the state directory together is undetected by the server. Only the browser check can notice it.
   - An item with a write in flight at a crash may be reconciled to its old state.
-  - A party holding the vault key and write access to the state directory can forge the anchor. That party can already decrypt everything.
+  - A party holding the master key and write access to the state directory can forge the anchor. That party can already decrypt everything.
 
 ## Alternatives considered
 
@@ -240,6 +258,9 @@ The same mechanism confirms the first anchor of an existing installation (part 2
    - Compaction preserves the current anchor and pending records, and follows the cron setting and the size threshold.
    - The upgrade code, the re-anchor code (correct, wrong, changed set, nothing mismatched) and the new-installation start.
    - Every failure message is fixed and carries no content.
+   - Keys and codes: logs name their master key; a log under a key the keyring lacks is an `unverifiable log`; a rotation re-signs every log and keeps the old key until no log names it; log capture shows no confirmation code in any log line, and the code file is written atomically with mode `0600` in a `0700` directory and deleted when used.
+   - A file-level restore of an older state directory is detected as rows newer than the anchor.
+   - Compaction never runs at the same time as a rotation or a migration job.
 4. **Rehearsal.** Real API starts through: upgrade, code, database backup, restore, refusal, re-anchor, migrate, raise the floors, reveal. This mirrors the ADR-0024 rehearsal.
 5. **Browser check.** Web specs for the warning on revealed generations, and storage tests that only IDs and generations are stored.
 6. **Docs.**
@@ -247,6 +268,27 @@ The same mechanism confirms the first anchor of an existing installation (part 2
    - The anchor, compaction settings, confirmation codes and the upgrade step.
    - The updated database-backup procedure.
    - T05 and the database-migrations page.
+
+## Questions
+
+**Settled.** The four questions in #453 (on by default, write cost and file format, a second reseal for item AAD v2, item details) were answered on December 7 (Status). The state directory rules were accepted with ADR-0026 (D18), and the readiness revision brings in what that acceptance settled for keys, codes, migration and backups. Running several API instances stays with the M2 shared-state work (E3), as the owner agreed on December 11.
+
+**Open, for the owner.**
+1. **Does the keyring's second slice wait for this ADR?** Only its anchor steps need the anchor: re-signing logs during rotation, the retirement check on logs, step 7 of the rotation drill and the anchor counts in a keyring restore. Scheduled rotation, unlock at startup, the compromise procedure and data key rotation by code do not.
+   - (a) Wait until this ADR is accepted and built, as the roadmap says today.
+   - (b) Build those four parts now, and add the anchor steps when the anchor lands. *Maintainer's suggestion*, because nothing in them depends on the anchor.
+2. **What does the anchor do when the keyring is switched off?** Keyring-off mode exists for hosts without a persistent disk, such as the Render test deployment. It has no master key and no state directory.
+   - (a) The anchor follows the keyring: keyring off means anchor off, and the startup log says that rollback detection is off too. *Maintainer's suggestion*: one key path, nothing new to set on such hosts, and an anchor could not survive a restart there anyway.
+   - (b) The anchor runs on the environment vault key with a state directory of its own. This adds a second key path and a later move to the master key, and still fails on hosts without a persistent disk.
+   - (c) Startup refuses unless the operator also sets `keynest.vault.anchor.enabled=false`. Most explicit, but one more required setting on every such host.
+3. **In what order are the three layers built?**
+   - (a) The anchor first (logs, write order, checks, codes, compaction), then item AAD v2 and the browser check together as a later slice. *Maintainer's suggestion*: the anchor is the actual protection, and item AAD v2 matters only for the browser check.
+   - (b) Item AAD v2 first, so that installations which have not yet migrated to data keys reseal only once. The only known deployment, the test deployment, keeps the keyring off, so few installations would gain.
+   - (c) All three in one slice. One release, but a much larger security change to review at once.
+4. **Is the browser check on for everyone?** It keeps item IDs and revealed generations (never labels or secrets) in the browser's local storage, and only warns.
+   - (a) On for every account, with no setting. *Maintainer's suggestion*, in line with "on by default, no setup" (D13).
+   - (b) Off until the user turns it on in the Manager's settings. Fewer devices keep any data, but few users would turn it on.
+   - (c) Not built. Rollback of the database and the state directory together then goes unnoticed.
 
 ## Deferred to later designs
 
