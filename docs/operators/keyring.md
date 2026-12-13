@@ -1,6 +1,6 @@
 # Keyring and the Keynest state directory (ADR-0026)
 
-[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, data key rotation, the scheduled master key rotation, the compromise procedure, the retention of retired keys, keyring backup and restore, and the rotation drill.
+[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, data key rotation, the scheduled master key rotation, the compromise procedure, the retention of retired keys, keyring backup and restore, the rotation drill, and the rollback anchor preview.
 
 **Status.** The keyring is **on by default**. A new installation needs no `KEYNEST_VAULT_KEY_HEX`: its first start creates the keyring, and every user's items are sealed with that user's own data key. An upgraded installation imports its environment key at the first start with this version (below). Switch the keyring off only on a host without a persistent disk ([below](#hosts-without-a-persistent-disk)), and switch it off **before** you upgrade such a host: once data keys exist, Keynest refuses to start without the keyring file. Data key rotation by one-time code, the scheduled master key rotation and the compromise procedure are part of the second slice (below); the unlock with a secret comes next.
 
@@ -25,6 +25,7 @@
 | `keynest.keyring.backup-passphrase-file` (`KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE`) | empty | The file holding the keyring backup passphrase, for a backup or a restore. |
 | `keynest.keyring.restore` (`KEYNEST_KEYRING_RESTORE`) | empty | `request`, then a one-time code: restores a keyring backup (below). |
 | `keynest.keyring.restore-from` (`KEYNEST_KEYRING_RESTORE_FROM`) | empty | The keyring backup file to restore. |
+| `keynest.vault.anchor.enabled` (`KEYNEST_VAULT_ANCHOR_ENABLED`) | `false` | Records every vault write in the rollback anchor; a preview, for new installations only ([below](#the-rollback-anchor-preview)). |
 
 ## The state directory
 
@@ -329,8 +330,21 @@ ADR-0026 part 6 asks every operator to rehearse a rotation and its rollback on a
 
 At no step does the log show a key, a code, a passphrase or a secret.
 
+## The rollback anchor (preview)
+
+[ADR-0025](../architecture/decisions/ADR-0025-vault-rollback-detection.md) adds a rollback anchor: one log per user in the state directory, `anchor/users/<user ID>.log`, that records the generation, envelope digest and details digest of each of that user's items. Its records are chained with HMAC-SHA-256 under a key derived from the keyring's master key. It is being built in steps and is **off by default**. This version records writes; the checks that compare rows with the anchor, and the first anchor of an installation that already has items, come next. Until then, turning it on detects nothing yet.
+
+**Turning it on.** Set `keynest.vault.anchor.enabled=true` (`KEYNEST_VAULT_ANCHOR_ENABLED`) on a new installation, or one whose database has no vault items. A start then verifies every log and refuses, with a message that gives only a count, while any user has items but no log. With the keyring off the anchor is off too, the startup log says that rollback detection is off, and setting it to `true` refuses startup.
+
+**What changes for vault writes.** Every write that changes an item (create, update, delete, native restore and the reseals) first records the item's new state in the owner's log, then commits, then records the outcome. Writes take one process-wide lock while they record, so they no longer overlap.
+- If the anchor cannot record a write before its commit, the write is refused and nothing changes. The API answers `503` with `VAULT_ANCHOR_UNAVAILABLE`.
+- If the write committed but its outcome could not be recorded, the API answers `503` with `VAULT_WRITE_UNCERTAIN`, and Manager Web says the change may have been saved. The API keeps the new state and records it with that user's next write. A restore reports this as `RESTORE_FAILED`, which Manager Web already shows as "may have finished".
+- After a crash, each item with an unrecorded outcome is resolved at the next start against its committed row: the new state is recorded as committed, the old state (or no row, for a new item) as rolled back. A row that matches neither refuses startup, or refuses that user's writes when found while running.
+
+Each log holds one record per write and is not compacted yet. Back up the state directory together with the keyring, as for any other state there.
+
 ## Hosts without a persistent disk
 
-Some free container hosts, Render's free tier among them, start each deploy on a fresh file system. A keyring file there would be lost at the next restart, together with the only copy of the master keys. On such hosts set `KEYNEST_KEYRING_ENABLED=false` together with `KEYNEST_VAULT_KEY_HEX` and `KEYNEST_VAULT_KEY_ID`; the [private test deployment](test-deployment.md) does.
+Some free container hosts, Render's free tier among them, start each deploy on a fresh file system. A keyring file there would be lost at the next restart, together with the only copy of the master keys. On such hosts set `KEYNEST_KEYRING_ENABLED=false` together with `KEYNEST_VAULT_KEY_HEX` and `KEYNEST_VAULT_KEY_ID`; the [private test deployment](test-deployment.md) does. The rollback anchor is then off as well.
 
 **Set it before you upgrade.** The keyring is on by default. A host that starts the new version without the setting creates a keyring file that the next restart loses. On a new installation, or one whose items have all moved to data keys, the first saved item creates a data key, and every later start then refuses, because data keys exist without the keyring file. (An upgraded installation that still has items under the environment key, with the migration off, keeps writing with that key, so it only re-imports it at the next start.) If startup refuses, set `KEYNEST_KEYRING_ENABLED=false` and restore the database from before the upgrade: items saved under the lost keyring cannot be opened again.

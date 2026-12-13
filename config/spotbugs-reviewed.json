@@ -429,7 +429,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultController",
-    "source_sha256": "6f969ba50184c6157d2d38f4601f390455e5734dcbdf1a5a6191802a765a2aaa",
+    "source_sha256": "1d7beef670d45f6c5f5c1b79f9ad3bb382a00ed9aae92bb61badaf84b94f2843",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -482,7 +482,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultItem",
-    "source_sha256": "87a9f9b1aec6ef425600fe40ec4003097def47e4469708eefc7f3a3e23324eb9",
+    "source_sha256": "a877d40e862bff7b06711f79f7de0bfd5e2c7d902525ec6ca0b397e565165d05",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -674,13 +674,21 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyProperties",
-    "source_sha256": "e20991a519f691dd4ec57bb30c8b65dcbc8bc700fb0d1638388760a86eaf53ef",
+    "source_sha256": "3f28f697933dc842e0075687a07432b7b70d42621b4b4c259ea67ca7f5899978",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
         "priority": 2,
         "method": "getSealMigration",
         "field": "sealMigration",
+        "count": 1,
+        "reason": "operator-configuration-binding"
+      },
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "getAnchor",
+        "field": "anchor",
         "count": 1,
         "reason": "operator-configuration-binding"
       }
@@ -828,6 +836,37 @@
         "field": "",
         "count": 1,
         "reason": "transaction-scoped-keyring-lock"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultAnchor",
+    "source_sha256": "2d92fe106daa439c28733ddb6f586a385301d720492d46c9fff2b70f9ff9b3bc",
+    "findings": [
+      {
+        "type": "CT_CONSTRUCTOR_THROW",
+        "priority": 2,
+        "method": "<init>",
+        "field": "",
+        "count": 1,
+        "reason": "startup-validation"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "em",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "jdbc",
+        "count": 1,
+        "reason": "managed-dependency"
       }
     ]
   }

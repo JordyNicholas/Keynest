@@ -52,6 +52,20 @@ public class VaultController {
       .body(Map.of("code", "VAULT_ITEM_DUPLICATE"));
   }
 
+  /** ADR-0025 §2: the rollback anchor could not record the write, so it was refused before its commit. */
+  @ExceptionHandler(VaultAnchorUnavailable.class)
+  ResponseEntity<Map<String, String>> anchorUnavailable() {
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore())
+      .body(Map.of("code", "VAULT_ANCHOR_UNAVAILABLE"));
+  }
+
+  /** ADR-0025 §2: the write committed but its anchor record did not, so the client checks before trying again. */
+  @ExceptionHandler(VaultWriteUncertain.class)
+  ResponseEntity<Map<String, String>> writeUncertain() {
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore())
+      .body(Map.of("code", "VAULT_WRITE_UNCERTAIN"));
+  }
+
   @GetMapping
   public List<VaultService.VaultItemView> list(HttpServletRequest request) {
     // Bearer or, when enabled, CSRF-checked browser cookie; resolved once by central authentication (#413).
