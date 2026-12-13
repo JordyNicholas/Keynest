@@ -533,7 +533,8 @@ final class KeyringOperations {
     if (retired > 0)
       LOG.info("{} master keys retired: every data key is wrapped under the active key and unwraps with it.", retired);
     if (reopened > 0)
-      LOG.warn("{} retired master keys are retiring again: stored data keys still name them.", reopened);
+      LOG.warn("{} retired master keys are retiring again: stored data keys or rollback anchor logs still name them.",
+        reopened);
     if (compromised > 0)
       LOG.warn("{} compromised master keys retired and their key bytes were removed from the keyring file: every data "
         + "key is wrapped under the active key and unwraps with it. Back up the Keynest state directory now; older "
@@ -552,7 +553,10 @@ final class KeyringOperations {
 
   /**
    * ADR-0026 §3 steps 3 and 4 for the rollback anchor: re-signs the logs under {@code keyring}'s active key, then returns
-   * the master keys logs still name, which stay retiring and keep their bytes.
+   * the master keys logs still name, which stay retiring and keep their bytes. An unreadable log throws, so housekeeping
+   * changes nothing (ADR-0026 §3 step 4 fails closed). In the running API a log a vault write creates while the keys
+   * switch may still name the old key after this read; the old key then keeps its bytes (no retention runs there), and
+   * the next start re-signs that log or reopens the key.
    */
   private Set<String> anchorReferences(KeyringFile keyring) {
     AnchorLog.Resigned resigned = anchors.resign(keyring);
@@ -561,7 +565,8 @@ final class KeyringOperations {
         keyring.active().id());
     if (resigned.left() > 0)
       LOG.warn("{} rollback anchor logs could not be re-signed under the active master key; the master keys they name "
-        + "stay retiring, with their bytes, until a later start or rotation re-signs them.", resigned.left());
+        + "are not retired and keep any bytes they still have until a later start or rotation re-signs them, or they "
+        + "are re-anchored.", resigned.left());
     return anchors.namedKeyIds(keyring);
   }
 

@@ -305,6 +305,27 @@ class KeyringOperationsTest {
   }
 
   @Test
+  void aRotationWhoseRunningAnchorLeavesALogBusyKeepsTheOldKeyRetiring(CapturedOutput output) {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, LAST_BACKUP));
+    String oldActive = keyring.active().id();
+    logUnder(keyring, oldActive).create(ANCHOR_USER);
+    requestRotation(keyring);
+    // The running anchor found that user's writes holding the lock, so it left the log under the old key.
+    KeyringOperations busy = operations()
+      .withAnchor(AnchorSteps.running(directory, () -> () -> new AnchorLog.Resigned(0, 1)));
+
+    KeyringFile rotated = busy.run(reopen(), settings(code("rotate"), "", ""));
+
+    assertThat(key(rotated, oldActive).state()).isEqualTo(MasterKeyState.RETIRING);
+    assertThat(key(rotated, oldActive).hasKeyBytes()).isTrue();
+    assertThat(output.getAll()).contains("1 rollback anchor logs could not be re-signed");
+
+    // A later start that can re-sign it retires the old key.
+    KeyringFile later = anchored().run(reopen(), settings("", "", ""));
+    assertThat(key(later, oldActive).state()).isEqualTo(MasterKeyState.RETIRED);
+  }
+
+  @Test
   void aKeyThatAnAnchorLogStillNamesKeepsItsBytesAndStaysRetiring(CapturedOutput output) throws IOException {
     MasterKey retiring = SweepFixture.master(MasterKeyState.RETIRING, NOW.minusSeconds(60));
     MasterKey expired = SweepFixture.master(MasterKeyState.RETIRED, NOW.minus(YEAR).minusSeconds(1));
@@ -357,6 +378,53 @@ class KeyringOperationsTest {
     assertThat(key(after, oldActive).hasKeyBytes()).isFalse();
     assertThat(logUnder(after, after.active().id()).load(ANCHOR_USER).orElseThrow().masterKeyId())
       .isEqualTo(after.active().id());
+  }
+
+  @Test
+  void aCompromiseWhoseAnchorLogCannotBeReSignedKeepsTheCompromisedKeysBytes(CapturedOutput output) throws IOException {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, LAST_BACKUP));
+    String oldActive = keyring.active().id();
+    logUnder(keyring, oldActive).create(ANCHOR_USER);
+    // A changed MAC on the snapshot fails its check, so the log cannot be loaded and re-signed, but it still names the key.
+    byte[] tampered = Files.readAllBytes(logFile(ANCHOR_USER));
+    tampered[tampered.length - 1] ^= 1;
+    Files.write(logFile(ANCHOR_USER), tampered);
+    db.store(keyring.active());
+    FakeDataKeys dataKeys = new FakeDataKeys(1);
+    assertThatThrownBy(() -> operations(dataKeys).run(keyring, compromiseSettings("request")))
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+
+    KeyringFile after = operations(dataKeys).withAnchor(AnchorSteps.atStartup(directory)).run(reopen(),
+      compromiseSettings(code("compromise")));
+
+    assertThat(key(after, oldActive)).satisfies(key -> {
+      assertThat(key.state()).isEqualTo(MasterKeyState.RETIRING);
+      assertThat(key.compromised()).isTrue();
+      assertThat(key.hasKeyBytes()).as("a log still names it").isTrue();
+    });
+    assertThat(output.getAll()).contains("1 rollback anchor logs could not be re-signed")
+      .contains("rollback anchor logs still name 1 other master keys");
+  }
+
+  @Test
+  void anUnreadableAnchorLogStopsTheStartBeforeAnyKeyLosesItsBytes() throws IOException {
+    MasterKey expired = SweepFixture.master(MasterKeyState.RETIRED, NOW.minus(YEAR).minusSeconds(1));
+    KeyringFile keyring = stored(SweepFixture.keyring(3, null, expired));
+    logUnder(keyring, expired.id()).create(ANCHOR_USER);
+    Files.write(logFile(ANCHOR_USER), new byte[]{1, 2, 3});
+
+    assertThatThrownBy(() -> anchored().run(keyring, settings("", "", "")))
+      .isInstanceOf(dev.keynest.manager.anchor.AnchorLogException.class);
+    assertThat(key(reopen(), expired.id()).hasKeyBytes()).as("the keyring file is unchanged").isTrue();
+
+    // A log the state directory refuses, here one others can read, stops the start the same way.
+    Files.delete(logFile(ANCHOR_USER));
+    logUnder(keyring, expired.id()).create(ANCHOR_USER);
+    Files.setPosixFilePermissions(logFile(ANCHOR_USER),
+      java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+    assertThatThrownBy(() -> anchored().run(reopen(), settings("", "", "")))
+      .isInstanceOf(dev.keynest.manager.state.StateDirectoryException.class);
+    assertThat(key(reopen(), expired.id()).hasKeyBytes()).isTrue();
   }
 
   @Test

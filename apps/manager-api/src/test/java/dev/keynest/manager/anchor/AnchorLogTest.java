@@ -449,13 +449,17 @@ class AnchorLogTest {
   }
 
   @Test
-  void namedKeysSkipsFilesWhoseFirstRecordCannotBeRead() throws IOException {
+  void namedKeysIgnoresOtherFilesAndRefusesALogWhoseFirstRecordCannotBeRead() throws IOException {
     log.create(USER);
     log.create(OTHER_USER);
-    Files.write(file(OTHER_USER), "KNANCHOR".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
     Files.writeString(file(USER).resolveSibling("notes.txt"), "not a log");
+    assertThat(log.namedKeys()).isEqualTo(Map.of(USER, KEY_A, OTHER_USER, KEY_A));
 
-    assertThat(log.namedKeys()).isEqualTo(Map.of(USER, KEY_A));
+    // Fails closed, as load does: an unreadable log might name any key, so none may lose its bytes.
+    Files.write(file(OTHER_USER), "KNANCHOR".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    assertRefused(log::namedKeys, AnchorLogException.Reason.MALFORMED);
+    Files.write(file(OTHER_USER), new byte[]{1, 2, 3});
+    assertRefused(log::namedKeys, AnchorLogException.Reason.MALFORMED);
   }
 
   @Test

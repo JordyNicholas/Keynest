@@ -1,5 +1,6 @@
 package dev.keynest.manager.keyring;
 
+import dev.keynest.manager.anchor.AnchorLog;
 import dev.keynest.manager.state.StateDirectory;
 import dev.keynest.manager.state.StateDirectoryLocation;
 import dev.keynest.seal.KeynestSeal;
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -148,6 +150,33 @@ class KeyringBackupsTest {
     // Left set, the code no longer matches: the keyring file and its epoch changed.
     assertThatThrownBy(() -> backups().restore(code, backupPath.toString(), passphraseFile.toString(), inputs))
       .hasMessageStartingWith("keynest.keyring.restore refused: the code does not match");
+  }
+
+  @Test
+  void aRestoreCountsTheAnchorLogsWhoseKeyIsStillMissingAndGoesOnWhenTheyCannotBeRead(CapturedOutput output)
+    throws IOException {
+    KeyringFile backup = SweepFixture.keyring(4, NOW);
+    Path backupPath = writeBackup(backup);
+    var inputs = inputs(Set.of(backup.active().id()), 0);
+    // One log under the backup's key, one under a key neither keyring has.
+    new AnchorLog(directory, new KeyringFileAnchorKeys(backup))
+      .create(UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3301"));
+    Path lost = directory.subdirectory(directory.subdirectory("anchor"), "users")
+      .resolve("3f2504e0-4f89-41d3-9a0c-0305e82c3302.log");
+    new AnchorLog(directory, new KeyringFileAnchorKeys(SweepFixture.keyring(4, NOW)))
+      .create(UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3302"));
+
+    assertThatThrownBy(() -> backups().restore("request", backupPath.toString(), passphraseFile.toString(), inputs))
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+    assertThat(output).contains("rollback anchor logs whose master key is still missing: 1.")
+      .contains("1 rollback anchor logs name a master key the restored keyring does not have");
+
+    // An unreadable log leaves the count unknown; the restore itself goes on.
+    Files.write(lost, new byte[]{1, 2, 3});
+    backups().restore(code(), backupPath.toString(), passphraseFile.toString(), inputs);
+    assertThat(output).contains("rollback anchor logs whose master key is still missing: unknown.")
+      .contains("The rollback anchor logs could not be read");
+    assertThat(KeyringFile.decode(Files.readAllBytes(keyringFile)).active().id()).isEqualTo(backup.active().id());
   }
 
   @Test

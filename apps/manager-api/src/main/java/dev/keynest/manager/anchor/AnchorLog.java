@@ -231,22 +231,24 @@ public final class AnchorLog {
   /**
    * The master key each user's log names, read from its first record without checking its MAC: what the keyring's check
    * before retirement keeps (ADR-0026 §3, step 4). The answer only ever keeps a key in use, so an unchecked read is
-   * enough; a log whose first record cannot be read names no key here, and startup refuses it on its own.
+   * enough: a planted file can at most delay a key's retirement, and startup refuses it when the anchor verifies it.
+   * Fails closed: a log the state directory refuses ({@link StateDirectoryException}) or whose first record cannot be
+   * read ({@code MALFORMED}) throws, as {@link #load} would, so that no key loses its bytes while an unreadable log may
+   * still name it.
    */
   public Map<UUID, String> namedKeys() {
     Map<UUID, String> named = new TreeMap<>();
     for (UUID user : users()) {
-      try {
-        byte[] bytes = stateDirectory.read(file(user), MAX_FILE);
-        if (bytes == null || bytes.length < HEADER_LENGTH
-          || !Arrays.equals(bytes, 0, MAGIC.length, MAGIC, 0, MAGIC.length) || bytes[MAGIC.length] != FORMAT_VERSION)
-          continue;
-        byte[] body = completeBody(ByteBuffer.wrap(bytes, HEADER_LENGTH, bytes.length - HEADER_LENGTH), true);
-        if (body != null && AnchorRecordCodec.decode(body).record() instanceof AnchorRecord.Snapshot snapshot)
-          named.put(user, snapshot.masterKeyId());
-      } catch (AnchorLogException | StateDirectoryException e) {
-        // Names no key: startup refuses this log when the anchor reads it.
-      }
+      byte[] bytes = stateDirectory.read(file(user), MAX_FILE);
+      if (bytes == null)
+        continue;
+      if (bytes.length < HEADER_LENGTH || !Arrays.equals(bytes, 0, MAGIC.length, MAGIC, 0, MAGIC.length)
+        || bytes[MAGIC.length] != FORMAT_VERSION)
+        throw malformed();
+      byte[] body = completeBody(ByteBuffer.wrap(bytes, HEADER_LENGTH, bytes.length - HEADER_LENGTH), true);
+      if (body == null || !(AnchorRecordCodec.decode(body).record() instanceof AnchorRecord.Snapshot snapshot))
+        throw malformed();
+      named.put(user, snapshot.masterKeyId());
     }
     return named;
   }
