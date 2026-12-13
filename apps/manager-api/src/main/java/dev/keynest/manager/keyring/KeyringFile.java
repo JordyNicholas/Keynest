@@ -181,7 +181,7 @@ public final class KeyringFile {
    * procedure assumes the keyring file leaked. The operation is counted and the epoch stays. A marked key loses its bytes
    * as soon as the check before retirement passes. This object is left as it was; the caller destroys it.
    */
-  KeyringFile compromised(SecureRandom random, Instant now) {
+  KeyringFile afterCompromise(SecureRandom random, Instant now) {
     List<MasterKey> next = new ArrayList<>(keys.size() + 2);
     for (MasterKey key : keys) {
       next.add(switch (key.state()) {
@@ -341,8 +341,9 @@ public final class KeyringFile {
     long createdMillis = in.getLong();
     long sinceMillis = version == VERSION_1 ? createdMillis : in.getLong();
     int keyLength = Byte.toUnsignedInt(in.get());
-    if (state == null || (flags & ~(FLAG_DEMO | FLAG_COMPROMISED)) != 0
-      || keyLength != 0 && keyLength != MasterKey.KEY_LENGTH)
+    // Format version 1 predates the compromise mark: no version 1 writer sets it.
+    int allowedFlags = version == VERSION_1 ? FLAG_DEMO : FLAG_DEMO | FLAG_COMPROMISED;
+    if (state == null || (flags & ~allowedFlags) != 0 || keyLength != 0 && keyLength != MasterKey.KEY_LENGTH)
       throw new KeyringFileException(KeyringFileException.Reason.MALFORMED);
     byte[] key = null;
     if (keyLength > 0) {

@@ -222,7 +222,7 @@ Use it when a master key, the keyring file or a state directory backup may have 
 4. **Let the items move.** From then on, the background reseal moves every item to a new data key, as in [Rotating data keys](#rotating-data-keys). Wait for the log line "Data key reseal: no retiring data key is left".
 5. **Remove the setting.** Left set, the code is refused at the next start.
 
-**If something stops halfway.** If writing the keyring file fails after the database step, nothing else changed and the code still works: start again with it. If a data key cannot be re-wrapped, the log counts it, and the compromised keys stay retiring, with their bytes, until a later start re-wraps every row; restore that row from a matching database backup, and the bytes go at that start. While a compromised key is still retiring, Keynest versions without the compromise procedure refuse the keyring file, so finish the re-wrap before you roll back to one.
+**If something stops halfway.** If writing the keyring file fails after the database step, nothing else changed and the code still works: start again with it. If the start fails after the keyring file was written, for example because the database is unreachable during the re-wrap, the code no longer works: remove the setting, and the next plain start finishes the job. If a data key cannot be re-wrapped, the log counts it, and the compromised keys stay retiring, with their bytes, until a later start re-wraps every row; every start until then warns that compromised keys still hold their bytes. Restore that row from a matching database backup, or delete it, and the bytes go at that start. While a compromised key is still retiring, Keynest versions without the compromise procedure refuse the keyring file, and keyring backups made in that time, so finish the re-wrap before you roll back to one.
 
 **What stays exposed.** The procedure protects what Keynest stores from now on, not copies made before it. Whoever has the leaked key can still read:
 - **database backups taken before the procedure**, and the database itself as it was then, since its data keys are wrapped under the leaked key. Until the reseal finishes, live items are still sealed under those data keys; only copies of the database from before the procedure expose them;
@@ -233,7 +233,7 @@ Use it when a master key, the keyring file or a state directory backup may have 
 
 Delete or lock away the copies you no longer need.
 
-**Restoring an older database afterwards** needs a keyring backup from its own time, because the current keyring no longer has the compromised keys' bytes. That restore brings them back as retired keys, so run the compromise procedure again once the restored database is in place.
+**Restoring an older database afterwards** needs a keyring backup from its own time, because the current keyring no longer has the compromised keys' bytes. That restore brings them back as retired keys with their bytes, and running the procedure again does not remove them, because it marks only keys in use. Once the restore start has re-wrapped the restored database under the active key, start once with `keynest.keyring.retired-retention=0s`: that removes the bytes of every retired master key that no data key names, the restored compromised keys among them. Then run the compromise procedure again, because the restored database's data keys were wrapped under the leaked keys.
 
 Codes and keys are never logged.
 

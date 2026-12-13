@@ -25,11 +25,11 @@ import java.util.Objects;
  * passes, retiring master keys become retired; a retired key's bytes are removed after the retention period, unless a
  * stored data key still names it.</li>
  * <li>At most one operator action runs: a manual master key rotation ({@code keynest.keyring.rotate}), a backup
- * confirmation ({@code keynest.keyring.backup-confirmed}) or a data key rotation ({@code keynest.keyring.rotate-data-keys}
- * for {@code keynest.keyring.scope}). With the value {@code request}, the start writes the action's
+ * confirmation ({@code keynest.keyring.backup-confirmed}), a data key rotation ({@code keynest.keyring.rotate-data-keys}
+ * for {@code keynest.keyring.scope}) or the compromise procedure ({@code keynest.keyring.compromise}). With the value {@code request}, the start writes the action's
  * one-time code to its code file and stops. With a code, the start checks it, performs the action, counts it and
  * deletes the code file. A code left set afterwards no longer matches, and refuses startup.</li>
- * <li>After a rotation, housekeeping runs again, so the new key wraps every data key before the API serves requests.</li>
+ * <li>After a rotation or the compromise procedure, housekeeping runs again, so the new key wraps every data key before the API serves requests.</li>
  * <li>After an action, code files for the counter it moved past are deleted.</li>
  * </ol>
  *
@@ -414,16 +414,23 @@ final class KeyringOperations {
       throw refused("keynest.keyring.compromise");
     Instant now = clock.instant();
     int retiredDataKeys = dataKeys.retire(KeyringCodes.ALL, now);
-    KeyringFile replaced = keyring.compromised(random, now);
+    KeyringFile replaced = keyring.afterCompromise(random, now);
     replace(keyring, replaced);
-    codes.remove(KeyringCodes.Action.COMPROMISE);
+    try {
+      codes.remove(KeyringCodes.Action.COMPROMISE);
+    } catch (RuntimeException e) {
+      replaced.destroy();
+      throw e;
+    }
     long marked = replaced.keys().stream().filter(MasterKey::compromised).count();
     LOG.warn("Compromise procedure: {} is the new active master key; {} master keys are marked compromised and lose "
       + "their bytes as soon as every data key is re-wrapped under the new key; {} active data keys are retiring, and "
       + "the background reseal moves the stored items to new data keys. Back up the Keynest state directory now, and "
       + "confirm it with keynest.keyring.backup-confirmed.", replaced.active().id(), marked, retiredDataKeys);
     long retiredWithBytes = replaced.keys().stream()
-      .filter(key -> key.state() == MasterKeyState.RETIRED && key.hasKeyBytes()).count();
+      .filter(
+        key -> key.state() == MasterKeyState.RETIRED && key.hasKeyBytes() && KeyringKeyIds.isMasterKeyId(key.id()))
+      .count();
     if (retiredWithBytes > 0)
       LOG.warn("{} retired master keys keep their bytes for the retention period: the compromise procedure does not "
         + "remove them, so data they protected in older database backups stays exposed.", retiredWithBytes);
@@ -488,6 +495,12 @@ final class KeyringOperations {
       }
       next.add(copy);
     }
+    long stillCompromised = next.stream().filter(MasterKey::compromised).count();
+    if (stillCompromised > 0)
+      // Repeated on every start until the re-wrap finishes: the leaked keys are still in the keyring file.
+      LOG.warn("{} compromised master keys still hold their bytes in the keyring file: {} data keys could not be "
+        + "re-wrapped under the active key and {} do not unwrap with it. Restore or delete those data keys and start "
+        + "Keynest again.", stillCompromised, result.failed(), result.unreadable());
     if (retired + reopened + removed + compromised == 0) {
       next.forEach(MasterKey::destroy);
       return keyring;

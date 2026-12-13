@@ -458,6 +458,12 @@ class KeyringOperationsTest {
     });
     assertThat(key(reopen(), oldActive).compromised()).as("the mark is in the file").isTrue();
     assertThat(db.wrappingKeyId(good)).isEqualTo(replaced.active().id());
+    String stillHeld = "2 compromised master keys still hold their bytes in the keyring file";
+    assertThat(output.getAll()).contains(stillHeld);
+
+    // Every later start repeats the warning until the re-wrap finishes.
+    operations(dataKeys).run(reopen(), settings("", "", "")).destroy();
+    assertThat(output.getAll().split(stillHeld, -1)).hasSize(3);
 
     // Once the damaged row is dealt with, a plain start removes the marked key's bytes without a retention period.
     db.jdbc.update("DELETE FROM user_data_keys WHERE data_key_id = ?", bad);
@@ -469,6 +475,7 @@ class KeyringOperationsTest {
       assertThat(key.compromised()).isFalse();
     });
     assertThat(output.getAll()).contains("2 compromised master keys retired");
+    assertThat(output.getAll().split(stillHeld, -1)).as("no warning once the bytes are gone").hasSize(3);
   }
 
   @Test

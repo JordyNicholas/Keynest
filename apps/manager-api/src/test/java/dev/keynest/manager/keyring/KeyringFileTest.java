@@ -133,6 +133,12 @@ class KeyringFileTest {
   }
 
   @Test
+  void aVersionOneFileWithTheCompromiseMarkIsMalformed() {
+    // Format version 1 predates the mark, so no version 1 writer sets it.
+    assertMalformed(file(bytes(16, 4), 5, -1, List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 0, 32), raw(MK_C, 3, 2, 32))));
+  }
+
+  @Test
   void rotationActivatesThePendingKeyRetiresTheActiveOneAndCountsTheOperation() {
     KeyringFile keyring = sample();
     Instant later = NOW.plusSeconds(3600);
@@ -298,7 +304,7 @@ class KeyringFileTest {
   @Test
   void aRetiringKeyCarriesTheCompromiseMarkThroughTheFile() {
     KeyringFile keyring = KeyringFile
-      .decode(file(bytes(16, 0), 5, -1, List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 0, 32), raw(MK_C, 3, 2, 32))));
+      .decode(file(2, bytes(16, 0), 5, -1, List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 0, 32), raw(MK_C, 3, 2, 32))));
 
     MasterKey marked = keyring.keys().get(2);
     assertThat(marked.compromised()).isTrue();
@@ -319,7 +325,7 @@ class KeyringFileTest {
         key("mk:" + "3".repeat(32), MasterKeyState.RETIRED, false, true)));
 
     // The clock is behind the last confirmed backup.
-    KeyringFile replaced = keyring.compromised(new SecureRandom(), NOW.plusSeconds(30));
+    KeyringFile replaced = keyring.afterCompromise(new SecureRandom(), NOW.plusSeconds(30));
 
     assertThat(replaced.counter()).isEqualTo(5);
     assertThat(replaced.epoch()).isEqualTo(keyring.epoch());
@@ -416,7 +422,7 @@ class KeyringFileTest {
   }
 
   private static void assertInvalid(List<RawKey> keys) {
-    byte[] file = file(bytes(16, 0), 0, -1, keys);
+    byte[] file = file(2, bytes(16, 0), 0, -1, keys);
     assertThatThrownBy(() -> KeyringFile.decode(file)).isInstanceOf(KeyringFileException.class)
       .extracting(e -> ((KeyringFileException) e).reason()).isEqualTo(KeyringFileException.Reason.INVALID);
   }
@@ -428,10 +434,15 @@ class KeyringFileTest {
     return new RawKey(id.getBytes(StandardCharsets.UTF_8), state, flags, keyLength);
   }
 
+  /** A format version 1 file, which has no per-key retirement date. */
   private static byte[] file(byte[] epoch, long counter, long backup, List<RawKey> keys) {
+    return file(1, epoch, counter, backup, keys);
+  }
+
+  private static byte[] file(int version, byte[] epoch, long counter, long backup, List<RawKey> keys) {
     ByteArrayOutputStream body = new ByteArrayOutputStream();
     body.writeBytes("KNKEYRNG".getBytes(StandardCharsets.US_ASCII));
-    body.write(1);
+    body.write(version);
     body.write(0);
     body.writeBytes(epoch);
     body.writeBytes(ByteBuffer.allocate(8).putLong(counter).array());
@@ -443,6 +454,8 @@ class KeyringFileTest {
       body.write(key.state());
       body.write(key.flags());
       body.writeBytes(ByteBuffer.allocate(8).putLong(NOW.toEpochMilli()).array());
+      if (version > 1)
+        body.writeBytes(ByteBuffer.allocate(8).putLong(NOW.toEpochMilli()).array());
       body.write(key.keyLength());
       body.writeBytes(new byte[key.keyLength()]);
     }
