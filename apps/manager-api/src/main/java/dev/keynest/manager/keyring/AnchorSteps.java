@@ -17,10 +17,13 @@ import java.util.function.Supplier;
  */
 interface AnchorSteps {
 
-  /** Re-signs every log that names another master key than {@code keyring}'s active key. */
+  /**
+   * Re-signs every log that names another master key than {@code keyring}'s active key. A log that cannot be re-signed is
+   * counted; one whose first record cannot be read, or that the state directory refuses, throws.
+   */
   AnchorLog.Resigned resign(KeyringFile keyring);
 
-  /** The master key IDs anchor logs name, read under {@code keyring}. */
+  /** The master key IDs anchor logs name, read under {@code keyring}. Throws when a log cannot be read. */
   Set<String> namedKeyIds(KeyringFile keyring);
 
   /** The anchor is off: no log is re-signed or keeps a key. */
@@ -53,11 +56,10 @@ interface AnchorSteps {
   }
 
   /**
-   * In the running API, where the anchor holds its logs' state: the anchor re-signs them, so it stays their one writer.
-   * {@code anchor} is looked up when a rotation runs.
+   * In the running API, where the anchor holds its logs' state: the anchor re-signs them, so it stays their one writer,
+   * and reads the keys they name while no write appends to them. {@code anchor} is looked up when a rotation runs.
    */
-  static AnchorSteps running(StateDirectory directory, Supplier<AnchorResigning> anchor) {
-    Objects.requireNonNull(directory, "directory");
+  static AnchorSteps running(Supplier<AnchorResigning> anchor) {
     Objects.requireNonNull(anchor, "anchor");
     return new AnchorSteps() {
       @Override
@@ -67,7 +69,7 @@ interface AnchorSteps {
 
       @Override
       public Set<String> namedKeyIds(KeyringFile keyring) {
-        return named(directory, keyring);
+        return new TreeSet<>(anchor.get().namedKeys().values());
       }
     };
   }

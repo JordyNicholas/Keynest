@@ -174,9 +174,7 @@ class KeyringConfiguration {
         new MasterKeySweep(jdbc, new TransactionTemplate(transactionManager), new DataKeyWrapping(seal)),
         new SecureRandom(), Clock.systemUTC())
       // ADR-0026 §3 steps 3 and 4: the running anchor re-signs the logs it holds once the rotated keyring is in use.
-      .withAnchor(vaultProperties.getAnchor().requested()
-        ? AnchorSteps.running(runtime.stateDirectory().orElseThrow(), anchor::getObject)
-        : AnchorSteps.OFF);
+      .withAnchor(vaultProperties.getAnchor().requested() ? AnchorSteps.running(anchor::getObject) : AnchorSteps.OFF);
     return new KeyringScheduledRotation(holder, operations, jobs, events, KeyringScheduledRotation.JOB_WAIT);
   }
 }

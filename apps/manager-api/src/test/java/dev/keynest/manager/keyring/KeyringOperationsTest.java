@@ -2,6 +2,7 @@ package dev.keynest.manager.keyring;
 
 import dev.keynest.manager.anchor.AnchorItemState;
 import dev.keynest.manager.anchor.AnchorLog;
+import dev.keynest.manager.anchor.AnchorResigning;
 import dev.keynest.manager.anchor.AnchorMasterKeys;
 import dev.keynest.manager.anchor.AnchorRecord;
 import dev.keynest.manager.anchor.AnchorState;
@@ -25,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -311,8 +313,18 @@ class KeyringOperationsTest {
     logUnder(keyring, oldActive).create(ANCHOR_USER);
     requestRotation(keyring);
     // The running anchor found that user's writes holding the lock, so it left the log under the old key.
-    KeyringOperations busy = operations()
-      .withAnchor(AnchorSteps.running(directory, () -> () -> new AnchorLog.Resigned(0, 1)));
+    AnchorResigning leavesItBusy = new AnchorResigning() {
+      @Override
+      public AnchorLog.Resigned resign() {
+        return new AnchorLog.Resigned(0, 1);
+      }
+
+      @Override
+      public Map<UUID, String> namedKeys() {
+        return logUnder(keyring, oldActive).namedKeys();
+      }
+    };
+    KeyringOperations busy = operations().withAnchor(AnchorSteps.running(() -> leavesItBusy));
 
     KeyringFile rotated = busy.run(reopen(), settings(code("rotate"), "", ""));
 
@@ -419,12 +431,15 @@ class KeyringOperationsTest {
 
     // A log the state directory refuses, here one others can read, stops the start the same way.
     Files.delete(logFile(ANCHOR_USER));
-    logUnder(keyring, expired.id()).create(ANCHOR_USER);
+    logUnder(reopen(), expired.id()).create(ANCHOR_USER);
     Files.setPosixFilePermissions(logFile(ANCHOR_USER),
       java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
     assertThatThrownBy(() -> anchored().run(reopen(), settings("", "", "")))
       .isInstanceOf(dev.keynest.manager.state.StateDirectoryException.class);
     assertThat(key(reopen(), expired.id()).hasKeyBytes()).isTrue();
+
+    // With the anchor off, logs are never read: the start goes on, and retention applies as before.
+    assertThat(key(operations().run(reopen(), settings("", "", "")), expired.id()).hasKeyBytes()).isFalse();
   }
 
   @Test

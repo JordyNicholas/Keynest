@@ -736,6 +736,31 @@ public class VaultAnchor implements AnchorResigning {
   }
 
   /**
+   * ADR-0026 §3 step 4: the master keys the logs name, read under {@link #writer} so that no write appends to a log while
+   * it is read. Writes pause for the read. Throws when the lock stays taken, as a log that cannot be read does, so the
+   * keyring keeps every key in use until a later start or rotation.
+   */
+  @Override
+  public Map<UUID, String> namedKeys() {
+    if (logs == null)
+      return Map.of();
+    boolean locked;
+    try {
+      locked = writer.tryLock(lockWait.toNanos(), TimeUnit.NANOSECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      locked = false;
+    }
+    if (!locked)
+      throw new IllegalStateException("rollback anchor busy: vault writes kept the anchor logs locked");
+    try {
+      return logs.namedKeys();
+    } finally {
+      writer.unlock();
+    }
+  }
+
+  /**
    * Rewrites, one user at a time under {@link #writer}, each log whose state {@code due} accepts. Returns rewritten,
    * not due, busy and failed counts.
    */

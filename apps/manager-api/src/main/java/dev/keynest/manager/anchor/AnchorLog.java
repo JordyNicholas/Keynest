@@ -233,7 +233,7 @@ public final class AnchorLog {
    * before retirement keeps (ADR-0026 §3, step 4). The answer only ever keeps a key in use, so an unchecked read is
    * enough: a planted file can at most delay a key's retirement, and startup refuses it when the anchor verifies it.
    * Fails closed: a log the state directory refuses ({@link StateDirectoryException}) or whose first record cannot be
-   * read ({@code MALFORMED}) throws, as {@link #load} would, so that no key loses its bytes while an unreadable log may
+   * read ({@code MALFORMED} or {@code TAMPERED}) throws, as {@link #load} would, so that no key loses its bytes while an unreadable log may
    * still name it.
    */
   public Map<UUID, String> namedKeys() {
@@ -263,7 +263,8 @@ public final class AnchorLog {
    * key it names, and replaced with one snapshot of the same anchor under the active key ({@link #rewrite}), pending
    * records included (ADR-0025 §2, ADR-0026 §3 step 3). Only for a process that holds no anchor state, so at startup
    * before the anchor loads: a running anchor re-signs through its own state. A log that cannot be loaded or replaced is
-   * left as it is and counted; startup reports it when the anchor reads it.
+   * left as it is and counted; startup reports it when the anchor reads it. A log whose first record cannot be read
+   * throws, as {@link #namedKeys} does.
    */
   public Resigned resignAll() {
     String active = masterKeys.activeKeyId();
