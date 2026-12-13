@@ -353,8 +353,8 @@ public final class StateDirectory implements AutoCloseable {
    * did not write. Returns the new size.
    *
    * <p>
-   * An append is not atomic. When writing or syncing fails, this cuts the file back to {@code expectedSize} on a
-   * best-effort basis before it throws; a refusal before writing (a changed size, open permissions) touches nothing. A
+   * An append is not atomic. When writing or syncing the file fails, this cuts it back to {@code expectedSize} on a
+   * best-effort basis before it throws (a new file may stay, empty); a refusal before writing (a changed size, open permissions) touches nothing. A
    * caller that sees a failure treats the end of the file as unknown until it reads the file again.
    */
   public long append(Path file, long expectedSize, byte[] content) {

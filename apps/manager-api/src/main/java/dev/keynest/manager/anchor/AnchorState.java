@@ -134,7 +134,7 @@ public final class AnchorState {
   synchronized void apply(List<AnchorRecord> records, long lastRecordSequence, byte[] mac, long newFileSize) {
     for (AnchorRecord record : records) {
       step(items, intents, record);
-      recordsSinceSnapshot = record instanceof AnchorRecord.Snapshot ? 0 : recordsSinceSnapshot + 1;
+      recordsSinceSnapshot++;
     }
     lastSequence = lastRecordSequence;
     lastMac = mac.clone();
@@ -142,20 +142,13 @@ public final class AnchorState {
   }
 
   /**
-   * The log's rules for one record after the first: a snapshot names this log's key and replaces the anchor; an item
-   * has at most one unresolved intent; a removal needs the item; commit and abort need an intent.
+   * The log's rules for one record after the first: only the first record is a snapshot (compaction and re-anchoring
+   * replace the file); an item has at most one unresolved intent; a removal needs the item; commit and abort need an
+   * intent.
    */
   private void step(Map<UUID, AnchorItemState> items, Map<UUID, AnchorChange> intents, AnchorRecord record) {
     switch (record) {
-      case AnchorRecord.Snapshot snapshot -> {
-        if (!snapshot.masterKeyId().equals(masterKeyId))
-          throw malformed();
-        checkIntents(snapshot.items(), snapshot.intents());
-        items.clear();
-        items.putAll(snapshot.items());
-        intents.clear();
-        intents.putAll(snapshot.intents());
-      }
+      case AnchorRecord.Snapshot snapshot -> throw malformed();
       case AnchorRecord.Pending pending -> {
         if (intents.containsKey(pending.itemId()))
           throw malformed();

@@ -111,6 +111,8 @@ class AnchorLogTest {
       AnchorLogException.Reason.MALFORMED);
     assertRefused(() -> log.append(state, List.of(new AnchorRecord.Snapshot(KEY_B, Map.of(), Map.of()))),
       AnchorLogException.Reason.MALFORMED);
+    assertRefused(() -> log.append(state, List.of(new AnchorRecord.Snapshot(KEY_A, Map.of(), Map.of()))),
+      AnchorLogException.Reason.MALFORMED);
 
     assertThat(Files.readAllBytes(file(USER))).isEqualTo(before);
     assertThat(state.intents()).isEmpty();
@@ -190,6 +192,45 @@ class AnchorLogTest {
       assertThat(loaded.discardedTail()).isTrue();
       assertThat(loaded.items()).containsOnlyKeys(ITEM_1);
     }
+  }
+
+  @Test
+  void aZeroFilledRestOfTheFinalFrameIsTorn() throws IOException {
+    AnchorState state = withCommittedItem();
+    byte[] complete = Files.readAllBytes(file(USER));
+    log.append(state, List.of(new AnchorRecord.Pending(ITEM_2, item(1, 2))));
+    byte[] withPending = Files.readAllBytes(file(USER));
+
+    byte[] zeroAfterLength = withPending.clone();
+    Arrays.fill(zeroAfterLength, complete.length + 4, zeroAfterLength.length, (byte) 0);
+    byte[] zeroMac = withPending.clone();
+    Arrays.fill(zeroMac, zeroMac.length - AnchorKeys.MAC_LENGTH, zeroMac.length, (byte) 0);
+    byte[] zeroMacAndMore = Arrays.copyOf(zeroMac, zeroMac.length + 100);
+    for (byte[] crashed : new byte[][]{zeroAfterLength, zeroMac, zeroMacAndMore}) {
+      Files.write(file(USER), crashed);
+
+      AnchorState loaded = log.load(USER).orElseThrow();
+
+      assertThat(loaded.discardedTail()).isTrue();
+      assertThat(loaded.intents()).isEmpty();
+      assertThat(loaded.items()).containsOnlyKeys(ITEM_1);
+    }
+  }
+
+  @Test
+  void aSnapshotAfterTheFirstRecordIsTampering() throws IOException {
+    byte[] userKey = AnchorKeys.userKey(keys.bytes(KEY_A), USER);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    out.writeBytes("KNANCHOR".getBytes(StandardCharsets.US_ASCII));
+    out.write(1);
+    byte[] mac = frame(out, userKey, new byte[32],
+      AnchorRecordCodec.encode(0, new AnchorRecord.Snapshot(KEY_A, Map.of(), Map.of())));
+    mac = frame(out, userKey, mac, AnchorRecordCodec.encode(1, new AnchorRecord.Snapshot(KEY_A, Map.of(), Map.of())));
+    frame(out, userKey, mac, AnchorRecordCodec.encode(2, new AnchorRecord.Pending(ITEM_1, item(1, 1))));
+    Path users = directory.subdirectory(directory.subdirectory("anchor"), "users");
+    directory.writeAtomically(users.resolve(USER + ".log"), out.toByteArray());
+
+    assertRefused(() -> log.load(USER), AnchorLogException.Reason.TAMPERED);
   }
 
   @Test

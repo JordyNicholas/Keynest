@@ -31,11 +31,11 @@ import java.util.UUID;
  * derives from ({@link AnchorKeys}). Sequence numbers rise by one from record to record, across compaction too.
  *
  * <ul>
- * <li>Loading verifies every MAC. An incomplete final frame, which a crash during an append leaves, is cut off. A
- * complete frame with a bad MAC refuses the log as tampered. A log whose key the keyring lacks is an unverifiable
- * log.</li>
- * <li>Appends never rewrite the file. Each call writes its frames and syncs once, so a multi-row write costs one sync
- * per step. A failed append cuts the file back to where it was.</li>
+ * <li>Loading verifies every MAC and never writes. An incomplete or zero-filled final frame, which a crash during an
+ * append leaves, is ignored and reported; the next append cuts it off. A complete frame with a bad MAC, or a length
+ * that no writer produces, refuses the log as tampered. A log whose key the keyring lacks is an unverifiable log.</li>
+ * <li>Only the first frame is a snapshot. Appends never rewrite the file. Each call writes its frames and syncs once, so
+ * a multi-row write costs one sync per step. A failed append marks the state broken, so the log is read again.</li>
  * <li>{@link #rewrite} replaces a log atomically with one snapshot of its current anchor, under the active master key:
  * compaction and the re-signing a master key rotation needs.</li>
  * </ul>
@@ -93,7 +93,7 @@ public final class AnchorLog {
       || bytes[MAGIC.length] != FORMAT_VERSION)
       throw malformed();
     ByteBuffer buffer = ByteBuffer.wrap(bytes, HEADER_LENGTH, bytes.length - HEADER_LENGTH);
-    byte[] firstBody = completeBody(buffer);
+    byte[] firstBody = completeBody(buffer, true);
     if (firstBody == null)
       throw malformed();
     AnchorRecordCodec.Decoded first = AnchorRecordCodec.decode(firstBody);
@@ -104,9 +104,8 @@ public final class AnchorLog {
       byte[] mac = verify(userKey, new byte[MAC], firstBody, buffer);
       AnchorState state = new AnchorState(userId, first.sequence(), snapshot, mac, buffer.position());
       while (buffer.hasRemaining()) {
-        int start = buffer.position();
-        byte[] body = completeBody(buffer);
-        if (body == null) {
+        byte[] body = completeBody(buffer, false);
+        if (body == null || zeroFinalMac(buffer)) {
           state.markDiscardedTail(bytes.length);
           break;
         }
@@ -247,18 +246,25 @@ public final class AnchorLog {
    * was when the frame is incomplete or the rest is zero bytes. A length no writer produces, or one that does not fit
    * the record's kind, is tampering: it would otherwise hide the records after it as a torn tail.
    */
-  private static byte[] completeBody(ByteBuffer buffer) {
+  private static byte[] completeBody(ByteBuffer buffer, boolean first) {
     int start = buffer.position();
-    if (allZero(buffer))
-      return null;
-    if (buffer.remaining() < LENGTH_BYTES)
+    if (allZero(buffer) || buffer.remaining() < LENGTH_BYTES)
       return null;
     int length = buffer.getInt();
     if (length < 2 || length > MAX_BODY)
       throw new AnchorLogException(AnchorLogException.Reason.TAMPERED);
-    // The kind byte follows the version byte. A length that does not fit it is not a torn write.
-    if (buffer.remaining() >= 2 && !AnchorRecordCodec.lengthFits(buffer.get(buffer.position() + 1), length))
-      throw new AnchorLogException(AnchorLogException.Reason.TAMPERED);
+    if (allZero(buffer)) {
+      // A length written before a crash left the rest of the page as zeros.
+      buffer.position(start);
+      return null;
+    }
+    // The kind byte follows the version byte. Only the first frame is a snapshot, whose length varies; every other kind
+    // has a fixed length. A length that does not fit is not a torn write.
+    if (buffer.remaining() >= 2) {
+      byte kind = buffer.get(buffer.position() + 1);
+      if ((!first && AnchorRecordCodec.isSnapshot(kind)) || !AnchorRecordCodec.lengthFits(kind, length))
+        throw new AnchorLogException(AnchorLogException.Reason.TAMPERED);
+    }
     if (buffer.remaining() < length + MAC) {
       buffer.position(start);
       return null;
@@ -266,6 +272,14 @@ public final class AnchorLog {
     byte[] body = new byte[length];
     buffer.get(body);
     return body;
+  }
+
+  /**
+   * True when the MAC after a complete body, and everything after it, is zero: a crash on some file systems leaves the
+   * last page of an append as zeros. Leaves the buffer where it was.
+   */
+  private static boolean zeroFinalMac(ByteBuffer buffer) {
+    return buffer.remaining() >= MAC && allZero(buffer);
   }
 
   /** True when every remaining byte is zero: a crash on some file systems leaves such a tail. */

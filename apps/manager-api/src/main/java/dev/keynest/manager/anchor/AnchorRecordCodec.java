@@ -94,6 +94,10 @@ final class AnchorRecordCodec {
     };
   }
 
+  static boolean isSnapshot(byte kind) {
+    return kind == SNAPSHOT;
+  }
+
   /** Decodes a body. Throws {@link AnchorLogException} with {@code MALFORMED} for anything but a canonical body. */
   static Decoded decode(byte[] body) {
     try {
