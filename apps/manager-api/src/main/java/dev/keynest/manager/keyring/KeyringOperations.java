@@ -96,8 +96,33 @@ final class KeyringOperations {
   /** ADR-0026 §3: the owner-confirmed default retention of retired master keys. */
   static final Duration DEFAULT_RETENTION = Duration.ofDays(365);
 
+  /** Writes a changed keyring: at startup straight into the file, in the running API through its holder. */
+  @FunctionalInterface
+  interface Installer {
+    /** Writes {@code next}; when this throws, nothing changed and {@code next} stays the caller's. */
+    void install(KeyringFile next);
+  }
+
+  /** What a scheduled rotation did (ADR-0026 §3). */
+  enum ScheduledOutcome {
+    /** The pending key is active and the data keys are re-wrapped under it. */
+    ROTATED,
+    /** Skipped: no confirmed backup of the state directory holds the pending key (the backup gate). */
+    NO_CONFIRMED_BACKUP,
+    /** Skipped: the keyring file has no room for the next pending key. */
+    KEYRING_FULL
+  }
+
+  /**
+   * The outcome of a scheduled rotation and the keyring to use afterwards: the one passed in when the rotation was
+   * skipped, otherwise the newly written one.
+   */
+  record Scheduled(KeyringFile keyring, ScheduledOutcome outcome) {
+  }
+
   private final StateDirectory directory;
   private final Path file;
+  private final Installer installer;
   private final KeyringCodeFiles codes;
   private final MasterKeySweep sweep;
   private final DataKeyRotation dataKeys;
@@ -137,8 +162,26 @@ final class KeyringOperations {
 
   KeyringOperations(StateDirectory directory, Path file, MasterKeySweep sweep, DataKeyRotation dataKeys,
     SecureRandom random, Clock clock) {
+    this(directory, file, null, sweep, dataKeys, random, clock);
+  }
+
+  /**
+   * For the running API: every changed keyring is written into the file and swapped in through {@code holder}, so a
+   * scheduled rotation never clears a keyring while a request uses it. Code actions do not run here.
+   */
+  static KeyringOperations running(StateDirectory directory, Path file, KeyringHolder holder, MasterKeySweep sweep,
+    SecureRandom random, Clock clock) {
+    Objects.requireNonNull(holder, "holder");
+    return new KeyringOperations(directory, file,
+      next -> holder.install(next, keyring -> KeyringBootstrap.write(directory, file, keyring)), sweep, null, random,
+      clock);
+  }
+
+  private KeyringOperations(StateDirectory directory, Path file, Installer installer, MasterKeySweep sweep,
+    DataKeyRotation dataKeys, SecureRandom random, Clock clock) {
     this.directory = Objects.requireNonNull(directory, "directory");
     this.file = Objects.requireNonNull(file, "file");
+    this.installer = installer != null ? installer : next -> KeyringBootstrap.write(this.directory, this.file, next);
     this.codes = new KeyringCodeFiles(directory);
     this.sweep = Objects.requireNonNull(sweep, "sweep");
     this.dataKeys = dataKeys;
@@ -228,6 +271,56 @@ final class KeyringOperations {
     } catch (RuntimeException e) {
       rotated.destroy();
       throw e;
+    }
+  }
+
+  /**
+   * ADR-0026 §3, scheduled rotation, in the running API. It runs only behind the backup gate: when no confirmed backup
+   * of the state directory holds the pending key, the run is skipped with a warning, and every later run warns again
+   * until a backup is confirmed. Otherwise it activates the pending key as a manual rotation does, deletes the code files
+   * the counter moved past and re-wraps every data key under the new key; the old key retires once the check before
+   * retirement passes.
+   *
+   * <p>
+   * {@code keyring} is the current keyring. It is destroyed once the rotated keyring replaced it; when the run is
+   * skipped, or the rotated keyring could not be written, it stays in use and is returned. A re-wrap that fails after the
+   * rotation keeps the old key retiring, and the next start or rotation finishes it.
+   */
+  Scheduled rotateOnSchedule(KeyringFile keyring) {
+    if (keyring.keys().size() >= KeyringFile.MAX_KEYS) {
+      LOG.warn("Scheduled master key rotation skipped: the keyring file already holds {} master keys, the most it can, "
+        + "so it has no room for the next pending key.", KeyringFile.MAX_KEYS);
+      return new Scheduled(keyring, ScheduledOutcome.KEYRING_FULL);
+    }
+    if (!keyring.pendingKeyBackedUp()) {
+      LOG.warn("Scheduled master key rotation skipped: no confirmed backup of the Keynest state directory holds the "
+        + "master key it would activate. Back the directory up and confirm it with "
+        + "keynest.keyring.backup-confirmed; until then every scheduled run is skipped.");
+      return new Scheduled(keyring, ScheduledOutcome.NO_CONFIRMED_BACKUP);
+    }
+    KeyringFile rotated = keyring.rotated(random, clock.instant());
+    replace(keyring, rotated);
+    LOG.warn("Master key rotated on schedule: {} is active and {} is retiring until every data key is re-wrapped under "
+      + "the new key. Back up the Keynest state directory now, and confirm it with keynest.keyring.backup-confirmed; "
+      + "the next scheduled rotation waits for that confirmation.", rotated.active().id(), keyring.active().id());
+    keyring.destroy();
+    try {
+      int stale = codes.removeStale(rotated.epoch(), rotated.counter());
+      if (stale > 0)
+        LOG.info("Deleted {} keyring code files made before this rotation; their codes no longer work.", stale);
+    } catch (RuntimeException e) {
+      // The codes no longer work either way: they are bound to the old counter. Never log the exception: it names paths.
+      LOG.warn("Could not delete the keyring code files made before this rotation; their codes no longer work, and the "
+        + "next start deletes the files.");
+    }
+    try {
+      return new Scheduled(housekeeping(rotated, null), ScheduledOutcome.ROTATED);
+    } catch (RuntimeException e) {
+      // The rotated keyring is written and in use: it must not be cleared. Never log the exception: it may name rows.
+      LOG.warn(
+        "Re-wrapping data keys after the scheduled rotation did not finish; the retiring master key stays in use, "
+          + "and the next start finishes the re-wrap.");
+      return new Scheduled(rotated, ScheduledOutcome.ROTATED);
     }
   }
 
@@ -349,7 +442,7 @@ final class KeyringOperations {
   /** Writes {@code next}; on failure it is destroyed and {@code current} stays the caller's to destroy. */
   private void replace(KeyringFile current, KeyringFile next) {
     try {
-      KeyringBootstrap.write(directory, file, next);
+      installer.install(next);
     } catch (RuntimeException e) {
       next.destroy();
       throw e;

@@ -15,6 +15,7 @@ REASONS = {
   'shared-admission-monitor', 'mutable-policy-document', 'operator-configuration-binding',
   'managed-ciphertext-entity', 'unmodifiable-stream-selection', 'request-policy-transport',
   'owner-metadata-transport', 'restore-ticket-transport', 'managed-dependency',
+  'transaction-scoped-keyring-lock',
 }
 
 

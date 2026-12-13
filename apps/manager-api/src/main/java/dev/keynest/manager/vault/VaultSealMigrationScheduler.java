@@ -1,5 +1,6 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.keyring.KeyringJobLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -17,17 +18,24 @@ import org.springframework.scheduling.annotation.Scheduled;
 class VaultSealMigrationScheduler {
   private static final Logger LOG = LoggerFactory.getLogger(VaultSealMigrationScheduler.class);
   private final VaultSealMigration migration;
+  private final KeyringJobLock jobs;
 
-  VaultSealMigrationScheduler(VaultSealMigration migration) {
+  VaultSealMigrationScheduler(VaultSealMigration migration, KeyringJobLock jobs) {
     this.migration = migration;
+    this.jobs = jobs;
   }
 
   @Scheduled(initialDelayString = "${keynest.vault.seal-migration.interval-millis:5000}", fixedDelayString = "${keynest.vault.seal-migration.interval-millis:5000}")
   void tick() {
+    // ADR-0026 §3: never while a scheduled master key rotation runs; the next tick goes on.
+    if (!jobs.tryLock())
+      return;
     try {
       migration.runBatch();
     } catch (RuntimeException failure) {
       LOG.warn("Vault migration batch unavailable; a later batch will retry.");
+    } finally {
+      jobs.unlock();
     }
   }
 }

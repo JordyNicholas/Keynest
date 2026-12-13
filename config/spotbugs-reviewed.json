@@ -344,7 +344,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyValidator",
-    "source_sha256": "51ae1f4a4ffc58134ac1426debd98bebf5126ca9fde4a453d8da4bb46c41d52b",
+    "source_sha256": "893e759a5e49ff99e501cdd09b96a113d65fce08fe8c29b6bb12b82bcffe6e6f",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -735,7 +735,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.KeyringProperties",
-    "source_sha256": "798bdd3c1fa764109257cf0a65e79628c0a3ba85ae433f1cf6ca5c7c9ed7e44d",
+    "source_sha256": "ebfb57ae6d73c75ed40cff0023500cf054b0d2d5577cb9ae5830f9420eafb799",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -750,6 +750,14 @@
         "priority": 2,
         "method": "getMigration",
         "field": "migration",
+        "count": 1,
+        "reason": "operator-configuration-binding"
+      },
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "getRotation",
+        "field": "rotation",
         "count": 1,
         "reason": "operator-configuration-binding"
       }
@@ -796,7 +804,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultDataKeyResealScheduler",
-    "source_sha256": "2240feb8da6a829c9906bb650513c7d8a5b02d9b7816e5c1f10f4224e7865684",
+    "source_sha256": "cbef85e8932022d463e1d962ce9732ceabef37e28b9c47f157865c3f526f2950",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",
@@ -805,6 +813,21 @@
         "field": "",
         "count": 1,
         "reason": "startup-validation"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.keyring.KeyringHolder",
+    "source_sha256": "b7bec9d3d410a7197cea5ecccc862974d5811b32a8a5c142deaca70341e2c55d",
+    "findings": [
+      {
+        "type": "UL_UNRELEASED_LOCK",
+        "priority": 1,
+        "method": "holdUntilTransactionCompletes",
+        "field": "",
+        "count": 1,
+        "reason": "transaction-scoped-keyring-lock"
       }
     ]
   }
