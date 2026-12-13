@@ -71,12 +71,11 @@ public class VaultKeyProperties {
   }
 
   /**
-   * The rollback anchor (ADR-0025 §2). It follows the keyring (D21): with the keyring off it is off too, and setting
-   * {@code enabled=true} then refuses startup. Off until the anchor's first slice is complete; ADR-0025 makes it the
-   * default once its evidence exists.
+   * The rollback anchor (ADR-0025 §2), on by default. It follows the keyring (D21): with the keyring off it is off too,
+   * and setting {@code enabled=true} explicitly then refuses startup. {@code enabled=false} turns it off.
    */
   public static class Anchor {
-    /** Unset means the default, which is off for now. */
+    /** Unset or blank means the default: on whenever the keyring is on. */
     private Boolean enabled;
 
     public Boolean getEnabled() {
@@ -93,8 +92,13 @@ public class VaultKeyProperties {
      */
     private String reanchor;
 
-    /** Whether the operator set {@code enabled=true}; while the anchor is off by default, nothing else turns it on. */
+    /** Whether the anchor is wanted: unless the operator set {@code enabled=false}. The keyring decides the rest. */
     public boolean requested() {
+      return !Boolean.FALSE.equals(enabled);
+    }
+
+    /** Whether the operator set {@code enabled=true}, which refuses startup while the keyring is off (D21). */
+    public boolean explicit() {
       return Boolean.TRUE.equals(enabled);
     }
 

@@ -7,6 +7,7 @@ import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.state.StateDirectory;
 import dev.keynest.manager.state.StateDirectoryLocation;
 import dev.keynest.manager.testing.TestAccounts;
+import dev.keynest.manager.vault.VaultAnchor;
 import dev.keynest.manager.vault.VaultDataKeyReseal;
 import dev.keynest.manager.vault.VaultItemRepository;
 import dev.keynest.manager.vault.VaultSealMigration;
@@ -64,9 +65,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * were removed, and onto no keyring at all, which completes the rotation. These three run with the rollback anchor on,
  * so the rotation re-signs its logs (ADR-0026 §3 step 3). In the drill the older database has older and missing items,
  * which step 7 re-anchors; the variants change no item after the backup, so their older database matches the anchor
- * and needs no re-anchor. The upgrade drill moves an installation on
- * the environment key to data keys, raises both floors, then restores a database backup from before the migration with
- * the floors lowered. Every item reveals in each, and no code, passphrase or secret reaches the log. The operator page
+ * and needs no re-anchor. The upgrade drill, which is also the rollback anchor's rehearsal (ADR-0025 evidence §4),
+ * moves an installation on the environment key to the keyring and the anchor with their defaults, confirms the first
+ * anchor with its code, migrates to data keys, raises both floors, then restores a database backup from before the
+ * migration with the floors lowered and re-anchors. Every item reveals in each, and no code, passphrase or secret
+ * reaches the log. The operator page
  * (docs/operators/keyring.md, "The rotation drill") repeats this by hand.
  */
 @ExtendWith(OutputCaptureExtension.class)
@@ -209,6 +212,12 @@ class KeyringRotationDrillTest {
     assertNothingSecretLogged(output, drill);
   }
 
+  /**
+   * The upgrade drill, which is also the rollback anchor's rehearsal (ADR-0025 required evidence §4): real API starts
+   * through the upgrade, its confirmation code, the migration, a database backup restore, the refusal, the re-anchor,
+   * the migration again, the floors and a reveal of every item. Everything after the keyring-off era runs with the
+   * default anchor setting.
+   */
   @Test
   void upgradeDrillRestoresADatabaseBackupFromBeforeTheMigrationWithTheFloorsLowered(CapturedOutput output)
     throws Exception {
@@ -218,7 +227,8 @@ class KeyringRotationDrillTest {
     Map<UUID, String> secrets = new LinkedHashMap<>();
     List<String> tokens = new ArrayList<>();
 
-    // An installation on the environment key, keyring off, with one Seal v1 item and two Seal v2 items.
+    // An installation on the environment key, keyring off, with one Seal v1 item and two Seal v2 items. With the
+    // keyring off the anchor is off too, and the default setting does not refuse.
     try (ConfigurableApplicationContext off = upgrade(database, state, "--keynest.keyring.enabled=false",
       "--keynest.vault.seal-format=v1")) {
       tokens.add(register(off, "first"));
@@ -232,7 +242,17 @@ class KeyringRotationDrillTest {
       off.getBean(JdbcTemplate.class).execute("SCRIPT TO '" + databaseBackup + "'");
     }
 
-    // The keyring on (the default) with the migration, then the Seal floor and the legacy floor.
+    // The upgrade: the keyring and the anchor on (the defaults). The first start finds three items it cannot vouch
+    // for and refuses with a code; the start with that code makes the database the first anchor.
+    String first = refusedCode(state, () -> upgrade(database, state, "--keynest.vault.seal-format=v2").close(),
+      "unknown=3");
+    try (ConfigurableApplicationContext anchored = upgrade(database, state, "--keynest.vault.seal-format=v2",
+      "--keynest.vault.anchor.reanchor=" + first)) {
+      assertThat(anchored.getBean(VaultAnchor.class).enabled()).isTrue();
+      assertRevealsAll(anchored, secrets, tokens);
+    }
+
+    // The migration, recorded in the anchor, then the Seal floor and the legacy floor.
     try (ConfigurableApplicationContext migrating = upgrade(database, state, "--keynest.vault.seal-format=v2",
       "--keynest.keyring.migration.enabled=true")) {
       runPass(migrating.getBean(VaultSealMigration.class));
@@ -250,22 +270,44 @@ class KeyringRotationDrillTest {
       .hasMessage("keynest.keyring.legacy-floor=refuse refused: 3 vault items still use the legacy key; finish the "
         + "migration with keynest.keyring.migration.enabled=true first");
 
-    // With the floors lowered, every item reveals.
-    try (ConfigurableApplicationContext lowered = upgrade(database, state, "--keynest.vault.seal-format=v2")) {
+    // With the floors lowered, the anchor refuses the restored rows, which are older than it; the start with the new
+    // code accepts them, and every item reveals.
+    String restored = refusedCode(state, () -> upgrade(database, state, "--keynest.vault.seal-format=v2").close(),
+      "older=3");
+    assertThat(restored).isNotEqualTo(first);
+    try (ConfigurableApplicationContext lowered = upgrade(database, state, "--keynest.vault.seal-format=v2",
+      "--keynest.vault.anchor.reanchor=" + restored)) {
       assertRevealsAll(lowered, secrets, tokens);
     }
-    // Migrating again and raising the floors again ends where the upgrade did.
+    // Migrating again and raising the floors again ends where the upgrade did, and needs no further code.
     try (ConfigurableApplicationContext migrating = upgrade(database, state, "--keynest.vault.seal-format=v2",
       "--keynest.keyring.migration.enabled=true")) {
       runPass(migrating.getBean(VaultSealMigration.class));
     }
     try (ConfigurableApplicationContext floored = floored(database, state)) {
+      assertThat(floored.getBean(VaultAnchor.class).enabled()).isTrue();
       assertRevealsAll(floored, secrets, tokens);
     }
+    assertThat(state.toRealPath().resolve("anchor/codes/reanchor.code")).doesNotExist();
     assertThat(output).doesNotContain(KEY_HEX);
     assertNoMasterKeyLogged(output, state);
     for (String secret : secrets.values())
       assertThat(output).doesNotContain(secret);
+    for (String code : List.of(first, restored))
+      assertThat(output).doesNotContain(code).doesNotContain(code.toLowerCase(Locale.ROOT));
+  }
+
+  /**
+   * A start the anchor refuses with a confirmation code: the refusal names the {@code kind} count, and the code is read
+   * from the state directory, never the log.
+   */
+  private static String refusedCode(Path state, ThrowingCallable refused, String kind) throws IOException {
+    assertThatThrownBy(refused).rootCause()
+      .hasMessageStartingWith("rollback anchor refused: the database differs from the anchor (")
+      .hasMessageContaining(kind);
+    Matcher matcher = CODE_LINE.matcher(Files.readString(state.toRealPath().resolve("anchor/codes/reanchor.code")));
+    assertThat(matcher.find()).isTrue();
+    return matcher.group(1);
   }
 
   /** Steps 1 to 4 on a new installation with the default keyring settings and no environment key. */

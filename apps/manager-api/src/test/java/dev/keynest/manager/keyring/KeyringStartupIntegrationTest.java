@@ -297,7 +297,9 @@ class KeyringStartupIntegrationTest {
     List<String> args = new ArrayList<>(
       List.of("--spring.datasource.url=jdbc:h2:mem:" + database + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
         "--keynest.vault.key-hex=" + keyHex, "--keynest.vault.key-id=vault-keyring-test",
-        "--keynest.vault.allow-demo-key=false", "--keynest.rate-limit.enabled=false", "--spring.main.banner-mode=off"));
+        "--keynest.vault.allow-demo-key=false", "--keynest.rate-limit.enabled=false", "--spring.main.banner-mode=off",
+        // The keyring's own startup; the rollback anchor's is covered by VaultAnchorStartupIntegrationTest.
+        "--keynest.vault.anchor.enabled=false"));
     if (state != null)
       args.add("--keynest.state-dir=" + state);
     return args;

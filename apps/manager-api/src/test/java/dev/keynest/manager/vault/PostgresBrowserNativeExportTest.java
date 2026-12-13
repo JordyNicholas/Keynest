@@ -9,7 +9,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-@SpringBootTest(properties = {"spring.datasource.hikari.transaction-isolation=TRANSACTION_REPEATABLE_READ",
+/** As {@link H2BrowserNativeExportTest}: the export's own checks, with the rollback anchor off. */
+@SpringBootTest(properties = {"keynest.vault.anchor.enabled=false",
+  "spring.datasource.hikari.transaction-isolation=TRANSACTION_REPEATABLE_READ",
   "keynest.password-hashing.max-concurrent=4"})
 @Testcontainers(disabledWithoutDocker = true)
 class PostgresBrowserNativeExportTest extends BrowserNativeExportContract {

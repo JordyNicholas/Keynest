@@ -1,6 +1,6 @@
 # Keyring and the Keynest state directory (ADR-0026)
 
-[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, data key rotation, the scheduled master key rotation, the compromise procedure, the retention of retired keys, keyring backup and restore, the rotation drill, and the rollback anchor preview.
+[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, data key rotation, the scheduled master key rotation, the compromise procedure, the retention of retired keys, keyring backup and restore, the rotation drill, and the rollback anchor.
 
 **Status.** The keyring is **on by default**. A new installation needs no `KEYNEST_VAULT_KEY_HEX`: its first start creates the keyring, and every user's items are sealed with that user's own data key. An upgraded installation imports its environment key at the first start with this version (below). Switch the keyring off only on a host without a persistent disk ([below](#hosts-without-a-persistent-disk)), and switch it off **before** you upgrade such a host: once data keys exist, Keynest refuses to start without the keyring file. Data key rotation by one-time code, the scheduled master key rotation and the compromise procedure are part of the second slice (below); the unlock with a secret comes next.
 
@@ -25,9 +25,9 @@
 | `keynest.keyring.backup-passphrase-file` (`KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE`) | empty | The file holding the keyring backup passphrase, for a backup or a restore. |
 | `keynest.keyring.restore` (`KEYNEST_KEYRING_RESTORE`) | empty | `request`, then a one-time code: restores a keyring backup (below). |
 | `keynest.keyring.restore-from` (`KEYNEST_KEYRING_RESTORE_FROM`) | empty | The keyring backup file to restore. |
-| `keynest.vault.anchor.enabled` (`KEYNEST_VAULT_ANCHOR_ENABLED`) | `false` | Records every vault write in the rollback anchor and checks every read; a preview ([below](#the-rollback-anchor-preview)). |
-| `keynest.vault.anchor.reanchor` (`KEYNEST_VAULT_ANCHOR_REANCHOR`) | empty | For one start only: the one-time code that accepts the database as the anchor ([below](#the-rollback-anchor-preview)). |
-| `keynest.vault.anchor.compaction.cron` (`KEYNEST_VAULT_ANCHOR_COMPACTION_CRON`) | `0 30 3 * * *` | When the anchor logs are compacted: a 6-field cron expression, seconds first, in server time; `-` turns it off ([below](#the-rollback-anchor-preview)). |
+| `keynest.vault.anchor.enabled` (`KEYNEST_VAULT_ANCHOR_ENABLED`) | empty (on with the keyring) | Records every vault write in the rollback anchor and checks every read ([below](#the-rollback-anchor)). `false` turns it off; `true` while the keyring is off refuses startup. |
+| `keynest.vault.anchor.reanchor` (`KEYNEST_VAULT_ANCHOR_REANCHOR`) | empty | For one start only: the one-time code that accepts the database as the anchor ([below](#the-rollback-anchor)). |
+| `keynest.vault.anchor.compaction.cron` (`KEYNEST_VAULT_ANCHOR_COMPACTION_CRON`) | `0 30 3 * * *` | When the anchor logs are compacted: a 6-field cron expression, seconds first, in server time; `-` turns it off ([below](#the-rollback-anchor)). |
 | `keynest.vault.anchor.compaction.min-records` (`KEYNEST_VAULT_ANCHOR_COMPACTION_MIN_RECORDS`) | `1000` | Records a log needs after its last snapshot before a run compacts it; at least 1. |
 
 ## The state directory
@@ -110,7 +110,7 @@ With the keyring on, each user's items can be sealed with that user's own 256-bi
 
 ## Moving an upgraded installation to data keys
 
-An upgraded installation moves its stored items from the legacy key to per-user data keys in three steps. Each step is a configuration change and a restart; back up the database and the state directory before you start.
+An upgraded installation moves its stored items from the legacy key to per-user data keys in three steps. Each step is a configuration change and a restart; back up the database and the state directory before you start. With the [rollback anchor](#the-rollback-anchor) on, the default, confirm its first anchor before step 1: the migration's writes are then recorded like any other.
 
 1. **Migrate.** Set `keynest.keyring.migration.enabled=true` (`KEYNEST_KEYRING_MIGRATION_ENABLED=true`) together with `keynest.vault.seal-format=v2`. Startup refuses the migration without the keyring on or with the v1 writer. From that start, every new or changed item uses its owner's data key, and the [Seal migration](seal-format.md) runs in the background, with its batch size and interval settings. Each row goes to one target in one step: Seal v2, item AAD v1 and its owner's data key. Rows are never moved back, the pass resumes after a restart from the rows themselves, and a user's edit and the migration of the same row never overwrite each other (both take the owner's lock). When no row is left, the log says "Keyring migration complete" and names the next two settings.
 2. **Raise the Seal floor.** Set `keynest.vault.seal-floor=v2`, as in the [Seal rollout](seal-format.md#rollout). Startup refuses it while any row still needs the Seal migration.
@@ -322,50 +322,71 @@ ADR-0026 part 6 asks every operator to rehearse a rotation and its rollback on a
 4. **Rotate** with `KEYNEST_KEYRING_ROTATE=request` and then its code ([Rotating the master key](#rotating-the-master-key)). Because the backup from step 3 holds the pending key, no unbacked-rotation code is asked for. Every item still opens, every data key is now wrapped under the new active master key, and the old one is retired with its bytes kept.
 5. **Use it.** Create one more item, and check that every item opens. Then [rotate one user's data keys](#rotating-data-keys) with `KEYNEST_KEYRING_ROTATE_DATA_KEYS=request`, `KEYNEST_KEYRING_SCOPE=<user ID>` and then the code with the same scope. Wait for the reseal pass in the log, and check that every item opens and that the user's old data key is gone from `user_data_keys`.
 6. **Roll back the database** to the backup from step 2. The item from step 5 is gone, as expected.
-7. **Re-anchor**, if the rollback anchor is on: the start refuses with mostly `older` and `missing` rows. Confirm them with the code ([The rollback anchor](#the-rollback-anchor-preview)). With the anchor off, the default, skip this step. CI runs this drill with the anchor on.
+7. **Re-anchor**: the rollback anchor, on by default, refuses the start with mostly `older` and `missing` rows. Confirm them with the code ([The rollback anchor](#the-rollback-anchor)). With the anchor switched off, skip this step.
 8. **Start again.** Every item from step 1 opens: the start re-wraps the restored data keys under the active master key.
 
 **Rollback variants.** Rehearse both:
 - **Merge.** Before step 6, start once with `KEYNEST_KEYRING_RETIRED_RETENTION=0s` so the retired key loses its bytes. After restoring the database, startup refuses: the database names a master key without bytes. [Restore the keyring backup](#restoring-a-keyring-backup) from step 3 (`KEYNEST_KEYRING_RESTORE=request`, then the code). The restore merges it into the newer file: the old key gets its bytes back, the active key stays the same, and every item opens.
 - **Lost keyring.** After step 4, delete `keyring/keyring.v1`. Startup refuses because data keys exist without a keyring file. Restore the keyring backup from step 3. Because the backup holds the key that step 4 made active, the restore completes the rotation from it, and its log line says so. Every item opens. Then restore the database backup from step 2 as well: every item still opens, because the retired key kept its bytes.
 
-**Upgrade drill.** To rehearse the move of an upgraded installation, start a disposable installation with the keyring off and an environment key, create items in Seal v1 and v2, and back up the database. Then follow [Moving an upgraded installation](#moving-an-upgraded-installation-to-data-keys) to the legacy floor. Restore the database backup: startup refuses with the count of items under the legacy key. Lower the floors, migrate again and raise them, and every item opens.
+**Upgrade drill.** This is also the rollback anchor's rehearsal (ADR-0025). Start a disposable installation with the keyring off and an environment key, create items in Seal v1 and v2, and back up the database. Start it with the keyring and the anchor at their defaults: the first start refuses with `unknown` rows of `users without a log`, so confirm the first anchor with its code ([Upgrading an installation that has items](#upgrading-an-installation-that-has-items)). Then follow [Moving an upgraded installation](#moving-an-upgraded-installation-to-data-keys) to the legacy floor. Restore the database backup: startup refuses with the count of items under the legacy key. Lower the floors: the anchor now refuses with `older` rows, so confirm them with the new code. Migrate again and raise the floors, and every item opens with no further code.
 
 At no step does the log show a key, a code, a passphrase or a secret.
 
-## The rollback anchor (preview)
+## The rollback anchor
 
-[ADR-0025](../architecture/decisions/ADR-0025-vault-rollback-detection.md) adds a rollback anchor: one log per user in the state directory, `anchor/users/<user ID>.log`, that records the generation, envelope digest and details digest of each of that user's items. Its records are chained with HMAC-SHA-256 under a key derived from the keyring's master key. It is being built in steps and is **off by default**. This version records writes, compares every row with the anchor at startup, checks every read, takes the first anchor of an installation that already has items with a one-time code, compacts the logs on a schedule, and re-signs them when the master key rotates.
+[ADR-0025](../architecture/decisions/ADR-0025-vault-rollback-detection.md) adds a rollback anchor: one log per user in the state directory, `anchor/users/<user ID>.log`, that records the generation, envelope digest and details digest of each of that user's items. Its records are chained with HMAC-SHA-256 under a key derived from the keyring's master key. It is **on by default** whenever the keyring is on. It records every vault write, compares every row with the anchor at startup, checks every read, takes the first anchor of an installation that already has items with a one-time code, compacts the logs on a schedule, and re-signs them when the master key rotates.
 
-**Turning it on.** Set `keynest.vault.anchor.enabled=true` (`KEYNEST_VAULT_ANCHOR_ENABLED`). The Compose files do not pass the anchor's settings yet: add `KEYNEST_VAULT_ANCHOR_ENABLED` and, for the one start that needs it, `KEYNEST_VAULT_ANCHOR_REANCHOR` to the API service's `environment`.
-- On a new installation, or one whose database has no vault items, it starts at once, and each user gets a log at their first write.
-- On an installation that already has items, the first start refuses and writes a one-time code to the state directory, because users with items have no log yet. Start once with that code, as the next paragraph says; that start creates the first anchor from the database as it is then. Do it right after a normal shutdown, when you know the database is the one you have been running.
+It protects against a database-only rollback: someone who can change or restore the database, but not the state directory, putting an item back to an older password or details, or adding, changing or removing items behind the API. The API then refuses those rows at startup and at read instead of serving them. It does not notice the database and the state directory rolled back together, so store state directory backups apart from database backups. Item AAD v2 and a check in Manager Web follow in a second slice.
 
-With the keyring off the anchor is off too, the startup log says that rollback detection is off, and setting it to `true` refuses startup.
+**New installations** need nothing: the anchor starts at once, and each user gets a log at their first write.
 
-**Confirming with a one-time code.** Whenever a start finds rows that the anchor cannot vouch for, it refuses, logs the counts below and writes a code to `anchor/codes/reanchor.code` in the state directory (mode `0600` in a `0700` directory, replaced at each refused start). The code is never written to the log; the log names only the file. To accept the database as it is now as the truth:
+### Upgrading an installation that has items
+
+On the first start of this version, an installation with the keyring on and vault items has no anchor yet, so it refuses with `unknown` rows of `users without a log` and writes a one-time code to the state directory. Start once with that code, as [Confirming with a one-time code](#confirming-with-a-one-time-code) says: that start creates the first anchor from the database as it is then. Do it right after a normal shutdown of the previous version, when you know the database is the one you have been running. The Compose files pass `KEYNEST_VAULT_ANCHOR_REANCHOR` through for that start: put it in the environment file, start with `up -d --wait`, then remove it and run `up -d` again. An installation that already ran with `keynest.vault.anchor.enabled=true` has its anchor and starts as before.
+
+An installation that upgrades from the keyring off (the environment key) refuses the same way at its first start with the keyring on; confirm the anchor first, then [move it to data keys](#moving-an-upgraded-installation-to-data-keys). The [upgrade drill](#the-rotation-drill) rehearses the whole path.
+
+### Turning it off
+
+Set `keynest.vault.anchor.enabled=false` (`KEYNEST_VAULT_ANCHOR_ENABLED=false`) to defer it, for example until you have had time to confirm the first anchor. The startup log then warns that rollback detection is off. While it is off:
+- a database-only rollback of an item, or a change made directly in the database, is served without a warning, as before this version;
+- writes are not recorded, so turning it on again refuses startup until you confirm the changes made in the meantime with a code ([Once on, leave it on](#once-on-leave-it-on));
+- a keyring rotation leaves the logs as they are ([Keyring rotation and compromise](#keyring-rotation-and-compromise)).
+
+With the keyring off the anchor is off too, the startup log says that rollback detection is off, and setting it to `true` refuses startup. Leave the setting empty, as the Compose files do, to follow the keyring.
+
+### Confirming with a one-time code
+
+Whenever a start finds rows that the anchor cannot vouch for, it refuses, logs the counts below and writes a code to `anchor/codes/reanchor.code` in the state directory (mode `0600` in a `0700` directory, replaced at each refused start). The code is never written to the log; the log names only the file. To accept the database as it is now as the truth:
 1. Read the counts in the refusal and make sure they are what you expect: after a first start, `unknown` rows of `users without a log`; after a deliberate database restore, mostly `older` and `missing` rows.
-2. Read the code from the file, for example with `docker compose run --rm --no-deps --entrypoint cat manager-api /var/lib/keynest/state/anchor/codes/reanchor.code`, since the API is stopped.
+2. Stop the API, so that a restart policy does not keep starting it (`docker compose stop manager-api`), and read the code from the file, for example with `docker compose run --rm --no-deps --entrypoint cat manager-api /var/lib/keynest/state/anchor/codes/reanchor.code`.
 3. Start once with `keynest.vault.anchor.reanchor=<code>` (`KEYNEST_VAULT_ANCHOR_REANCHOR`). The start compares everything again; if the same rows still differ in the same way, it replaces each affected user's log with a snapshot of their rows, logs the counts again, records a `VAULT_ANCHOR_REANCHOR` security event with counts only, deletes the code file and continues. Users with nothing to accept keep their logs as they are.
-4. Remove the setting before the next start.
+4. Remove the setting as soon as that start is up, and recreate the container without it (`docker compose up -d`): a restart that still has the code refuses, because nothing is left to accept.
 
 The start refuses instead when the code does not match what differs now, for example because the database changed after the code was written; it then writes the code for what differs now to the same file (the same code again if nothing changed). It also refuses when the setting is set but nothing differs, so a code left in an environment file cannot switch detection off. While the anchor is off, the setting is ignored with a warning. The code is derived from the active master key and the exact differences, so a person who can change the database but not read the state directory cannot produce one.
 
 A log whose records fail their integrity check, or that is malformed, still refuses startup without a code: the code accepts the database, not a damaged log. A log that names a master key the keyring lacks cannot be checked at all, so it counts as unverifiable and gets a code like a missing log. Move that log aside only after you have found out what changed it; its user then counts as having no log, and the next refused start issues a code.
 
-**What changes for vault writes.** Every write that changes an item (create, update, delete, native restore and the reseals) first records the item's new state in the owner's log, then commits, then records the outcome. Writes take one process-wide lock while they record, so they no longer overlap.
+### What changes for vault writes
+
+Every write that changes an item (create, update, delete, native restore and the reseals) first records the item's new state in the owner's log, then commits, then records the outcome. Writes take one process-wide lock while they record, so they no longer overlap.
 - If the anchor cannot record a write before its commit, the write is refused and nothing changes. The API answers `503` with `VAULT_ANCHOR_UNAVAILABLE`.
 - If the write committed but its outcome could not be recorded, the API answers `503` with `VAULT_WRITE_UNCERTAIN`, and Manager Web says the change may have been saved. The API keeps the new state and records it with that user's next write. A restore reports this as `RESTORE_FAILED`, which Manager Web already shows as "may have finished".
 - After a crash, each item with an unrecorded outcome is resolved at the next start against its committed row: the new state is recorded as committed, the old state (or no row, for a new item) as rolled back. A row that matches neither refuses startup with a code, or refuses that user's writes when found while running.
 
-**Startup compares every row.** A start with the anchor on refuses, with counts only and a one-time code (above), when a row differs from its owner's log: an item created, changed or deleted behind the anchor, a row put back from an older copy, or a row that matches neither state of a write a crash interrupted. The message gives one count for each kind of difference, then the users whose items have no log and the logs the keyring cannot verify, for example `older=1, newer=0, changed=0, unknown=0, missing=0; users without a log=0, unverifiable logs=0`:
+### Startup compares every row
+
+A start with the anchor on refuses, with counts only and a one-time code (above), when a row differs from its owner's log: an item created, changed or deleted behind the anchor, a row put back from an older copy, or a row that matches neither state of a write a crash interrupted. The message gives one count for each kind of difference, then the users whose items have no log and the logs the keyring cannot verify, for example `older=1, newer=0, changed=0, unknown=0, missing=0; users without a log=0, unverifiable logs=0`:
 - `older`: the row has an earlier generation than the log, as when a row is put back from an older copy.
 - `newer`: the row has a later generation than the log.
 - `changed`: the row has the log's generation but a different envelope or details.
 - `unknown`: the log has no record of the item.
 - `missing`: the log has the item but the database has no row.
 
-**Reads are checked too.** While the API runs, every read of an item is compared with its owner's log: reveal, view, export, restore's comparison with existing items, the duplicate check, and the details shown in the vault list, search and Overview. A row that differs is never served or changed:
+### Reads are checked too
+
+While the API runs, every read of an item is compared with its owner's log: reveal, view, export, restore's comparison with existing items, the duplicate check, and the details shown in the vault list, search and Overview. A row that differs is never served or changed:
 - Revealing, viewing, updating or deleting it answers `409` with `VAULT_ITEM_UNAVAILABLE`, and Manager Web says the item doesn't match the vault's records.
 - Lists keep the item and show it as unavailable, with no details. Search and Overview also report `missingItems`, the count of items the log has but the database lacks, and Manager Web says how many are missing. Search and Overview read only an item's generation and details, so a row whose encrypted password alone was changed still shows there as normal; revealing or opening it is refused.
 - An export, a restore or the duplicate check when creating an item that meets such a row is refused as a whole (`503 EXPORT_DATA_UNAVAILABLE`, `RESTORE_FAILED`, `409 VAULT_ITEM_UNAVAILABLE`); an export of everything leaves out items that are in the log but have no row. The Seal migration and the reseals leave the item as it is and try it again in a later pass.
@@ -374,19 +395,38 @@ A log whose records fail their integrity check, or that is malformed, still refu
 
 Expiry reminders read the database directly and are not checked: a reminder may still name an item that differs from the log. Counts in Overview's totals and expiry filters include unavailable items.
 
-**Compaction.** Logs only grow: every write adds records. Each night at 03:30 server time (`keynest.vault.anchor.compaction.cron`), every log with at least 1000 records after its last snapshot (`keynest.vault.anchor.compaction.min-records`) is replaced by one snapshot of the same anchor, written atomically, with its numbering continued. Recording never waits for it. The run takes the writer lock one user at a time, so a vault write may pause briefly; a user whose lock stays taken for 30 seconds is left for the next run. It never runs at the same time as a master key rotation, the keyring or Seal migration, or the data key reseal: it waits up to five minutes for one to finish and otherwise skips the run. A write whose `commit` record failed is recorded in the snapshot, and records of writes still in progress are kept. A run missed while the API was down is not made up. Each run records a `VAULT_ANCHOR_COMPACTION` security event with counts only; startup refuses a 5-field or unreadable schedule and a threshold below 1.
+### Compaction
 
-**Once on, leave it on.** Writes made while the anchor is off are not recorded, so switching it off, saving, and switching it on again refuses startup until you confirm the changes with a code. To go back, set it to `false` and leave it there.
+Logs only grow: every write adds records. Each night at 03:30 server time (`keynest.vault.anchor.compaction.cron`), every log with at least 1000 records after its last snapshot (`keynest.vault.anchor.compaction.min-records`) is replaced by one snapshot of the same anchor, written atomically, with its numbering continued. Recording never waits for it. The run takes the writer lock one user at a time, so a vault write may pause briefly; a user whose lock stays taken for 30 seconds is left for the next run. It never runs at the same time as a master key rotation, the keyring or Seal migration, or the data key reseal: it waits up to five minutes for one to finish and otherwise skips the run. A write whose `commit` record failed is recorded in the snapshot, and records of writes still in progress are kept. A run missed while the API was down is not made up. Each run records a `VAULT_ANCHOR_COMPACTION` security event with counts only; startup refuses a 5-field or unreadable schedule and a threshold below 1.
 
-**Restoring a database backup.** Restoring the database rolls rows back, which is exactly what the anchor refuses, so the start after a restore refuses with mostly `older` and `missing` rows. Once you have checked that the restore was deliberate, confirm it with the code. Restoring the state directory from an older file backup does the opposite: the logs go back and the rows look `newer`; confirm it the same way only if you restored it on purpose.
+### Once on, leave it on
 
-**Keyring rotation and compromise.** Each log names the master key its records are signed under. When a rotation (by code or scheduled) or the compromise procedure makes a new key active, every log that names another key is rewritten as one snapshot under the new key, and the log says how many. A retiring master key is not retired, and no master key loses its bytes, while a log still names it; if a log cannot be re-signed, the log says so and the key stays retiring until a later start or rotation re-signs it. A log whose first record cannot be read, or that has group or other permissions, stops the start before any key changes; fix or move it aside first. A restore of a keyring backup logs how many logs name a master key the restored keyring has no bytes for.
+Writes made while the anchor is off are not recorded, so switching it off, saving, and switching it on again refuses startup until you confirm the changes with a code. To go back, set it to `false` and leave it there.
+
+### Restoring a database backup
+
+Restoring the database rolls rows back, which is exactly what the anchor refuses, so the start after a restore refuses with mostly `older` and `missing` rows. Once you have checked that the restore was deliberate, confirm it with the code. The whole procedure, in order (ADR-0025 §4, ADR-0026 §5):
+1. Stop the API, and lower the floors you raised (`keynest.keyring.legacy-floor=allow`, then `keynest.vault.seal-floor=v1`), since the backup may hold rows from before a migration.
+2. Restore the database.
+3. Restore a [keyring backup](#restoring-a-keyring-backup) only if startup reports a missing master key.
+4. Start: the start re-wraps restored data keys under the active master key, and the anchor refuses with a code.
+5. Start once with that code to re-anchor.
+6. Run the [migration](#moving-an-upgraded-installation-to-data-keys) again for rows from before it.
+7. Raise the floors again, in order.
+
+Restoring the state directory from an older file backup does the opposite: the logs go back and the rows look `newer`; confirm it the same way only if you restored it on purpose. Recreating or emptying the database while keeping the state directory refuses with `missing` rows: confirm it with the code if you meant to start over.
+
+### Keyring rotation and compromise
+
+Each log names the master key its records are signed under. When a rotation (by code or scheduled) or the compromise procedure makes a new key active, every log that names another key is rewritten as one snapshot under the new key, and the log says how many. A retiring master key is not retired, and no master key loses its bytes, while a log still names it; if a log cannot be re-signed, the log says so and the key stays retiring until a later start or rotation re-signs it. A log whose first record cannot be read, or that has group or other permissions, stops the start before any key changes; fix or move it aside first. A restore of a keyring backup logs how many logs name a master key the restored keyring has no bytes for.
 
 Re-signing keeps each log's records as they are. After a suspected leak, a person who had the leaked key could also have written records that pass its checks, and the compromise procedure carries them over under the new key. If you suspect the state directory itself was changed, also check the database against a backup you trust and re-anchor from it.
 
 This works only while the anchor is on. With it off, logs are left as they are, so if a retired key then loses its bytes and you turn the anchor back on, its logs are unverifiable and startup refuses with a code. Confirming it rebuilds those logs from the database as it is, which also accepts any change made to those users' rows; do it only when you know the database was not changed.
 
-**Clients.** `VAULT_WRITE_UNCERTAIN` means the write may already be saved, so clients must not retry on it: they read the vault again first.
+### Clients
+
+`VAULT_WRITE_UNCERTAIN` means the write may already be saved, so clients must not retry on it: they read the vault again first.
 
 Each log holds one record per write until a scheduled run compacts it. Back up the state directory together with the keyring, as for any other state there.
 

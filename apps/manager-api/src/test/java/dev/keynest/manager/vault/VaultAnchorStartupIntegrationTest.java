@@ -46,6 +46,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ExtendWith(OutputCaptureExtension.class)
 class VaultAnchorStartupIntegrationTest {
 
+  /** The anchor is on by default with the keyring; these steps stand for writes made while it was off. */
+  private static final String OFF = "--keynest.vault.anchor.enabled=false";
+
   @TempDir
   Path temp;
 
@@ -60,10 +63,19 @@ class VaultAnchorStartupIntegrationTest {
   }
 
   @Test
-  void withTheKeyringOnTheAnchorIsOffUntilEnabled(CapturedOutput output) throws IOException {
+  void withTheKeyringOnTheAnchorIsOnUnlessSwitchedOff(CapturedOutput output) throws IOException {
     try (ConfigurableApplicationContext context = start(database(), directory("default"))) {
+      assertThat(context.getBean(VaultAnchor.class).enabled()).isTrue();
+      assertThat(output).contains("Rollback anchor on: 0 user logs verified");
+    }
+    // A blank setting, as the Compose files pass it, is the default too.
+    try (ConfigurableApplicationContext context = start(database(), directory("blank"),
+      "--keynest.vault.anchor.enabled=")) {
+      assertThat(context.getBean(VaultAnchor.class).enabled()).isTrue();
+    }
+    try (ConfigurableApplicationContext context = start(database(), directory("off"), OFF)) {
       assertThat(context.getBean(VaultAnchor.class).enabled()).isFalse();
-      assertThat(output).contains("Rollback detection is off: keynest.vault.anchor.enabled is not true");
+      assertThat(output).contains("Rollback detection is off: keynest.vault.anchor.enabled=false");
     }
   }
 
@@ -73,7 +85,7 @@ class VaultAnchorStartupIntegrationTest {
     Path state = directory("first-anchor");
     UUID owner;
     UUID id;
-    try (ConfigurableApplicationContext context = start(database, state)) {
+    try (ConfigurableApplicationContext context = start(database, state, OFF)) {
       UserAccount account = user(context);
       owner = account.getId();
       id = create(context, account, "Before the anchor");
@@ -141,13 +153,13 @@ class VaultAnchorStartupIntegrationTest {
     String database = database();
     Path state = directory("changed-between");
     UUID id;
-    try (ConfigurableApplicationContext context = start(database, state)) {
+    try (ConfigurableApplicationContext context = start(database, state, OFF)) {
       id = create(context, user(context), "Before the anchor");
     }
     assertThatThrownBy(() -> start(database, state, "--keynest.vault.anchor.enabled=true"))
       .hasStackTraceContaining("rollback anchor refused");
     String code = code(state);
-    try (ConfigurableApplicationContext context = start(database, state)) {
+    try (ConfigurableApplicationContext context = start(database, state, OFF)) {
       context.getBean(JdbcTemplate.class).update("UPDATE vault_items SET label = ? WHERE id = ?", "Changed after", id);
     }
 
@@ -218,7 +230,7 @@ class VaultAnchorStartupIntegrationTest {
 
   @Test
   void aCodeIsIgnoredWhileTheAnchorIsOff(CapturedOutput output) throws IOException {
-    try (ConfigurableApplicationContext context = start(database(), directory("off-with-code"),
+    try (ConfigurableApplicationContext context = start(database(), directory("off-with-code"), OFF,
       "--keynest.vault.anchor.reanchor=AAAAAAAAAAAAAAAA")) {
       assertThat(context.getBean(VaultAnchor.class).enabled()).isFalse();
     }
@@ -236,7 +248,7 @@ class VaultAnchorStartupIntegrationTest {
         owner = user(context);
         id = create(context, owner, "Anchored");
       }
-      try (ConfigurableApplicationContext context = start(database, state)) {
+      try (ConfigurableApplicationContext context = start(database, state, OFF)) {
         VaultService vault = context.getBean(VaultService.class);
         switch (change) {
           case "create" -> create(context, owner, "While off");
