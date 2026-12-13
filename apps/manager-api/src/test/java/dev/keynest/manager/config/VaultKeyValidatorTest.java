@@ -296,6 +296,38 @@ class VaultKeyValidatorTest {
   }
 
   @Test
+  void theCompromiseProcedureTakesRequestOrACodeNeedsTheKeyringAndRunsAlone() {
+    VaultKeyProperties vault = properties("ab".repeat(32), false);
+    for (String value : new String[]{"request", " REQUEST ", "ABCDEFGHIJKLMNOP"}) {
+      KeyringProperties good = keyring();
+      good.setCompromise(value);
+      assertThatCode(() -> new VaultKeyValidator(vault, good, new MockEnvironment()).validate()).as(value)
+        .doesNotThrowAnyException();
+    }
+    KeyringProperties bad = keyring();
+    bad.setCompromise("yes");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, bad, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.compromise must be request or a code of 16 letters and digits");
+    KeyringProperties off = keyring();
+    off.setEnabled(false);
+    off.setCompromise("request");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, off, new MockEnvironment()).validate())
+      .hasMessage("keyring code actions require keynest.keyring.enabled=true");
+    KeyringProperties withDataKeys = keyring();
+    withDataKeys.setCompromise("request");
+    withDataKeys.setRotateDataKeys("request");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, withDataKeys, new MockEnvironment()).validate())
+      .hasMessageContaining("cannot be set together");
+    KeyringProperties withScope = keyring();
+    withScope.setCompromise("request");
+    withScope.setScope("all");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, withScope, new MockEnvironment()).validate())
+      .as("the procedure always covers every user")
+      .hasMessage("keynest.keyring.scope requires keynest.keyring.rotate-data-keys");
+    assertThat(keyring().getCompromise()).isEmpty();
+  }
+
+  @Test
   void theRotationScheduleIsASixFieldCronExpressionOrADash() {
     VaultKeyProperties vault = properties("ab".repeat(32), false);
     assertThat(keyring().getRotation().getCron()).isEqualTo("0 0 4 1 1,7 *");
@@ -322,7 +354,8 @@ class VaultKeyValidatorTest {
     both.setRotate("request");
     both.setBackupConfirmed("request");
     assertThatThrownBy(() -> new VaultKeyValidator(vault, both, new MockEnvironment()).validate()).hasMessage(
-      "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, backup and restore cannot be set together; run one per start");
+      "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, compromise, backup and restore cannot be set "
+        + "together; run one per start");
 
     KeyringProperties alone = keyring();
     alone.setRotateUnbacked("ABCDEFGHIJKLMNOP");
@@ -398,7 +431,8 @@ class VaultKeyValidatorTest {
       if (!other.equals("restore"))
         together.setRestoreFrom("");
       assertThatThrownBy(() -> new VaultKeyValidator(vault, together, new MockEnvironment()).validate()).hasMessage(
-        "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, backup and restore cannot be set together; run one per start");
+        "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, compromise, backup and restore cannot be set "
+          + "together; run one per start");
     }
   }
 

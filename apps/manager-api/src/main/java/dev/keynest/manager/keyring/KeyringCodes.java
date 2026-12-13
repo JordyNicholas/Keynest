@@ -50,6 +50,11 @@ public final class KeyringCodes {
     BACKUP_CONFIRMED("backup-confirmed"),
     /** Rotates the data keys of one user or of every user (ADR-0026 §3); the scope is a user ID or {@code all}. */
     ROTATE_DATA_KEYS("rotate-data-keys"),
+    /**
+     * The compromise procedure (ADR-0026 §3): replaces every master key in use and every data key, and removes the old
+     * master keys' bytes once nothing needs them.
+     */
+    COMPROMISE("compromise"),
     /** Restores a keyring backup (ADR-0026 §5). Its key and MAC input differ: see {@link KeyringBackups}. */
     RESTORE("restore");
 

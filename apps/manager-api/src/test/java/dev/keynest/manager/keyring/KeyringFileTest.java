@@ -133,6 +133,12 @@ class KeyringFileTest {
   }
 
   @Test
+  void aVersionOneFileWithTheCompromiseMarkIsMalformed() {
+    // Format version 1 predates the mark, so no version 1 writer sets it.
+    assertMalformed(file(bytes(16, 4), 5, -1, List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 0, 32), raw(MK_C, 3, 2, 32))));
+  }
+
+  @Test
   void rotationActivatesThePendingKeyRetiresTheActiveOneAndCountsTheOperation() {
     KeyringFile keyring = sample();
     Instant later = NOW.plusSeconds(3600);
@@ -259,7 +265,7 @@ class KeyringFileTest {
     assertMalformed(file(bytes(16, 0), -1, -1, standardKeys()));
     assertMalformed(file(bytes(16, 0), 0, -2, standardKeys()));
     assertMalformed(file(bytes(16, 0), 0, -1, List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 9, 0, 32))));
-    assertMalformed(file(bytes(16, 0), 0, -1, List.of(raw(MK_A, 2, 2, 32), raw(MK_B, 1, 0, 32))));
+    assertMalformed(file(bytes(16, 0), 0, -1, List.of(raw(MK_A, 2, 4, 32), raw(MK_B, 1, 0, 32))));
     assertMalformed(file(bytes(16, 0), 0, -1, List.of(raw(MK_A, 2, 0, 16), raw(MK_B, 1, 0, 32))));
     assertMalformed(file(bytes(16, 0), 0, -1, List.of(raw("", 2, 0, 32), raw(MK_B, 1, 0, 32))));
     RawKey badUtf8 = new RawKey(new byte[]{(byte) 0xc3, 0x28}, 5, 0, 32);
@@ -287,6 +293,62 @@ class KeyringFileTest {
     assertInvalid(List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 0, 0)));
     assertInvalid(List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 0, 32), raw("vault-v1", 5, 0, 0)));
     assertInvalid(List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 0, 32), raw("dk:" + "0".repeat(32), 4, 0, 0)));
+    // The compromise mark (flag 2) is allowed only on a retiring key that still has its bytes.
+    assertInvalid(List.of(raw(MK_A, 2, 2, 32), raw(MK_B, 1, 0, 32)));
+    assertInvalid(List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 2, 32)));
+    assertInvalid(List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 0, 32), raw(MK_C, 4, 2, 32)));
+    assertInvalid(List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 0, 32), raw(MK_C, 4, 2, 0)));
+    assertInvalid(List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 0, 32), raw("vault-v1", 5, 2, 32)));
+  }
+
+  @Test
+  void aRetiringKeyCarriesTheCompromiseMarkThroughTheFile() {
+    KeyringFile keyring = KeyringFile
+      .decode(file(2, bytes(16, 0), 5, -1, List.of(raw(MK_A, 2, 0, 32), raw(MK_B, 1, 0, 32), raw(MK_C, 3, 2, 32))));
+
+    MasterKey marked = keyring.keys().get(2);
+    assertThat(marked.compromised()).isTrue();
+    assertThat(marked.toString()).contains("compromised");
+    assertThat(keyring.active().compromised()).isFalse();
+    assertThat(KeyringFile.decode(keyring.encode()).keys().get(2).compromised()).isTrue();
+    // The mark stays only while the key is retiring.
+    assertThat(marked.inState(MasterKeyState.RETIRING, NOW).compromised()).isTrue();
+    assertThat(marked.inState(MasterKeyState.RETIRED, NOW).compromised()).isFalse();
+  }
+
+  @Test
+  void theCompromiseProcedureReplacesEveryKeyInUseAndNeverReusesThePendingKey() {
+    Instant backup = NOW.plusSeconds(60);
+    KeyringFile keyring = new KeyringFile(bytes(16, 9), 4, backup,
+      List.of(key(MK_A, MasterKeyState.ACTIVE, false, true), key(MK_B, MasterKeyState.PENDING, false, true),
+        key(MK_C, MasterKeyState.RETIRING, false, true), key("vault-v1", MasterKeyState.LEGACY, true, true),
+        key("mk:" + "3".repeat(32), MasterKeyState.RETIRED, false, true)));
+
+    // The clock is behind the last confirmed backup.
+    KeyringFile replaced = keyring.afterCompromise(new SecureRandom(), NOW.plusSeconds(30));
+
+    assertThat(replaced.counter()).isEqualTo(5);
+    assertThat(replaced.epoch()).isEqualTo(keyring.epoch());
+    assertThat(replaced.lastBackup()).contains(backup);
+    assertThat(replaced.keys()).hasSize(7);
+    assertThat(replaced.active().id()).isNotIn(MK_A, MK_B, MK_C);
+    assertThat(replaced.pending().id()).isNotIn(MK_A, MK_B, MK_C, replaced.active().id());
+    assertThat(replaced.active().keyEquals(keyBytes(MK_A))).isFalse();
+    assertThat(replaced.keys()).filteredOn(MasterKey::compromised).extracting(MasterKey::id)
+      .containsExactlyInAnyOrder(MK_A, MK_B, MK_C);
+    assertThat(replaced.keys()).filteredOn(MasterKey::compromised)
+      .allSatisfy(key -> assertThat(key.state()).isEqualTo(MasterKeyState.RETIRING));
+    assertThat(replaced.keys()).filteredOn(key -> key.id().equals(MK_C)).singleElement()
+      .satisfies(key -> assertThat(key.since()).as("an earlier retirement keeps its date").isEqualTo(NOW));
+    assertThat(replaced.keys()).filteredOn(key -> key.id().equals(MK_A)).singleElement()
+      .satisfies(key -> assertThat(key.since()).isEqualTo(NOW.plusSeconds(30)));
+    assertThat(replaced.legacy()).isPresent();
+    assertThat(replaced.legacy().orElseThrow().compromised()).isFalse();
+    // A confirmed backup made before the procedure never holds the new pending key.
+    assertThat(replaced.pendingKeyBackedUp()).isFalse();
+    assertThat(KeyringFile.decode(replaced.encode()).keys()).filteredOn(MasterKey::compromised).hasSize(3);
+    keyring.destroy();
+    replaced.destroy();
   }
 
   @Test
@@ -360,7 +422,7 @@ class KeyringFileTest {
   }
 
   private static void assertInvalid(List<RawKey> keys) {
-    byte[] file = file(bytes(16, 0), 0, -1, keys);
+    byte[] file = file(2, bytes(16, 0), 0, -1, keys);
     assertThatThrownBy(() -> KeyringFile.decode(file)).isInstanceOf(KeyringFileException.class)
       .extracting(e -> ((KeyringFileException) e).reason()).isEqualTo(KeyringFileException.Reason.INVALID);
   }
@@ -372,10 +434,15 @@ class KeyringFileTest {
     return new RawKey(id.getBytes(StandardCharsets.UTF_8), state, flags, keyLength);
   }
 
+  /** A format version 1 file, which has no per-key retirement date. */
   private static byte[] file(byte[] epoch, long counter, long backup, List<RawKey> keys) {
+    return file(1, epoch, counter, backup, keys);
+  }
+
+  private static byte[] file(int version, byte[] epoch, long counter, long backup, List<RawKey> keys) {
     ByteArrayOutputStream body = new ByteArrayOutputStream();
     body.writeBytes("KNKEYRNG".getBytes(StandardCharsets.US_ASCII));
-    body.write(1);
+    body.write(version);
     body.write(0);
     body.writeBytes(epoch);
     body.writeBytes(ByteBuffer.allocate(8).putLong(counter).array());
@@ -387,6 +454,8 @@ class KeyringFileTest {
       body.write(key.state());
       body.write(key.flags());
       body.writeBytes(ByteBuffer.allocate(8).putLong(NOW.toEpochMilli()).array());
+      if (version > 1)
+        body.writeBytes(ByteBuffer.allocate(8).putLong(NOW.toEpochMilli()).array());
       body.write(key.keyLength());
       body.writeBytes(new byte[key.keyLength()]);
     }

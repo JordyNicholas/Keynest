@@ -18,6 +18,7 @@ public final class MasterKey {
   private final Instant createdAt;
   private final Instant since;
   private final byte[] key;
+  private final boolean compromised;
 
   /** A key that has been in its state since it was created. */
   MasterKey(String id, MasterKeyState state, boolean demo, Instant createdAt, byte[] key) {
@@ -25,6 +26,15 @@ public final class MasterKey {
   }
 
   MasterKey(String id, MasterKeyState state, boolean demo, Instant createdAt, Instant since, byte[] key) {
+    this(id, state, demo, createdAt, since, key, false);
+  }
+
+  /**
+   * {@code compromised} marks a retiring key the compromise procedure replaced (ADR-0026 §3): its bytes are removed as
+   * soon as it retires, with no retention period. The keyring file allows the mark only on a retiring key with bytes.
+   */
+  MasterKey(String id, MasterKeyState state, boolean demo, Instant createdAt, Instant since, byte[] key,
+    boolean compromised) {
     this.id = Objects.requireNonNull(id, "id");
     this.state = Objects.requireNonNull(state, "state");
     this.demo = demo;
@@ -33,6 +43,7 @@ public final class MasterKey {
     if (key != null && key.length != KEY_LENGTH)
       throw new IllegalArgumentException("master key must be 32 bytes");
     this.key = key == null ? null : key.clone();
+    this.compromised = compromised;
   }
 
   public String id() {
@@ -60,9 +71,25 @@ public final class MasterKey {
     return since;
   }
 
-  /** A copy of this key, with its own copy of the bytes, in {@code state} from {@code at}. */
+  /**
+   * True for a key the compromise procedure replaced, until it retires and loses its bytes (ADR-0026 §3). The procedure
+   * assumes the keyring file leaked, so every key it held in use counts as known to someone else.
+   */
+  public boolean compromised() {
+    return compromised;
+  }
+
+  /**
+   * A copy of this key, with its own copy of the bytes, in {@code state} from {@code at}. The compromise mark stays only
+   * while the key is retiring.
+   */
   MasterKey inState(MasterKeyState state, Instant at) {
-    return new MasterKey(id, state, demo, createdAt, at, key);
+    return new MasterKey(id, state, demo, createdAt, at, key, compromised && state == MasterKeyState.RETIRING);
+  }
+
+  /** A retiring copy of this key from {@code at}, marked compromised (ADR-0026 §3, compromise procedure). */
+  MasterKey compromisedRetiring(Instant at) {
+    return new MasterKey(id, MasterKeyState.RETIRING, demo, createdAt, at, key, true);
   }
 
   /** A copy of this retired key with its bytes removed, after the retention period (ADR-0026 §3). */
@@ -100,6 +127,6 @@ public final class MasterKey {
 
   @Override
   public String toString() {
-    return "MasterKey[" + id + ", " + state + (demo ? ", demo" : "") + "]";
+    return "MasterKey[" + id + ", " + state + (demo ? ", demo" : "") + (compromised ? ", compromised" : "") + "]";
   }
 }

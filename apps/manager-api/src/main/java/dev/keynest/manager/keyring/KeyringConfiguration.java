@@ -92,7 +92,7 @@ class KeyringConfiguration {
       KeyringFile keyring = operations.run(opened.keyring(),
         new KeyringOperations.Settings(keyringProperties.getRotate(), keyringProperties.getRotateUnbacked(),
           keyringProperties.getBackupConfirmed(), keyringProperties.getRotateDataKeys(), keyringProperties.getScope(),
-          keyringProperties.getRetiredRetention()));
+          keyringProperties.getCompromise(), keyringProperties.getRetiredRetention()));
       opened = new KeyringBootstrap.Result(keyring, opened.file(), opened.created());
       if (!blank(keyringProperties.getBackup())) {
         try {
