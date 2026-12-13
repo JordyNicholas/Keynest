@@ -248,6 +248,38 @@ class AnchorLogTest {
   }
 
   @Test
+  void onlyAFrameEndingInZerosWithNothingAfterItIsTorn() {
+    // A commit frame: length 26, version 1, kind 4, then 24 body bytes and a 32-byte MAC, 62 bytes in all.
+    byte[] frame = new byte[4 + 26 + AnchorKeys.MAC_LENGTH];
+    ByteBuffer.wrap(frame).putInt(26).put((byte) 1).put((byte) 4);
+    Arrays.fill(frame, 6, frame.length, (byte) 7);
+
+    byte[] zeroMacEnd = frame.clone();
+    Arrays.fill(zeroMacEnd, frame.length - 5, frame.length, (byte) 0);
+    assertThat(AnchorLog.zeroFilledFrom(zeroMacEnd, 0)).isTrue();
+    assertThat(AnchorLog.zeroFilledFrom(Arrays.copyOf(zeroMacEnd, frame.length + 10), 0)).isTrue();
+
+    byte[] zeroFromKind = frame.clone();
+    Arrays.fill(zeroFromKind, 5, frame.length, (byte) 0);
+    assertThat(AnchorLog.zeroFilledFrom(zeroFromKind, 0)).isTrue();
+
+    // A non-zero last byte after zeros, or a complete frame with zeros only after it, was changed.
+    byte[] zerosThenByte = zeroMacEnd.clone();
+    zerosThenByte[frame.length - 1] = 1;
+    assertThat(AnchorLog.zeroFilledFrom(zerosThenByte, 0)).isFalse();
+    assertThat(AnchorLog.zeroFilledFrom(Arrays.copyOf(frame, frame.length + 10), 0)).isFalse();
+
+    // A claimed end past the file, or a length or kind no writer produces, was changed.
+    byte[] longer = zeroMacEnd.clone();
+    ByteBuffer.wrap(longer).putInt(98);
+    assertThat(AnchorLog.zeroFilledFrom(longer, 0)).isFalse();
+    byte[] snapshotKind = zeroMacEnd.clone();
+    snapshotKind[5] = 1;
+    ByteBuffer.wrap(snapshotKind).putInt(54);
+    assertThat(AnchorLog.zeroFilledFrom(Arrays.copyOf(snapshotKind, 4 + 54 + AnchorKeys.MAC_LENGTH), 0)).isFalse();
+  }
+
+  @Test
   void aSnapshotAfterTheFirstRecordIsTampering() throws IOException {
     byte[] userKey = AnchorKeys.userKey(keys.bytes(KEY_A), USER);
     ByteArrayOutputStream out = new ByteArrayOutputStream();

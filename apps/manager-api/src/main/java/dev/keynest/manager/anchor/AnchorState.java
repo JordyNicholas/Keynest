@@ -80,8 +80,8 @@ public final class AnchorState {
   }
 
   /**
-   * True when loading found an incomplete final record, which a crash during an append leaves, and ignored it. The next
-   * append cuts it off.
+   * True when loading found an incomplete or zero-ended final record, which a crash during an append leaves, and ignored
+   * it. The next append cuts it off.
    */
   public synchronized boolean discardedTail() {
     return discardedTail;

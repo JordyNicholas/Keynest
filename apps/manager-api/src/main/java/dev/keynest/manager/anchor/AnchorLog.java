@@ -31,9 +31,11 @@ import java.util.UUID;
  * derives from ({@link AnchorKeys}). Sequence numbers rise by one from record to record, across compaction too.
  *
  * <ul>
- * <li>Loading verifies every MAC and never writes. An incomplete final frame, or one whose end is zeros, which a crash
- * during an append leaves, is ignored and reported; the next append cuts it off. A complete frame with a bad MAC, or a length
- * that no writer produces, refuses the log as tampered. A log whose key the keyring lacks is an unverifiable log.</li>
+ * <li>Loading verifies every MAC and never writes. An incomplete final frame, or one whose own bytes end in zeros with
+ * nothing after it, which a crash during an append leaves, is ignored and reported; the next append cuts it off. A
+ * final record changed only by zeros at the end of the file therefore reads as torn, as a cut log would. Any other
+ * complete frame with a bad MAC, or a length or kind that no writer produces, refuses the log as tampered. A log whose
+ * key the keyring lacks is an unverifiable log.</li>
  * <li>Only the first frame is a snapshot. Appends never rewrite the file. Each call writes its frames and syncs once, so
  * a multi-row write costs one sync per step. A failed append marks the state broken, so the log is read again.</li>
  * <li>{@link #rewrite} replaces a log atomically with one snapshot of its current anchor, under the active master key:
@@ -77,9 +79,9 @@ public final class AnchorLog {
   }
 
   /**
-   * Replays the user's log into their current anchor, or empty when they have none. An incomplete final frame, which a
-   * crash during an append leaves, is ignored and marked so the caller can report it; the file is left as it is, and the
-   * next append cuts it off. Loading never writes. A file the state directory refuses (a link, wrong permissions)
+   * Replays the user's log into their current anchor, or empty when they have none. An incomplete or zero-ended final
+   * frame, which a crash during an append leaves, is ignored and marked so the caller can report it; the file is left as
+   * it is, and the next append cuts it off. Loading never writes. A file the state directory refuses (a link, wrong permissions)
    * throws its {@link StateDirectoryException}.
    *
    * @throws AnchorLogException {@code TAMPERED}, {@code UNVERIFIABLE} or {@code MALFORMED} when the log cannot be trusted
@@ -291,7 +293,10 @@ public final class AnchorLog {
     if (lastNonZero < frameStart + LENGTH_BYTES + 1)
       return true;
     int length = ByteBuffer.wrap(bytes, frameStart, LENGTH_BYTES).getInt();
-    if (length < 2 || length > MAX_BODY)
+    byte kind = bytes[frameStart + LENGTH_BYTES + 1];
+    // A torn write leaves the length and kind a writer wrote (never a snapshot after the first frame); others were changed.
+    if (length < 2 || length > MAX_BODY || AnchorRecordCodec.isSnapshot(kind)
+      || !AnchorRecordCodec.lengthFits(kind, length))
       return false;
     long frameEnd = (long) frameStart + LENGTH_BYTES + length + MAC;
     // At least the frame's last byte must be zero: a complete frame whose own bytes end non-zero was changed, not torn.
