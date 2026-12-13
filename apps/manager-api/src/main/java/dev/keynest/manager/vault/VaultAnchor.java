@@ -91,9 +91,10 @@ import java.util.function.Supplier;
  * {@link #loaded}: generation, envelope digest and details digest. List projections, which hold no envelope, are compared
  * by generation and details digest ({@link #checkListed}), and the items an anchor holds whose rows are gone are counted
  * ({@link #missing}). A row matches when it equals the anchored state, the new state of a pending record, a commit this
- * process knows happened, or a change its own transaction made. Anything else is checked again under the writer lock
- * against a fresh committed read, so a read whose snapshot predates a concurrent commit is not mistaken for a rollback.
- * A row that still differs is a mismatch: the read is refused with {@link VaultItemUnavailable}, or, in a list, the item
+ * process knows happened, or a change its own transaction made. Anything else is checked again under the writer lock: the
+ * read is served only when a fresh committed read is accepted and the read saw that same state or one of the last states
+ * a write replaced within {@link #SUPERSEDED_KEEP}, so a read whose snapshot predates a concurrent commit is not mistaken
+ * for a rollback, and a row put back and restored before the recheck is not served. A row that still differs is a mismatch: the read is refused with {@link VaultItemUnavailable}, or, in a list, the item
  * is marked unavailable, and a security event names the item and the {@link Mismatch} kind once per process.
  */
 @Component
@@ -231,11 +232,12 @@ public class VaultAnchor {
     return String.join(", ", parts);
   }
 
-  /** How a row differs from the anchored state; {@code generation} is {@code null} when the row is gone. */
   /** How long a state replaced by a write still counts for reads that began before it. */
   static final Duration SUPERSEDED_KEEP = Duration.ofSeconds(60);
+  /** How many replaced states per item count within {@link #SUPERSEDED_KEEP}, newest first. */
   private static final int SUPERSEDED_MAX = 4;
 
+  /** How a row differs from the anchored state; {@code generation} is {@code null} when the row is gone. */
   private static Mismatch kind(AnchorItemState anchored, Long generation) {
     if (generation == null)
       return Mismatch.MISSING;
