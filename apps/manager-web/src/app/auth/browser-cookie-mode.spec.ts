@@ -60,13 +60,14 @@ describe('Browser-cookie builds', () => {
     it('explains refusals and an unknown result without retrying', async () => {
       const { form: entry } = form();
       for (const [result, text] of [[{ outcome: 'refused', status: 401 }, 'incorrect'], [{ outcome: 'refused', status: 403 }, 'refused this browser request'],
-        [{ outcome: 'refused', status: 409 }, 'already signed in'], [{ outcome: 'unknown' }, 'will not be retried']] as const) {
+        [{ outcome: 'refused', status: 409 }, 'already signed in'], [{ outcome: 'off' }, 'KEYNEST_BROWSER_ORIGIN'],
+        [{ outcome: 'unknown' }, 'will not be retried']] as const) {
         signIn.and.resolveTo(result);
         entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');entry.submit();
         await signIn.calls.mostRecent().returnValue;await Promise.resolve();
         expect(entry.error()).toContain(text);
       }
-      expect(signIn).toHaveBeenCalledTimes(4);
+      expect(signIn).toHaveBeenCalledTimes(5);
     });
 
     it('waits for a starting API, then signs in again only when the first attempt never reached it (#467)', fakeAsync(() => {

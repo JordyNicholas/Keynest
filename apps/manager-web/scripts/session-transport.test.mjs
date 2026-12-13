@@ -4,12 +4,25 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sessionTransport } from './session-transport.mjs';
 
-test('defaults to the bearer transport', () => {
-  for (const value of [undefined, '', 'bearer']) assert.equal(sessionTransport(value, '/api/v1'), 'bearer');
-  assert.equal(sessionTransport(undefined, 'https://api.example.com/api/v1'), 'bearer');
+test('defaults to browser cookies for a same-origin API path (D20)', () => {
+  for (const value of [undefined, '']) {
+    assert.equal(sessionTransport(value, '/api/v1'), 'browser-cookie');
+    assert.equal(sessionTransport(value, '/keynest/api/v1'), 'browser-cookie');
+  }
 });
 
-test('browser cookies are selected explicitly and only for a same-origin API', () => {
+test('defaults to the bearer transport for an absolute API URL', () => {
+  for (const value of [undefined, ''])
+    for (const api of ['https://api.example.com/api/v1', 'http://localhost:8080/api/v1'])
+      assert.equal(sessionTransport(value, api), 'bearer');
+});
+
+test('bearer stays an explicit choice for any destination', () => {
+  for (const api of ['/api/v1', '/keynest/api/v1', 'https://api.example.com/api/v1'])
+    assert.equal(sessionTransport('bearer', api), 'bearer');
+});
+
+test('browser cookies are selected only for a same-origin API', () => {
   assert.equal(sessionTransport('browser-cookie', '/api/v1'), 'browser-cookie');
   assert.equal(sessionTransport('browser-cookie', '/keynest/api/v1'), 'browser-cookie');
   for (const api of ['https://api.example.com/api/v1', 'http://localhost:8080/api/v1'])

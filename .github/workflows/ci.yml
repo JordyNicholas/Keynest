@@ -98,7 +98,7 @@ jobs:
           npm run test:ci
           npm run test:build-config
 
-      - name: Share the verified same-origin public Web build
+      - name: Share the verified same-origin public Web build (explicit bearer since D20; the default is the browser-cookie build)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verified-web-build
@@ -226,7 +226,8 @@ jobs:
 
       - name: HTTPS browser-session fixture in Chrome and Firefox, then bearer paths with the mode on (#413)
         env:
-          KEYNEST_FIXTURE_BROWSER_SESSION_ENABLED: "true"
+          # D20: the default, so the origin alone turns browser sessions on, and the Web build is the default one.
+          KEYNEST_FIXTURE_BROWSER_SESSION_ENABLED: "auto"
         run: |
           docker compose -f deploy/docker-compose.yml -f scripts/fixtures/compose.browser-session.yml up -d manager-api
           scripts/fixtures/wait-api-ready.sh
