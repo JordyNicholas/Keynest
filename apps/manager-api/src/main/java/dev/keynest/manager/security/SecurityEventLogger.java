@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Fixed-field HTTP outcomes, the outcome of a scheduled keyring job, rollback anchor mismatches and re-anchors; this is not a durable
+ * Fixed-field HTTP outcomes, the outcome of a scheduled keyring job, rollback anchor mismatches, re-anchors and compactions; this is not a durable
  * or actor-attributed audit log.
  */
 @Component
@@ -25,7 +25,9 @@ public class SecurityEventLogger {
     /** A vault row differs from its owner's rollback anchor (ADR-0025): not an HTTP request, so its status is 0. */
     VAULT_ANCHOR_MISMATCH,
     /** An operator confirmed a re-anchor or a first anchor with its one-time code (ADR-0025 §4); status 0. */
-    VAULT_ANCHOR_REANCHOR
+    VAULT_ANCHOR_REANCHOR,
+    /** A scheduled compaction of the rollback anchor's logs (ADR-0025 §2); status 0. */
+    VAULT_ANCHOR_COMPACTION
   }
 
   public enum Outcome {
@@ -58,6 +60,19 @@ public class SecurityEventLogger {
       "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0 item_id={} "
         + "mismatch={}",
       UUID.randomUUID(), Instant.now(), Action.VAULT_ANCHOR_MISMATCH, Outcome.REJECTED, itemId, kind);
+  }
+
+  /**
+   * ADR-0025 §2: one scheduled compaction run, in numbers of user logs: compacted, below the size threshold, left because
+   * a write kept the lock, and left because they could not be read or rewritten. {@code REJECTED} when a keyring job kept
+   * running and nothing was compacted. Never IDs, paths or content.
+   */
+  public void recordAnchorCompaction(Outcome outcome, int compacted, int belowThreshold, int busy, int failed) {
+    LOG.info(
+      "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0 compacted={} "
+        + "below_threshold={} busy={} failed={}",
+      UUID.randomUUID(), Instant.now(), Action.VAULT_ANCHOR_COMPACTION, outcome, compacted, belowThreshold, busy,
+      failed);
   }
 
   /**

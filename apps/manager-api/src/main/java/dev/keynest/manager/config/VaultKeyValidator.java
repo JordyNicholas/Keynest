@@ -33,6 +33,7 @@ public class VaultKeyValidator {
   @PostConstruct
   void validate() {
     validateSealSettings();
+    validateAnchorCompaction();
     validateKeyringSettings();
     // ADR-0026 §4: with the legacy floor raised, the API no longer reads the environment key at all.
     if (keyring.isEnabled() && keyring.legacyRefused())
@@ -119,6 +120,28 @@ public class VaultKeyValidator {
         throw new IllegalStateException(
           "keynest.keyring.legacy-floor=refuse requires keynest.vault.seal-floor=v2; raise the Seal floor first");
     }
+  }
+
+  /**
+   * ADR-0025 §2: the compaction schedule is a Spring 6-field cron expression, seconds first, or {@code -}, and the size
+   * threshold is at least one record. Checked whether or not the anchor is on, so turning it on never meets a bad value.
+   */
+  private void validateAnchorCompaction() {
+    VaultKeyProperties.Anchor.Compaction compaction = properties.getAnchor().getCompaction();
+    String cron = compaction.getCron();
+    if (!VaultKeyProperties.Anchor.Compaction.DISABLED.equals(cron)) {
+      String expected = "keynest.vault.anchor.compaction.cron must be a 6-field cron expression with seconds first, "
+        + "such as 0 30 3 * * *, or - to turn scheduled compaction off";
+      if (cron == null || cron.isBlank() || !cron.equals(cron.strip()) || cron.split("\\s+").length != 6)
+        throw new IllegalStateException(expected);
+      try {
+        CronExpression.parse(cron);
+      } catch (IllegalArgumentException e) {
+        throw new IllegalStateException(expected);
+      }
+    }
+    if (compaction.getMinRecords() < 1)
+      throw new IllegalStateException("keynest.vault.anchor.compaction.min-records must be at least 1");
   }
 
   /**

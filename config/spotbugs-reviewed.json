@@ -344,7 +344,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyValidator",
-    "source_sha256": "4bef48e164fe117c2dcb7a540afe977197b395a8ab38218c2ec500811e951315",
+    "source_sha256": "f4dcddaa9b9d75c5e671cff400e1ffc2b04de941101c6f1bc8dc005d81913949",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -689,7 +689,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyProperties",
-    "source_sha256": "deaf33ccf59cc54453e6a69e5108a1b22c74a750909f8e2c95df0d9c1e6174e9",
+    "source_sha256": "6b125a3a24f37535c1dd1b405b73f55a4cf90853acd4efbdedefdad9646cfb52",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -704,6 +704,21 @@
         "priority": 2,
         "method": "getAnchor",
         "field": "anchor",
+        "count": 1,
+        "reason": "operator-configuration-binding"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.config.VaultKeyProperties$Anchor",
+    "source_sha256": "6b125a3a24f37535c1dd1b405b73f55a4cf90853acd4efbdedefdad9646cfb52",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "getCompaction",
+        "field": "compaction",
         "count": 1,
         "reason": "operator-configuration-binding"
       }
@@ -865,7 +880,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultAnchor",
-    "source_sha256": "f44224e236b502ad9c4d6403d542a7847678db652d4d36d889847bf5acdf9c76",
+    "source_sha256": "f592a31158c412a011074a5a8cd93903219007ec2bcb9f3612094d41f6b5462e",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",
