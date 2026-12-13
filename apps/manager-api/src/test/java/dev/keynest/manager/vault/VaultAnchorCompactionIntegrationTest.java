@@ -220,6 +220,28 @@ class VaultAnchorCompactionIntegrationTest {
   }
 
   @Test
+  void reSigningAndTheKeysLogsNameLeaveABusyUserAndFailClosed() throws Exception {
+    UserAccount owner = user();
+    create(owner, "First");
+    String active = anchored(owner).masterKeyId();
+    assertThat(anchor.namedKeys()).containsEntry(owner.getId(), active);
+    anchor.lockWait(Duration.ofMillis(50));
+    Lock writer = anchor.writerLock();
+
+    // While writes hold the lock, the keys logs name cannot be read, so the keyring keeps every key; a log under
+    // another key would be left for a later start or rotation.
+    holding(lock -> writer.lock(), writer::unlock, () -> {
+      assertThatThrownBy(anchor::namedKeys).hasMessageStartingWith("rollback anchor busy");
+      AnchorLog.Resigned busy = anchor.resign();
+      assertThat(busy.resigned()).isZero();
+      assertThat(busy.left()).as("busy users are left, and counted").isPositive();
+    });
+
+    anchor.lockWait(Duration.ofSeconds(30));
+    assertThat(anchor.resign()).as("every log already names the active key").isEqualTo(new AnchorLog.Resigned(0, 0));
+  }
+
+  @Test
   void aFailedCompactionLeavesTheLogAndWritesGoOn() {
     UserAccount owner = user();
     create(owner, "First");

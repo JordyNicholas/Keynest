@@ -1,13 +1,18 @@
 package dev.keynest.manager.keyring;
 
 import dev.keynest.manager.ManagerApiApplication;
+import dev.keynest.manager.anchor.AnchorLog;
 import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.auth.UserAccount;
+import dev.keynest.manager.state.StateDirectory;
+import dev.keynest.manager.state.StateDirectoryLocation;
 import dev.keynest.manager.testing.TestAccounts;
 import dev.keynest.manager.vault.VaultService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -79,16 +84,18 @@ class KeyringScheduledRotationIntegrationTest {
       .hasMessageStartingWith("keynest.keyring.rotation.cron must be a 6-field cron expression");
   }
 
-  @Test
-  void aGatedRotationWhileTheApiServesWrites(CapturedOutput output) throws Exception {
+  @ParameterizedTest(name = "rollback anchor on: {0}")
+  @ValueSource(booleans = {false, true})
+  void aGatedRotationWhileTheApiServesWrites(boolean anchor, CapturedOutput output) throws Exception {
     Path state = ownerOnlyDirectory("state");
+    String anchorSetting = "--keynest.vault.anchor.enabled=" + anchor;
     String database = "keyring-scheduled-" + UUID.randomUUID();
     Map<UUID, String> secrets = new ConcurrentHashMap<>();
     List<String> tokens = new ArrayList<>();
     String firstActive;
     String firstPending;
 
-    try (ConfigurableApplicationContext first = start(database, state)) {
+    try (ConfigurableApplicationContext first = start(database, state, anchorSetting)) {
       String token = register(first, "first");
       tokens.add(token);
       secrets.put(create(first, token, "first item", "rT5#Kp9WqZx3Mv$8"), "rT5#Kp9WqZx3Mv$8");
@@ -108,13 +115,13 @@ class KeyringScheduledRotationIntegrationTest {
       .contains("action=KEYRING_ROTATION_SCHEDULED outcome=REJECTED http_status=0");
 
     // The operator confirms a backup with a one-time code.
-    assertThatThrownBy(() -> start(database, state, "--keynest.keyring.backup-confirmed=request")).rootCause()
-      .isInstanceOf(KeyringOperations.CodeIssued.class);
+    assertThatThrownBy(() -> start(database, state, anchorSetting, "--keynest.keyring.backup-confirmed=request"))
+      .rootCause().isInstanceOf(KeyringOperations.CodeIssued.class);
     String backup = code(state, "backup-confirmed");
-    start(database, state, "--keynest.keyring.backup-confirmed=" + backup).close();
+    start(database, state, anchorSetting, "--keynest.keyring.backup-confirmed=" + backup).close();
     assertThat(keyring(state).pendingKeyBackedUp()).isTrue();
 
-    try (ConfigurableApplicationContext running = start(database, state)) {
+    try (ConfigurableApplicationContext running = start(database, state, anchorSetting)) {
       // New users write while the rotation runs, so new data keys are wrapped on both sides of the swap.
       AtomicBoolean writing = new AtomicBoolean(true);
       ExecutorService writers = Executors.newFixedThreadPool(3);
@@ -159,13 +166,41 @@ class KeyringScheduledRotationIntegrationTest {
     }
     assertThat(output).contains("Master key rotated on schedule: " + firstPending + " is active and " + firstActive)
       .contains("action=KEYRING_ROTATION_SCHEDULED outcome=SUCCESS http_status=0").doesNotContain(backup);
+    // ADR-0026 §3 steps 3 and 4: with the anchor on, the run re-signed every log under the new key before the old key
+    // retired; users who registered after the swap started their log under it.
+    Map<UUID, String> logs = anchorLogKeys(state);
+    if (anchor)
+      assertThat(logs).hasSize(tokens.size()).containsOnlyKeys(userIds(tokens, database, state, anchorSetting))
+        .allSatisfy((user, keyId) -> assertThat(keyId).isEqualTo(firstPending));
+    else
+      assertThat(logs).isEmpty();
+    assertThat(output.getAll().contains("rollback anchor logs under the active master key " + firstPending))
+      .isEqualTo(anchor);
 
     // A restart opens everything with the rotated keyring.
-    try (ConfigurableApplicationContext restarted = start(database, state)) {
+    try (ConfigurableApplicationContext restarted = start(database, state, anchorSetting)) {
       assertRevealsAll(restarted, secrets, tokens);
     }
     for (String secret : secrets.values())
       assertThat(output).doesNotContain(secret);
+  }
+
+  /** The master key each anchor log names, read from the state directory while no API holds it. */
+  private static Map<UUID, String> anchorLogKeys(Path state) throws IOException {
+    KeyringFile keyring = keyring(state);
+    try (StateDirectory directory = StateDirectory.open(new StateDirectoryLocation(state, false))) {
+      return new AnchorLog(directory, new KeyringFileAnchorKeys(keyring)).namedKeys();
+    } finally {
+      keyring.destroy();
+    }
+  }
+
+  private static java.util.Set<UUID> userIds(List<String> tokens, String database, Path state, String anchorSetting) {
+    try (ConfigurableApplicationContext context = start(database, state, anchorSetting)) {
+      AuthService auth = context.getBean(AuthService.class);
+      return tokens.stream().map(token -> auth.requireUser("Bearer " + token).getId())
+        .collect(java.util.stream.Collectors.toSet());
+    }
   }
 
   private static List<String> cronTasks(ConfigurableApplicationContext context) {

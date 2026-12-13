@@ -880,7 +880,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultAnchor",
-    "source_sha256": "da72117aab65091face1bf618db4c0378a1cad9c05ad5085ac4000b89777e7bd",
+    "source_sha256": "e6ab53988037916f79fd890b51b2a34c92136d59e5a081b94b8d14f38481ad7b",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",

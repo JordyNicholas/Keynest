@@ -304,7 +304,7 @@ A restore brings back master keys after the keyring file was lost, or adds back 
 
 ## Retired keys and retention
 
-A retired master key stays in the keyring file for `keynest.keyring.retired-retention` (default `365d`, owner-confirmed), so an older database backup can still be restored. After that, Keynest removes the key's bytes from the current file at the next start, keeping its ID and dates. It never removes them while a stored data key still names the key. The log says how many keys lost their bytes.
+A retired master key stays in the keyring file for `keynest.keyring.retired-retention` (default `365d`, owner-confirmed), so an older database backup can still be restored. After that, Keynest removes the key's bytes from the current file at the next start, keeping its ID and dates. It never removes them while a stored data key still names the key or, with the rollback anchor on, while an anchor log does. The log says how many keys lost their bytes.
 
 - `0s` removes the bytes of retired keys at the next start. A value shorter than the default is logged as a warning at every start, and a negative value refuses startup.
 - Removal does not reach older disk blocks, file-system snapshots or earlier state directory backups.
@@ -322,7 +322,7 @@ ADR-0026 part 6 asks every operator to rehearse a rotation and its rollback on a
 4. **Rotate** with `KEYNEST_KEYRING_ROTATE=request` and then its code ([Rotating the master key](#rotating-the-master-key)). Because the backup from step 3 holds the pending key, no unbacked-rotation code is asked for. Every item still opens, every data key is now wrapped under the new active master key, and the old one is retired with its bytes kept.
 5. **Use it.** Create one more item, and check that every item opens. Then [rotate one user's data keys](#rotating-data-keys) with `KEYNEST_KEYRING_ROTATE_DATA_KEYS=request`, `KEYNEST_KEYRING_SCOPE=<user ID>` and then the code with the same scope. Wait for the reseal pass in the log, and check that every item opens and that the user's old data key is gone from `user_data_keys`.
 6. **Roll back the database** to the backup from step 2. The item from step 5 is gone, as expected.
-7. **Re-anchor**, if the rollback anchor is on: the start refuses with mostly `older` and `missing` rows. Confirm them with the code ([The rollback anchor](#the-rollback-anchor-preview)). With the anchor off, the default, skip this step.
+7. **Re-anchor**, if the rollback anchor is on: the start refuses with mostly `older` and `missing` rows. Confirm them with the code ([The rollback anchor](#the-rollback-anchor-preview)). With the anchor off, the default, skip this step. CI runs this drill with the anchor on.
 8. **Start again.** Every item from step 1 opens: the start re-wraps the restored data keys under the active master key.
 
 **Rollback variants.** Rehearse both:
@@ -335,7 +335,7 @@ At no step does the log show a key, a code, a passphrase or a secret.
 
 ## The rollback anchor (preview)
 
-[ADR-0025](../architecture/decisions/ADR-0025-vault-rollback-detection.md) adds a rollback anchor: one log per user in the state directory, `anchor/users/<user ID>.log`, that records the generation, envelope digest and details digest of each of that user's items. Its records are chained with HMAC-SHA-256 under a key derived from the keyring's master key. It is being built in steps and is **off by default**. This version records writes, compares every row with the anchor at startup, checks every read, takes the first anchor of an installation that already has items with a one-time code, and compacts the logs on a schedule; the keyring steps come next.
+[ADR-0025](../architecture/decisions/ADR-0025-vault-rollback-detection.md) adds a rollback anchor: one log per user in the state directory, `anchor/users/<user ID>.log`, that records the generation, envelope digest and details digest of each of that user's items. Its records are chained with HMAC-SHA-256 under a key derived from the keyring's master key. It is being built in steps and is **off by default**. This version records writes, compares every row with the anchor at startup, checks every read, takes the first anchor of an installation that already has items with a one-time code, compacts the logs on a schedule, and re-signs them when the master key rotates.
 
 **Turning it on.** Set `keynest.vault.anchor.enabled=true` (`KEYNEST_VAULT_ANCHOR_ENABLED`). The Compose files do not pass the anchor's settings yet: add `KEYNEST_VAULT_ANCHOR_ENABLED` and, for the one start that needs it, `KEYNEST_VAULT_ANCHOR_REANCHOR` to the API service's `environment`.
 - On a new installation, or one whose database has no vault items, it starts at once, and each user gets a log at their first write.
@@ -380,7 +380,11 @@ Expiry reminders read the database directly and are not checked: a reminder may 
 
 **Restoring a database backup.** Restoring the database rolls rows back, which is exactly what the anchor refuses, so the start after a restore refuses with mostly `older` and `missing` rows. Once you have checked that the restore was deliberate, confirm it with the code. Restoring the state directory from an older file backup does the opposite: the logs go back and the rows look `newer`; confirm it the same way only if you restored it on purpose.
 
-**Keyring rotation and compromise.** Logs are not re-signed when the master key rotates yet. While the anchor is on, do not run the compromise procedure and do not let a retired master key lose its bytes: every log under a key the keyring no longer holds becomes unverifiable, and startup refuses with a code. Confirming it rebuilds those logs from the database as it is, which also accepts any change made to those users' rows; do it only when you know the database was not changed. The keyring steps that re-sign logs come with the rest of the anchor.
+**Keyring rotation and compromise.** Each log names the master key its records are signed under. When a rotation (by code or scheduled) or the compromise procedure makes a new key active, every log that names another key is rewritten as one snapshot under the new key, and the log says how many. A retiring master key is not retired, and no master key loses its bytes, while a log still names it; if a log cannot be re-signed, the log says so and the key stays retiring until a later start or rotation re-signs it. A log whose first record cannot be read, or that has group or other permissions, stops the start before any key changes; fix or move it aside first. A restore of a keyring backup logs how many logs name a master key the restored keyring has no bytes for.
+
+Re-signing keeps each log's records as they are. After a suspected leak, a person who had the leaked key could also have written records that pass its checks, and the compromise procedure carries them over under the new key. If you suspect the state directory itself was changed, also check the database against a backup you trust and re-anchor from it.
+
+This works only while the anchor is on. With it off, logs are left as they are, so if a retired key then loses its bytes and you turn the anchor back on, its logs are unverifiable and startup refuses with a code. Confirming it rebuilds those logs from the database as it is, which also accepts any change made to those users' rows; do it only when you know the database was not changed.
 
 **Clients.** `VAULT_WRITE_UNCERTAIN` means the write may already be saved, so clients must not retry on it: they read the vault again first.
 
