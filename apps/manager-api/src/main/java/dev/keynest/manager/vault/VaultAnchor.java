@@ -1,6 +1,7 @@
 package dev.keynest.manager.vault;
 
 import dev.keynest.manager.anchor.AnchorChange;
+import dev.keynest.manager.anchor.AnchorConfirmation;
 import dev.keynest.manager.anchor.AnchorItemState;
 import dev.keynest.manager.anchor.AnchorLog;
 import dev.keynest.manager.anchor.AnchorLogException;
@@ -25,6 +26,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -40,6 +42,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -80,10 +83,13 @@ import java.util.function.Supplier;
  * <b>When it is on.</b> The anchor follows the keyring (D21): with {@code keynest.keyring.enabled=false} it is off, the
  * startup log says rollback detection is off, and {@code keynest.vault.anchor.enabled=true} refuses startup. With the
  * keyring on it is off until {@code keynest.vault.anchor.enabled=true}, which is not the default before the first slice
- * is complete. When it is on, startup verifies every log and refuses users whose items exist without a log, because the
- * first anchor of an existing installation is not available yet. For the same reason startup refuses rows, outside
- * pending records, that differ from their owner's anchor (created, changed or deleted while the anchor was off, or rolled
- * back), and names how many of each {@link Mismatch} kind it found. A user with no items gets a log at their first write.
+ * is complete. When it is on, startup verifies every log and compares every row with its owner's anchor. Rows the anchor
+ * cannot vouch for (items of a user with no log, which is how an existing installation starts; items of a log the keyring
+ * cannot verify; rows created, changed or deleted while the anchor was off, or rolled back) refuse startup with the
+ * counts per {@link Mismatch} kind and a one-time confirmation code in the state directory, never in the log. Starting
+ * once with {@code keynest.vault.anchor.reanchor} set to that code, while the same rows still differ in the same way,
+ * makes the database as it is then the anchor of the users concerned (ADR-0025 §4). A user with no items gets a log at
+ * their first write.
  *
  * <p>
  * <b>Checks at read (ADR-0025 "When it is checked").</b> Every item loaded through the entity (reveal, detail, update,
@@ -102,10 +108,15 @@ public class VaultAnchor {
 
   static final String KEYRING_OFF = "rollback anchor refused: keynest.vault.anchor.enabled=true needs the keyring "
     + "(keynest.keyring.enabled=true)";
-  static final String MISSING_LOGS = "rollback anchor refused: %d users have vault items but no anchor log";
   static final String MISMATCH = "rollback anchor refused: a vault row matches neither state of its pending anchor "
     + "record";
-  static final String STALE = "rollback anchor refused: vault items differ from their owner's anchor log (%s)";
+  static final String REFUSED = "rollback anchor refused: the database differs from the anchor (%s). Starting once "
+    + "with keynest.vault.anchor.reanchor set to the one-time code in %s accepts the database as it is now "
+    + "(ADR-0025 §4)";
+  static final String WRONG_CODE = "rollback anchor refused: keynest.vault.anchor.reanchor does not match what differs "
+    + "now (%s). The code for what differs now is in %s; remove the setting or replace it with that code (ADR-0025 §4)";
+  static final String NOTHING_TO_REANCHOR = "rollback anchor refused: keynest.vault.anchor.reanchor is set, but the "
+    + "database matches the anchor; remove the setting (ADR-0025 §4)";
   private static final String FRESH_ROW = "SELECT " + VaultAnchorRow.COLUMNS + " FROM vault_items WHERE id = ?";
   /** The mismatches a list read collects instead of refusing, on this thread; {@code null} outside a list read. */
   private static final ThreadLocal<Map<UUID, Mismatch>> LISTING = new ThreadLocal<>();
@@ -160,16 +171,20 @@ public class VaultAnchor {
       if (requested)
         throw new IllegalStateException(KEYRING_OFF);
       log.warn("Rollback detection is off: the rollback anchor needs the keyring, which is switched off (ADR-0025)");
+      if (properties.getAnchor().reanchorCode() != null)
+        log.warn("keynest.vault.anchor.reanchor is ignored while the rollback anchor is off; remove it (ADR-0025)");
       this.logs = null;
       return;
     }
     if (!requested) {
       log.info("Rollback detection is off: keynest.vault.anchor.enabled is not true (ADR-0025)");
+      if (properties.getAnchor().reanchorCode() != null)
+        log.warn("keynest.vault.anchor.reanchor is ignored while the rollback anchor is off; remove it (ADR-0025)");
       this.logs = null;
       return;
     }
     this.logs = anchorLog.get();
-    start();
+    start(properties.getAnchor().reanchorCode());
     log.info("Rollback anchor on: {} user logs verified (ADR-0025)", states.size());
   }
 
@@ -178,50 +193,164 @@ public class VaultAnchor {
     return logs != null;
   }
 
-  /** Loads and verifies every log and resolves pending records left by a crash; refuses startup when it cannot. */
-  private void start() {
+  /**
+   * Loads and verifies every log, compares every row with its owner's anchor and resolves pending records left by a
+   * crash. What the anchor cannot vouch for refuses startup with a confirmation code (ADR-0025 §4), unless
+   * {@code reanchor} is that code for what is found now: then the database as it is now becomes the affected users'
+   * anchor. A log that is tampered with or malformed refuses startup without a code.
+   */
+  private void start(String reanchor) {
     writer.lock();
     try {
-      for (UUID user : logs.users())
-        states.put(user,
-          logs.load(user).orElseThrow(() -> new AnchorLogException(AnchorLogException.Reason.UNWRITABLE)));
+      Set<UUID> unverifiable = new TreeSet<>();
+      for (UUID user : logs.users()) {
+        try {
+          states.put(user,
+            logs.load(user).orElseThrow(() -> new AnchorLogException(AnchorLogException.Reason.UNWRITABLE)));
+        } catch (AnchorLogException e) {
+          if (e.reason() != AnchorLogException.Reason.UNVERIFIABLE)
+            throw e;
+          unverifiable.add(user);
+        }
+      }
       Map<UUID, Map<UUID, AnchorItemState>> rows = new HashMap<>();
       jdbc.query("SELECT " + VaultAnchorRow.COLUMNS + " FROM vault_items", result -> {
         VaultAnchorRow row = VaultAnchorRow.read(result);
         rows.computeIfAbsent(row.userId(), user -> new HashMap<>()).put(row.id(), row.state());
       });
-      long missing = rows.keySet().stream().filter(owner -> !states.containsKey(owner)).count();
-      if (missing > 0)
-        throw new IllegalStateException(MISSING_LOGS.formatted(missing));
-      Map<Mismatch, Long> kinds = new EnumMap<>(Mismatch.class);
-      for (Map.Entry<UUID, AnchorState> user : states.entrySet())
-        stale(user.getValue(), rows.getOrDefault(user.getKey(), Map.of()), kinds);
-      if (!kinds.isEmpty())
-        throw new IllegalStateException(STALE.formatted(summary(kinds)));
-      for (UUID user : new ArrayList<>(states.keySet()))
-        reconcile(user, states.get(user), this::committedRowsNow);
+      Differences differences = differences(rows, unverifiable);
+      AnchorConfirmation confirmation = logs.confirmation();
+      if (differences.set.isEmpty()) {
+        if (reanchor != null)
+          throw new IllegalStateException(NOTHING_TO_REANCHOR);
+        confirmation.remove();
+        reconcileAll();
+        return;
+      }
+      String code = confirmation.code(differences.set);
+      if (reanchor != null && AnchorConfirmation.matches(code, reanchor)) {
+        reanchor(differences, rows);
+        confirmation.remove();
+        reconcileAll();
+        return;
+      }
+      Path file = confirmation.issue(code);
+      throw new IllegalStateException((reanchor == null ? REFUSED : WRONG_CODE).formatted(differences.summary(), file));
     } finally {
       writer.unlock();
     }
   }
 
+  private void reconcileAll() {
+    for (UUID user : new ArrayList<>(states.keySet()))
+      reconcile(user, states.get(user), this::committedRowsNow);
+  }
+
   /**
-   * The user's rows that differ from their anchor, outside pending records (which reconciliation resolves). Every write
-   * while the anchor is on keeps each row equal to its anchored state, so a difference was made while the anchor was off,
-   * or is a rollback; either way the anchor cannot vouch for that user until the re-anchor step (ADR-0025 §4).
+   * Replaces each affected user's log with one snapshot of their rows as they are now, continuing a verified log's
+   * numbering. If a replacement fails, the users already done keep their new log; the next start finds only the rest,
+   * so their code differs.
    */
-  private static void stale(AnchorState state, Map<UUID, AnchorItemState> rows, Map<Mismatch, Long> kinds) {
-    Map<UUID, AnchorChange> intents = state.intents();
-    for (Map.Entry<UUID, AnchorItemState> row : rows.entrySet()) {
-      if (intents.containsKey(row.getKey()))
-        continue;
-      AnchorItemState anchored = state.item(row.getKey()).orElse(null);
-      if (!row.getValue().equals(anchored))
-        kinds.merge(kind(anchored, row.getValue().generation()), 1L, Long::sum);
+  private void reanchor(Differences differences, Map<UUID, Map<UUID, AnchorItemState>> rows) {
+    // Logged before any log changes, so a replacement that fails part-way still leaves a record of the attempt.
+    log.warn("Rollback anchor confirmation code accepted: re-anchoring {} users ({}) (ADR-0025)",
+      differences.set.users().size(), differences.summary());
+    for (UUID user : differences.set.users()) {
+      AnchorState old = states.get(user);
+      long next = old == null ? 0 : old.lastSequence() + 1;
+      states.put(user, logs.replace(user, next, rows.getOrDefault(user, Map.of())));
     }
-    for (UUID id : state.items().keySet())
-      if (!intents.containsKey(id) && !rows.containsKey(id))
-        kinds.merge(Mismatch.MISSING, 1L, Long::sum);
+    int users = differences.set.users().size();
+    Map<Mismatch, Long> kinds = new EnumMap<>(Mismatch.class);
+    for (Mismatch kind : Mismatch.values())
+      kinds.put(kind, differences.kinds.getOrDefault(kind, 0L));
+    events.recordAnchorReanchor(users, differences.items(), kinds, differences.noLog, differences.unverifiable);
+    log.warn("Rollback anchor re-anchored: the database as it is now is the anchor for {} users ({}) (ADR-0025)", users,
+      differences.summary());
+  }
+
+  /**
+   * Every row the anchor cannot vouch for, per user: all rows of a user with no log or with a log the keyring cannot
+   * verify (and that user even with no rows), and for every other user the rows that differ from their anchor, a
+   * pending record's item included when the row matches neither of its states.
+   */
+  private Differences differences(Map<UUID, Map<UUID, AnchorItemState>> rows, Set<UUID> unverifiable) {
+    Differences differences = new Differences();
+    Set<UUID> users = new TreeSet<>(rows.keySet());
+    users.addAll(states.keySet());
+    users.addAll(unverifiable);
+    for (UUID user : users) {
+      Map<UUID, AnchorItemState> owned = rows.getOrDefault(user, Map.of());
+      AnchorState state = states.get(user);
+      if (state == null) {
+        if (unverifiable.contains(user)) {
+          differences.set.unverifiableLog(user, logs.fileDigest(user));
+          differences.unverifiable++;
+        } else {
+          differences.set.noLog(user);
+          differences.noLog++;
+        }
+        for (Map.Entry<UUID, AnchorItemState> row : new TreeMap<>(owned).entrySet())
+          differences.add(user, row.getKey(), Mismatch.UNKNOWN, row.getValue());
+        continue;
+      }
+      Map<UUID, Mismatch> found = stale(state, owned);
+      if (found.isEmpty())
+        continue;
+      differences.set.verifiedLog(state);
+      for (Map.Entry<UUID, Mismatch> item : found.entrySet()) {
+        AnchorItemState row = owned.get(item.getKey());
+        differences.add(user, item.getKey(), item.getValue(),
+          row != null ? row : state.item(item.getKey()).orElseThrow());
+      }
+    }
+    return differences;
+  }
+
+  /**
+   * The user's items whose row the anchor cannot vouch for, by kind. Every write while the anchor is on keeps each row
+   * equal to its anchored state, or to a pending record's next state, so a difference was made while the anchor was
+   * off, or is a rollback.
+   */
+  private static Map<UUID, Mismatch> stale(AnchorState state, Map<UUID, AnchorItemState> rows) {
+    Map<UUID, AnchorChange> intents = state.intents();
+    Map<UUID, AnchorItemState> anchored = state.items();
+    Set<UUID> ids = new TreeSet<>(rows.keySet());
+    ids.addAll(anchored.keySet());
+    ids.addAll(intents.keySet());
+    Map<UUID, Mismatch> found = new TreeMap<>();
+    for (UUID id : ids) {
+      AnchorItemState row = rows.get(id);
+      AnchorItemState old = anchored.get(id);
+      if (Objects.equals(row, old))
+        continue;
+      AnchorChange intent = intents.get(id);
+      if (intent != null && matches(intent, row))
+        continue;
+      found.put(id, kind(old, row == null ? null : row.generation()));
+    }
+    return found;
+  }
+
+  /** What a start found that the anchor cannot vouch for, and the counts it reports. */
+  private static final class Differences {
+    private final AnchorConfirmation.MismatchSet set = new AnchorConfirmation.MismatchSet();
+    private final Map<Mismatch, Long> kinds = new EnumMap<>(Mismatch.class);
+    private int noLog;
+    private int unverifiable;
+
+    void add(UUID user, UUID item, Mismatch kind, AnchorItemState state) {
+      set.item(user, item, kind.code(), state);
+      kinds.merge(kind, 1L, Long::sum);
+    }
+
+    long items() {
+      return kinds.values().stream().mapToLong(Long::longValue).sum();
+    }
+
+    String summary() {
+      return VaultAnchor.summary(kinds) + "; users without a log=" + noLog + ", unverifiable logs=" + unverifiable;
+    }
   }
 
   /** Counts per kind in a fixed order, every kind named: {@code older=0, newer=1, ...}. */
@@ -589,18 +718,29 @@ public class VaultAnchor {
   /** How a row differs from its owner's anchor (ADR-0025): the names security events and startup use. */
   public enum Mismatch {
     /** The row's generation is lower than the anchored one: an older copy was put back. */
-    OLDER,
+    OLDER(1),
     /** The row's generation is higher than the anchored one: written past the anchor. */
-    NEWER,
+    NEWER(2),
     /** Same generation, but the envelope or the details differ. */
-    CHANGED,
+    CHANGED(3),
     /** A row the anchor does not hold. */
-    UNKNOWN,
+    UNKNOWN(4),
     /** An anchored item whose row is gone. */
-    MISSING;
+    MISSING(5);
+
+    private final int code;
+
+    Mismatch(int code) {
+      this.code = code;
+    }
 
     String label() {
       return name().toLowerCase(Locale.ROOT);
+    }
+
+    /** The fixed byte a confirmation code's input carries for this kind (ADR-0025 §4). */
+    int code() {
+      return code;
     }
   }
 

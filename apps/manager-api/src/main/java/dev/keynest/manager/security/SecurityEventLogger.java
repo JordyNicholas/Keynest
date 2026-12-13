@@ -5,10 +5,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /**
- * Fixed-field HTTP outcomes, the outcome of a scheduled keyring job and rollback anchor mismatches; this is not a durable
+ * Fixed-field HTTP outcomes, the outcome of a scheduled keyring job, rollback anchor mismatches and re-anchors; this is not a durable
  * or actor-attributed audit log.
  */
 @Component
@@ -21,7 +23,9 @@ public class SecurityEventLogger {
     /** A scheduled master key rotation (ADR-0026 §3): not an HTTP request, so its status is 0. */
     KEYRING_ROTATION_SCHEDULED,
     /** A vault row differs from its owner's rollback anchor (ADR-0025): not an HTTP request, so its status is 0. */
-    VAULT_ANCHOR_MISMATCH
+    VAULT_ANCHOR_MISMATCH,
+    /** An operator confirmed a re-anchor or a first anchor with its one-time code (ADR-0025 §4); status 0. */
+    VAULT_ANCHOR_REANCHOR
   }
 
   public enum Outcome {
@@ -54,5 +58,22 @@ public class SecurityEventLogger {
       "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0 item_id={} "
         + "mismatch={}",
       UUID.randomUUID(), Instant.now(), Action.VAULT_ANCHOR_MISMATCH, Outcome.REJECTED, itemId, kind);
+  }
+
+  /**
+   * ADR-0025 §4: a confirmed start made the database as it is now the anchor of {@code users} users. Names only counts:
+   * the rows per kind of difference, the users that had no log and the logs the keyring could not verify; never IDs,
+   * codes, digests or content.
+   */
+  public void recordAnchorReanchor(int users, long items, Map<? extends Enum<?>, Long> kinds, int noLog,
+    int unverifiable) {
+    StringBuilder counts = new StringBuilder();
+    kinds.forEach(
+      (kind, count) -> counts.append(' ').append(kind.name().toLowerCase(Locale.ROOT)).append('=').append(count));
+    LOG.warn(
+      "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0 users={} items={}"
+        + " users_without_log={} unverifiable_logs={}{}",
+      UUID.randomUUID(), Instant.now(), Action.VAULT_ANCHOR_REANCHOR, Outcome.SUCCESS, users, items, noLog,
+      unverifiable, counts);
   }
 }

@@ -87,9 +87,28 @@ public class VaultKeyProperties {
       this.enabled = enabled;
     }
 
+    /**
+     * The one-time code that confirms a re-anchor or the first anchor of an existing installation (ADR-0025 §4), as the
+     * operator typed it. Unset or blank means none.
+     */
+    private String reanchor;
+
     /** Whether the operator set {@code enabled=true}; while the anchor is off by default, nothing else turns it on. */
     public boolean requested() {
       return Boolean.TRUE.equals(enabled);
+    }
+
+    public String getReanchor() {
+      return reanchor;
+    }
+
+    public void setReanchor(String reanchor) {
+      this.reanchor = reanchor;
+    }
+
+    /** The confirmation code, or {@code null} when none is set. */
+    public String reanchorCode() {
+      return reanchor == null || reanchor.isBlank() ? null : reanchor;
     }
   }
 

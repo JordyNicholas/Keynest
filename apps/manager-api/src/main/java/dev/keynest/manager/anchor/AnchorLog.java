@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -174,6 +175,28 @@ public final class AnchorLog {
     if (nextSequence < 0)
       throw new AnchorLogException(AnchorLogException.Reason.MALFORMED);
     return writeSnapshot(userId, nextSequence, items, Map.of());
+  }
+
+  /** The confirmation codes of re-anchoring and the first anchor (ADR-0025 §4), under this log's keys and directory. */
+  public AnchorConfirmation confirmation() {
+    return new AnchorConfirmation(stateDirectory, masterKeys);
+  }
+
+  /**
+   * The SHA-256 of the user's log file as it is, for a log that cannot be verified: what a confirmation code binds
+   * instead of its position. Reads, never writes.
+   *
+   * @throws AnchorLogException {@code MALFORMED} when the user has no log
+   */
+  public byte[] fileDigest(UUID userId) {
+    byte[] bytes = stateDirectory.read(file(userId), MAX_FILE);
+    if (bytes == null)
+      throw malformed();
+    try {
+      return MessageDigest.getInstance("SHA-256").digest(bytes);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 is unavailable", e);
+    }
   }
 
   /**
