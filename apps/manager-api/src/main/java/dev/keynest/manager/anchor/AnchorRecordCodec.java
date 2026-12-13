@@ -81,6 +81,19 @@ final class AnchorRecordCodec {
     return buffer.array();
   }
 
+  /**
+   * Whether a frame of {@code length} bytes can hold a body of {@code kind}: the fixed sizes, or at least an empty
+   * snapshot. Lets a reader tell a changed length from a torn write before the body is complete.
+   */
+  static boolean lengthFits(byte kind, int length) {
+    return switch (kind) {
+      case SNAPSHOT -> length >= HEADER + 1 + 3 + 32 + 4 + 4;
+      case PENDING -> length == HEADER + ID + STATE;
+      case DELETE, COMMIT, ABORT -> length == HEADER + ID;
+      default -> false;
+    };
+  }
+
   /** Decodes a body. Throws {@link AnchorLogException} with {@code MALFORMED} for anything but a canonical body. */
   static Decoded decode(byte[] body) {
     try {

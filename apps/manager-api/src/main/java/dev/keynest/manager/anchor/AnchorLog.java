@@ -46,8 +46,8 @@ public final class AnchorLog {
 
   /** The largest record body; a snapshot of about 380,000 items. */
   static final int MAX_BODY = 32 * 1024 * 1024;
-  /** The largest log file read. */
-  static final int MAX_FILE = 256 * 1024 * 1024;
+  /** The largest log file read; compaction keeps logs far below it. */
+  static final int MAX_FILE = 64 * 1024 * 1024;
   static final String DIRECTORY = "anchor";
   static final String USERS = "users";
   static final String SUFFIX = ".log";
@@ -77,8 +77,9 @@ public final class AnchorLog {
   }
 
   /**
-   * Replays the user's log into their current anchor, or empty when they have none. Cuts off an incomplete final frame
-   * and marks the state so the caller can report it. A file the state directory refuses (a link, wrong permissions)
+   * Replays the user's log into their current anchor, or empty when they have none. An incomplete final frame, which a
+   * crash during an append leaves, is ignored and marked so the caller can report it; the file is left as it is, and the
+   * next append cuts it off. Loading never writes. A file the state directory refuses (a link, wrong permissions)
    * throws its {@link StateDirectoryException}.
    *
    * @throws AnchorLogException {@code TAMPERED}, {@code UNVERIFIABLE} or {@code MALFORMED} when the log cannot be trusted
@@ -106,8 +107,7 @@ public final class AnchorLog {
         int start = buffer.position();
         byte[] body = completeBody(buffer);
         if (body == null) {
-          cutOff(file, start);
-          state.markDiscardedTail();
+          state.markDiscardedTail(bytes.length);
           break;
         }
         mac = verify(userKey, mac, body, buffer);
@@ -125,7 +125,8 @@ public final class AnchorLog {
   }
 
   /**
-   * Starts a log for a user who has none, with an empty snapshot under the active master key.
+   * Starts a log for a user who has none, with an empty snapshot under the active master key. The existence check and
+   * the write are not one step: callers hold the vault writer lock, as for every write.
    *
    * @throws AnchorLogException {@code UNWRITABLE} when the user already has a log or the file cannot be written
    */
@@ -138,28 +139,38 @@ public final class AnchorLog {
   /**
    * Replaces the user's log atomically with one snapshot of {@code state} under the active master key, continuing its
    * sequence: compaction, and re-signing after a master key rotation (ADR-0025 §2). Unresolved intents are kept.
-   * Returns the new state; {@code state} no longer describes the file.
+   * Returns the new state. {@code state} is marked broken first, so after a failure the log is loaded again.
    */
   public AnchorState rewrite(AnchorState state) {
     requireUsable(state);
-    AnchorState next = writeSnapshot(state.userId(), state.lastSequence() + 1, state.items(), state.intents());
+    Map<UUID, AnchorItemState> items = state.items();
+    Map<UUID, AnchorChange> intents = state.intents();
+    // Whether or not the replacement lands, the old state may no longer describe the file.
     state.markBroken();
-    return next;
+    return writeSnapshot(state.userId(), state.lastSequence() + 1, items, intents);
   }
 
   /**
    * Replaces the user's log, or starts it, with one snapshot of {@code items} and no intents under the active master
    * key: the first anchor of an existing installation and a confirmed re-anchor (ADR-0025 §4), including for a log that
    * cannot be verified. {@code nextSequence} continues the old log's numbering where it is known.
+   *
+   * <p>
+   * ADR-0025 §4 says a re-anchor appends a snapshot. A snapshot replaces the whole anchor, so the records before it no
+   * longer count either way; replacing the file gives the same anchor, also works when the old log cannot be verified,
+   * and keeps one code path. The records it drops were already refused by the start that issued the code.
    */
   public AnchorState replace(UUID userId, long nextSequence, Map<UUID, AnchorItemState> items) {
+    if (nextSequence < 0)
+      throw new AnchorLogException(AnchorLogException.Reason.MALFORMED);
     return writeSnapshot(userId, nextSequence, items, Map.of());
   }
 
   /**
    * Appends {@code records} after {@code state}, which describes the file now, and syncs once. On success {@code state}
-   * includes them. On failure the file is cut back to where it was and nothing changes; if that fails too, the state is
-   * marked broken and the log must be loaded again.
+   * includes them, and an incomplete final frame seen at load is cut off first. A refusal before anything is written
+   * ({@code MALFORMED}, {@code UNVERIFIABLE}) changes nothing. A failed write marks the state broken: the log must be
+   * loaded again, which shows whether the records reached the file.
    *
    * @throws AnchorLogException {@code MALFORMED} when the records do not follow from {@code state}, {@code UNVERIFIABLE}
    *                            when the keyring lacks the log's key, {@code UNWRITABLE} when the append fails
@@ -186,16 +197,15 @@ public final class AnchorLog {
     long size = state.fileSize();
     long newSize;
     try {
+      if (state.discardedTail() && state.loadedFileSize() > size)
+        stateDirectory.truncate(file, state.loadedFileSize(), size);
       newSize = stateDirectory.append(file, size, frames.toByteArray());
     } catch (StateDirectoryException e) {
-      try {
-        stateDirectory.truncate(file, size);
-      } catch (RuntimeException truncateFailure) {
-        state.markBroken();
-        e.addSuppressed(truncateFailure);
-      }
+      // Bytes may or may not have reached the file, and another writer may have changed it: read it again.
+      state.markBroken();
       throw new AnchorLogException(AnchorLogException.Reason.UNWRITABLE, e);
     }
+    state.tailCut();
     state.apply(records, sequence, mac, newSize);
   }
 
@@ -234,14 +244,20 @@ public final class AnchorLog {
 
   /**
    * Reads the next frame's body, leaving the buffer at its MAC, or returns {@code null} and leaves the buffer where it
-   * was when the frame is incomplete. A length no writer produces is tampering.
+   * was when the frame is incomplete or the rest is zero bytes. A length no writer produces, or one that does not fit
+   * the record's kind, is tampering: it would otherwise hide the records after it as a torn tail.
    */
   private static byte[] completeBody(ByteBuffer buffer) {
     int start = buffer.position();
+    if (allZero(buffer))
+      return null;
     if (buffer.remaining() < LENGTH_BYTES)
       return null;
     int length = buffer.getInt();
-    if (length < 1 || length > MAX_BODY)
+    if (length < 2 || length > MAX_BODY)
+      throw new AnchorLogException(AnchorLogException.Reason.TAMPERED);
+    // The kind byte follows the version byte. A length that does not fit it is not a torn write.
+    if (buffer.remaining() >= 2 && !AnchorRecordCodec.lengthFits(buffer.get(buffer.position() + 1), length))
       throw new AnchorLogException(AnchorLogException.Reason.TAMPERED);
     if (buffer.remaining() < length + MAC) {
       buffer.position(start);
@@ -250,6 +266,16 @@ public final class AnchorLog {
     byte[] body = new byte[length];
     buffer.get(body);
     return body;
+  }
+
+  /** True when every remaining byte is zero: a crash on some file systems leaves such a tail. */
+  private static boolean allZero(ByteBuffer buffer) {
+    if (!buffer.hasRemaining())
+      return false;
+    for (int i = buffer.position(); i < buffer.limit(); i++)
+      if (buffer.get(i) != 0)
+        return false;
+    return true;
   }
 
   /** Checks the MAC that follows {@code body} and returns it. */
@@ -261,14 +287,6 @@ public final class AnchorLog {
     if (!MessageDigest.isEqual(stored, expected))
       throw new AnchorLogException(AnchorLogException.Reason.TAMPERED);
     return expected;
-  }
-
-  private void cutOff(Path file, long size) {
-    try {
-      stateDirectory.truncate(file, size);
-    } catch (StateDirectoryException e) {
-      throw new AnchorLogException(AnchorLogException.Reason.UNWRITABLE, e);
-    }
   }
 
   private byte[] userKey(String masterKeyId, UUID userId) {

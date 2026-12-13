@@ -156,32 +156,52 @@ class AnchorLogTest {
   }
 
   @Test
-  void anIncompleteFinalRecordIsCutOffAndAppendsContinue() throws IOException {
+  void anIncompleteFinalRecordIsIgnoredAndTheNextAppendCutsItOff() throws IOException {
     AnchorState state = withCommittedItem();
-    long complete = Files.size(file(USER));
     log.append(state, List.of(new AnchorRecord.Pending(ITEM_1, item(2, 2))));
     for (int cut : new int[]{1, AnchorKeys.MAC_LENGTH, AnchorKeys.MAC_LENGTH + 5}) {
       byte[] bytes = Files.readAllBytes(file(USER));
-      Files.write(file(USER), Arrays.copyOf(bytes, (int) Files.size(file(USER)) - cut));
+      byte[] torn = Arrays.copyOf(bytes, bytes.length - cut);
+      Files.write(file(USER), torn);
 
       AnchorState loaded = log.load(USER).orElseThrow();
 
       assertThat(loaded.discardedTail()).isTrue();
       assertThat(loaded.intents()).as("a torn pending record means the write never committed").isEmpty();
-      assertThat(Files.size(file(USER))).isEqualTo(complete);
+      assertThat(Files.readAllBytes(file(USER))).as("loading never writes").isEqualTo(torn);
       log.append(loaded, List.of(new AnchorRecord.Pending(ITEM_1, item(2, 2))));
-      assertThat(log.load(USER).orElseThrow().intents()).containsKey(ITEM_1);
+      AnchorState reloaded = log.load(USER).orElseThrow();
+      assertThat(reloaded.discardedTail()).isFalse();
+      assertThat(reloaded.intents()).containsKey(ITEM_1);
     }
   }
 
   @Test
-  void aTornLengthIsCutOff() throws IOException {
+  void aTornLengthOrAZeroFilledTailIsIgnored() throws IOException {
     withCommittedItem();
-    long complete = Files.size(file(USER));
-    Files.write(file(USER), new byte[]{0, 0}, java.nio.file.StandardOpenOption.APPEND);
+    byte[] complete = Files.readAllBytes(file(USER));
+    for (byte[] tail : new byte[][]{{0, 0}, {0, 0, 1}, new byte[64], new byte[4096]}) {
+      byte[] withTail = Arrays.copyOf(complete, complete.length + tail.length);
+      System.arraycopy(tail, 0, withTail, complete.length, tail.length);
+      Files.write(file(USER), withTail);
 
-    assertThat(log.load(USER).orElseThrow().discardedTail()).isTrue();
-    assertThat(Files.size(file(USER))).isEqualTo(complete);
+      AnchorState loaded = log.load(USER).orElseThrow();
+
+      assertThat(loaded.discardedTail()).isTrue();
+      assertThat(loaded.items()).containsOnlyKeys(ITEM_1);
+    }
+  }
+
+  @Test
+  void aRaisedLengthThatWouldHideLaterRecordsIsTampering() throws IOException {
+    AnchorState state = withCommittedItem();
+    long commitFrame = Files.size(file(USER)) - (4 + 26 + AnchorKeys.MAC_LENGTH);
+    log.append(state, List.of(new AnchorRecord.Pending(ITEM_2, item(1, 2))));
+    byte[] bytes = Files.readAllBytes(file(USER));
+    ByteBuffer.wrap(bytes).putInt((int) commitFrame, 98);
+    Files.write(file(USER), bytes);
+
+    assertRefused(() -> log.load(USER), AnchorLogException.Reason.TAMPERED);
   }
 
   @Test
@@ -236,13 +256,40 @@ class AnchorLogTest {
   }
 
   @Test
-  void anAppendAfterAnUnexpectedChangeIsRefused() throws IOException {
+  void anAppendAfterAnUnexpectedChangeIsRefusedAndLeavesTheFileAlone() throws IOException {
     AnchorState state = withCommittedItem();
     Files.write(file(USER), new byte[]{1}, java.nio.file.StandardOpenOption.APPEND);
+    byte[] changed = Files.readAllBytes(file(USER));
 
     assertRefused(() -> log.append(state, List.of(new AnchorRecord.Pending(ITEM_1, item(2, 2)))),
       AnchorLogException.Reason.UNWRITABLE);
+
+    assertThat(Files.readAllBytes(file(USER))).isEqualTo(changed);
     assertThat(state.intents()).isEmpty();
+    assertThat(state.broken()).isTrue();
+    assertRefused(() -> log.append(state, List.of(new AnchorRecord.Pending(ITEM_1, item(2, 2)))),
+      AnchorLogException.Reason.UNWRITABLE);
+  }
+
+  @Test
+  void aStaleStateNeverRemovesRecordsAnotherWrote() {
+    AnchorState stale = withCommittedItem();
+    AnchorState current = log.load(USER).orElseThrow();
+    log.append(current, List.of(new AnchorRecord.Pending(ITEM_2, item(1, 2)), new AnchorRecord.Commit(ITEM_2)));
+
+    assertRefused(() -> log.append(stale, List.of(new AnchorRecord.Delete(ITEM_1))),
+      AnchorLogException.Reason.UNWRITABLE);
+
+    assertThat(log.load(USER).orElseThrow().items()).containsOnlyKeys(ITEM_1, ITEM_2);
+  }
+
+  @Test
+  void userKeysMatchAnIndependentHkdf() {
+    byte[] master = new byte[32];
+    Arrays.fill(master, (byte) 1);
+
+    assertThat(java.util.HexFormat.of().formatHex(AnchorKeys.userKey(master, USER)))
+      .isEqualTo("a39bc33e29f4120ea5b1283482c656756ba6edda5624c676e8aad01b19309f66");
   }
 
   @Test

@@ -27,6 +27,7 @@ public final class AnchorState {
   private long fileSize;
   private long recordsSinceSnapshot;
   private boolean discardedTail;
+  private long loadedFileSize;
   private boolean broken;
 
   AnchorState(UUID userId, long sequence, AnchorRecord.Snapshot snapshot, byte[] mac, long fileSize) {
@@ -78,7 +79,10 @@ public final class AnchorState {
     return recordsSinceSnapshot;
   }
 
-  /** True when loading cut off an incomplete final record, which a crash during an append leaves. */
+  /**
+   * True when loading found an incomplete final record, which a crash during an append leaves, and ignored it. The next
+   * append cuts it off.
+   */
   public synchronized boolean discardedTail() {
     return discardedTail;
   }
@@ -96,8 +100,19 @@ public final class AnchorState {
     return fileSize;
   }
 
-  synchronized void markDiscardedTail() {
+  /** The size of the file as loaded, including an ignored incomplete final record. */
+  synchronized long loadedFileSize() {
+    return loadedFileSize;
+  }
+
+  synchronized void markDiscardedTail(long loadedSize) {
     discardedTail = true;
+    loadedFileSize = loadedSize;
+  }
+
+  /** The incomplete final record is gone: the file now ends where this state says. */
+  synchronized void tailCut() {
+    loadedFileSize = fileSize;
   }
 
   synchronized void markBroken() {

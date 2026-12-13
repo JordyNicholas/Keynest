@@ -353,8 +353,9 @@ public final class StateDirectory implements AutoCloseable {
    * did not write. Returns the new size.
    *
    * <p>
-   * An append is not atomic: a failure can leave part of {@code content} at the end of the file. The caller cuts it off
-   * with {@link #truncate} before it appends again.
+   * An append is not atomic. When writing or syncing fails, this cuts the file back to {@code expectedSize} on a
+   * best-effort basis before it throws; a refusal before writing (a changed size, open permissions) touches nothing. A
+   * caller that sees a failure treats the end of the file as unknown until it reads the file again.
    */
   public long append(Path file, long expectedSize, byte[] content) {
     requireOpen();
@@ -381,9 +382,14 @@ public final class StateDirectory implements AutoCloseable {
           throw new StateDirectoryException("state file refused: " + root.relativize(file) + " changed unexpectedly");
         ByteBuffer buffer = ByteBuffer.wrap(content);
         long position = size;
-        while (buffer.hasRemaining())
-          position += channel.write(buffer, position);
-        channel.force(true);
+        try {
+          while (buffer.hasRemaining())
+            position += channel.write(buffer, position);
+          channel.force(true);
+        } catch (IOException e) {
+          cutBack(channel, size, e);
+          throw e;
+        }
         if (created)
           syncDirectory(directory);
         return position;
@@ -394,22 +400,33 @@ public final class StateDirectory implements AutoCloseable {
   }
 
   /**
-   * Cuts {@code file} to {@code size} bytes and syncs it, to drop an incomplete final record of an append-only log. The
-   * file must be a regular file, not a link, with no group or other permissions.
+   * Cuts {@code file} from exactly {@code currentSize} bytes to {@code size} bytes and syncs it, to drop an incomplete
+   * final record of an append-only log that the caller has read. A file of any other size is refused untouched, so bytes
+   * the caller has not seen are never removed. The file must be a regular file, not a link, with no group or other
+   * permissions.
    */
-  public void truncate(Path file, long size) {
+  public void truncate(Path file, long currentSize, long size) {
     requireOpen();
     requireInside(file);
-    if (size < 0)
-      throw new IllegalArgumentException("negative size");
+    if (size < 0 || size > currentSize)
+      throw new IllegalArgumentException("bad size");
     checkStateFile(file);
     try (FileChannel channel = FileChannel.open(file, Set.of(StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS))) {
-      if (channel.size() < size)
-        throw new StateDirectoryException("state file refused: " + root.relativize(file) + " is shorter than expected");
+      if (channel.size() != currentSize)
+        throw new StateDirectoryException("state file refused: " + root.relativize(file) + " changed unexpectedly");
       channel.truncate(size);
       channel.force(true);
     } catch (IOException e) {
       throw new StateDirectoryException("state file refused: " + root.relativize(file) + " cannot be truncated", e);
+    }
+  }
+
+  private static void cutBack(FileChannel channel, long size, IOException failure) {
+    try {
+      channel.truncate(size);
+      channel.force(true);
+    } catch (IOException e) {
+      failure.addSuppressed(e);
     }
   }
 

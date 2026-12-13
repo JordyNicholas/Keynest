@@ -64,21 +64,24 @@ class StateDirectoryAppendTest {
     Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r-----"));
 
     assertThatThrownBy(() -> directory.append(file, 2, new byte[]{3})).hasMessageContaining("group or other");
-    assertThatThrownBy(() -> directory.truncate(file, 1)).hasMessageContaining("group or other");
+    assertThatThrownBy(() -> directory.truncate(file, 2, 1)).hasMessageContaining("group or other");
 
     Path link = Files.createSymbolicLink(logs.resolve("b.log"), file);
     assertThatThrownBy(() -> directory.append(link, 2, new byte[]{3})).hasMessageContaining("not a regular file");
   }
 
   @Test
-  void truncateCutsTheFileButNeverGrowsIt() throws IOException {
+  void truncateCutsOnlyAFileOfTheExpectedSize() throws IOException {
     Path file = logs.resolve("a.log");
     directory.append(file, 0, new byte[]{1, 2, 3});
 
-    directory.truncate(file, 1);
+    assertThatThrownBy(() -> directory.truncate(file, 4, 1)).hasMessageContaining("changed unexpectedly");
+    assertThat(Files.readAllBytes(file)).containsExactly(1, 2, 3);
+
+    directory.truncate(file, 3, 1);
 
     assertThat(Files.readAllBytes(file)).containsExactly(1);
-    assertThatThrownBy(() -> directory.truncate(file, 5)).hasMessageContaining("shorter than expected");
+    assertThatThrownBy(() -> directory.truncate(file, 1, 5)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> directory.append(directory.path().getParent().resolve("outside.log"), 0, new byte[1]))
       .isInstanceOf(IllegalArgumentException.class);
   }
