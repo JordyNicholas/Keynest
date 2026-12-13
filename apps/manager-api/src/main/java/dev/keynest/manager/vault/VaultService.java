@@ -293,6 +293,26 @@ public class VaultService {
   byte[] resealForMigration(VaultItem item) {
     if (!writeSealV2)
       throw new IllegalStateException("the Seal v2 migration requires keynest.vault.seal-format=v2");
+    return resealToWriteKey(item);
+  }
+
+  /** Whether this row is sealed with one of its owner's retiring data keys (ADR-0026 §3). */
+  boolean needsDataKeyReseal(VaultItem item) {
+    return keys.namesRetiringDataKey(item.getUserId(), item.getEnvelopeBytes());
+  }
+
+  /**
+   * ADR-0026 §3 reseal after a data key rotation: opens the row with its recorded AAD and seals the same plaintext with
+   * the owner's active data key (created if the rotation left none), always as Seal v2 under item AAD v1, as data key
+   * writes always are. The caller sets {@code aad_version} in the same transaction.
+   */
+  byte[] resealToActiveDataKey(VaultItem item) {
+    if (!keys.dataKeyWrites())
+      throw new IllegalStateException("a data key reseal needs data key writes");
+    return resealToWriteKey(item);
+  }
+
+  private byte[] resealToWriteKey(VaultItem item) {
     byte[] plaintext = openPasswordBytes(item);
     try (VaultKeys.WriteKey key = keys.forWrite(item.getUserId())) {
       return key.seal(seal, plaintext, VaultItemAad.itemV1(item.getUserId(), item.getId(), item.getPolicyId()), true);

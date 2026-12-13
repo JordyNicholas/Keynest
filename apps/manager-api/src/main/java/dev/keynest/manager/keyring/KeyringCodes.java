@@ -48,6 +48,8 @@ public final class KeyringCodes {
     ROTATE_UNBACKED("rotate-unbacked"),
     /** Records that the state directory was backed up since the last rotation. */
     BACKUP_CONFIRMED("backup-confirmed"),
+    /** Rotates the data keys of one user or of every user (ADR-0026 §3); the scope is a user ID or {@code all}. */
+    ROTATE_DATA_KEYS("rotate-data-keys"),
     /** Restores a keyring backup (ADR-0026 §5). Its key and MAC input differ: see {@link KeyringBackups}. */
     RESTORE("restore");
 

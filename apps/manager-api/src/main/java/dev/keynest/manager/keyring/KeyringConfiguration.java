@@ -80,12 +80,15 @@ class KeyringConfiguration {
       else
         LOG.info("Keyring loaded from {}.", opened.file());
       // ADR-0026 §3: stale codes, re-wrapping, retirement and retention, then at most one operator action.
+      TransactionTemplate transactions = new TransactionTemplate(transactionManager);
       var operations = new KeyringOperations(directory, opened.file(),
-        new MasterKeySweep(jdbc, new TransactionTemplate(transactionManager), new DataKeyWrapping(seal)),
-        new SecureRandom(), Clock.systemUTC());
+        new MasterKeySweep(jdbc, transactions, new DataKeyWrapping(seal)),
+        KeyringOperations.DataKeyRotation.of(new UserDataKeyStore(jdbc), transactions), new SecureRandom(),
+        Clock.systemUTC());
       KeyringFile keyring = operations.run(opened.keyring(),
         new KeyringOperations.Settings(keyringProperties.getRotate(), keyringProperties.getRotateUnbacked(),
-          keyringProperties.getBackupConfirmed(), keyringProperties.getRetiredRetention()));
+          keyringProperties.getBackupConfirmed(), keyringProperties.getRotateDataKeys(), keyringProperties.getScope(),
+          keyringProperties.getRetiredRetention()));
       opened = new KeyringBootstrap.Result(keyring, opened.file(), opened.created());
       if (!blank(keyringProperties.getBackup())) {
         try {
