@@ -59,7 +59,7 @@
     </div>
   } @else if (vaultLoaded()) {
     <p class="result-count" role="status">{{ totalMatches() ? page() * size() + 1 : 0 }}–{{ page() * size() + items().length }} of {{ totalMatches() }} matching items</p>
-    @if (missingMessage()) { <p class="unavailable-note" role="alert">{{ missingMessage() }}</p> }
+    @if (missingMessage()) { <p class="unavailable-note" role="status">{{ missingMessage() }}</p> }
     @if (items().length) {
       <mat-accordion class="saved-items" [multi]="false">
         @for (item of items(); track item.id) {

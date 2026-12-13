@@ -36,6 +36,18 @@ describe('Owner-specific account overview', () => {
     http.expectNone('/api/v1/vault/items');http.expectNone('/api/v1/tools/policy');http.expectNone('/api/v1/ai/policy/explain');
   });
 
+  it('shows items that differ from the rollback anchor as unavailable, with no link, and counts missing items', () => {
+    const sample = sampleOverview();
+    const gone = { id: '00000000-0000-0000-0000-00000000000a', label: '', unavailable: true } as NonNullable<typeof sample.nextExpiry>;
+    initial.flush({ ...sample, nextExpiry: gone, attention: [gone], recent: [gone], missingItems: 1 });fixture.detectChanges();
+    const host: HTMLElement = fixture.nativeElement;
+    expect(host.querySelector('.metric:last-child')?.tagName).toBe('DIV');
+    expect(host.querySelector('.metric:last-child')?.textContent).toContain('Unavailable item');
+    expect(host.querySelectorAll(`a[href*="${gone.id}"]`).length).toBe(0);
+    expect(host.querySelectorAll('li.item-text').length).toBe(2);
+    expect(host.textContent).toContain('1 saved item is missing from the vault');
+  });
+
   it('shows a useful first step for an empty account instead of a sample dashboard', () => {
     initial.flush(emptyOverview());fixture.detectChanges();const host: HTMLElement = fixture.nativeElement;
     expect(host.textContent).toContain('first password');expect(host.querySelector('kn-overview-metrics')).toBeNull();

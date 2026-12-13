@@ -9,7 +9,7 @@
     <div class="view-state unavailable" role="alert"><h2>Overview unavailable</h2><p>{{ error() }}</p><div class="heading-actions"><button mat-stroked-button type="button" (click)="refresh()">Try again</button><a mat-stroked-button routerLink="/account" [queryParams]="auth.signedIn() ? null : { returnTo: '/overview' }">{{ auth.signedIn() ? 'Account settings' : 'Sign in' }}</a></div></div>
   } @else if (overview(); as data) {
     <p class="snapshot">Snapshot from {{ data.asOf | date:'medium' }}. Refresh after changes.</p>
-    @if (missingMessage(data); as missing) { <p class="snapshot" role="alert">{{ missing }}</p> }
+    @if (missingMessage(data); as missing) { <p class="snapshot" role="status">{{ missing }}</p> }
     @if (data.counts.total === 0) {
       <div class="view-state empty"><p class="eyebrow">Your first step</p><h2>Make a place for your first password.</h2><p>Your Vault is empty. Add an account to bring its password, details and expiry together.</p><div class="heading-actions"><a mat-flat-button routerLink="/vault/new">Add your first item</a><a mat-stroked-button routerLink="/account" fragment="password-policy-heading">Review your password rules</a></div></div>
     } @else {

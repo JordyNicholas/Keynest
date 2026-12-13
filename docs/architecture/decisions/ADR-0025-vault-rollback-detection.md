@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — December 13, 2026 (America/Sao_Paulo), #453, owner decision D22 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed on December 7, 2026. Acceptance fixes the design below; it is not evidence of implementation. Implementation goes through focused major PRs (M-b) in the build order of part 6. Each carries the evidence listed below, and each needs the owner's yes before it merges (D17). Progress: the per-user anchor log (#505), and the write order with reconciliation the comparison of every row at startup (#506), and the checks at read, behind `keynest.vault.anchor.enabled`, off by default. Confirmation codes, the first anchor of existing installations, compaction and the keyring steps follow.
+**Accepted** — December 13, 2026 (America/Sao_Paulo), #453, owner decision D22 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed on December 7, 2026. Acceptance fixes the design below; it is not evidence of implementation. Implementation goes through focused major PRs (M-b) in the build order of part 6. Each carries the evidence listed below, and each needs the owner's yes before it merges (D17). Progress: the per-user anchor log (#505); the write order with reconciliation and the comparison of every row at startup (#506); and the checks at read (#507); all behind `keynest.vault.anchor.enabled`, off by default. Confirmation codes, the first anchor of existing installations, compaction and the keyring steps follow.
 
 **Owner decision, December 13, 2026 (D22).** Asked whether to accept this ADR as it stands after D21, the owner answered: "Accept".
 

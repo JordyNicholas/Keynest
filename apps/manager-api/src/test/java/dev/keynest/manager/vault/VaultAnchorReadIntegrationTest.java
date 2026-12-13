@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -63,6 +64,8 @@ class VaultAnchorReadIntegrationTest {
   @AfterEach
   void restoreLockWaitAndCheckTheLockWasReleased() {
     anchor.lockWait(Duration.ofSeconds(30));
+    anchor.faults(step -> {
+    });
     assertThat(anchor.writerLock().isLocked()).isFalse();
   }
 
@@ -80,6 +83,33 @@ class VaultAnchorReadIntegrationTest {
 
     assertThat(events(output, id)).containsExactly("mismatch=older");
     assertThat(output.getAll()).doesNotContain(PASSWORD);
+  }
+
+  @Test
+  void aRowPutBackAndRestoredBeforeTheRecheckIsStillRefused(CapturedOutput output) {
+    UserAccount owner = user();
+    UUID id = create(owner, "Mail", "mail").id();
+    byte[] before = envelope(id);
+    vault.update(owner, id, rename("Mail", PASSWORD));
+    byte[] anchored = envelope(id);
+    long generation = jdbc.queryForObject("SELECT generation FROM vault_items WHERE id = ?", Long.class, id);
+    jdbc.update("UPDATE vault_items SET envelope_bytes = ?, generation = 1 WHERE id = ?", before, id);
+    // The writer puts the anchored row back, committed on its own, after the read and before the recheck reads it.
+    TransactionTemplate restore = new TransactionTemplate(transactions);
+    restore.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    anchor.faults(step -> {
+      if (step == VaultAnchor.Step.RECHECK)
+        restore.executeWithoutResult(status -> jdbc
+          .update("UPDATE vault_items SET envelope_bytes = ?, generation = ? WHERE id = ?", anchored, generation, id));
+    });
+
+    assertThatThrownBy(() -> vault.reveal(owner, id)).isInstanceOf(VaultItemUnavailable.class);
+
+    assertThat(events(output, id)).containsExactly("mismatch=older");
+    // With the anchored row back, the item is served again.
+    anchor.faults(step -> {
+    });
+    assertThat(vault.reveal(owner, id).password()).isEqualTo(PASSWORD);
   }
 
   @Test
@@ -198,7 +228,7 @@ class VaultAnchorReadIntegrationTest {
   }
 
   @Test
-  void aReadThatCannotTakeTheWriterLockForItsRecheckIsRefused() throws Exception {
+  void aReadThatCannotTakeTheWriterLockForItsRecheckIsRefused(CapturedOutput output) throws Exception {
     UserAccount owner = user();
     UUID id = create(owner, "Changed", "changed").id();
     jdbc.update("UPDATE vault_items SET label = ? WHERE id = ?", "Changed behind the API", id);
@@ -221,6 +251,7 @@ class VaultAnchorReadIntegrationTest {
       anchor.lockWait(Duration.ofMillis(100));
       assertThatThrownBy(() -> vault.get(owner, id)).isInstanceOf(VaultAnchorUnavailable.class)
         .hasMessage(VaultAnchorUnavailable.READ_MESSAGE);
+      assertThat(events(output, id)).isEmpty();
     } finally {
       release.countDown();
       holder.join(10_000);
@@ -235,10 +266,17 @@ class VaultAnchorReadIntegrationTest {
     snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     snapshot.setReadOnly(true);
 
+    AtomicReference<Throwable> failed = new AtomicReference<>();
     String seen = snapshot.execute(status -> {
       // Fix the snapshot, then commit a rename from another thread before the item is loaded.
       jdbc.queryForObject("SELECT COUNT(*) FROM vault_items WHERE id = ?", Long.class, id);
-      Thread writer = new Thread(() -> vault.update(owner, id, rename("After", null)));
+      Thread writer = new Thread(() -> {
+        try {
+          vault.update(owner, id, rename("After", null));
+        } catch (RuntimeException failure) {
+          failed.set(failure);
+        }
+      });
       writer.start();
       try {
         writer.join(10_000);
@@ -248,7 +286,9 @@ class VaultAnchorReadIntegrationTest {
       return vault.get(owner, id).label();
     });
 
-    assertThat(seen).isIn("Before", "After");
+    assertThat(failed.get()).isNull();
+    // The snapshot predates the rename, so the read went through the recheck and was served.
+    assertThat(seen).isEqualTo("Before");
     assertThat(vault.get(owner, id).label()).isEqualTo("After");
     assertThat(events(output, id)).isEmpty();
   }
