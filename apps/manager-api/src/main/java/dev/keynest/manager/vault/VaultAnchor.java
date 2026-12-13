@@ -114,7 +114,7 @@ public class VaultAnchor {
     + "with keynest.vault.anchor.reanchor set to the one-time code in %s accepts the database as it is now "
     + "(ADR-0025 §4)";
   static final String WRONG_CODE = "rollback anchor refused: keynest.vault.anchor.reanchor does not match what differs "
-    + "now (%s). A new one-time code is in %s; remove the setting or replace it with that code (ADR-0025 §4)";
+    + "now (%s). The code for what differs now is in %s; remove the setting or replace it with that code (ADR-0025 §4)";
   static final String NOTHING_TO_REANCHOR = "rollback anchor refused: keynest.vault.anchor.reanchor is set, but the "
     + "database matches the anchor; remove the setting (ADR-0025 §4)";
   private static final String FRESH_ROW = "SELECT " + VaultAnchorRow.COLUMNS + " FROM vault_items WHERE id = ?";
@@ -248,10 +248,13 @@ public class VaultAnchor {
 
   /**
    * Replaces each affected user's log with one snapshot of their rows as they are now, continuing a verified log's
-   * numbering. If a replacement fails, the users already done keep their new log; the next start finds the rest and
-   * issues a new code, because the log positions it binds have changed.
+   * numbering. If a replacement fails, the users already done keep their new log; the next start finds only the rest,
+   * so their code differs.
    */
   private void reanchor(Differences differences, Map<UUID, Map<UUID, AnchorItemState>> rows) {
+    // Logged before any log changes, so a replacement that fails part-way still leaves a record of the attempt.
+    log.warn("Rollback anchor confirmation code accepted: re-anchoring {} users ({}) (ADR-0025)",
+      differences.set.users().size(), differences.summary());
     for (UUID user : differences.set.users()) {
       AnchorState old = states.get(user);
       long next = old == null ? 0 : old.lastSequence() + 1;

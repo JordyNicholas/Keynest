@@ -281,6 +281,9 @@ class VaultAnchorStartupIntegrationTest {
       AnchorState anchored = log(context).load(owner).orElseThrow();
       assertThat(anchored.item(id)).contains(row(jdbc, id));
       assertThat(anchored.item(id).orElseThrow().generation()).isEqualTo(1);
+      // The snapshot continues the old log's numbering: create (pending, commit), update (pending, commit) after the
+      // first snapshot at 0.
+      assertThat(anchored.lastSequence()).isEqualTo(5);
     }
   }
 
