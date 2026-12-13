@@ -53,6 +53,8 @@ public class KeyringProperties {
 
   private final Migration migration = new Migration();
 
+  private final Rotation rotation = new Rotation();
+
   /**
    * ADR-0026 §4: {@code allow} reads items still sealed with the legacy key; {@code refuse} refuses them, and startup
    * refuses it while any stored item still uses that key. Raised after {@code keynest.vault.seal-floor=v2}.
@@ -226,6 +228,31 @@ public class KeyringProperties {
 
   public void setEnabled(boolean enabled) {
     this.enabled = enabled;
+  }
+
+  public Rotation getRotation() {
+    return rotation;
+  }
+
+  /** Scheduled master key rotation (ADR-0026 §3). */
+  public static class Rotation {
+
+    /** The value of {@link #cron} that disables scheduled rotation. */
+    public static final String DISABLED = "-";
+
+    /**
+     * A Spring 6-field cron expression, seconds first, in server time; {@code -} disables scheduled rotation. The
+     * default is 04:00 on January 1 and July 1.
+     */
+    private String cron = "0 0 4 1 1,7 *";
+
+    public String getCron() {
+      return cron;
+    }
+
+    public void setCron(String cron) {
+      this.cron = cron;
+    }
   }
 
   /**

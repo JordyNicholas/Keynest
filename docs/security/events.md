@@ -7,11 +7,11 @@ Manager emits a fixed-field `security_event` line through logger `dev.keynest.ma
 | `schema_version` | Constant `1` |
 | `event_id` | Server-generated UUID; never a client correlation ID |
 | `occurred_at` | Server-generated UTC instant |
-| `action` | Fixed enum: REGISTRATION_REQUEST/ACTIVATE, OWNER_VERIFICATION_REQUEST/CONFIRM, AUTH_REGISTER/BOOTSTRAP/LOGIN/LOGOUT/LOGOUT_ALL/PASSWORD_CHANGE/ME, VAULT_LIST/READ/CREATE/UPDATE/DELETE/REVEAL, VAULT_EXPORT_PREVIEW/DOWNLOAD, VAULT_RESTORE_PREVIEW/APPLY, AI_POLICY_EXPLAIN, or BROWSER_BOOTSTRAP/LOGIN/LOGOUT (opt-in browser sessions, #413) |
-| `outcome` | SUCCESS (2xx), REJECTED (4xx), ERROR (5xx/escaping exception), OTHER |
-| `http_status` | Observed response status, or synthetic 500 for an escaping exception |
+| `action` | Fixed enum: REGISTRATION_REQUEST/ACTIVATE, OWNER_VERIFICATION_REQUEST/CONFIRM, AUTH_REGISTER/BOOTSTRAP/LOGIN/LOGOUT/LOGOUT_ALL/PASSWORD_CHANGE/ME, VAULT_LIST/READ/CREATE/UPDATE/DELETE/REVEAL, VAULT_EXPORT_PREVIEW/DOWNLOAD, VAULT_RESTORE_PREVIEW/APPLY, AI_POLICY_EXPLAIN, BROWSER_BOOTSTRAP/LOGIN/LOGOUT (opt-in browser sessions, #413), or KEYRING_ROTATION_SCHEDULED (a scheduled master key rotation run, ADR-0026 §3; not an HTTP request) |
+| `outcome` | SUCCESS (2xx), REJECTED (4xx), ERROR (5xx/escaping exception), OTHER. For KEYRING_ROTATION_SCHEDULED: SUCCESS when the run rotated, REJECTED when it was skipped for a missing backup confirmation or a full keyring, ERROR when another keyring job kept it busy or it failed |
+| `http_status` | Observed response status, or synthetic 500 for an escaping exception; `0` for KEYRING_ROTATION_SCHEDULED, which has no request |
 
-No request or response payload, path, query, header, exception, token, user/resource identifier, IP or vault metadata is read into the log entry. IDs in item paths are used only to match a route shape; they are not emitted. Unsupported methods, unknown/malformed item paths, public tools/health and asynchronous requests do not emit events.
+No request or response payload, path, query, header, exception, token, user/resource identifier, IP or vault metadata is read into the log entry. IDs in item paths are used only to match a route shape; they are not emitted. Unsupported methods, unknown/malformed item paths, public tools/health and asynchronous requests do not emit events. The one non-HTTP event, KEYRING_ROTATION_SCHEDULED, carries the same fixed fields and no key ID, code or count.
 
 These are synchronous HTTP observations. They are not durable audit records, transaction-commit evidence, authenticated actor attribution or a complete attack history. An escaping exception may be handled later with a different final response. Runtime logging failures do not change the request outcome; event delivery is best-effort. Async event support and durable/attributed auditing remain future work.
 

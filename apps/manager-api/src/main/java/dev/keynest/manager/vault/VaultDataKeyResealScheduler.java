@@ -1,5 +1,6 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.keyring.KeyringJobLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,20 +20,27 @@ import org.springframework.scheduling.annotation.Scheduled;
 class VaultDataKeyResealScheduler {
   private static final Logger LOG = LoggerFactory.getLogger(VaultDataKeyResealScheduler.class);
   private final VaultDataKeyReseal reseal;
+  private final KeyringJobLock jobs;
 
-  VaultDataKeyResealScheduler(VaultDataKeyReseal reseal,
+  VaultDataKeyResealScheduler(VaultDataKeyReseal reseal, KeyringJobLock jobs,
     @Value("${keynest.keyring.reseal.interval-millis:30000}") long intervalMillis) {
     if (intervalMillis < 1000 || intervalMillis > 3_600_000)
       throw new IllegalStateException("keynest.keyring.reseal.interval-millis must be 1000 to 3600000");
     this.reseal = reseal;
+    this.jobs = jobs;
   }
 
   @Scheduled(initialDelayString = "${keynest.keyring.reseal.interval-millis:30000}", fixedDelayString = "${keynest.keyring.reseal.interval-millis:30000}")
   void tick() {
+    // ADR-0026 §3: never while a scheduled master key rotation runs; the next tick goes on.
+    if (!jobs.tryLock())
+      return;
     try {
       reseal.runBatch();
     } catch (RuntimeException failure) {
       LOG.warn("Data key reseal batch unavailable; a later batch will retry.");
+    } finally {
+      jobs.unlock();
     }
   }
 }

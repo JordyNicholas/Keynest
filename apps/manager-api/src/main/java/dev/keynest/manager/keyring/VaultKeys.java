@@ -84,7 +84,7 @@ public final class VaultKeys implements AutoCloseable {
     }
   }
 
-  private final KeyringFile keyring;
+  private final KeyringHolder keyring;
   private final LegacyVaultKey legacy;
   private final boolean dataKeyWrites;
   private final UserDataKeyStore store;
@@ -95,7 +95,7 @@ public final class VaultKeys implements AutoCloseable {
   private final long threshold;
   private volatile boolean legacyRefused;
 
-  private VaultKeys(KeyringFile keyring, LegacyVaultKey legacy, boolean dataKeyWrites, UserDataKeyStore store,
+  private VaultKeys(KeyringHolder keyring, LegacyVaultKey legacy, boolean dataKeyWrites, UserDataKeyStore store,
     DataKeyWrapping wrapping, DataKeyCache cache, SecureRandom random, Clock clock, long threshold) {
     this.keyring = keyring;
     this.legacy = legacy;
@@ -114,8 +114,22 @@ public final class VaultKeys implements AutoCloseable {
       null, 0);
   }
 
-  /** Keyring on. {@code legacy} is empty when the keyring holds no legacy key. */
+  /**
+   * Keyring on, with a keyring that never changes while this object is used. {@code legacy} is empty when the keyring
+   * holds no legacy key.
+   */
   static VaultKeys on(KeyringFile keyring, Optional<LegacyVaultKey> legacy, boolean dataKeyWrites,
+    UserDataKeyStore store, DataKeyWrapping wrapping, DataKeyCache cache, SecureRandom random, Clock clock,
+    long threshold) {
+    return on(new KeyringHolder(Objects.requireNonNull(keyring, "keyring")), legacy, dataKeyWrites, store, wrapping,
+      cache, random, clock, threshold);
+  }
+
+  /**
+   * Keyring on, with the running API's keyring, which a scheduled rotation may replace (ADR-0026 §3). {@code legacy}
+   * is empty when the keyring holds no legacy key.
+   */
+  static VaultKeys on(KeyringHolder keyring, Optional<LegacyVaultKey> legacy, boolean dataKeyWrites,
     UserDataKeyStore store, DataKeyWrapping wrapping, DataKeyCache cache, SecureRandom random, Clock clock,
     long threshold) {
     if (!dataKeyWrites && legacy.isEmpty())
@@ -179,7 +193,8 @@ public final class VaultKeys implements AutoCloseable {
       dataKeyId = KeyringKeyIds.dataKeyId(idBytes);
       key = new byte[DataKeyWrapping.KEY_LENGTH];
       random.nextBytes(key);
-      MasterKey master = keyring.active();
+      // Held until this transaction completes, so a scheduled rotation waits for the new row and its re-wrap sees it.
+      MasterKey master = keyring.holdUntilTransactionCompletes().active();
       byte[] masterKey = master.keyCopy();
       try {
         byte[] wrapped = wrapping.wrap(master.id(), masterKey, userId, dataKeyId, key);
@@ -245,7 +260,7 @@ public final class VaultKeys implements AutoCloseable {
   }
 
   private Optional<byte[]> masterKey(String masterKeyId) {
-    return unwrappingKey(keyring, masterKeyId).map(MasterKey::keyCopy);
+    return keyring.read(current -> unwrappingKey(current, masterKeyId).map(MasterKey::keyCopy));
   }
 
   /** Whether {@code keyring} has a master key that may unwrap data keys wrapped under {@code masterKeyId}. */

@@ -296,6 +296,26 @@ class VaultKeyValidatorTest {
   }
 
   @Test
+  void theRotationScheduleIsASixFieldCronExpressionOrADash() {
+    VaultKeyProperties vault = properties("ab".repeat(32), false);
+    assertThat(keyring().getRotation().getCron()).isEqualTo("0 0 4 1 1,7 *");
+    for (String cron : new String[]{"0 0 4 1 1,7 *", " 0 30 2 * * MON ", "-", " - ", "0 0 4 1 JAN,JUL ?"}) {
+      KeyringProperties good = keyring();
+      good.getRotation().setCron(cron);
+      assertThatCode(() -> new VaultKeyValidator(vault, good, new MockEnvironment()).validate()).as(cron)
+        .doesNotThrowAnyException();
+    }
+    for (String cron : new String[]{"0 4 1 1,7 *", "0 0 4 1 1,7 * 2027", "", "  ", null, "@yearly", "0 0 25 1 1 *",
+      "0 0 4 1 13 *", "every six months"}) {
+      KeyringProperties bad = keyring();
+      bad.getRotation().setCron(cron);
+      assertThatThrownBy(() -> new VaultKeyValidator(vault, bad, new MockEnvironment()).validate()).as(cron)
+        .hasMessage("keynest.keyring.rotation.cron must be a 6-field cron expression with seconds first, such as "
+          + "0 0 4 1 1,7 *, or - to turn scheduled rotation off");
+    }
+  }
+
+  @Test
   void oneKeyringActionRunsPerStartAndTheAcknowledgementGoesWithARotationCode() {
     VaultKeyProperties vault = properties("ab".repeat(32), false);
     KeyringProperties both = keyring();

@@ -3,6 +3,7 @@ package dev.keynest.manager.config;
 import jakarta.annotation.PostConstruct;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Component;
 
 import java.nio.ByteBuffer;
@@ -10,6 +11,7 @@ import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -109,12 +111,32 @@ public class VaultKeyValidator {
         throw new IllegalStateException("keynest.keyring.migration.enabled requires keynest.vault.seal-format=v2");
     }
     validateKeyringActions();
+    validateRotationSchedule();
     if (keyring.legacyRefused()) {
       if (!keyring.isEnabled())
         throw new IllegalStateException("keynest.keyring.legacy-floor=refuse requires keynest.keyring.enabled=true");
       if (properties.getSealFloor() != VaultKeyProperties.SealWriteFormat.V2)
         throw new IllegalStateException(
           "keynest.keyring.legacy-floor=refuse requires keynest.vault.seal-floor=v2; raise the Seal floor first");
+    }
+  }
+
+  /**
+   * ADR-0026 §3: the rotation schedule is a Spring 6-field cron expression, seconds first, or {@code -}. A 5-field
+   * expression is refused rather than read with its fields shifted.
+   */
+  private void validateRotationSchedule() {
+    String cron = strip(keyring.getRotation().getCron());
+    if (KeyringProperties.Rotation.DISABLED.equals(cron))
+      return;
+    String expected = "keynest.keyring.rotation.cron must be a 6-field cron expression with seconds first, such as "
+      + "0 0 4 1 1,7 *, or - to turn scheduled rotation off";
+    if (cron.split("\\s+").length != 6)
+      throw new IllegalStateException(expected);
+    try {
+      CronExpression.parse(cron);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalStateException(expected);
     }
   }
 

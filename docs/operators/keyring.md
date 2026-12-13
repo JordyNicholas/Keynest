@@ -1,8 +1,8 @@
 # Keyring and the Keynest state directory (ADR-0026)
 
-[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, data key rotation, the retention of retired keys, keyring backup and restore, and the rotation drill.
+[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, data key rotation, the scheduled master key rotation, the retention of retired keys, keyring backup and restore, and the rotation drill.
 
-**Status.** The keyring is **on by default**. A new installation needs no `KEYNEST_VAULT_KEY_HEX`: its first start creates the keyring, and every user's items are sealed with that user's own data key. An upgraded installation imports its environment key at the first start with this version (below). Switch the keyring off only on a host without a persistent disk ([below](#hosts-without-a-persistent-disk)), and switch it off **before** you upgrade such a host: once data keys exist, Keynest refuses to start without the keyring file. Data key rotation by one-time code is part of the second slice (below); scheduled rotation, the compromise procedure and the unlock with a secret come next.
+**Status.** The keyring is **on by default**. A new installation needs no `KEYNEST_VAULT_KEY_HEX`: its first start creates the keyring, and every user's items are sealed with that user's own data key. An upgraded installation imports its environment key at the first start with this version (below). Switch the keyring off only on a host without a persistent disk ([below](#hosts-without-a-persistent-disk)), and switch it off **before** you upgrade such a host: once data keys exist, Keynest refuses to start without the keyring file. Data key rotation by one-time code and the scheduled master key rotation are part of the second slice (below); the compromise procedure and the unlock with a secret come next.
 
 | Setting (Docker environment variable) | Default | Effect |
 | --- | --- | --- |
@@ -13,6 +13,7 @@
 | `keynest.keyring.migration.enabled` (`KEYNEST_KEYRING_MIGRATION_ENABLED`) | `false` | Moves an upgraded installation's items to per-user data keys (below). |
 | `keynest.keyring.legacy-floor` (`KEYNEST_KEYRING_LEGACY_FLOOR`) | `allow` | `refuse` stops reading the legacy key, after the migration (below). |
 | `keynest.keyring.rotate` (`KEYNEST_KEYRING_ROTATE`) | empty | `request`, then a one-time code: rotates the master key (below). |
+| `keynest.keyring.rotation.cron` (`KEYNEST_KEYRING_ROTATION_CRON`) | `0 0 4 1 1,7 *` | When the master key rotates on its own, as a 6-field cron expression in server time, or `-` for never (below). |
 | `keynest.keyring.rotate-unbacked` (`KEYNEST_KEYRING_ROTATE_UNBACKED`) | empty | A one-time code: rotates even though no confirmed backup holds the next key (below). |
 | `keynest.keyring.backup-confirmed` (`KEYNEST_KEYRING_BACKUP_CONFIRMED`) | empty | `request`, then a one-time code: records a backup of the state directory (below). |
 | `keynest.keyring.rotate-data-keys` (`KEYNEST_KEYRING_ROTATE_DATA_KEYS`) | empty | `request`, then a one-time code: gives users new data keys (below). |
@@ -172,6 +173,20 @@ A rotation activates the pending master key, moves the active key to **retiring*
 The keyring file holds at most 64 master keys. Retired keys keep their place after losing their bytes, so after about 60 rotations the request start refuses with a message that says so.
 
 **Every start** also re-wraps any data key that is not under the active key, for example after a database backup was restored. A retired key that restored rows still name, and that cannot be re-wrapped, goes back to retiring until they move.
+
+## Scheduled rotation
+
+The running API also rotates the master key on a schedule, so the key in use changes at least twice a year without anyone starting Keynest by hand. The default runs at 04:00 on 1 January and 1 July, in the server's time zone (UTC in a container that sets no `TZ`).
+
+- **The schedule** is `keynest.keyring.rotation.cron` (`KEYNEST_KEYRING_ROTATION_CRON`): six fields, seconds first, as in `0 0 4 1 1,7 *`. Startup refuses a five-field expression or one it cannot read, rather than guess what you meant. `-` turns scheduled rotation off; manual rotation still works.
+- **It only rotates into a backed-up key.** A run rotates only when a confirmed backup holds the pending key, the same check as a manual rotation ([Confirming a backup](#confirming-a-backup)). Otherwise it changes nothing and logs a warning that says why, and does so again at every run until you back up and confirm. A scheduled run never uses the unbacked-rotation code.
+- **What a run does** is what a manual rotation does: it writes the new keyring file atomically, removes stale one-time code files, then re-wraps every data key under the new active key while the API keeps serving, and retires the old key when every row has moved. Vault writes that create a data key during the run finish against the keyring they started with; the switch waits for them, for up to a minute. A data key made just before the switch is moved by the same re-wrap.
+- **After a run,** back the state directory up and confirm it, as after a manual rotation. Until you do, every later scheduled run is skipped with the warning above.
+- **Missed runs are not made up.** If the API is stopped at the scheduled time, or the run is skipped, the next rotation is the next scheduled time: six months later with the default. Rotate by hand ([above](#rotating-the-master-key)) if you do not want to wait.
+- **One job at a time.** A run that finds the legacy migration or the data key reseal job still busy after five minutes is skipped with a warning, and so is a run whose keyring file could not be written; the current master key then stays active. If the re-wrap stops halfway, the new key is already active, the old one stays retiring, and the next start finishes the re-wrap.
+- **A full keyring** (64 master keys) skips the run with a warning, as a manual request refuses.
+
+Each run records a `KEYRING_ROTATION_SCHEDULED` security event: `SUCCESS` when it rotated, `REJECTED` when it was skipped for the backup or a full keyring, and `ERROR` when it was busy or failed ([Security events](../security/events.md)). Codes and keys are never logged. The schedule only runs where the keyring is on, so hosts without a persistent disk never rotate on their own.
 
 ## Rotating data keys
 
