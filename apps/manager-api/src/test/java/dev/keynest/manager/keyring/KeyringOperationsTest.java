@@ -18,6 +18,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
+import java.util.HexFormat;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -313,7 +314,10 @@ class KeyringOperationsTest {
 
     assertThat(settings.toString()).doesNotContain("ABCDEFGHIJKLMNOP").doesNotContain("QRSTUVWXYZ234567")
       .contains("rotate=code").contains("backupConfirmed=unset");
-    assertThat(new KeyringOperations.Settings("request", "", "", YEAR).toString()).contains("rotate=request");
+    assertThat(new KeyringOperations.Settings("request", "", "", YEAR).toString()).contains("rotate=request")
+      .contains("compromise=unset");
+    assertThat(compromiseSettings("ABCDEFGHIJKLMNOP").toString()).contains("compromise=code")
+      .doesNotContain("ABCDEFGHIJKLMNOP");
   }
 
   @Test
@@ -384,6 +388,159 @@ class KeyringOperationsTest {
     assertThat(reopen().counter()).isEqualTo(1);
   }
 
+  @Test
+  void theCompromiseProcedureReplacesEveryKeyInUseAndRemovesTheOldKeysAtOnce(CapturedOutput output) throws IOException {
+    // No confirmed backup: the procedure does not wait for one.
+    KeyringFile keyring = stored(SweepFixture.keyring(0, null));
+    String oldActive = keyring.active().id();
+    String oldPending = keyring.pending().id();
+    String first = db.store(keyring.active());
+    String second = db.store(keyring.active());
+    FakeDataKeys dataKeys = new FakeDataKeys(2);
+    java.util.List<String> oldKeyBytes = keyring.keys().stream().map(key -> HexFormat.of().formatHex(key.keyCopy()))
+      .toList();
+
+    assertThatThrownBy(() -> operations(dataKeys).run(keyring, compromiseSettings("request")))
+      .isInstanceOf(KeyringOperations.CodeIssued.class).hasMessageContaining(codeFile("compromise").toString());
+    String code = code("compromise");
+    assertThat(mode(codeFile("compromise"))).isEqualTo("rw-------");
+    assertThat(dataKeys.retired).as("a request changes nothing").isEmpty();
+    assertThat(reopen().counter()).isZero();
+
+    KeyringFile replaced = operations(dataKeys).run(reopen(), compromiseSettings(code.toLowerCase()));
+
+    assertThat(dataKeys.retired).containsExactly(KeyringCodes.ALL);
+    assertThat(replaced.counter()).isEqualTo(1);
+    assertThat(replaced.active().id()).isNotIn(oldActive, oldPending);
+    assertThat(replaced.pending().id()).isNotIn(oldActive, oldPending);
+    assertThat(replaced.pendingKeyBackedUp()).isFalse();
+    for (String id : new String[]{oldActive, oldPending})
+      assertThat(key(replaced, id)).satisfies(key -> {
+        assertThat(key.state()).isEqualTo(MasterKeyState.RETIRED);
+        assertThat(key.hasKeyBytes()).as("no retention period for a compromised key").isFalse();
+        assertThat(key.compromised()).isFalse();
+      });
+    for (String id : new String[]{first, second}) {
+      assertThat(db.wrappingKeyId(id)).isEqualTo(replaced.active().id());
+      assertThat(db.unwrapWith(id, replaced.active())).isEqualTo(SweepFixture.dataKey(id));
+    }
+    assertThat(reopen().encode()).isEqualTo(replaced.encode());
+    assertThat(codeFile("compromise")).doesNotExist();
+    assertThat(output.getAll()).contains("Compromise procedure: " + replaced.active().id() + " is the new active")
+      .contains("2 master keys are marked compromised").contains("2 active data keys are retiring")
+      .contains("2 compromised master keys retired and their key bytes were removed").doesNotContain(code);
+    String keyringBytes = HexFormat.of().formatHex(Files.readAllBytes(file));
+    for (String old : oldKeyBytes)
+      assertThat(keyringBytes).as("no old key's bytes are left in the keyring file").doesNotContain(old);
+
+    // The code is spent: left set, it refuses the next start.
+    assertThatThrownBy(() -> operations(dataKeys).run(reopen(), compromiseSettings(code)))
+      .hasMessageStartingWith("keynest.keyring.compromise refused: the code does not match");
+  }
+
+  @Test
+  void aCompromiseWhoseRewrapDoesNotFinishKeepsTheMarkUntilALaterStartFinishesIt(CapturedOutput output) {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, NOW));
+    String oldActive = keyring.active().id();
+    String good = db.store(keyring.active());
+    String bad = db.store(keyring.active());
+    db.jdbc.update("UPDATE user_data_keys SET wrapped_key = ? WHERE data_key_id = ?", new byte[]{2, 0}, bad);
+    FakeDataKeys dataKeys = new FakeDataKeys(2);
+    assertThatThrownBy(() -> operations(dataKeys).run(keyring, compromiseSettings("request")))
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+
+    KeyringFile replaced = operations(dataKeys).run(reopen(), compromiseSettings(code("compromise")));
+
+    assertThat(key(replaced, oldActive)).satisfies(key -> {
+      assertThat(key.state()).isEqualTo(MasterKeyState.RETIRING);
+      assertThat(key.compromised()).isTrue();
+      assertThat(key.hasKeyBytes()).isTrue();
+    });
+    assertThat(key(reopen(), oldActive).compromised()).as("the mark is in the file").isTrue();
+    assertThat(db.wrappingKeyId(good)).isEqualTo(replaced.active().id());
+    String stillHeld = "2 compromised master keys still hold their bytes in the keyring file";
+    assertThat(output.getAll()).contains(stillHeld);
+
+    // Every later start repeats the warning until the re-wrap finishes.
+    operations(dataKeys).run(reopen(), settings("", "", "")).destroy();
+    assertThat(output.getAll().split(stillHeld, -1)).hasSize(3);
+
+    // Once the damaged row is dealt with, a plain start removes the marked key's bytes without a retention period.
+    db.jdbc.update("DELETE FROM user_data_keys WHERE data_key_id = ?", bad);
+    KeyringFile finished = operations(dataKeys).run(reopen(), settings("", "", ""));
+
+    assertThat(key(finished, oldActive)).satisfies(key -> {
+      assertThat(key.state()).isEqualTo(MasterKeyState.RETIRED);
+      assertThat(key.hasKeyBytes()).isFalse();
+      assertThat(key.compromised()).isFalse();
+    });
+    assertThat(output.getAll()).contains("2 compromised master keys retired");
+    assertThat(output.getAll().split(stillHeld, -1)).as("no warning once the bytes are gone").hasSize(3);
+  }
+
+  @Test
+  void aCompromiseWhoseKeyringWriteFailsLeavesTheDataKeysRetiringAndTheCodeValid() throws IOException {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, NOW));
+    FakeDataKeys dataKeys = new FakeDataKeys(2);
+    assertThatThrownBy(() -> operations(dataKeys).run(keyring, compromiseSettings("request")))
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+    String code = code("compromise");
+    KeyringFile current = reopen();
+    byte[] bytes = Files.readAllBytes(file);
+    Files.delete(file);
+    Path blocker = Files.createFile(Files.createDirectory(file).resolve("blocker"));
+    try {
+      assertThatThrownBy(() -> operations(dataKeys).run(current, compromiseSettings(code)))
+        .isInstanceOf(RuntimeException.class);
+    } finally {
+      Files.delete(blocker);
+      Files.delete(file);
+      Files.write(file, bytes);
+      Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+    }
+    assertThat(dataKeys.retired).containsExactly(KeyringCodes.ALL);
+    assertThat(reopen().counter()).isZero();
+    assertThat(reopen().keys()).noneMatch(MasterKey::compromised);
+    assertThat(codeFile("compromise")).exists();
+
+    KeyringFile replaced = operations(dataKeys).run(reopen(), compromiseSettings(code));
+
+    assertThat(dataKeys.retired).containsExactly(KeyringCodes.ALL, KeyringCodes.ALL);
+    assertThat(replaced.counter()).isEqualTo(1);
+  }
+
+  @Test
+  void aCompromiseIsRefusedWithoutADataKeyTableOrRoomForTwoKeys() {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, NOW));
+    assertThatThrownBy(() -> operations().run(keyring, compromiseSettings("request")))
+      .hasMessage("keynest.keyring.compromise refused: no data key table");
+    assertThat(codeFile("compromise")).doesNotExist();
+
+    MasterKey[] retired = new MasterKey[KeyringFile.MAX_KEYS - 3];
+    for (int i = 0; i < retired.length; i++)
+      retired[i] = SweepFixture.master(MasterKeyState.RETIRED, NOW.minusSeconds(60));
+    KeyringFile full = stored(SweepFixture.keyring(0, NOW, retired));
+    assertThatThrownBy(() -> operations(new FakeDataKeys(1)).run(full, compromiseSettings("request")))
+      .hasMessageStartingWith("keynest.keyring.compromise refused: the keyring file holds 63 master keys");
+    assertThat(codeFile("compromise")).doesNotExist();
+  }
+
+  @Test
+  void aCompromiseWarnsAboutTheKeysItLeavesInPlace(CapturedOutput output) {
+    MasterKey legacy = new MasterKey("vault-v1", MasterKeyState.LEGACY, false, NOW,
+      SweepFixture.dataKey("dk:" + "1".repeat(32)));
+    KeyringFile keyring = stored(
+      SweepFixture.keyring(0, NOW, SweepFixture.master(MasterKeyState.RETIRED, NOW.minusSeconds(60)), legacy));
+    FakeDataKeys dataKeys = new FakeDataKeys(0);
+    assertThatThrownBy(() -> operations(dataKeys).run(keyring, compromiseSettings("request")))
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+
+    operations(dataKeys).run(reopen(), compromiseSettings(code("compromise")));
+
+    assertThat(output.getAll()).contains("1 retired master keys keep their bytes for the retention period")
+      .contains("The legacy vault key stays in the keyring");
+  }
+
   /** Counts and retires nothing real; records the scopes retired. */
   private static final class FakeDataKeys implements KeyringOperations.DataKeyRotation {
     private final long active;
@@ -411,7 +568,11 @@ class KeyringOperationsTest {
   }
 
   private static KeyringOperations.Settings dataKeySettings(String rotateDataKeys, String scope) {
-    return new KeyringOperations.Settings("", "", "", rotateDataKeys, scope, YEAR);
+    return new KeyringOperations.Settings("", "", "", rotateDataKeys, scope, "", YEAR);
+  }
+
+  private static KeyringOperations.Settings compromiseSettings(String compromise) {
+    return new KeyringOperations.Settings("", "", "", "", KeyringCodes.ALL, compromise, YEAR);
   }
 
   private KeyringOperations operations() {

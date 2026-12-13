@@ -159,6 +159,69 @@ class KeyringMergeTest {
     assertThat(current.encode()).isEqualTo(currentBefore);
   }
 
+  @Test
+  void aCompromiseMarkInTheCurrentKeyringStaysWhenAnOlderBackupIsRestored() {
+    KeyringFile before = SweepFixture.keyring(3, NOW);
+    KeyringFile current = before.afterCompromise(random, NOW.plusSeconds(30));
+
+    KeyringFile merged = KeyringMerge.merge(current, before, Set.of(), random, LATER).keyring();
+
+    assertThat(key(merged, before.active().id())).satisfies(key -> {
+      assertThat(key.state()).isEqualTo(MasterKeyState.RETIRING);
+      assertThat(key.compromised()).isTrue();
+    });
+    assertThat(key(merged, before.pending().id()).compromised()).isTrue();
+    assertThat(merged.active().id()).isEqualTo(current.active().id());
+  }
+
+  @Test
+  void aMarkedKeyOnlyTheBackupHoldsJoinsAsRetiredWithoutTheMark() {
+    KeyringFile marked = SweepFixture.keyring(3, NOW).afterCompromise(random, NOW.plusSeconds(30));
+    String compromised = marked.keys().stream().filter(MasterKey::compromised).findFirst().orElseThrow().id();
+    KeyringFile current = SweepFixture.keyring(5, NOW.plusSeconds(60));
+
+    KeyringFile merged = KeyringMerge.merge(current, marked, Set.of(), random, LATER).keyring();
+
+    assertThat(key(merged, compromised)).satisfies(key -> {
+      assertThat(key.state()).isEqualTo(MasterKeyState.RETIRED);
+      assertThat(key.compromised()).isFalse();
+      assertThat(key.hasKeyBytes()).isTrue();
+    });
+  }
+
+  @Test
+  void withTheKeyringLostTheBackupsCompromiseMarksAreTakenAsTheyAre() {
+    KeyringFile marked = SweepFixture.keyring(3, NOW).afterCompromise(random, NOW.plusSeconds(30));
+
+    KeyringFile merged = KeyringMerge.merge(null, marked, Set.of(marked.active().id()), random, LATER).keyring();
+
+    assertThat(merged.keys()).filteredOn(MasterKey::compromised).extracting(MasterKey::id)
+      .containsExactlyInAnyOrderElementsOf(
+        marked.keys().stream().filter(MasterKey::compromised).map(MasterKey::id).toList());
+  }
+
+  @Test
+  void aBackupFromBeforeTheCompromiseProcedureBringsTheRemovedKeyBytesBackAsRetiredKeys() {
+    // The documented limit: after such a restore, a start with retired-retention=0s removes the bytes again.
+    KeyringFile before = SweepFixture.keyring(3, NOW);
+    KeyringFile replaced = before.afterCompromise(random, NOW.plusSeconds(30));
+    List<MasterKey> done = replaced.keys().stream()
+      .map(key -> key.compromised()
+        ? key.inState(MasterKeyState.RETIRED, NOW.plusSeconds(40)).withoutKeyBytes()
+        : key.inState(key.state(), key.since()))
+      .toList();
+    KeyringFile current = replaced.withKeys(new ArrayList<>(done));
+
+    KeyringFile merged = KeyringMerge.merge(current, before, Set.of(), random, LATER).keyring();
+
+    assertThat(key(merged, before.active().id())).satisfies(key -> {
+      assertThat(key.state()).isEqualTo(MasterKeyState.RETIRED);
+      assertThat(key.since()).isEqualTo(NOW.plusSeconds(40));
+      assertThat(key.hasKeyBytes()).isTrue();
+      assertThat(key.compromised()).isFalse();
+    });
+  }
+
   private static KeyringFile keyringWith(MasterKey... keys) {
     List<MasterKey> all = new ArrayList<>(List.of(keys));
     if (all.stream().noneMatch(key -> key.state() == MasterKeyState.ACTIVE))

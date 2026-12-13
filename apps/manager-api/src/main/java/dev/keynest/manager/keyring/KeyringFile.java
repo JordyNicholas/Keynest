@@ -60,6 +60,8 @@ public final class KeyringFile {
   static final int MAX_KEYS = 64;
   private static final byte[] MAGIC = "KNKEYRNG".getBytes(StandardCharsets.US_ASCII);
   private static final int FLAG_DEMO = 1;
+  /** ADR-0026 §3: a retiring key the compromise procedure replaced. A build without the procedure refuses the file. */
+  private static final int FLAG_COMPROMISED = 2;
   private static final int CHECKSUM_BYTES = 32;
 
   private final byte[] epoch;
@@ -173,6 +175,27 @@ public final class KeyringFile {
     return copyWith(counter + 1, lastBackup, next);
   }
 
+  /**
+   * ADR-0026 §3, the compromise procedure: every key in use (active, pending and retiring) becomes {@code retiring},
+   * marked compromised, and fresh active and pending keys are generated; the pending key is never reused, because the
+   * procedure assumes the keyring file leaked. The operation is counted and the epoch stays. A marked key loses its bytes
+   * as soon as the check before retirement passes. This object is left as it was; the caller destroys it.
+   */
+  KeyringFile afterCompromise(SecureRandom random, Instant now) {
+    List<MasterKey> next = new ArrayList<>(keys.size() + 2);
+    for (MasterKey key : keys) {
+      next.add(switch (key.state()) {
+        case ACTIVE, PENDING -> key.compromisedRetiring(now);
+        case RETIRING -> key.compromisedRetiring(key.since());
+        default -> key.inState(key.state(), key.since());
+      });
+    }
+    Instant pendingSince = lastBackup != null && !now.isAfter(lastBackup) ? lastBackup.plusMillis(1) : now;
+    next.add(newMasterKey(random, MasterKeyState.ACTIVE, now, now));
+    next.add(newMasterKey(random, MasterKeyState.PENDING, now, pendingSince));
+    return copyWith(counter + 1, lastBackup, next);
+  }
+
   /** Records a confirmed backup of the state directory at {@code now} and counts the operation (ADR-0026 §3). */
   KeyringFile backupConfirmed(Instant now) {
     return copyWith(counter + 1, now, keys.stream().map(key -> key.inState(key.state(), key.since())).toList());
@@ -229,7 +252,7 @@ public final class KeyringFile {
       out.write(id.length);
       out.writeBytes(id);
       out.write(key.state().code());
-      out.write(key.demo() ? FLAG_DEMO : 0);
+      out.write((key.demo() ? FLAG_DEMO : 0) | (key.compromised() ? FLAG_COMPROMISED : 0));
       out.writeBytes(ByteBuffer.allocate(Long.BYTES).putLong(key.createdAt().toEpochMilli()).array());
       out.writeBytes(ByteBuffer.allocate(Long.BYTES).putLong(key.since().toEpochMilli()).array());
       byte[] bytes = key.keyBytesForEncoding();
@@ -318,7 +341,9 @@ public final class KeyringFile {
     long createdMillis = in.getLong();
     long sinceMillis = version == VERSION_1 ? createdMillis : in.getLong();
     int keyLength = Byte.toUnsignedInt(in.get());
-    if (state == null || (flags & ~FLAG_DEMO) != 0 || keyLength != 0 && keyLength != MasterKey.KEY_LENGTH)
+    // Format version 1 predates the compromise mark: no version 1 writer sets it.
+    int allowedFlags = version == VERSION_1 ? FLAG_DEMO : FLAG_DEMO | FLAG_COMPROMISED;
+    if (state == null || (flags & ~allowedFlags) != 0 || keyLength != 0 && keyLength != MasterKey.KEY_LENGTH)
       throw new KeyringFileException(KeyringFileException.Reason.MALFORMED);
     byte[] key = null;
     if (keyLength > 0) {
@@ -327,7 +352,7 @@ public final class KeyringFile {
     }
     try {
       return new MasterKey(id, state, (flags & FLAG_DEMO) != 0, Instant.ofEpochMilli(createdMillis),
-        Instant.ofEpochMilli(sinceMillis), key);
+        Instant.ofEpochMilli(sinceMillis), key, (flags & FLAG_COMPROMISED) != 0);
     } finally {
       if (key != null)
         Arrays.fill(key, (byte) 0);
@@ -386,6 +411,8 @@ public final class KeyringFile {
         throw new IllegalArgumentException("demo mark");
       if (!key.hasKeyBytes() && key.state() != MasterKeyState.RETIRED)
         throw new IllegalArgumentException("key bytes");
+      if (key.compromised() && (key.state() != MasterKeyState.RETIRING || !key.hasKeyBytes()))
+        throw new IllegalArgumentException("compromise mark");
     }
     if (pending != 1 || active != 1 || legacy > 1)
       throw new IllegalArgumentException("key states");
