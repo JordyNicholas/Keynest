@@ -56,6 +56,38 @@ class KeyringHolderTest {
   }
 
   @Test
+  void aWriteThatHoldsTheKeyringCanStillReadItWhileAnInstallIsWaiting() throws Exception {
+    KeyringFile first = SweepFixture.keyring(0, null);
+    KeyringHolder holder = new KeyringHolder(first, Duration.ofSeconds(5), 1);
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch installing = new CountDownLatch(1);
+    CountDownLatch read = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      Future<String> write = pool.submit(() -> db.transactions.execute(status -> {
+        holder.holdUntilTransactionCompletes();
+        held.countDown();
+        await(installing);
+        // The install is now queued for the write lock; a nested read in the same transaction must not wait for it.
+        String id = holder.read(keyring -> keyring.active().id());
+        read.countDown();
+        return id;
+      }));
+      assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
+      Future<?> install = pool.submit(() -> holder.install(SweepFixture.keyring(1, null), keyring -> {
+      }));
+      Thread.sleep(200);
+      installing.countDown();
+      assertThat(read.await(3, TimeUnit.SECONDS)).as("no self-deadlock").isTrue();
+      assertThat(write.get(10, TimeUnit.SECONDS)).isEqualTo(first.active().id());
+      install.get(10, TimeUnit.SECONDS);
+    } finally {
+      installing.countDown();
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
   void aRolledBackTransactionReleasesTheKeyringToo() {
     KeyringHolder holder = new KeyringHolder(SweepFixture.keyring(0, null), Duration.ofMillis(200), 1);
     assertThatThrownBy(() -> db.transactions.executeWithoutResult(status -> {

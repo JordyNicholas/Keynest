@@ -300,13 +300,19 @@ final class KeyringOperations {
     }
     KeyringFile rotated = keyring.rotated(random, clock.instant());
     replace(keyring, rotated);
-    int stale = codes.removeStale(rotated.epoch(), rotated.counter());
     LOG.warn("Master key rotated on schedule: {} is active and {} is retiring until every data key is re-wrapped under "
       + "the new key. Back up the Keynest state directory now, and confirm it with keynest.keyring.backup-confirmed; "
       + "the next scheduled rotation waits for that confirmation.", rotated.active().id(), keyring.active().id());
-    if (stale > 0)
-      LOG.info("Deleted {} keyring code files made before this rotation; their codes no longer work.", stale);
     keyring.destroy();
+    try {
+      int stale = codes.removeStale(rotated.epoch(), rotated.counter());
+      if (stale > 0)
+        LOG.info("Deleted {} keyring code files made before this rotation; their codes no longer work.", stale);
+    } catch (RuntimeException e) {
+      // The codes no longer work either way: they are bound to the old counter. Never log the exception: it names paths.
+      LOG.warn("Could not delete the keyring code files made before this rotation; their codes no longer work, and the "
+        + "next start deletes the files.");
+    }
     try {
       return new Scheduled(housekeeping(rotated, null), ScheduledOutcome.ROTATED);
     } catch (RuntimeException e) {

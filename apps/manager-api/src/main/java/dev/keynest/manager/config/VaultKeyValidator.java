@@ -126,12 +126,13 @@ public class VaultKeyValidator {
    * expression is refused rather than read with its fields shifted.
    */
   private void validateRotationSchedule() {
-    String cron = strip(keyring.getRotation().getCron());
+    // The scheduler reads the raw value, so a padded "- " or " 0 0 4 1 1,7 *" is refused here, not at registration.
+    String cron = keyring.getRotation().getCron();
     if (KeyringProperties.Rotation.DISABLED.equals(cron))
       return;
     String expected = "keynest.keyring.rotation.cron must be a 6-field cron expression with seconds first, such as "
       + "0 0 4 1 1,7 *, or - to turn scheduled rotation off";
-    if (cron.split("\\s+").length != 6)
+    if (cron == null || cron.isBlank() || !cron.equals(cron.strip()) || cron.split("\\s+").length != 6)
       throw new IllegalStateException(expected);
     try {
       CronExpression.parse(cron);

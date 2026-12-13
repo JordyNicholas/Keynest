@@ -20,7 +20,7 @@ import java.util.Objects;
  * {@code REJECTED} when the backup gate or a full keyring file skipped it, {@code ERROR} when it could not run.</li>
  * </ul>
  */
-final class KeyringScheduledRotation {
+final class KeyringScheduledRotation implements AutoCloseable {
 
   private static final Logger LOG = LoggerFactory.getLogger(KeyringScheduledRotation.class);
 
@@ -29,6 +29,9 @@ final class KeyringScheduledRotation {
 
   /** How long a run waits for a running migration or reseal batch. */
   static final Duration JOB_WAIT = Duration.ofMinutes(5);
+
+  /** How long shutdown waits for a running rotation or batch job before the keyring is cleared. */
+  static final Duration SHUTDOWN_WAIT = Duration.ofMinutes(2);
 
   /** What one run did. */
   enum Result {
@@ -79,6 +82,7 @@ final class KeyringScheduledRotation {
       return result;
     } catch (RuntimeException e) {
       // Never log the exception: it may name paths or rows. Nothing changed, and the current key stays active.
+      // Later failures (stale code files, the re-wrap) are handled inside the rotation, so this one came before the swap.
       LOG.warn("Scheduled master key rotation failed before the new keyring was written; the current master key stays "
         + "active. Run a manual rotation with keynest.keyring.rotate, or wait for the next scheduled run.");
       events.recordJob(SecurityEventLogger.Action.KEYRING_ROTATION_SCHEDULED, SecurityEventLogger.Outcome.ERROR);
@@ -86,5 +90,18 @@ final class KeyringScheduledRotation {
     } finally {
       jobs.unlock();
     }
+  }
+
+  /**
+   * Called on shutdown before the keyring is cleared: waits for a running rotation, migration or reseal batch, so that
+   * the keyring it uses is not cleared under it. A job that keeps running past {@link #SHUTDOWN_WAIT} is left to the
+   * shutdown; its keyring may then be cleared, and the next start finishes any re-wrap.
+   */
+  @Override
+  public void close() {
+    if (jobs.tryLock(SHUTDOWN_WAIT))
+      jobs.unlock();
+    else
+      LOG.warn("Shutting down while a keyring job is still running; the next start finishes any re-wrap.");
   }
 }

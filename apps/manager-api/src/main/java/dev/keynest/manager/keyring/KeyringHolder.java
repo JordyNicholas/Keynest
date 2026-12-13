@@ -123,13 +123,23 @@ final class KeyringHolder implements AutoCloseable {
     }
   }
 
+  /**
+   * Clears the keyring on shutdown. Waits for vault writes holding it for one install wait; a lock that stays held (for
+   * example by a transaction that never completed) does not keep the key bytes in memory or block shutdown.
+   */
   @Override
   public void close() {
-    lock.writeLock().lock();
+    boolean locked = false;
+    try {
+      locked = lock.writeLock().tryLock(installWait.toMillis(), TimeUnit.MILLISECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
     try {
       current.destroy();
     } finally {
-      lock.writeLock().unlock();
+      if (locked)
+        lock.writeLock().unlock();
     }
   }
 }

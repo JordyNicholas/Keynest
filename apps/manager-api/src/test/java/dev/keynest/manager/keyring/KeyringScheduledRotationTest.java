@@ -216,6 +216,105 @@ class KeyringScheduledRotationTest {
     assertThat(output.getAll()).contains("Re-wrapping data keys after the scheduled rotation did not finish");
   }
 
+  @Test
+  void aDataKeyWrittenWhileTheRotationStartsDelaysTheSwitchAndIsThenRewrapped() throws Exception {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, NOW.minusSeconds(60)));
+    String oldActive = keyring.active().id();
+    String pending = keyring.pending().id();
+    KeyringHolder holder = new KeyringHolder(keyring);
+    byte[] before = directory.read(file, KeyringFile.MAX_FILE_BYTES);
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch commit = new CountDownLatch(1);
+    java.util.concurrent.atomic.AtomicReference<String> written = new java.util.concurrent.atomic.AtomicReference<>();
+    var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+    try {
+      // A vault write, as VaultKeys.forWrite does it: the data key is wrapped under the keyring it holds.
+      var write = pool.submit(() -> db.transactions.executeWithoutResult(status -> {
+        written.set(db.store(holder.holdUntilTransactionCompletes().active()));
+        held.countDown();
+        try {
+          commit.await(30, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      }));
+      assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
+      var run = pool.submit(() -> rotation(holder).run());
+
+      // The rotation waits for the open transaction: the file and the keyring in use are unchanged.
+      Thread.sleep(500);
+      assertThat(run.isDone()).isFalse();
+      assertThat(holder.current()).isSameAs(keyring);
+      assertThat(directory.read(file, KeyringFile.MAX_FILE_BYTES)).isEqualTo(before);
+
+      commit.countDown();
+      write.get(10, TimeUnit.SECONDS);
+      assertThat(run.get(30, TimeUnit.SECONDS)).isEqualTo(KeyringScheduledRotation.Result.ROTATED);
+    } finally {
+      commit.countDown();
+      pool.shutdownNow();
+    }
+    KeyringFile rotated = holder.current();
+    assertThat(rotated.active().id()).isEqualTo(pending);
+    assertThat(db.wrappingKeyId(written.get())).as("the committed row is re-wrapped").isEqualTo(pending);
+    assertThat(db.unwrapWith(written.get(), rotated.active())).isEqualTo(SweepFixture.dataKey(written.get()));
+    assertThat(rotated.keys()).filteredOn(key -> key.id().equals(oldActive)).singleElement()
+      .satisfies(key -> assertThat(key.state()).isEqualTo(MasterKeyState.RETIRED));
+  }
+
+  @Test
+  void codeFilesThatCannotBeDeletedDoNotUndoTheRotation(CapturedOutput output) throws IOException {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, NOW.minusSeconds(60)));
+    String pending = keyring.pending().id();
+    String data = db.store(keyring.active());
+    KeyringHolder holder = new KeyringHolder(keyring);
+    // A file in the place of the codes directory: listing the code files fails.
+    Path codes = file.getParent().resolve("codes");
+    if (Files.isDirectory(codes))
+      try (var files = Files.list(codes)) {
+        for (Path each : files.toList())
+          Files.delete(each);
+      }
+    Files.deleteIfExists(codes);
+    Files.write(codes, new byte[]{1});
+    try {
+      assertThat(rotation(holder).run()).isEqualTo(KeyringScheduledRotation.Result.ROTATED);
+    } finally {
+      Files.delete(codes);
+    }
+    KeyringFile rotated = holder.current();
+    assertThat(rotated.active().id()).isEqualTo(pending);
+    assertThat(db.wrappingKeyId(data)).as("the re-wrap still ran").isEqualTo(pending);
+    assertThat(keyring.active().keyCopy()).as("the replaced keyring is cleared").containsOnly(0);
+    assertThat(output.getAll()).contains("Could not delete the keyring code files made before this rotation")
+      .contains("action=KEYRING_ROTATION_SCHEDULED outcome=SUCCESS http_status=0")
+      .doesNotContain("failed before the new keyring was written");
+  }
+
+  @Test
+  void shutdownWaitsForARunningKeyringJob() throws Exception {
+    KeyringHolder holder = new KeyringHolder(stored(SweepFixture.keyring(0, null)));
+    CountDownLatch held = new CountDownLatch(1);
+    Thread batch = new Thread(() -> {
+      jobs.tryLock();
+      held.countDown();
+      try {
+        Thread.sleep(400);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      } finally {
+        jobs.unlock();
+      }
+    });
+    batch.start();
+    assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
+    long started = System.nanoTime();
+    rotation(holder).close();
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThanOrEqualTo(Duration.ofMillis(200));
+    assertThat(batch.isAlive()).isFalse();
+    batch.join(10_000);
+  }
+
   private KeyringScheduledRotation rotation(KeyringHolder holder) {
     return rotation(holder, Duration.ofSeconds(10));
   }
