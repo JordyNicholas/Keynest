@@ -206,7 +206,14 @@ class AnchorLogTest {
     byte[] zeroMac = withPending.clone();
     Arrays.fill(zeroMac, zeroMac.length - AnchorKeys.MAC_LENGTH, zeroMac.length, (byte) 0);
     byte[] zeroMacAndMore = Arrays.copyOf(zeroMac, zeroMac.length + 100);
-    for (byte[] crashed : new byte[][]{zeroAfterLength, zeroMac, zeroMacAndMore}) {
+    byte[] halfZeroMac = withPending.clone();
+    Arrays.fill(halfZeroMac, halfZeroMac.length - AnchorKeys.MAC_LENGTH / 2, halfZeroMac.length, (byte) 0);
+    byte[] zeroFromKind = withPending.clone();
+    Arrays.fill(zeroFromKind, complete.length + 5, zeroFromKind.length, (byte) 0);
+    byte[] zeroFromMidBody = withPending.clone();
+    Arrays.fill(zeroFromMidBody, complete.length + 40, zeroFromMidBody.length, (byte) 0);
+    for (byte[] crashed : new byte[][]{zeroAfterLength, zeroMac, zeroMacAndMore, halfZeroMac, zeroFromKind,
+      zeroFromMidBody}) {
       Files.write(file(USER), crashed);
 
       AnchorState loaded = log.load(USER).orElseThrow();
@@ -215,6 +222,29 @@ class AnchorLogTest {
       assertThat(loaded.intents()).isEmpty();
       assertThat(loaded.items()).containsOnlyKeys(ITEM_1);
     }
+  }
+
+  @Test
+  void zerosInsideAnEarlierFrameAreTampering() throws IOException {
+    AnchorState state = withCommittedItem();
+    byte[] complete = Files.readAllBytes(file(USER));
+    log.append(state, List.of(new AnchorRecord.Pending(ITEM_2, item(1, 2))));
+    byte[] withPending = Files.readAllBytes(file(USER));
+    // The frame before the last one ends in zeros, but an authenticated record follows it: not a torn write.
+    Arrays.fill(withPending, complete.length - AnchorKeys.MAC_LENGTH / 2, complete.length, (byte) 0);
+    Files.write(file(USER), withPending);
+
+    assertRefused(() -> log.load(USER), AnchorLogException.Reason.TAMPERED);
+  }
+
+  @Test
+  void aChangedFinalRecordFollowedByZerosIsTampering() throws IOException {
+    withCommittedItem();
+    byte[] bytes = Files.readAllBytes(file(USER));
+    bytes[bytes.length - AnchorKeys.MAC_LENGTH - 1] ^= 1;
+    Files.write(file(USER), Arrays.copyOf(bytes, bytes.length + 64));
+
+    assertRefused(() -> log.load(USER), AnchorLogException.Reason.TAMPERED);
   }
 
   @Test

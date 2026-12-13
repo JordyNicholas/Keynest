@@ -31,8 +31,8 @@ import java.util.UUID;
  * derives from ({@link AnchorKeys}). Sequence numbers rise by one from record to record, across compaction too.
  *
  * <ul>
- * <li>Loading verifies every MAC and never writes. An incomplete or zero-filled final frame, which a crash during an
- * append leaves, is ignored and reported; the next append cuts it off. A complete frame with a bad MAC, or a length
+ * <li>Loading verifies every MAC and never writes. An incomplete final frame, or one whose end is zeros, which a crash
+ * during an append leaves, is ignored and reported; the next append cuts it off. A complete frame with a bad MAC, or a length
  * that no writer produces, refuses the log as tampered. A log whose key the keyring lacks is an unverifiable log.</li>
  * <li>Only the first frame is a snapshot. Appends never rewrite the file. Each call writes its frames and syncs once, so
  * a multi-row write costs one sync per step. A failed append marks the state broken, so the log is read again.</li>
@@ -104,12 +104,21 @@ public final class AnchorLog {
       byte[] mac = verify(userKey, new byte[MAC], firstBody, buffer);
       AnchorState state = new AnchorState(userId, first.sequence(), snapshot, mac, buffer.position());
       while (buffer.hasRemaining()) {
-        byte[] body = completeBody(buffer, false);
-        if (body == null || zeroFinalMac(buffer)) {
+        int frameStart = buffer.position();
+        byte[] body;
+        try {
+          body = completeBody(buffer, false);
+          if (body != null)
+            mac = verify(userKey, mac, body, buffer);
+        } catch (AnchorLogException e) {
+          if (e.reason() != AnchorLogException.Reason.TAMPERED || !zeroFilledFrom(bytes, frameStart))
+            throw e;
+          body = null;
+        }
+        if (body == null) {
           state.markDiscardedTail(bytes.length);
           break;
         }
-        mac = verify(userKey, mac, body, buffer);
         AnchorRecordCodec.Decoded decoded = AnchorRecordCodec.decode(body);
         if (decoded.sequence() != state.lastSequence() + 1)
           throw malformed();
@@ -243,8 +252,8 @@ public final class AnchorLog {
 
   /**
    * Reads the next frame's body, leaving the buffer at its MAC, or returns {@code null} and leaves the buffer where it
-   * was when the frame is incomplete or the rest is zero bytes. A length no writer produces, or one that does not fit
-   * the record's kind, is tampering: it would otherwise hide the records after it as a torn tail.
+   * was when the frame is incomplete or the rest of the file is zero bytes. A length no writer produces, or one that
+   * does not fit the record's kind, is tampering: it would otherwise hide the records after it as a torn tail.
    */
   private static byte[] completeBody(ByteBuffer buffer, boolean first) {
     int start = buffer.position();
@@ -253,11 +262,6 @@ public final class AnchorLog {
     int length = buffer.getInt();
     if (length < 2 || length > MAX_BODY)
       throw new AnchorLogException(AnchorLogException.Reason.TAMPERED);
-    if (allZero(buffer)) {
-      // A length written before a crash left the rest of the page as zeros.
-      buffer.position(start);
-      return null;
-    }
     // The kind byte follows the version byte. Only the first frame is a snapshot, whose length varies; every other kind
     // has a fixed length. A length that does not fit is not a torn write.
     if (buffer.remaining() >= 2) {
@@ -275,11 +279,23 @@ public final class AnchorLog {
   }
 
   /**
-   * True when the MAC after a complete body, and everything after it, is zero: a crash on some file systems leaves the
-   * last page of an append as zeros. Leaves the buffer where it was.
+   * Whether a frame that failed its checks is a torn write: a crash on some file systems leaves the end of an append as
+   * zeros, from any byte on. It is when the file is zero from this frame's kind byte to its end, or when the frame is
+   * complete in the file and every byte after some point inside it is zero. Either way the frame holds the file's last
+   * non-zero byte, so no record after it is ignored; ignoring it is no more than cutting the log there.
    */
-  private static boolean zeroFinalMac(ByteBuffer buffer) {
-    return buffer.remaining() >= MAC && allZero(buffer);
+  static boolean zeroFilledFrom(byte[] bytes, int frameStart) {
+    int lastNonZero = bytes.length - 1;
+    while (lastNonZero >= frameStart && bytes[lastNonZero] == 0)
+      lastNonZero--;
+    if (lastNonZero < frameStart + LENGTH_BYTES + 1)
+      return true;
+    int length = ByteBuffer.wrap(bytes, frameStart, LENGTH_BYTES).getInt();
+    if (length < 2 || length > MAX_BODY)
+      return false;
+    long frameEnd = (long) frameStart + LENGTH_BYTES + length + MAC;
+    // At least the frame's last byte must be zero: a complete frame whose own bytes end non-zero was changed, not torn.
+    return frameEnd <= bytes.length && lastNonZero < frameEnd - 1;
   }
 
   /** True when every remaining byte is zero: a crash on some file systems leaves such a tail. */

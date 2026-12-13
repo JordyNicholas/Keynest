@@ -10,8 +10,11 @@ public final class AnchorLogException extends IllegalStateException {
 
   /** Why a log was refused. */
   public enum Reason {
-    /** A complete record has a bad MAC: someone changed the log (ADR-0025 §2). */
-    TAMPERED("anchor log refused: a record fails its integrity check"),
+    /**
+     * A complete record has a bad MAC, or a frame has a length or kind no writer produces: someone changed the log
+     * (ADR-0025 §2).
+     */
+    TAMPERED("anchor log refused: a record fails its integrity or framing check"),
     /** The keyring lacks the master key the log names (ADR-0026 §5, {@code unverifiable log}). */
     UNVERIFIABLE("anchor log refused: the keyring lacks the master key this log names (unverifiable log)"),
     /** The log authenticates but breaks the format's rules. */
