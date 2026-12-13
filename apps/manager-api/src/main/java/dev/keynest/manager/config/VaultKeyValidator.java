@@ -3,6 +3,7 @@ package dev.keynest.manager.config;
 import jakarta.annotation.PostConstruct;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Component;
 
 import java.nio.ByteBuffer;
@@ -10,6 +11,7 @@ import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -109,12 +111,33 @@ public class VaultKeyValidator {
         throw new IllegalStateException("keynest.keyring.migration.enabled requires keynest.vault.seal-format=v2");
     }
     validateKeyringActions();
+    validateRotationSchedule();
     if (keyring.legacyRefused()) {
       if (!keyring.isEnabled())
         throw new IllegalStateException("keynest.keyring.legacy-floor=refuse requires keynest.keyring.enabled=true");
       if (properties.getSealFloor() != VaultKeyProperties.SealWriteFormat.V2)
         throw new IllegalStateException(
           "keynest.keyring.legacy-floor=refuse requires keynest.vault.seal-floor=v2; raise the Seal floor first");
+    }
+  }
+
+  /**
+   * ADR-0026 §3: the rotation schedule is a Spring 6-field cron expression, seconds first, or {@code -}. A 5-field
+   * expression is refused rather than read with its fields shifted.
+   */
+  private void validateRotationSchedule() {
+    // The scheduler reads the raw value, so a padded "- " or " 0 0 4 1 1,7 *" is refused here, not at registration.
+    String cron = keyring.getRotation().getCron();
+    if (KeyringProperties.Rotation.DISABLED.equals(cron))
+      return;
+    String expected = "keynest.keyring.rotation.cron must be a 6-field cron expression with seconds first, such as "
+      + "0 0 4 1 1,7 *, or - to turn scheduled rotation off";
+    if (cron == null || cron.isBlank() || !cron.equals(cron.strip()) || cron.split("\\s+").length != 6)
+      throw new IllegalStateException(expected);
+    try {
+      CronExpression.parse(cron);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalStateException(expected);
     }
   }
 
@@ -129,23 +152,30 @@ public class VaultKeyValidator {
     String rotate = strip(keyring.getRotate());
     String rotateUnbacked = strip(keyring.getRotateUnbacked());
     String backupConfirmed = strip(keyring.getBackupConfirmed());
+    String rotateDataKeys = strip(keyring.getRotateDataKeys());
+    String scope = strip(keyring.getScope());
     String backup = strip(keyring.getBackup());
     String restore = strip(keyring.getRestore());
     String restoreFrom = strip(keyring.getRestoreFrom());
     if (!restoreFrom.isEmpty() && restore.isEmpty())
       throw new IllegalStateException("keynest.keyring.restore-from requires keynest.keyring.restore");
-    if (rotate.isEmpty() && rotateUnbacked.isEmpty() && backupConfirmed.isEmpty() && backup.isEmpty()
-      && restore.isEmpty())
+    if (!scope.isEmpty() && rotateDataKeys.isEmpty())
+      throw new IllegalStateException("keynest.keyring.scope requires keynest.keyring.rotate-data-keys");
+    if (rotate.isEmpty() && rotateUnbacked.isEmpty() && backupConfirmed.isEmpty() && rotateDataKeys.isEmpty()
+      && backup.isEmpty() && restore.isEmpty())
       return;
     if (!keyring.isEnabled())
       throw new IllegalStateException("keyring code actions require keynest.keyring.enabled=true");
-    int actions = (rotate.isEmpty() ? 0 : 1) + (backupConfirmed.isEmpty() ? 0 : 1) + (backup.isEmpty() ? 0 : 1)
-      + (restore.isEmpty() ? 0 : 1);
+    int actions = (rotate.isEmpty() ? 0 : 1) + (backupConfirmed.isEmpty() ? 0 : 1) + (rotateDataKeys.isEmpty() ? 0 : 1)
+      + (backup.isEmpty() ? 0 : 1) + (restore.isEmpty() ? 0 : 1);
     if (actions > 1)
-      throw new IllegalStateException(
-        "keynest.keyring.rotate, backup-confirmed, backup and restore cannot be set " + "together; run one per start");
+      throw new IllegalStateException("keynest.keyring.rotate, backup-confirmed, rotate-data-keys, backup and restore "
+        + "cannot be set together; run one per start");
     requestOrCode("keynest.keyring.rotate", rotate);
     requestOrCode("keynest.keyring.backup-confirmed", backupConfirmed);
+    requestOrCode("keynest.keyring.rotate-data-keys", rotateDataKeys);
+    if (KeyringProperties.normalizedScope(scope) == null)
+      throw new IllegalStateException("keynest.keyring.scope must be all or a user ID");
     requestOrCode("keynest.keyring.restore", restore);
     if (!restore.isEmpty() && restoreFrom.isEmpty())
       throw new IllegalStateException(

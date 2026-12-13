@@ -2,7 +2,10 @@ package dev.keynest.manager.vault;
 
 import dev.keynest.manager.auth.UserAccountRepository;
 import dev.keynest.manager.keyring.VaultKeys;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,11 +25,13 @@ public class VaultSealMigrator {
   private final VaultItemRepository items;
   private final UserAccountRepository users;
   private final VaultService vault;
+  private final VaultKeys keys;
 
-  public VaultSealMigrator(VaultItemRepository items, UserAccountRepository users, VaultService vault) {
+  public VaultSealMigrator(VaultItemRepository items, UserAccountRepository users, VaultService vault, VaultKeys keys) {
     this.items = items;
     this.users = users;
     this.vault = vault;
+    this.keys = keys;
   }
 
   /**
@@ -54,5 +59,60 @@ public class VaultSealMigrator {
     item.setEnvelopeBytes(vault.resealForMigration(item));
     item.setAadVersion(VaultItemAad.VERSION_ITEM_V1);
     return Outcome.MIGRATED;
+  }
+
+  /**
+   * ADR-0026 §3: moves one row from a retiring data key of its owner to the owner's active data key, in its own
+   * transaction, under the owner lock. Rows on any other key are left alone.
+   */
+  @Transactional
+  public Outcome resealDataKey(UUID itemId) {
+    UUID owner = items.findOwnerIdById(itemId).orElse(null);
+    if (owner == null || users.findForPolicyUpdate(owner).isEmpty())
+      return Outcome.GONE;
+    VaultItem item = items.findById(itemId).orElse(null);
+    if (item == null || !owner.equals(item.getUserId()))
+      return Outcome.GONE;
+    if (!vault.needsDataKeyReseal(item))
+      return Outcome.ALREADY_CURRENT;
+    item.setEnvelopeBytes(vault.resealToActiveDataKey(item));
+    item.setAadVersion(VaultItemAad.VERSION_ITEM_V1);
+    return Outcome.MIGRATED;
+  }
+
+  /** What {@link #deleteUnusedRetiringDataKeys} did: keys deleted, and unused keys left for a later pass. */
+  public record RetiringKeys(int deleted, Set<String> unused) {
+    public RetiringKeys {
+      unused = Set.copyOf(unused);
+    }
+  }
+
+  /**
+   * ADR-0026 §3: deletes each of {@code userId}'s retiring data keys that no stored item names, judged by the
+   * envelopes' authenticated key IDs and never by a bookkeeping column, but only if an earlier pass already found it
+   * unused ({@code unusedBefore}). The delay lets a read that loaded an item just before its reseal still find the old
+   * key. Runs under the owner lock, so no write of that user runs meanwhile; writes only ever use the active key.
+   */
+  @Transactional
+  public RetiringKeys deleteUnusedRetiringDataKeys(UUID userId, Set<String> unusedBefore) {
+    if (users.findForPolicyUpdate(userId).isEmpty())
+      return new RetiringKeys(0, Set.of());
+    List<String> retiring = keys.retiringDataKeyIds(userId);
+    if (retiring.isEmpty())
+      return new RetiringKeys(0, Set.of());
+    Set<String> named = new HashSet<>();
+    for (VaultItemRepository.EnvelopeRow row : items.findEnvelopesByUserId(userId))
+      VaultKeys.dataKeyIdOf(row.getEnvelopeBytes()).ifPresent(named::add);
+    int deleted = 0;
+    Set<String> unused = new HashSet<>();
+    for (String dataKeyId : retiring) {
+      if (named.contains(dataKeyId))
+        continue;
+      if (!unusedBefore.contains(dataKeyId))
+        unused.add(dataKeyId);
+      else if (keys.deleteRetiringDataKey(userId, dataKeyId))
+        deleted++;
+    }
+    return new RetiringKeys(deleted, unused);
   }
 }

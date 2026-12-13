@@ -7,13 +7,16 @@ import dev.keynest.manager.config.VaultKeyValidator;
 import dev.keynest.manager.state.StateDirectory;
 import dev.keynest.manager.state.StateDirectoryLocation;
 import dev.keynest.seal.KeynestSeal;
+import dev.keynest.manager.security.SecurityEventLogger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -24,6 +27,7 @@ import java.util.HexFormat;
 
 /** Opens the keyring at startup, or records that it is off (ADR-0026 §2). */
 @Configuration(proxyBeanMethods = false)
+@EnableScheduling
 class KeyringConfiguration {
 
   private static final Logger LOG = LoggerFactory.getLogger(KeyringConfiguration.class);
@@ -80,12 +84,15 @@ class KeyringConfiguration {
       else
         LOG.info("Keyring loaded from {}.", opened.file());
       // ADR-0026 §3: stale codes, re-wrapping, retirement and retention, then at most one operator action.
+      TransactionTemplate transactions = new TransactionTemplate(transactionManager);
       var operations = new KeyringOperations(directory, opened.file(),
-        new MasterKeySweep(jdbc, new TransactionTemplate(transactionManager), new DataKeyWrapping(seal)),
-        new SecureRandom(), Clock.systemUTC());
+        new MasterKeySweep(jdbc, transactions, new DataKeyWrapping(seal)),
+        KeyringOperations.DataKeyRotation.of(new UserDataKeyStore(jdbc), transactions), new SecureRandom(),
+        Clock.systemUTC());
       KeyringFile keyring = operations.run(opened.keyring(),
         new KeyringOperations.Settings(keyringProperties.getRotate(), keyringProperties.getRotateUnbacked(),
-          keyringProperties.getBackupConfirmed(), keyringProperties.getRetiredRetention()));
+          keyringProperties.getBackupConfirmed(), keyringProperties.getRotateDataKeys(), keyringProperties.getScope(),
+          keyringProperties.getRetiredRetention()));
       opened = new KeyringBootstrap.Result(keyring, opened.file(), opened.created());
       if (!blank(keyringProperties.getBackup())) {
         try {
@@ -140,10 +147,27 @@ class KeyringConfiguration {
     if (!runtime.enabled())
       return VaultKeys.off(runtime.legacyKey().orElseThrow());
     KeyringProperties.Cache cache = keyringProperties.getCache();
-    VaultKeys keys = VaultKeys.on(runtime.keyring().orElseThrow(), runtime.legacyKey(), runtime.dataKeyWrites(),
+    VaultKeys keys = VaultKeys.on(runtime.holder().orElseThrow(), runtime.legacyKey(), runtime.dataKeyWrites(),
       new UserDataKeyStore(jdbc), new DataKeyWrapping(seal),
       new DataKeyCache(cache.getMaxEntries(), cache.getIdleTimeout(), Clock.systemUTC()), new SecureRandom(),
       Clock.systemUTC(), VaultKeys.ENCRYPTION_THRESHOLD);
     return keyringProperties.legacyRefused() ? keys.refuseLegacy() : keys;
+  }
+
+  /**
+   * ADR-0026 §3: the scheduled master key rotation, whenever the keyring is on. {@code keynest.keyring.rotation.cron=-}
+   * leaves it unscheduled.
+   */
+  @Bean
+  @ConditionalOnProperty(prefix = "keynest.keyring", name = "enabled", havingValue = "true", matchIfMissing = true)
+  KeyringScheduledRotation keyringScheduledRotation(KeyringRuntime runtime, KeyringJobLock jobs,
+    SecurityEventLogger events, JdbcTemplate jdbc, KeynestSeal seal, PlatformTransactionManager transactionManager) {
+    KeyringHolder holder = runtime.holder()
+      .orElseThrow(() -> new IllegalStateException("scheduled rotation needs the keyring"));
+    var operations = KeyringOperations.running(runtime.stateDirectory().orElseThrow(),
+      runtime.keyringFile().orElseThrow(), holder,
+      new MasterKeySweep(jdbc, new TransactionTemplate(transactionManager), new DataKeyWrapping(seal)),
+      new SecureRandom(), Clock.systemUTC());
+    return new KeyringScheduledRotation(holder, operations, jobs, events, KeyringScheduledRotation.JOB_WAIT);
   }
 }

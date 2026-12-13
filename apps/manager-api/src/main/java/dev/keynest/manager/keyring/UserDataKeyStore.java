@@ -71,6 +71,52 @@ final class UserDataKeyStore {
       throw new IllegalStateException("data key refused: the active data key changed during this write");
   }
 
+  /** The number of active data keys in {@code scope}: every user, or one user ID (ADR-0026 §3). */
+  long countActive(String scope) {
+    Long rows = KeyringCodes.ALL.equals(scope)
+      ? jdbc.queryForObject("SELECT COUNT(*) FROM user_data_keys WHERE state = ?", Long.class, ACTIVE)
+      : jdbc.queryForObject("SELECT COUNT(*) FROM user_data_keys WHERE active_user_id = ?", Long.class,
+        UUID.fromString(scope));
+    return rows == null ? 0 : rows;
+  }
+
+  /**
+   * Moves every active data key in {@code scope} to {@code retiring} (ADR-0026 §3, data key rotation by code). The next
+   * write of each user creates a new active key; the background reseal moves the user's items to it.
+   */
+  int retireActive(String scope, Instant now) {
+    OffsetDateTime at = OffsetDateTime.ofInstant(now, ZoneOffset.UTC);
+    return KeyringCodes.ALL.equals(scope)
+      ? jdbc.update("UPDATE user_data_keys SET state = ?, active_user_id = NULL, updated_at = ? WHERE state = ?",
+        RETIRING, at, ACTIVE)
+      : jdbc.update(
+        "UPDATE user_data_keys SET state = ?, active_user_id = NULL, updated_at = ? " + "WHERE active_user_id = ?",
+        RETIRING, at, UUID.fromString(scope));
+  }
+
+  /** Users with at least one retiring data key, in ID order after {@code after} ({@code null} for the first page). */
+  List<UUID> usersWithRetiringKeys(UUID after, int limit) {
+    return after == null
+      ? jdbc.queryForList("SELECT DISTINCT user_id FROM user_data_keys WHERE state = ? ORDER BY user_id LIMIT ?",
+        UUID.class, RETIRING, limit)
+      : jdbc.queryForList(
+        "SELECT DISTINCT user_id FROM user_data_keys WHERE state = ? AND user_id > ? ORDER BY user_id LIMIT ?",
+        UUID.class, RETIRING, after, limit);
+  }
+
+  /** The IDs of {@code userId}'s retiring data keys. */
+  List<String> retiringKeyIds(UUID userId) {
+    return jdbc.queryForList(
+      "SELECT data_key_id FROM user_data_keys WHERE user_id = ? AND state = ? ORDER BY data_key_id", String.class,
+      userId, RETIRING);
+  }
+
+  /** Deletes one of {@code userId}'s retiring data keys; an active key is never deleted here. */
+  boolean deleteRetiring(UUID userId, String dataKeyId) {
+    return jdbc.update("DELETE FROM user_data_keys WHERE user_id = ? AND data_key_id = ? AND state = ?", userId,
+      dataKeyId, RETIRING) == 1;
+  }
+
   long count() {
     Long rows = jdbc.queryForObject("SELECT COUNT(*) FROM user_data_keys", Long.class);
     return rows == null ? 0 : rows;

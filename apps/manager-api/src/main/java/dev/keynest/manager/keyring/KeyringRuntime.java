@@ -8,12 +8,13 @@ import java.util.Optional;
 
 /**
  * What startup opened: with the keyring on, the locked state directory and the keyring file; with it off, nothing but
- * the environment key. {@link #close()} releases the state directory lock and clears held key bytes.
+ * the environment key. {@link #close()} releases the state directory lock and clears held key bytes. The keyring itself
+ * is held by a {@link KeyringHolder}, which a scheduled rotation updates (ADR-0026 §3).
  */
 public final class KeyringRuntime implements AutoCloseable {
 
   private final StateDirectory stateDirectory;
-  private final KeyringFile keyring;
+  private final KeyringHolder keyring;
   private final Path keyringFile;
   private final LegacyVaultKey legacyKey;
   private final boolean dataKeyWrites;
@@ -21,7 +22,7 @@ public final class KeyringRuntime implements AutoCloseable {
   private KeyringRuntime(StateDirectory stateDirectory, KeyringFile keyring, Path keyringFile, LegacyVaultKey legacyKey,
     boolean dataKeyWrites) {
     this.stateDirectory = stateDirectory;
-    this.keyring = keyring;
+    this.keyring = keyring == null ? null : new KeyringHolder(keyring);
     this.keyringFile = keyringFile;
     this.legacyKey = legacyKey;
     this.dataKeyWrites = dataKeyWrites;
@@ -66,9 +67,22 @@ public final class KeyringRuntime implements AutoCloseable {
     return keyring != null;
   }
 
-  /** The keyring file, when the keyring is on. */
+  /**
+   * The keyring in use now, when the keyring is on. A scheduled rotation replaces it while the API runs and then clears
+   * the old one, so key bytes are read through {@link #holder()}.
+   */
   public Optional<KeyringFile> keyring() {
+    return Optional.ofNullable(keyring).map(KeyringHolder::current);
+  }
+
+  /** The holder of the keyring in use, when the keyring is on. */
+  Optional<KeyringHolder> holder() {
     return Optional.ofNullable(keyring);
+  }
+
+  /** The locked state directory, when the keyring is on. */
+  Optional<StateDirectory> stateDirectory() {
+    return Optional.ofNullable(stateDirectory);
   }
 
   /** Where the keyring file lives, when the keyring is on. */
@@ -91,7 +105,7 @@ public final class KeyringRuntime implements AutoCloseable {
     if (legacyKey != null)
       legacyKey.destroy();
     if (keyring != null)
-      keyring.destroy();
+      keyring.close();
     if (stateDirectory != null)
       stateDirectory.close();
   }

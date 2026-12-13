@@ -1,8 +1,10 @@
 package dev.keynest.manager.keyring;
 
+import dev.keynest.manager.config.KeyringProperties;
 import dev.keynest.manager.state.StateDirectory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.file.Path;
 import java.security.SecureRandom;
@@ -22,8 +24,9 @@ import java.util.Objects;
  * <li>Housekeeping: data keys not wrapped under the active master key are re-wrapped; once the check before retirement
  * passes, retiring master keys become retired; a retired key's bytes are removed after the retention period, unless a
  * stored data key still names it.</li>
- * <li>At most one operator action runs: a manual master key rotation ({@code keynest.keyring.rotate}) or a backup
- * confirmation ({@code keynest.keyring.backup-confirmed}). With the value {@code request}, the start writes the action's
+ * <li>At most one operator action runs: a manual master key rotation ({@code keynest.keyring.rotate}), a backup
+ * confirmation ({@code keynest.keyring.backup-confirmed}) or a data key rotation ({@code keynest.keyring.rotate-data-keys}
+ * for {@code keynest.keyring.scope}). With the value {@code request}, the start writes the action's
  * one-time code to its code file and stops. With a code, the start checks it, performs the action, counts it and
  * deletes the code file. A code left set afterwards no longer matches, and refuses startup.</li>
  * <li>After a rotation, housekeeping runs again, so the new key wraps every data key before the API serves requests.</li>
@@ -43,15 +46,27 @@ final class KeyringOperations {
    * @param rotate           {@code keynest.keyring.rotate}: blank, {@code request} or a code
    * @param rotateUnbacked   {@code keynest.keyring.rotate-unbacked}: blank or a code
    * @param backupConfirmed  {@code keynest.keyring.backup-confirmed}: blank, {@code request} or a code
+   * @param rotateDataKeys   {@code keynest.keyring.rotate-data-keys}: blank, {@code request} or a code
+   * @param scope            {@code keynest.keyring.scope}, normalized: {@code all} or a user ID in lower case
    * @param retiredRetention {@code keynest.keyring.retired-retention}: how long a retired key keeps its bytes
    */
-  record Settings(String rotate, String rotateUnbacked, String backupConfirmed, Duration retiredRetention) {
+  record Settings(String rotate, String rotateUnbacked, String backupConfirmed, String rotateDataKeys, String scope,
+    Duration retiredRetention) {
 
     Settings {
       rotate = blankToEmpty(rotate);
       rotateUnbacked = blankToEmpty(rotateUnbacked);
       backupConfirmed = blankToEmpty(backupConfirmed);
+      rotateDataKeys = blankToEmpty(rotateDataKeys);
+      scope = KeyringProperties.normalizedScope(scope);
+      if (scope == null)
+        throw new IllegalArgumentException("keynest.keyring.scope must be all or a user ID");
       Objects.requireNonNull(retiredRetention, "retiredRetention");
+    }
+
+    /** No data key rotation. */
+    Settings(String rotate, String rotateUnbacked, String backupConfirmed, Duration retiredRetention) {
+      this(rotate, rotateUnbacked, backupConfirmed, "", KeyringCodes.ALL, retiredRetention);
     }
 
     private static String blankToEmpty(String value) {
@@ -62,7 +77,8 @@ final class KeyringOperations {
     @Override
     public String toString() {
       return "Settings[rotate=" + shown(rotate) + ", rotateUnbacked=" + shown(rotateUnbacked) + ", backupConfirmed="
-        + shown(backupConfirmed) + ", retiredRetention=" + retiredRetention + "]";
+        + shown(backupConfirmed) + ", rotateDataKeys=" + shown(rotateDataKeys) + ", scope=" + scope
+        + ", retiredRetention=" + retiredRetention + "]";
     }
 
     private static String shown(String value) {
@@ -80,18 +96,95 @@ final class KeyringOperations {
   /** ADR-0026 §3: the owner-confirmed default retention of retired master keys. */
   static final Duration DEFAULT_RETENTION = Duration.ofDays(365);
 
+  /** Writes a changed keyring: at startup straight into the file, in the running API through its holder. */
+  @FunctionalInterface
+  interface Installer {
+    /** Writes {@code next}; when this throws, nothing changed and {@code next} stays the caller's. */
+    void install(KeyringFile next);
+  }
+
+  /** What a scheduled rotation did (ADR-0026 §3). */
+  enum ScheduledOutcome {
+    /** The pending key is active and the data keys are re-wrapped under it. */
+    ROTATED,
+    /** Skipped: no confirmed backup of the state directory holds the pending key (the backup gate). */
+    NO_CONFIRMED_BACKUP,
+    /** Skipped: the keyring file has no room for the next pending key. */
+    KEYRING_FULL
+  }
+
+  /**
+   * The outcome of a scheduled rotation and the keyring to use afterwards: the one passed in when the rotation was
+   * skipped, otherwise the newly written one.
+   */
+  record Scheduled(KeyringFile keyring, ScheduledOutcome outcome) {
+  }
+
   private final StateDirectory directory;
   private final Path file;
+  private final Installer installer;
   private final KeyringCodeFiles codes;
   private final MasterKeySweep sweep;
+  private final DataKeyRotation dataKeys;
   private final SecureRandom random;
   private final Clock clock;
 
+  /**
+   * The data key table operations a data key rotation by code needs. {@code count} and {@code retire} take the
+   * normalized scope; {@code retire} runs in its own transaction.
+   */
+  interface DataKeyRotation {
+    long count(String scope);
+
+    int retire(String scope, Instant now);
+
+    /** Over {@code user_data_keys} through {@code jdbc}, one transaction for the retirement. */
+    static DataKeyRotation of(UserDataKeyStore store, TransactionTemplate transactions) {
+      return new DataKeyRotation() {
+        @Override
+        public long count(String scope) {
+          return store.countActive(scope);
+        }
+
+        @Override
+        public int retire(String scope, Instant now) {
+          Integer retired = transactions.execute(status -> store.retireActive(scope, now));
+          return retired == null ? 0 : retired;
+        }
+      };
+    }
+  }
+
+  /** Without a data key table: a data key rotation by code is refused. */
   KeyringOperations(StateDirectory directory, Path file, MasterKeySweep sweep, SecureRandom random, Clock clock) {
+    this(directory, file, sweep, null, random, clock);
+  }
+
+  KeyringOperations(StateDirectory directory, Path file, MasterKeySweep sweep, DataKeyRotation dataKeys,
+    SecureRandom random, Clock clock) {
+    this(directory, file, null, sweep, dataKeys, random, clock);
+  }
+
+  /**
+   * For the running API: every changed keyring is written into the file and swapped in through {@code holder}, so a
+   * scheduled rotation never clears a keyring while a request uses it. Code actions do not run here.
+   */
+  static KeyringOperations running(StateDirectory directory, Path file, KeyringHolder holder, MasterKeySweep sweep,
+    SecureRandom random, Clock clock) {
+    Objects.requireNonNull(holder, "holder");
+    return new KeyringOperations(directory, file,
+      next -> holder.install(next, keyring -> KeyringBootstrap.write(directory, file, keyring)), sweep, null, random,
+      clock);
+  }
+
+  private KeyringOperations(StateDirectory directory, Path file, Installer installer, MasterKeySweep sweep,
+    DataKeyRotation dataKeys, SecureRandom random, Clock clock) {
     this.directory = Objects.requireNonNull(directory, "directory");
     this.file = Objects.requireNonNull(file, "file");
+    this.installer = installer != null ? installer : next -> KeyringBootstrap.write(this.directory, this.file, next);
     this.codes = new KeyringCodeFiles(directory);
     this.sweep = Objects.requireNonNull(sweep, "sweep");
+    this.dataKeys = dataKeys;
     this.random = Objects.requireNonNull(random, "random");
     this.clock = Objects.requireNonNull(clock, "clock");
   }
@@ -118,6 +211,8 @@ final class KeyringOperations {
         current = rotate(current, settings);
       else if (!settings.backupConfirmed().isEmpty())
         current = confirmBackup(current, settings.backupConfirmed());
+      else if (!settings.rotateDataKeys().isEmpty())
+        current = rotateDataKeys(current, settings.rotateDataKeys(), settings.scope());
       // Codes issued for the counter this action moved past no longer work: they do not stay on disk.
       if (current.counter() != counter)
         codes.removeStale(current.epoch(), current.counter());
@@ -179,6 +274,56 @@ final class KeyringOperations {
     }
   }
 
+  /**
+   * ADR-0026 §3, scheduled rotation, in the running API. It runs only behind the backup gate: when no confirmed backup
+   * of the state directory holds the pending key, the run is skipped with a warning, and every later run warns again
+   * until a backup is confirmed. Otherwise it activates the pending key as a manual rotation does, deletes the code files
+   * the counter moved past and re-wraps every data key under the new key; the old key retires once the check before
+   * retirement passes.
+   *
+   * <p>
+   * {@code keyring} is the current keyring. It is destroyed once the rotated keyring replaced it; when the run is
+   * skipped, or the rotated keyring could not be written, it stays in use and is returned. A re-wrap that fails after the
+   * rotation keeps the old key retiring, and the next start or rotation finishes it.
+   */
+  Scheduled rotateOnSchedule(KeyringFile keyring) {
+    if (keyring.keys().size() >= KeyringFile.MAX_KEYS) {
+      LOG.warn("Scheduled master key rotation skipped: the keyring file already holds {} master keys, the most it can, "
+        + "so it has no room for the next pending key.", KeyringFile.MAX_KEYS);
+      return new Scheduled(keyring, ScheduledOutcome.KEYRING_FULL);
+    }
+    if (!keyring.pendingKeyBackedUp()) {
+      LOG.warn("Scheduled master key rotation skipped: no confirmed backup of the Keynest state directory holds the "
+        + "master key it would activate. Back the directory up and confirm it with "
+        + "keynest.keyring.backup-confirmed; until then every scheduled run is skipped.");
+      return new Scheduled(keyring, ScheduledOutcome.NO_CONFIRMED_BACKUP);
+    }
+    KeyringFile rotated = keyring.rotated(random, clock.instant());
+    replace(keyring, rotated);
+    LOG.warn("Master key rotated on schedule: {} is active and {} is retiring until every data key is re-wrapped under "
+      + "the new key. Back up the Keynest state directory now, and confirm it with keynest.keyring.backup-confirmed; "
+      + "the next scheduled rotation waits for that confirmation.", rotated.active().id(), keyring.active().id());
+    keyring.destroy();
+    try {
+      int stale = codes.removeStale(rotated.epoch(), rotated.counter());
+      if (stale > 0)
+        LOG.info("Deleted {} keyring code files made before this rotation; their codes no longer work.", stale);
+    } catch (RuntimeException e) {
+      // The codes no longer work either way: they are bound to the old counter. Never log the exception: it names paths.
+      LOG.warn("Could not delete the keyring code files made before this rotation; their codes no longer work, and the "
+        + "next start deletes the files.");
+    }
+    try {
+      return new Scheduled(housekeeping(rotated, null), ScheduledOutcome.ROTATED);
+    } catch (RuntimeException e) {
+      // The rotated keyring is written and in use: it must not be cleared. Never log the exception: it may name rows.
+      LOG.warn(
+        "Re-wrapping data keys after the scheduled rotation did not finish; the retiring master key stays in use, "
+          + "and the next start finishes the re-wrap.");
+      return new Scheduled(rotated, ScheduledOutcome.ROTATED);
+    }
+  }
+
   private KeyringFile confirmBackup(KeyringFile keyring, String value) {
     if (KeyringCodes.REQUEST.equalsIgnoreCase(value)) {
       Path path = issue(keyring, KeyringCodes.Action.BACKUP_CONFIRMED);
@@ -195,6 +340,45 @@ final class KeyringOperations {
     LOG.info("Backup of the Keynest state directory confirmed; the keyring records it at {}.", now);
     keyring.destroy();
     return confirmed;
+  }
+
+  /**
+   * ADR-0026 §3, data key rotation by code: every active data key in {@code scope} becomes {@code retiring}, so each
+   * user's next write creates a new active key, and the background reseal moves the user's items to it. The data key
+   * table changes first: if writing the keyring file then fails, the code still works and a second start retires only
+   * what became active since, which is harmless.
+   */
+  private KeyringFile rotateDataKeys(KeyringFile keyring, String value, String scope) {
+    if (dataKeys == null)
+      throw new IllegalStateException("keynest.keyring.rotate-data-keys refused: no data key table");
+    boolean all = KeyringCodes.ALL.equals(scope);
+    if (KeyringCodes.REQUEST.equalsIgnoreCase(value)) {
+      if (dataKeys.count(scope) == 0)
+        throw new IllegalStateException("keynest.keyring.rotate-data-keys refused: "
+          + (all ? "no user has an" : "user " + scope + " has no") + " active data key to rotate");
+      String code = code(keyring, KeyringCodes.Action.ROTATE_DATA_KEYS, scope);
+      Path path = codes.issue(KeyringCodes.Action.ROTATE_DATA_KEYS, scope, keyring.epoch(), keyring.counter(), code);
+      LOG.warn("Keyring one-time code for {} ({}) issued: read it from {}.", KeyringCodes.Action.ROTATE_DATA_KEYS.id(),
+        scope, path);
+      throw new CodeIssued("keyring: the one-time code for keynest.keyring.rotate-data-keys with keynest.keyring.scope="
+        + scope + " was written to " + path + ". Start Keynest again with keynest.keyring.rotate-data-keys set to that "
+        + "code and the same scope.");
+    }
+    if (!KeyringCodes.matches(code(keyring, KeyringCodes.Action.ROTATE_DATA_KEYS, scope), value))
+      throw new IllegalStateException("keynest.keyring.rotate-data-keys refused: the code does not match. A code works "
+        + "once, for the scope it was issued for, and only until the next keyring operation; remove the setting, or "
+        + "start with keynest.keyring.rotate-data-keys=request for a new code");
+    Instant now = clock.instant();
+    int retired = dataKeys.retire(scope, now);
+    KeyringFile counted = keyring.counted();
+    replace(keyring, counted);
+    codes.remove(KeyringCodes.Action.ROTATE_DATA_KEYS);
+    LOG.warn(
+      "Data keys rotated for {}: {} active data keys are retiring. New writes use new data keys, and the "
+        + "background reseal moves the stored items to them; a retiring key is deleted once no item uses it.",
+      all ? "every user" : "user " + scope, retired);
+    keyring.destroy();
+    return counted;
   }
 
   /**
@@ -258,7 +442,7 @@ final class KeyringOperations {
   /** Writes {@code next}; on failure it is destroyed and {@code current} stays the caller's to destroy. */
   private void replace(KeyringFile current, KeyringFile next) {
     try {
-      KeyringBootstrap.write(directory, file, next);
+      installer.install(next);
     } catch (RuntimeException e) {
       next.destroy();
       throw e;
@@ -277,9 +461,13 @@ final class KeyringOperations {
   }
 
   private static String code(KeyringFile keyring, KeyringCodes.Action action) {
+    return code(keyring, action, KeyringCodes.ALL);
+  }
+
+  private static String code(KeyringFile keyring, KeyringCodes.Action action, String scope) {
     byte[] key = keyring.active().keyCopy();
     try {
-      return KeyringCodes.compute(key, action, KeyringCodes.ALL, keyring.epoch(), keyring.counter());
+      return KeyringCodes.compute(key, action, scope, keyring.epoch(), keyring.counter());
     } finally {
       Arrays.fill(key, (byte) 0);
     }

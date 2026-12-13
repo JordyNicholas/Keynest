@@ -44,6 +44,8 @@ CASES = [
   ('backup-confirmed', MASTER_A, 'backup-confirmed', 'all', EPOCH_A, 0),
   ('one-user-scope', MASTER_A, 'rotate', '3f2504e0-4f89-41d3-9a0c-0305e82c3301', EPOCH_A, 0),
   ('large-counter', MASTER_B, 'backup-confirmed', 'all', EPOCH_B, 2 ** 63 - 1),
+  ('rotate-data-keys-all', MASTER_A, 'rotate-data-keys', 'all', EPOCH_A, 0),
+  ('rotate-data-keys-one-user', MASTER_A, 'rotate-data-keys', '3f2504e0-4f89-41d3-9a0c-0305e82c3301', EPOCH_A, 0),
 ]
 
 RESTORE_TARGET = TARGET.parent / 'keyring-restore-code-known-answers.txt'

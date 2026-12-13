@@ -344,7 +344,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyValidator",
-    "source_sha256": "ab07d97641597dbd501d8fa3e072223677204619d565114c75598564c95615bc",
+    "source_sha256": "893e759a5e49ff99e501cdd09b96a113d65fce08fe8c29b6bb12b82bcffe6e6f",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -698,13 +698,21 @@
         "field": "vault",
         "count": 1,
         "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "migrator",
+        "count": 1,
+        "reason": "managed-dependency"
       }
     ]
   },
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultSealMigrator",
-    "source_sha256": "f511db2fa502767deb0329dc4e106665b798aa69d08deb4709ba233c289fe11c",
+    "source_sha256": "1f56314a1a89070e0cdbaacbc68d9df4d2ac25e0015f57887bd5117cb53da2d9",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -713,13 +721,21 @@
         "field": "vault",
         "count": 1,
         "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "keys",
+        "count": 1,
+        "reason": "managed-dependency"
       }
     ]
   },
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.KeyringProperties",
-    "source_sha256": "010cf464dbd9969f9e48a211fb94b703530c3e6fd337179c1ece35a681af04e7",
+    "source_sha256": "ebfb57ae6d73c75ed40cff0023500cf054b0d2d5577cb9ae5830f9420eafb799",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -736,6 +752,82 @@
         "field": "migration",
         "count": 1,
         "reason": "operator-configuration-binding"
+      },
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "getRotation",
+        "field": "rotation",
+        "count": 1,
+        "reason": "operator-configuration-binding"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultDataKeyReseal",
+    "source_sha256": "c8045740669b53da9797fd6d0519bc70b400b2578b863aaaace9f6acec498a48",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "migrator",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "keys",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultService",
+    "source_sha256": "272c782af844d7fba30c9bf0310ab5cbdbd52eb29aa696450654d8d09dc560c4",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "keys",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultDataKeyResealScheduler",
+    "source_sha256": "cbef85e8932022d463e1d962ce9732ceabef37e28b9c47f157865c3f526f2950",
+    "findings": [
+      {
+        "type": "CT_CONSTRUCTOR_THROW",
+        "priority": 2,
+        "method": "<init>",
+        "field": "",
+        "count": 1,
+        "reason": "startup-validation"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.keyring.KeyringHolder",
+    "source_sha256": "b7bec9d3d410a7197cea5ecccc862974d5811b32a8a5c142deaca70341e2c55d",
+    "findings": [
+      {
+        "type": "UL_UNRELEASED_LOCK",
+        "priority": 1,
+        "method": "holdUntilTransactionCompletes",
+        "field": "",
+        "count": 1,
+        "reason": "transaction-scoped-keyring-lock"
       }
     ]
   }

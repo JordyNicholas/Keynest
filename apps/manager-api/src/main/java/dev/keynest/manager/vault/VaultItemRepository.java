@@ -53,6 +53,18 @@ public interface VaultItemRepository extends JpaRepository<VaultItem, UUID> {
   @Query("select count(item) from VaultItem item where " + DATA_KEY_MIGRATION_PENDING)
   long countDataKeyMigrationPending();
 
+  /** One stored envelope: the item ID and its bytes, for scans that read only the envelope's key ID. */
+  interface EnvelopeRow {
+    UUID getId();
+
+    byte[] getEnvelopeBytes();
+  }
+
+  /** The envelopes of one user's items, for the data key reseal (ADR-0026 §3). */
+  @Query("select item.id as id, item.envelopeBytes as envelopeBytes from VaultItem item where item.userId = :userId "
+    + "order by item.id")
+  List<EnvelopeRow> findEnvelopesByUserId(UUID userId);
+
   @Query("select item.userId from VaultItem item where item.id = :id")
   Optional<UUID> findOwnerIdById(UUID id);
 }

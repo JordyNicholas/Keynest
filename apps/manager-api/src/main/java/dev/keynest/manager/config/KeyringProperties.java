@@ -29,12 +29,31 @@ public class KeyringProperties {
     return value != null && CODE.matcher(value.strip().toUpperCase(Locale.ROOT)).matches();
   }
 
+  /** The scope of a data key rotation that covers every user. */
+  public static final String ALL_USERS = "all";
+
+  private static final Pattern USER_ID = Pattern
+    .compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+
+  /**
+   * The scope of a data key rotation in the form its code binds: {@code all} for a blank value or {@code all}, a user ID
+   * in lower case, or {@code null} when {@code value} is neither.
+   */
+  public static String normalizedScope(String value) {
+    String scope = value == null ? "" : value.strip().toLowerCase(Locale.ROOT);
+    if (scope.isEmpty() || scope.equals(ALL_USERS))
+      return ALL_USERS;
+    return USER_ID.matcher(scope).matches() ? scope : null;
+  }
+
   /** With {@code false}, the vault key lives only in {@code keynest.vault.key-hex}, as before ADR-0026. */
   private boolean enabled = true;
 
   private final Cache cache = new Cache();
 
   private final Migration migration = new Migration();
+
+  private final Rotation rotation = new Rotation();
 
   /**
    * ADR-0026 §4: {@code allow} reads items still sealed with the legacy key; {@code refuse} refuses them, and startup
@@ -59,6 +78,16 @@ public class KeyringProperties {
    * one-time code to {@code keyring/codes/backup-confirmed.code} and stops; the code records the confirmation.
    */
   private String backupConfirmed = "";
+
+  /**
+   * ADR-0026 §3: rotates per-user data keys. {@code request} writes a one-time code for {@link #getScope()} to
+   * {@code keyring/codes/rotate-data-keys.code} and stops; the code moves each active data key in that scope to
+   * {@code retiring}, so new writes use a new data key and the background reseal moves the items.
+   */
+  private String rotateDataKeys = "";
+
+  /** Which data keys {@link #getRotateDataKeys()} rotates: {@code all} (the default) or one user ID. */
+  private String scope = "";
 
   /** How long a retired master key keeps its bytes, so older database backups can still be restored (ADR-0026 §3). */
   private Duration retiredRetention = Duration.ofDays(365);
@@ -109,6 +138,22 @@ public class KeyringProperties {
 
   public void setBackupConfirmed(String backupConfirmed) {
     this.backupConfirmed = backupConfirmed;
+  }
+
+  public String getRotateDataKeys() {
+    return rotateDataKeys;
+  }
+
+  public void setRotateDataKeys(String rotateDataKeys) {
+    this.rotateDataKeys = rotateDataKeys;
+  }
+
+  public String getScope() {
+    return scope;
+  }
+
+  public void setScope(String scope) {
+    this.scope = scope;
   }
 
   public Duration getRetiredRetention() {
@@ -183,6 +228,31 @@ public class KeyringProperties {
 
   public void setEnabled(boolean enabled) {
     this.enabled = enabled;
+  }
+
+  public Rotation getRotation() {
+    return rotation;
+  }
+
+  /** Scheduled master key rotation (ADR-0026 §3). */
+  public static class Rotation {
+
+    /** The value of {@link #cron} that disables scheduled rotation. */
+    public static final String DISABLED = "-";
+
+    /**
+     * A Spring 6-field cron expression, seconds first, in server time; {@code -} disables scheduled rotation. The
+     * default is 04:00 on January 1 and July 1.
+     */
+    private String cron = "0 0 4 1 1,7 *";
+
+    public String getCron() {
+      return cron;
+    }
+
+    public void setCron(String cron) {
+      this.cron = cron;
+    }
   }
 
   /**

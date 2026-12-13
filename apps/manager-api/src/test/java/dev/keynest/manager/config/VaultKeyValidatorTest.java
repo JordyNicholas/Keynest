@@ -262,13 +262,67 @@ class VaultKeyValidatorTest {
   }
 
   @Test
+  void aDataKeyRotationTakesRequestOrACodeAndAScopeOfAllOrOneUser() {
+    VaultKeyProperties vault = properties("ab".repeat(32), false);
+    KeyringProperties bad = keyring();
+    bad.setRotateDataKeys("now");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, bad, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.rotate-data-keys must be request or a code of 16 letters and digits");
+    KeyringProperties scopeAlone = keyring();
+    scopeAlone.setScope("all");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, scopeAlone, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.scope requires keynest.keyring.rotate-data-keys");
+    KeyringProperties badScope = keyring();
+    badScope.setRotateDataKeys("request");
+    badScope.setScope("someone");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, badScope, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.scope must be all or a user ID");
+    for (String scope : new String[]{"", "ALL", " 0f8fad5b-d9cb-469f-a165-70867728950e ",
+      "0F8FAD5B-D9CB-469F-A165-70867728950E"}) {
+      KeyringProperties good = keyring();
+      good.setRotateDataKeys("request");
+      good.setScope(scope);
+      assertThatCode(() -> new VaultKeyValidator(vault, good, new MockEnvironment()).validate())
+        .doesNotThrowAnyException();
+    }
+    assertThat(KeyringProperties.normalizedScope(" 0F8FAD5B-D9CB-469F-A165-70867728950E "))
+      .isEqualTo("0f8fad5b-d9cb-469f-a165-70867728950e");
+    assertThat(KeyringProperties.normalizedScope(null)).isEqualTo("all");
+    KeyringProperties withRotate = keyring();
+    withRotate.setRotateDataKeys("request");
+    withRotate.setRotate("request");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, withRotate, new MockEnvironment()).validate())
+      .hasMessageContaining("cannot be set together");
+  }
+
+  @Test
+  void theRotationScheduleIsASixFieldCronExpressionOrADash() {
+    VaultKeyProperties vault = properties("ab".repeat(32), false);
+    assertThat(keyring().getRotation().getCron()).isEqualTo("0 0 4 1 1,7 *");
+    for (String cron : new String[]{"0 0 4 1 1,7 *", "0 30 2 * * MON", "-", "0 0 4 1 JAN,JUL ?"}) {
+      KeyringProperties good = keyring();
+      good.getRotation().setCron(cron);
+      assertThatCode(() -> new VaultKeyValidator(vault, good, new MockEnvironment()).validate()).as(cron)
+        .doesNotThrowAnyException();
+    }
+    for (String cron : new String[]{"0 4 1 1,7 *", "0 0 4 1 1,7 * 2027", "", "  ", null, " - ", "- ",
+      " 0 30 2 * * MON ", "@yearly", "0 0 25 1 1 *", "0 0 4 1 13 *", "every six months"}) {
+      KeyringProperties bad = keyring();
+      bad.getRotation().setCron(cron);
+      assertThatThrownBy(() -> new VaultKeyValidator(vault, bad, new MockEnvironment()).validate()).as(cron)
+        .hasMessage("keynest.keyring.rotation.cron must be a 6-field cron expression with seconds first, such as "
+          + "0 0 4 1 1,7 *, or - to turn scheduled rotation off");
+    }
+  }
+
+  @Test
   void oneKeyringActionRunsPerStartAndTheAcknowledgementGoesWithARotationCode() {
     VaultKeyProperties vault = properties("ab".repeat(32), false);
     KeyringProperties both = keyring();
     both.setRotate("request");
     both.setBackupConfirmed("request");
     assertThatThrownBy(() -> new VaultKeyValidator(vault, both, new MockEnvironment()).validate()).hasMessage(
-      "keynest.keyring.rotate, backup-confirmed, backup and restore cannot be set together; run one per start");
+      "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, backup and restore cannot be set together; run one per start");
 
     KeyringProperties alone = keyring();
     alone.setRotateUnbacked("ABCDEFGHIJKLMNOP");
@@ -344,7 +398,7 @@ class VaultKeyValidatorTest {
       if (!other.equals("restore"))
         together.setRestoreFrom("");
       assertThatThrownBy(() -> new VaultKeyValidator(vault, together, new MockEnvironment()).validate()).hasMessage(
-        "keynest.keyring.rotate, backup-confirmed, backup and restore cannot be set together; run one per start");
+        "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, backup and restore cannot be set together; run one per start");
     }
   }
 

@@ -30,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class KeyringOperationsTest {
 
   private static final Duration YEAR = Duration.ofDays(365);
+  private static final String USER = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
   private static final Pattern CODE_LINE = Pattern.compile("(?m)^code=([A-Z2-7]{16})$");
 
   @TempDir
@@ -313,6 +314,104 @@ class KeyringOperationsTest {
     assertThat(settings.toString()).doesNotContain("ABCDEFGHIJKLMNOP").doesNotContain("QRSTUVWXYZ234567")
       .contains("rotate=code").contains("backupConfirmed=unset");
     assertThat(new KeyringOperations.Settings("request", "", "", YEAR).toString()).contains("rotate=request");
+  }
+
+  @Test
+  void aDataKeyRotationWithoutADataKeyTableIsRefused() {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, NOW));
+
+    assertThatThrownBy(() -> operations().run(keyring, dataKeySettings("request", KeyringCodes.ALL)))
+      .hasMessage("keynest.keyring.rotate-data-keys refused: no data key table");
+    assertThat(codeFile("rotate-data-keys")).doesNotExist();
+  }
+
+  @Test
+  void aDataKeyRotationCodeWorksOnlyForTheScopeItWasRequestedFor(CapturedOutput output) {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, NOW));
+    FakeDataKeys dataKeys = new FakeDataKeys(3);
+
+    assertThatThrownBy(() -> operations(dataKeys).run(keyring, dataKeySettings("request", USER)))
+      .isInstanceOf(KeyringOperations.CodeIssued.class).hasMessageContaining("keynest.keyring.scope=" + USER);
+    String forUser = code("rotate-data-keys");
+    // A second request for another scope replaces the file; the first code still works for its own scope.
+    assertThatThrownBy(() -> operations(dataKeys).run(reopen(), dataKeySettings("request", KeyringCodes.ALL)))
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+    String forAll = code("rotate-data-keys");
+    assertThat(forAll).isNotEqualTo(forUser);
+
+    assertThatThrownBy(() -> operations(dataKeys).run(reopen(), dataKeySettings(forUser, KeyringCodes.ALL)))
+      .hasMessageStartingWith("keynest.keyring.rotate-data-keys refused: the code does not match");
+    assertThat(dataKeys.retired).isEmpty();
+
+    operations(dataKeys).run(reopen(), dataKeySettings(forUser.toLowerCase(), USER.toUpperCase()));
+
+    assertThat(dataKeys.retired).containsExactly(USER);
+    assertThat(reopen().counter()).isEqualTo(1);
+    assertThat(codeFile("rotate-data-keys")).doesNotExist();
+    assertThat(output.getAll()).contains("Data keys rotated for user " + USER + ": 3 active data keys are retiring.")
+      .doesNotContain(forUser).doesNotContain(forAll);
+  }
+
+  @Test
+  void aDataKeyRotationWhoseKeyringWriteFailsLeavesTheKeysRetiringAndTheCodeValid() throws IOException {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, NOW));
+    FakeDataKeys dataKeys = new FakeDataKeys(2);
+    assertThatThrownBy(() -> operations(dataKeys).run(keyring, dataKeySettings("request", KeyringCodes.ALL)))
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+    String code = code("rotate-data-keys");
+    // A non-empty directory in place of the keyring file makes the atomic replace fail, even for root.
+    KeyringFile current = reopen();
+    byte[] bytes = Files.readAllBytes(file);
+    Files.delete(file);
+    Path blocker = Files.createFile(Files.createDirectory(file).resolve("blocker"));
+    try {
+      assertThatThrownBy(() -> operations(dataKeys).run(current, dataKeySettings(code, KeyringCodes.ALL)))
+        .isInstanceOf(RuntimeException.class);
+    } finally {
+      Files.delete(blocker);
+      Files.delete(file);
+      Files.write(file, bytes);
+      Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+    }
+    // The database step ran first; the keyring did not count the operation, so the code still works for a retry.
+    assertThat(dataKeys.retired).containsExactly(KeyringCodes.ALL);
+    assertThat(reopen().counter()).isZero();
+    assertThat(codeFile("rotate-data-keys")).exists();
+
+    operations(dataKeys).run(reopen(), dataKeySettings(code, KeyringCodes.ALL));
+
+    assertThat(dataKeys.retired).containsExactly(KeyringCodes.ALL, KeyringCodes.ALL);
+    assertThat(reopen().counter()).isEqualTo(1);
+  }
+
+  /** Counts and retires nothing real; records the scopes retired. */
+  private static final class FakeDataKeys implements KeyringOperations.DataKeyRotation {
+    private final long active;
+    private final java.util.List<String> retired = new java.util.ArrayList<>();
+
+    FakeDataKeys(long active) {
+      this.active = active;
+    }
+
+    @Override
+    public long count(String scope) {
+      return active;
+    }
+
+    @Override
+    public int retire(String scope, java.time.Instant now) {
+      retired.add(scope);
+      return retired.size() == 1 ? (int) active : 0;
+    }
+  }
+
+  private KeyringOperations operations(KeyringOperations.DataKeyRotation dataKeys) {
+    return new KeyringOperations(directory, file, db.sweep(2), dataKeys, new SecureRandom(),
+      Clock.fixed(NOW, ZoneOffset.UTC));
+  }
+
+  private static KeyringOperations.Settings dataKeySettings(String rotateDataKeys, String scope) {
+    return new KeyringOperations.Settings("", "", "", rotateDataKeys, scope, YEAR);
   }
 
   private KeyringOperations operations() {

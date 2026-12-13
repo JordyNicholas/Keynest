@@ -7,14 +7,19 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Fixed-field HTTP outcomes only; this is not a durable or actor-attributed audit log. */
+/**
+ * Fixed-field HTTP outcomes, and the outcome of a scheduled keyring job; this is not a durable or actor-attributed
+ * audit log.
+ */
 @Component
 public class SecurityEventLogger {
 
   private static final Logger LOG = LoggerFactory.getLogger(SecurityEventLogger.class);
 
   public enum Action {
-    REGISTRATION_REQUEST, REGISTRATION_ACTIVATE, OWNER_VERIFICATION_REQUEST, OWNER_VERIFICATION_CONFIRM, AUTH_REGISTER, AUTH_BOOTSTRAP, AUTH_LOGIN, AUTH_LOGOUT, AUTH_LOGOUT_ALL, AUTH_PASSWORD_CHANGE, AUTH_ME, VAULT_LIST, VAULT_READ, VAULT_CREATE, VAULT_UPDATE, VAULT_DELETE, VAULT_REVEAL, VAULT_EXPORT_PREVIEW, VAULT_EXPORT_DOWNLOAD, VAULT_RESTORE_PREVIEW, VAULT_RESTORE_APPLY, AI_POLICY_EXPLAIN, BROWSER_BOOTSTRAP, BROWSER_LOGIN, BROWSER_LOGOUT, BROWSER_CLEAR, BROWSER_LOGOUT_ALL, BROWSER_PASSWORD
+    REGISTRATION_REQUEST, REGISTRATION_ACTIVATE, OWNER_VERIFICATION_REQUEST, OWNER_VERIFICATION_CONFIRM, AUTH_REGISTER, AUTH_BOOTSTRAP, AUTH_LOGIN, AUTH_LOGOUT, AUTH_LOGOUT_ALL, AUTH_PASSWORD_CHANGE, AUTH_ME, VAULT_LIST, VAULT_READ, VAULT_CREATE, VAULT_UPDATE, VAULT_DELETE, VAULT_REVEAL, VAULT_EXPORT_PREVIEW, VAULT_EXPORT_DOWNLOAD, VAULT_RESTORE_PREVIEW, VAULT_RESTORE_APPLY, AI_POLICY_EXPLAIN, BROWSER_BOOTSTRAP, BROWSER_LOGIN, BROWSER_LOGOUT, BROWSER_CLEAR, BROWSER_LOGOUT_ALL, BROWSER_PASSWORD,
+    /** A scheduled master key rotation (ADR-0026 §3): not an HTTP request, so its status is 0. */
+    KEYRING_ROTATION_SCHEDULED
   }
 
   public enum Outcome {
@@ -27,5 +32,14 @@ public class SecurityEventLogger {
       : status >= 400 ? Outcome.REJECTED : status >= 200 && status < 300 ? Outcome.SUCCESS : Outcome.OTHER;
     LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}",
       UUID.randomUUID(), Instant.now(), action, outcome, status);
+  }
+
+  /**
+   * A background job's outcome, with the same fixed fields as an HTTP event and {@code http_status=0}: there is no
+   * request. Nothing about keys, users or data is logged.
+   */
+  public void recordJob(Action action, Outcome outcome) {
+    LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0",
+      UUID.randomUUID(), Instant.now(), action, outcome);
   }
 }
