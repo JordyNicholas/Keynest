@@ -215,6 +215,8 @@ class VaultAnchorCompactionIntegrationTest {
     assertThat(anchored(owner).lastSequence()).isEqualTo(sequence);
     anchor.lockWait(Duration.ofSeconds(30));
     assertThat(compaction.run().orElseThrow().compacted()).isPositive();
+    assertThat(anchored(owner).recordsSinceSnapshot()).isZero();
+    assertThat(anchored(owner).lastSequence()).isEqualTo(sequence + 1);
   }
 
   @Test

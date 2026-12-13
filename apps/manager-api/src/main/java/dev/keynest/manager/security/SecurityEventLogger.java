@@ -64,8 +64,8 @@ public class SecurityEventLogger {
 
   /**
    * ADR-0025 §2: one scheduled compaction run, in numbers of user logs: compacted, below the size threshold, left because
-   * a write kept the lock, and left because they could not be read or rewritten. {@code REJECTED} when a keyring job kept
-   * running and nothing was compacted. Never IDs, paths or content.
+   * a write kept the lock or the run was interrupted, and left because they could not be read or rewritten.
+   * {@code REJECTED} when a keyring job kept running and nothing was compacted. Never IDs, paths or content.
    */
   public void recordAnchorCompaction(Outcome outcome, int compacted, int belowThreshold, int busy, int failed) {
     LOG.info(

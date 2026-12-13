@@ -760,7 +760,7 @@ public class VaultAnchor {
     return new Compaction(compacted, belowThreshold, busy, failed);
   }
 
-  /** What one compaction run did, in numbers of user logs. */
+  /** What one compaction run did, in numbers of user logs; {@code busy} includes users left after an interrupt. */
   public record Compaction(int compacted, int belowThreshold, int busy, int failed) {
   }
 

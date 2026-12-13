@@ -418,6 +418,7 @@ class AnchorLogTest {
   void compactionRecordsKnownCommitsAndRefusesOnesThatDoNotFit() {
     AnchorState state = withCommittedItem();
     log.append(state, List.of(new AnchorRecord.Pending(ITEM_2, item(1, 2)), new AnchorRecord.Delete(ITEM_1)));
+    byte[] onFile = log.fileDigest(USER);
 
     // A known commit must be the change its pending record intends.
     assertRefused(() -> log.rewrite(state, Map.of(ITEM_2, AnchorChange.to(item(1, 3)))),
@@ -426,6 +427,7 @@ class AnchorLogTest {
     assertRefused(() -> log.rewrite(state, Map.of(UUID.randomUUID(), AnchorChange.to(item(1, 3)))),
       AnchorLogException.Reason.MALFORMED);
     assertThat(state.broken()).as("a refusal writes nothing").isFalse();
+    assertThat(log.fileDigest(USER)).isEqualTo(onFile);
 
     AnchorState compacted = log.rewrite(state,
       Map.of(ITEM_2, AnchorChange.to(item(1, 2)), ITEM_1, AnchorChange.removal()));
