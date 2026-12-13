@@ -8,7 +8,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -19,9 +22,12 @@ public class VaultQueryService {
   private final VaultMetadataQueries queries;
   private final AccountPasswordPolicyService policies;
   private final Clock clock;
+  private final VaultAnchor anchor;
 
-  public VaultQueryService(VaultMetadataQueries queries, AccountPasswordPolicyService policies, Clock clock) {
+  public VaultQueryService(VaultMetadataQueries queries, AccountPasswordPolicyService policies, Clock clock,
+    VaultAnchor anchor) {
     this.queries = queries;
+    this.anchor = anchor;
     this.policies = policies;
     this.clock = clock;
   }
@@ -29,10 +35,11 @@ public class VaultQueryService {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Overview overview(UserAccount owner) {
     Instant asOf = clock.instant();
-    var next = queries.summaries(owner.getId(), asOf, "next");
-    return new Overview(asOf, queries.counts(owner.getId(), asOf), next.isEmpty() ? null : next.getFirst(),
-      queries.summaries(owner.getId(), asOf, "attention"), queries.summaries(owner.getId(), asOf, "recent"),
-      policies.inspect(owner));
+    UUID user = owner.getId();
+    var next = summaries(user, queries.summaries(user, asOf, "next"));
+    return new Overview(asOf, queries.counts(user, asOf), next.isEmpty() ? null : next.getFirst(),
+      summaries(user, queries.summaries(user, asOf, "attention")),
+      summaries(user, queries.summaries(user, asOf, "recent")), policies.inspect(owner), missing(user));
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -42,16 +49,38 @@ public class VaultQueryService {
     long count = queries.countMatches(owner.getId(), search, asOf);
     int pages = (int) Math.min(Integer.MAX_VALUE, (count + search.size() - 1) / search.size());
     int page = Math.min(search.page(), Math.max(0, pages - 1));
-    return new SearchPage(asOf, queries.page(owner.getId(), search, asOf, page), count, page, search.size(), pages,
-      queries.counts(owner.getId(), asOf));
+    List<VaultAnchorRow> rows = queries.page(owner.getId(), search, asOf, page);
+    Map<UUID, VaultAnchor.Mismatch> mismatched = anchor.checkListed(owner.getId(), rows);
+    List<VaultMetadata> items = new ArrayList<>();
+    for (VaultAnchorRow row : rows)
+      items.add(mismatched.containsKey(row.id()) ? VaultMetadata.unavailable(row.id()) : VaultMetadata.of(row));
+    return new SearchPage(asOf, items, count, page, search.size(), pages, queries.counts(owner.getId(), asOf),
+      missing(owner.getId()));
   }
 
-  public record Overview(Instant asOf, VaultMetadata.Counts counts, VaultMetadata.Summary nextExpiry,
-    List<VaultMetadata.Summary> attention, List<VaultMetadata.Summary> recent,
-    AccountPasswordPolicyService.View policy) {
+  /** ADR-0025: rows that differ from the anchor show only their ID, marked unavailable. */
+  private List<VaultMetadata.Summary> summaries(UUID user, Collection<VaultAnchorRow> rows) {
+    Map<UUID, VaultAnchor.Mismatch> mismatched = anchor.checkListed(user, rows);
+    return rows.stream()
+      .map(row -> mismatched.containsKey(row.id())
+        ? VaultMetadata.Summary.unavailable(row.id())
+        : VaultMetadata.Summary.of(row))
+      .toList();
   }
+
+  /** ADR-0025: anchored items whose rows are gone; never hidden, so lists show their count. */
+  private long missing(UUID user) {
+    return anchor.enabled() ? anchor.missing(user, queries.ids(user)).size() : 0;
+  }
+
+  /** {@code missingItems}: items the rollback anchor holds whose rows are gone (ADR-0025). */
+  public record Overview(Instant asOf, VaultMetadata.Counts counts, VaultMetadata.Summary nextExpiry,
+    List<VaultMetadata.Summary> attention, List<VaultMetadata.Summary> recent, AccountPasswordPolicyService.View policy,
+    long missingItems) {
+  }
+  /** {@code missingItems}: items the rollback anchor holds whose rows are gone (ADR-0025). */
   public record SearchPage(Instant asOf, List<VaultMetadata> items, long totalMatches, int page, int size,
-    int totalPages, VaultMetadata.Counts counts) {
+    int totalPages, VaultMetadata.Counts counts, long missingItems) {
   }
   public record SearchRequest(@Min(0) @Max(100000) Integer page, Integer size, @Size(max = 200) String query,
     @Size(max = 16) String field, @Size(max = 16) String expiry, @Size(max = 16) String sort, UUID itemId) {

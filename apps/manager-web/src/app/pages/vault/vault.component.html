@@ -59,9 +59,16 @@
     </div>
   } @else if (vaultLoaded()) {
     <p class="result-count" role="status">{{ totalMatches() ? page() * size() + 1 : 0 }}–{{ page() * size() + items().length }} of {{ totalMatches() }} matching items</p>
+    @if (missingMessage()) { <p class="unavailable-note" role="status">{{ missingMessage() }}</p> }
     @if (items().length) {
       <mat-accordion class="saved-items" [multi]="false">
         @for (item of items(); track item.id) {
+          @if (item.unavailable) {
+          <div class="export-item unavailable-item" role="group" aria-label="Unavailable item">
+            <span class="badge-face" aria-hidden="true"><kn-icon name="alert" /></span>
+            <div class="unavailable-card"><strong>Unavailable item</strong><span>{{ itemUnavailable }}</span></div>
+          </div>
+          } @else {
           @let expiry = expiryStatus(item.expiresAt);
           <div class="export-item" [class.is-selected]="exportIds().has(item.id)">
             <label class="selection-badge" [title]="'Select ' + item.label + ' for export'">
@@ -80,6 +87,7 @@
             </ng-template>
           </mat-expansion-panel>
           </div>
+          }
         }
       </mat-accordion>
     } @else {

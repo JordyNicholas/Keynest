@@ -8,7 +8,7 @@ import { Subscription } from 'rxjs';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { httpErrorMessage } from '../http-error-message';
-import { expiryStatus, VaultOverview } from '../vault/vault-metadata';
+import { expiryStatus, ITEM_UNAVAILABLE, missingItemsMessage, VaultOverview } from '../vault/vault-metadata';
 import { OverviewMetricsComponent } from './overview-metrics.component';
 import { ExpiryDistributionComponent } from './expiry-distribution.component';
 
@@ -58,6 +58,14 @@ export class OverviewPageComponent implements OnDestroy {
           if (status === 401) this.auth.clearSession();
         },
       });
+  }
+
+  /** ADR-0025: an item that differs from the server's rollback record shows this instead of its details. */
+  readonly itemUnavailable = ITEM_UNAVAILABLE;
+
+  /** ADR-0025: saved items gone from the vault that its rollback record still holds; never hidden. */
+  missingMessage(data: VaultOverview): string {
+    return missingItemsMessage(data.missingItems);
   }
 
   expiryLabel(expiresAt: string | undefined): { tone: string; label: string } {

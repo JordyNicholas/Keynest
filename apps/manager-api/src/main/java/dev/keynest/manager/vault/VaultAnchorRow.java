@@ -56,6 +56,11 @@ record VaultAnchorRow(UUID id, UUID userId, long generation, byte[] envelope, St
     return new AnchorItemState(generation, sha256(envelope), sha256(details()));
   }
 
+  /** The details digest alone, for a row read without its envelope. */
+  byte[] detailsDigest() {
+    return sha256(details());
+  }
+
   byte[] details() {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     out.writeBytes(DETAILS_LABEL.getBytes(StandardCharsets.US_ASCII));

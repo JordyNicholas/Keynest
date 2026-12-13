@@ -8,6 +8,7 @@ import dev.keynest.manager.anchor.AnchorRecord;
 import dev.keynest.manager.anchor.AnchorState;
 import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.keyring.KeyringRuntime;
+import dev.keynest.manager.security.SecurityEventLogger;
 
 import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
@@ -23,21 +24,32 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import javax.sql.DataSource;
+import java.security.MessageDigest;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * The rollback anchor's write order (ADR-0025 §2): every transaction that inserts, updates or deletes vault items appends
@@ -71,8 +83,19 @@ import java.util.concurrent.locks.ReentrantLock;
  * is complete. When it is on, startup verifies every log and refuses users whose items exist without a log, because the
  * first anchor of an existing installation is not available yet. For the same reason startup refuses rows, outside
  * pending records, that differ from their owner's anchor (created, changed or deleted while the anchor was off, or rolled
- * back). A user with no items gets a log at their first write.
- * The checks of rows against the anchor at read come in a later change.
+ * back), and names how many of each {@link Mismatch} kind it found. A user with no items gets a log at their first write.
+ *
+ * <p>
+ * <b>Checks at read (ADR-0025 "When it is checked").</b> Every item loaded through the entity (reveal, detail, update,
+ * delete, export, restore comparison, the duplicate check, reseals) is compared with its owner's anchor by
+ * {@link #loaded}: generation, envelope digest and details digest. List projections, which hold no envelope, are compared
+ * by generation and details digest ({@link #checkListed}), and the items an anchor holds whose rows are gone are counted
+ * ({@link #missing}). A row matches when it equals the anchored state, the new state of a pending record, a commit this
+ * process knows happened, or a change its own transaction made. Anything else is checked again under the writer lock: the
+ * read is served only when a fresh committed read is accepted and the read saw that same state or one of the last states
+ * a write replaced within {@link #SUPERSEDED_KEEP}, so a read whose snapshot predates a concurrent commit is not mistaken
+ * for a rollback, and a row put back and restored before the recheck is not served. A row that still differs is a mismatch: the read is refused with {@link VaultItemUnavailable}, or, in a list, the item
+ * is marked unavailable, and a security event names the item and the {@link Mismatch} kind once per process.
  */
 @Component
 public class VaultAnchor {
@@ -82,7 +105,10 @@ public class VaultAnchor {
   static final String MISSING_LOGS = "rollback anchor refused: %d users have vault items but no anchor log";
   static final String MISMATCH = "rollback anchor refused: a vault row matches neither state of its pending anchor "
     + "record";
-  static final String STALE = "rollback anchor refused: %d vault items differ from their owner's anchor log";
+  static final String STALE = "rollback anchor refused: vault items differ from their owner's anchor log (%s)";
+  private static final String FRESH_ROW = "SELECT " + VaultAnchorRow.COLUMNS + " FROM vault_items WHERE id = ?";
+  /** The mismatches a list read collects instead of refusing, on this thread; {@code null} outside a list read. */
+  private static final ThreadLocal<Map<UUID, Mismatch>> LISTING = new ThreadLocal<>();
 
   private static final Logger log = LoggerFactory.getLogger(VaultAnchor.class);
   private static final Duration LOCK_WAIT = Duration.ofSeconds(30);
@@ -92,23 +118,37 @@ public class VaultAnchor {
   private final TransactionTemplate committedReads;
   private final EntityManager em;
   private final JpaDialect dialect;
+  private final SecurityEventLogger events;
   private final ReentrantLock writer = new ReentrantLock();
-  /** Each user's anchor as this process knows it. Guarded by {@link #writer}. */
-  private final Map<UUID, AnchorState> states = new HashMap<>();
   /**
-   * Changes whose commit succeeded but whose {@code commit} record could not be appended, per user. Only these states
-   * are accepted for those items until the next append records them. Guarded by {@link #writer}.
+   * Each user's anchor as this process knows it. Changed only under {@link #writer}; read checks read it without the
+   * lock ({@link AnchorState} is synchronized).
    */
-  private final Map<UUID, Map<UUID, AnchorChange>> committedUnrecorded = new HashMap<>();
-  /** Users whose log must be read again before their next write: a step 3 append failed. Guarded by {@link #writer}. */
-  private final Set<UUID> reload = new HashSet<>();
+  private final Map<UUID, AnchorState> states = new ConcurrentHashMap<>();
+  /**
+   * Changes whose commit succeeded but whose {@code commit} record could not be appended, per user, as immutable maps.
+   * Only these states are accepted for those items until the next append records them. Changed only under
+   * {@link #writer}.
+   */
+  private final Map<UUID, Map<UUID, AnchorChange>> committedUnrecorded = new ConcurrentHashMap<>();
+  /** Users whose log must be read again before their next write: a step 3 append failed. Changed under {@link #writer}. */
+  private final Set<UUID> reload = ConcurrentHashMap.newKeySet();
+  /**
+   * States the anchor vouched for until a write replaced them in the last {@link #SUPERSEDED_KEEP}, per item, newest
+   * last ({@code null}: no row yet). A read whose statement or snapshot began before that write may still see one; no
+   * other state passes the recheck. Changed only under {@link #writer}.
+   */
+  private final Map<UUID, List<Superseded>> superseded = new ConcurrentHashMap<>();
+  /** Item and kind pairs already named in a security event, so a list read again does not repeat them. */
+  private final Set<String> reported = ConcurrentHashMap.newKeySet();
   private volatile Faults faults = step -> {
   };
   private volatile Duration lockWait = LOCK_WAIT;
 
   public VaultAnchor(VaultKeyProperties properties, KeyringRuntime keyring, JdbcTemplate jdbc,
-    PlatformTransactionManager transactions, EntityManager em) {
+    PlatformTransactionManager transactions, EntityManager em, SecurityEventLogger events) {
     this.jdbc = jdbc;
+    this.events = events;
     this.em = em;
     this.dialect = transactions instanceof JpaTransactionManager jpa ? jpa.getJpaDialect() : null;
     this.committedReads = new TransactionTemplate(transactions);
@@ -153,11 +193,11 @@ public class VaultAnchor {
       long missing = rows.keySet().stream().filter(owner -> !states.containsKey(owner)).count();
       if (missing > 0)
         throw new IllegalStateException(MISSING_LOGS.formatted(missing));
-      long stale = 0;
+      Map<Mismatch, Long> kinds = new EnumMap<>(Mismatch.class);
       for (Map.Entry<UUID, AnchorState> user : states.entrySet())
-        stale += stale(user.getValue(), rows.getOrDefault(user.getKey(), Map.of()));
-      if (stale > 0)
-        throw new IllegalStateException(STALE.formatted(stale));
+        stale(user.getValue(), rows.getOrDefault(user.getKey(), Map.of()), kinds);
+      if (!kinds.isEmpty())
+        throw new IllegalStateException(STALE.formatted(summary(kinds)));
       for (UUID user : new ArrayList<>(states.keySet()))
         reconcile(user, states.get(user), this::committedRowsNow);
     } finally {
@@ -170,12 +210,242 @@ public class VaultAnchor {
    * while the anchor is on keeps each row equal to its anchored state, so a difference was made while the anchor was off,
    * or is a rollback; either way the anchor cannot vouch for that user until the re-anchor step (ADR-0025 §4).
    */
-  private static long stale(AnchorState state, Map<UUID, AnchorItemState> rows) {
+  private static void stale(AnchorState state, Map<UUID, AnchorItemState> rows, Map<Mismatch, Long> kinds) {
     Map<UUID, AnchorChange> intents = state.intents();
-    long stale = rows.entrySet().stream().filter(row -> !intents.containsKey(row.getKey()))
-      .filter(row -> !state.item(row.getKey()).map(row.getValue()::equals).orElse(false)).count();
-    stale += state.items().keySet().stream().filter(id -> !intents.containsKey(id) && !rows.containsKey(id)).count();
-    return stale;
+    for (Map.Entry<UUID, AnchorItemState> row : rows.entrySet()) {
+      if (intents.containsKey(row.getKey()))
+        continue;
+      AnchorItemState anchored = state.item(row.getKey()).orElse(null);
+      if (!row.getValue().equals(anchored))
+        kinds.merge(kind(anchored, row.getValue().generation()), 1L, Long::sum);
+    }
+    for (UUID id : state.items().keySet())
+      if (!intents.containsKey(id) && !rows.containsKey(id))
+        kinds.merge(Mismatch.MISSING, 1L, Long::sum);
+  }
+
+  /** Counts per kind in a fixed order, every kind named: {@code older=0, newer=1, ...}. */
+  static String summary(Map<Mismatch, Long> kinds) {
+    List<String> parts = new ArrayList<>();
+    for (Mismatch kind : Mismatch.values())
+      parts.add(kind.label() + "=" + kinds.getOrDefault(kind, 0L));
+    return String.join(", ", parts);
+  }
+
+  /** How long a state replaced by a write still counts for reads that began before it. */
+  static final Duration SUPERSEDED_KEEP = Duration.ofSeconds(60);
+  /** How many replaced states per item count within {@link #SUPERSEDED_KEEP}, newest first. */
+  private static final int SUPERSEDED_MAX = 4;
+
+  /** How a row differs from the anchored state; {@code generation} is {@code null} when the row is gone. */
+  private static Mismatch kind(AnchorItemState anchored, Long generation) {
+    if (generation == null)
+      return Mismatch.MISSING;
+    if (anchored == null)
+      return Mismatch.UNKNOWN;
+    if (generation < anchored.generation())
+      return Mismatch.OLDER;
+    return generation > anchored.generation() ? Mismatch.NEWER : Mismatch.CHANGED;
+  }
+
+  /**
+   * An item was loaded through the entity: checks it against its owner's anchor. A mismatch refuses the read with
+   * {@link VaultItemUnavailable}, or, inside {@link #listing}, is collected for the list to mark.
+   */
+  void loaded(VaultItem item) {
+    enlist();
+    if (logs == null || writtenHere(item.getId()))
+      return;
+    UUID id = item.getId();
+    check(item.getUserId(), id, Seen.of(VaultAnchorRow.of(item).state())).ifPresent(kind -> {
+      Map<UUID, Mismatch> listing = LISTING.get();
+      if (listing == null)
+        throw new VaultItemUnavailable();
+      listing.put(id, kind);
+    });
+  }
+
+  /**
+   * Runs a list read: items it loads that differ from the anchor are put in {@code mismatches} instead of refusing the
+   * read, so the list can show them as unavailable.
+   */
+  <T> T listing(Map<UUID, Mismatch> mismatches, Supplier<T> read) {
+    Map<UUID, Mismatch> outer = LISTING.get();
+    LISTING.set(mismatches);
+    try {
+      return read.get();
+    } finally {
+      if (outer == null)
+        LISTING.remove();
+      else
+        LISTING.set(outer);
+    }
+  }
+
+  /**
+   * Checks rows a list projection read, which hold no envelope (its {@code envelope} is {@code null}), by generation and
+   * details digest. Returns the mismatched ones by item ID.
+   */
+  Map<UUID, Mismatch> checkListed(UUID user, Collection<VaultAnchorRow> rows) {
+    Map<UUID, Mismatch> mismatches = new HashMap<>();
+    if (logs == null)
+      return mismatches;
+    for (VaultAnchorRow row : rows)
+      check(user, row.id(), Seen.listed(row.generation(), row.detailsDigest()))
+        .ifPresent(kind -> mismatches.put(row.id(), kind));
+    return mismatches;
+  }
+
+  /**
+   * The items the user's anchor holds whose rows are gone. {@code rowIds} are all of the user's rows the caller read;
+   * each candidate is checked again against a fresh read, so a delete committed after the caller's snapshot is not
+   * counted.
+   */
+  List<UUID> missing(UUID user, Collection<UUID> rowIds) {
+    List<UUID> missing = new ArrayList<>();
+    AnchorState state = logs == null ? null : states.get(user);
+    if (state == null)
+      return missing;
+    Set<UUID> candidates = new HashSet<>(state.items().keySet());
+    committedUnrecorded.getOrDefault(user, Map.of()).forEach((id, change) -> {
+      if (!change.removes())
+        candidates.add(id);
+    });
+    candidates.removeAll(Set.copyOf(rowIds));
+    for (UUID id : new TreeSet<>(candidates))
+      if (check(user, id, null).isPresent())
+        missing.add(id);
+    return missing;
+  }
+
+  /** Whether the current transaction itself inserted, updated or deleted the item, which its own records cover. */
+  private boolean writtenHere(UUID id) {
+    return unit().map(unit -> unit.changes.containsKey(id)).orElse(false);
+  }
+
+  /** A read saw {@code seen} ({@code null}: no row) of the item: the kind of mismatch, if any, reported once. */
+  private Optional<Mismatch> check(UUID user, UUID id, Seen seen) {
+    if (accepts(user, id, seen))
+      return Optional.empty();
+    Optional<Mismatch> kind = recheck(user, id, seen);
+    kind.ifPresent(found -> report(id, found));
+    return kind;
+  }
+
+  /** Whether {@code seen} is a state the anchor vouches for. Safe without the lock: a race only sends it to recheck. */
+  private boolean accepts(UUID user, UUID id, Seen seen) {
+    AnchorChange known = committedUnrecorded.getOrDefault(user, Map.of()).get(id);
+    if (known != null)
+      return matches(known, seen);
+    AnchorState state = states.get(user);
+    if (state == null)
+      return seen == null;
+    Optional<AnchorItemState> anchored = state.item(id);
+    if (seen == null ? anchored.isEmpty() : anchored.map(seen::matches).orElse(false))
+      return true;
+    return state.intent(id).map(intent -> matches(intent, seen)).orElse(false);
+  }
+
+  private static boolean matches(AnchorChange change, Seen seen) {
+    return change.removes() ? seen == null : seen != null && seen.matches(change.next().orElseThrow());
+  }
+
+  /**
+   * Under the writer lock, so no anchored write is between its commit and its records: reads the row again outside the
+   * caller's transaction. The caller's read is served only when that committed row is accepted and the caller saw either
+   * the same state or one a write replaced moments ago, which means its snapshot predates that commit. Anything else,
+   * including a row put back and then restored before this read, is a mismatch.
+   */
+  private Optional<Mismatch> recheck(UUID user, UUID id, Seen seen) {
+    lockForRead();
+    try {
+      faults.before(Step.RECHECK);
+      Optional<VaultAnchorRow> fresh = freshRow(id).filter(row -> row.userId().equals(user));
+      AnchorItemState now = fresh.map(VaultAnchorRow::state).orElse(null);
+      AnchorItemState anchored = anchoredNow(user, id);
+      if (!accepts(user, id, now == null ? null : Seen.of(now)))
+        return Optional.of(kind(anchored, now == null ? null : now.generation()));
+      if (sameState(seen, now) || replacedRecently(id, seen))
+        return Optional.empty();
+      return Optional.of(kind(anchored, seen == null ? null : seen.generation()));
+    } finally {
+      writer.unlock();
+    }
+  }
+
+  /** The state the anchor holds for the item now: a known unrecorded commit first, else the anchored item. */
+  private AnchorItemState anchoredNow(UUID user, UUID id) {
+    AnchorChange known = committedUnrecorded.getOrDefault(user, Map.of()).get(id);
+    if (known != null)
+      return known.next().orElse(null);
+    AnchorState state = states.get(user);
+    return state == null ? null : state.item(id).orElse(null);
+  }
+
+  private static boolean sameState(Seen seen, AnchorItemState state) {
+    return seen == null ? state == null : state != null && seen.matches(state);
+  }
+
+  /** Whether {@code seen} is a state a write replaced within {@link #SUPERSEDED_KEEP}. Holds {@link #writer}. */
+  private boolean replacedRecently(UUID id, Seen seen) {
+    long oldest = System.nanoTime() - SUPERSEDED_KEEP.toNanos();
+    for (Superseded replaced : superseded.getOrDefault(id, List.of()))
+      if (replaced.at() - oldest >= 0 && sameState(seen, replaced.state()))
+        return true;
+    return false;
+  }
+
+  /** A write is about to replace {@code previous} ({@code null}: no row): keep it briefly for older reads. Holds the lock. */
+  private void supersede(UUID id, AnchorItemState previous) {
+    long now = System.nanoTime();
+    long oldest = now - SUPERSEDED_KEEP.toNanos();
+    superseded.entrySet().removeIf(entry -> entry.getValue().get(entry.getValue().size() - 1).at() - oldest < 0);
+    List<Superseded> kept = new ArrayList<>(superseded.getOrDefault(id, List.of()));
+    kept.removeIf(replaced -> replaced.at() - oldest < 0);
+    kept.add(new Superseded(previous, now));
+    while (kept.size() > SUPERSEDED_MAX)
+      kept.remove(0);
+    superseded.put(id, List.copyOf(kept));
+  }
+
+  private void lockForRead() {
+    try {
+      if (!writer.tryLock(lockWait.toNanos(), TimeUnit.NANOSECONDS))
+        throw VaultAnchorUnavailable.read(null);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw VaultAnchorUnavailable.read(null);
+    }
+  }
+
+  /**
+   * The committed row as it is now, on a connection of its own outside any Spring transaction, so the caller's
+   * transaction and its persistence context are left alone.
+   */
+  private Optional<VaultAnchorRow> freshRow(UUID id) {
+    DataSource source = jdbc.getDataSource();
+    if (source == null)
+      throw VaultAnchorUnavailable.read(null);
+    try (Connection connection = source.getConnection()) {
+      try (PreparedStatement select = connection.prepareStatement(FRESH_ROW)) {
+        select.setObject(1, id);
+        try (ResultSet result = select.executeQuery()) {
+          return result.next() ? Optional.of(VaultAnchorRow.read(result)) : Optional.empty();
+        }
+      } finally {
+        if (!connection.getAutoCommit())
+          connection.rollback();
+      }
+    } catch (SQLException | RuntimeException failure) {
+      log.warn("Vault read refused: the rollback anchor could not read the row again ({})",
+        failure.getClass().getSimpleName());
+      throw VaultAnchorUnavailable.read(failure);
+    }
+  }
+
+  private void report(UUID id, Mismatch kind) {
+    if (reported.add(id + "/" + kind))
+      events.recordAnchorMismatch(id, kind.label());
   }
 
   /** Enlists the current read-write transaction, once, before anything it changes is flushed. */
@@ -313,7 +583,61 @@ public class VaultAnchor {
   }
 
   enum Step {
-    PENDING, COMMIT, ABORT
+    PENDING, COMMIT, ABORT, RECHECK
+  }
+
+  /** How a row differs from its owner's anchor (ADR-0025): the names security events and startup use. */
+  public enum Mismatch {
+    /** The row's generation is lower than the anchored one: an older copy was put back. */
+    OLDER,
+    /** The row's generation is higher than the anchored one: written past the anchor. */
+    NEWER,
+    /** Same generation, but the envelope or the details differ. */
+    CHANGED,
+    /** A row the anchor does not hold. */
+    UNKNOWN,
+    /** An anchored item whose row is gone. */
+    MISSING;
+
+    String label() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+  }
+
+  /** What a read saw of a row: its whole state, or, from a list projection, its generation and details digest only. */
+  private static final class Seen {
+
+    private final AnchorItemState whole;
+    private final long generation;
+    private final byte[] detailsDigest;
+
+    private Seen(AnchorItemState whole, long generation, byte[] detailsDigest) {
+      this.whole = whole;
+      this.generation = generation;
+      this.detailsDigest = detailsDigest;
+    }
+
+    static Seen of(AnchorItemState state) {
+      return new Seen(state, state.generation(), null);
+    }
+
+    static Seen listed(long generation, byte[] detailsDigest) {
+      return new Seen(null, generation, detailsDigest.clone());
+    }
+
+    long generation() {
+      return generation;
+    }
+
+    boolean matches(AnchorItemState anchored) {
+      if (whole != null)
+        return whole.equals(anchored);
+      return generation == anchored.generation() && MessageDigest.isEqual(detailsDigest, anchored.detailsDigest());
+    }
+  }
+
+  /** A state a write replaced, and when ({@link System#nanoTime}). */
+  private record Superseded(AnchorItemState state, long at) {
   }
 
   @FunctionalInterface
@@ -402,7 +726,11 @@ public class VaultAnchor {
       if (records.isEmpty())
         return;
       faults.before(Step.PENDING);
+      Map<UUID, AnchorItemState> previous = new HashMap<>();
+      for (UUID id : ids)
+        previous.put(id, state.item(id).orElse(null));
       logs.append(state, records);
+      previous.forEach(VaultAnchor.this::supersede);
       appended.put(user, ids);
       Map<UUID, AnchorChange> recorded = new HashMap<>();
       for (UUID id : ids)
@@ -436,7 +764,11 @@ public class VaultAnchor {
             user.getValue().stream().<AnchorRecord>map(AnchorRecord.Commit::new).toList());
         } catch (RuntimeException failure) {
           // The commit happened: keep the new states and accept only them until an append records them.
-          committedUnrecorded.computeIfAbsent(user.getKey(), id -> new HashMap<>()).putAll(intended.get(user.getKey()));
+          committedUnrecorded.merge(user.getKey(), Map.copyOf(intended.get(user.getKey())), (known, added) -> {
+            Map<UUID, AnchorChange> merged = new HashMap<>(known);
+            merged.putAll(added);
+            return Map.copyOf(merged);
+          });
           reload.add(user.getKey());
           log.warn("Vault write committed but the rollback anchor could not record it ({})", reason(failure));
           uncertain = true;

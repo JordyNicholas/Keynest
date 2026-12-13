@@ -7,4 +7,9 @@ import org.springframework.boot.test.context.SpringBootTest;
   "spring.datasource.url=jdbc:h2:mem:datakeys-anchor-${random.uuid};MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
   "keynest.rate-limit.enabled=false", "keynest.keyring.reseal.interval-millis=3600000"})
 class H2UserDataKeyAnchorTest extends UserDataKeyContract {
+
+  @Override
+  boolean anchored() {
+    return true;
+  }
 }

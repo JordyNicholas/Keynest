@@ -20,7 +20,7 @@ import { PaginationComponent } from '../../ui/pagination.component';
 import { PreserveDisclosureSizeDirective } from '../../ui/preserve-disclosure-size.directive';
 import { VaultItem } from './vault-item';
 import { VaultItemDetailsComponent } from './vault-item-details.component';
-import { ExpiryCounts, ExpiryFilter, expiryFilters, expiryStatus, SearchField, VaultOrder, VaultPage } from './vault-metadata';
+import { ExpiryCounts, ExpiryFilter, expiryFilters, expiryStatus, ITEM_UNAVAILABLE, missingItemsMessage, SearchField, VaultOrder, VaultPage } from './vault-metadata';
 
 @Component({
   selector: 'kn-vault-page',
@@ -66,6 +66,9 @@ export class VaultPageComponent implements OnDestroy {
   readonly totalPages = signal(0);
   readonly totalMatches = signal(0);
   readonly counts = signal<ExpiryCounts | null>(null);
+  /** ADR-0025: saved items gone from the vault that its rollback record still holds; never hidden. */
+  readonly missingMessage = signal('');
+  readonly itemUnavailable = ITEM_UNAVAILABLE;
   readonly asOf = signal<string | null>(null);
   readonly selectedItem = signal<string | null>(null);
   readonly expandedId = signal<string | null>(null);
@@ -205,10 +208,10 @@ export class VaultPageComponent implements OnDestroy {
     })).subscribe({
       next: body => {
         if (version !== this.pageVersion || this.auth.token() !== token) return;
-        this.items.set(body.items);this.counts.set(body.counts);this.asOf.set(body.asOf);this.totalMatches.set(body.totalMatches);
+        this.items.set(body.items);this.counts.set(body.counts);this.missingMessage.set(missingItemsMessage(body.missingItems));this.asOf.set(body.asOf);this.totalMatches.set(body.totalMatches);
         this.page.set(body.page);this.totalPages.set(body.totalPages);this.vaultLoaded.set(true);this.error.set('');
         if (this.focusResults) { this.focusResults = false;this.resultsHeading()?.nativeElement.focus(); }
-        if (expand && body.items.some(item => item.id === this.selectedItem())) this.expandedId.set(this.selectedItem());
+        if (expand && body.items.some(item => item.id === this.selectedItem() && !item.unavailable)) this.expandedId.set(this.selectedItem());
       },
       error: failure => {
         if (version !== this.pageVersion || this.auth.token() !== token) return;
@@ -280,7 +283,7 @@ export class VaultPageComponent implements OnDestroy {
   private cancelPage(): void { clearTimeout(this.debounce);++this.pageVersion;this.pageRequest?.unsubscribe(); }
   private clearPage(): void {
     this.concealAll();this.expandedId.set(null);this.items.set([]);this.counts.set(null);this.asOf.set(null);
-    this.totalMatches.set(0);this.totalPages.set(0);this.vaultLoaded.set(false);this.loadFailure.set('');this.error.set('');
+    this.totalMatches.set(0);this.missingMessage.set('');this.totalPages.set(0);this.vaultLoaded.set(false);this.loadFailure.set('');this.error.set('');
   }
   private concealAll(): void {
     for (const id of new Set([...this.revealRequests.keys(), ...this.concealTimers.keys(), ...Object.keys(this.revealed())])) this.conceal(id);

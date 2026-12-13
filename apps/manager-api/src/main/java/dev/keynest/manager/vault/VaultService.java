@@ -20,9 +20,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -39,11 +42,13 @@ public class VaultService {
   private final boolean writeSealV2;
   private final Set<SealFormat> readable;
   private final UserAccountRepository users;
+  private final VaultAnchor anchor;
 
   public VaultService(VaultItemRepository items, PasswordGenerator passwordGenerator, KeynestSeal seal,
     VaultKeyProperties vaultKeyProperties, VaultKeys keys, AccountPasswordPolicyService accountPolicies,
-    UserAccountRepository users) {
+    UserAccountRepository users, VaultAnchor anchor) {
     this.items = items;
+    this.anchor = anchor;
     this.users = users;
     this.accountPolicies = accountPolicies;
     this.passwordGenerator = passwordGenerator;
@@ -59,7 +64,16 @@ public class VaultService {
 
   @Transactional(readOnly = true)
   public List<VaultItemView> list(UserAccount user) {
-    return items.findByUserIdOrderByUpdatedAtDesc(user.getId()).stream().map(this::toView).toList();
+    // ADR-0025: an item that differs from the anchor, or an anchored item whose row is gone, is listed as unavailable,
+    // never with its details and never hidden.
+    Map<UUID, VaultAnchor.Mismatch> mismatched = new HashMap<>();
+    List<VaultItem> found = anchor.listing(mismatched, () -> items.findByUserIdOrderByUpdatedAtDesc(user.getId()));
+    List<VaultItemView> views = new ArrayList<>();
+    for (VaultItem item : found)
+      views.add(mismatched.containsKey(item.getId()) ? VaultItemView.unavailable(item.getId()) : toView(item));
+    for (UUID missing : anchor.missing(user.getId(), found.stream().map(VaultItem::getId).toList()))
+      views.add(VaultItemView.unavailable(missing));
+    return views;
   }
 
   @Transactional(readOnly = true)
@@ -329,7 +343,7 @@ public class VaultService {
   private VaultItemView toView(VaultItem item) {
     return new VaultItemView(item.getId(), item.getLabel(), item.getUrl(), item.getUsername(), item.getPolicyId(),
       item.getExpiresAt(), item.getLastRotatedAt(), item.getNotifyBeforeDays(), item.getCreatedAt(),
-      item.getUpdatedAt());
+      item.getUpdatedAt(), false);
   }
 
   private static String blankToNull(String value) {
@@ -352,8 +366,16 @@ public class VaultService {
     }
   }
 
+  /**
+   * An item's details. {@code unavailable} marks an item that differs from the rollback anchor (ADR-0025): only its ID
+   * is shown.
+   */
   public record VaultItemView(UUID id, String label, String url, String username, String policyId, Instant expiresAt,
-    Instant lastRotatedAt, Integer notifyBeforeDays, Instant createdAt, Instant updatedAt) {
+    Instant lastRotatedAt, Integer notifyBeforeDays, Instant createdAt, Instant updatedAt, boolean unavailable) {
+
+    static VaultItemView unavailable(UUID id) {
+      return new VaultItemView(id, null, null, null, null, null, null, null, null, null, true);
+    }
   }
 
   public record VaultItemSecretView(VaultItemView item, String password) {

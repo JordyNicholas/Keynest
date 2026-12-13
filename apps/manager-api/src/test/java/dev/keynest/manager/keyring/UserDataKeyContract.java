@@ -44,6 +44,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ExtendWith(OutputCaptureExtension.class)
 abstract class UserDataKeyContract {
 
+  /** Whether the rollback anchor (ADR-0025) is on, so it checks reads before the data key does. */
+  boolean anchored() {
+    return false;
+  }
+
   private static final String PASSPHRASE = "Synthetic master passphrase!42";
 
   @Autowired
@@ -123,8 +128,13 @@ abstract class UserDataKeyContract {
       aliceItem);
     jdbc.update("UPDATE vault_items SET envelope_bytes = ? WHERE id = ?", aliceEnvelope, bobItem);
 
-    assertThatThrownBy(() -> vault.reveal(bob, bobItem)).isInstanceOf(DataKeyWrapFailure.class)
-      .hasMessage("data key refused: unknown data key");
+    if (anchored())
+      // ADR-0025: the swapped envelope differs from the anchor, which refuses the read before the key is looked up.
+      assertThatThrownBy(() -> vault.reveal(bob, bobItem))
+        .isInstanceOf(dev.keynest.manager.vault.VaultItemUnavailable.class);
+    else
+      assertThatThrownBy(() -> vault.reveal(bob, bobItem)).isInstanceOf(DataKeyWrapFailure.class)
+        .hasMessage("data key refused: unknown data key");
     assertThat(vault.reveal(alice, aliceItem).password()).isEqualTo("aZ7#firstUserSecret$9");
   }
 

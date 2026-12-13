@@ -9,6 +9,7 @@
     <div class="view-state unavailable" role="alert"><h2>Overview unavailable</h2><p>{{ error() }}</p><div class="heading-actions"><button mat-stroked-button type="button" (click)="refresh()">Try again</button><a mat-stroked-button routerLink="/account" [queryParams]="auth.signedIn() ? null : { returnTo: '/overview' }">{{ auth.signedIn() ? 'Account settings' : 'Sign in' }}</a></div></div>
   } @else if (overview(); as data) {
     <p class="snapshot">Snapshot from {{ data.asOf | date:'medium' }}. Refresh after changes.</p>
+    @if (missingMessage(data); as missing) { <p class="snapshot" role="status">{{ missing }}</p> }
     @if (data.counts.total === 0) {
       <div class="view-state empty"><p class="eyebrow">Your first step</p><h2>Make a place for your first password.</h2><p>Your Vault is empty. Add an account to bring its password, details and expiry together.</p><div class="heading-actions"><a mat-flat-button routerLink="/vault/new">Add your first item</a><a mat-stroked-button routerLink="/account" fragment="password-policy-heading">Review your password rules</a></div></div>
     } @else {
@@ -21,7 +22,8 @@
             <ul class="item-list">
               @for (item of data.attention; track item.id) {
                 @let expiry = expiryLabel(item.expiresAt);
-                <li><a class="item-link" routerLink="/vault" [queryParams]="{ item: item.id }"><span class="item-text"><strong>{{ item.label }}</strong><span>{{ item.url }}</span></span><span class="status-badge" [attr.data-tone]="expiry.tone">{{ expiry.label }}</span></a></li>
+                @if (item.unavailable) { <li class="item-text"><strong>Unavailable item</strong><span>{{ itemUnavailable }}</span></li> }
+                @else { <li><a class="item-link" routerLink="/vault" [queryParams]="{ item: item.id }"><span class="item-text"><strong>{{ item.label }}</strong><span>{{ item.url }}</span></span><span class="status-badge" [attr.data-tone]="expiry.tone">{{ expiry.label }}</span></a></li> }
               }
             </ul>
             <p class="panel-note">Showing {{ data.attention.length }} of {{ data.counts.expired + data.counts.soon }} items needing attention.</p>
@@ -47,7 +49,8 @@
           <h2 id="recent-heading">Recent item changes</h2><p class="panel-description">The latest change to each item currently in your Vault.</p>
           <ul class="item-list recent-list">
             @for (item of data.recent; track item.id) {
-              <li><a class="item-link" routerLink="/vault" [queryParams]="{ item: item.id }"><span class="item-text"><strong>{{ item.label }}</strong><span>{{ item.createdAt === item.updatedAt ? 'Created' : 'Updated' }} {{ item.updatedAt | date:'medium' }}</span></span><span class="open-label">Open item</span></a></li>
+              @if (item.unavailable) { <li class="item-text"><strong>Unavailable item</strong><span>{{ itemUnavailable }}</span></li> }
+              @else { <li><a class="item-link" routerLink="/vault" [queryParams]="{ item: item.id }"><span class="item-text"><strong>{{ item.label }}</strong><span>{{ item.createdAt === item.updatedAt ? 'Created' : 'Updated' }} {{ item.updatedAt | date:'medium' }}</span></span><span class="open-label">Open item</span></a></li> }
             }
           </ul>
           <p class="panel-note">This is a view of current items, rather than a complete activity history.</p>

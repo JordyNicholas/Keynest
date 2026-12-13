@@ -184,6 +184,17 @@ describe('Bounded Vault browsing', () => {
     component.clearSearch(input);const request = http.expectOne(endpoint);expect(request.request.body.expiry).toBe('later');expect(request.request.body.query).toBe('');request.flush(page());expect(input.focus).toHaveBeenCalled();
   }));
 
+  it('marks an item that differs from the rollback anchor unavailable, with no details or actions, and counts missing items', () => {
+    const gone: VaultItem = { id: '00000000-0000-0000-0000-000000000009', label: '', policyId: '', unavailable: true };
+    load([sample, gone], { missingItems: 2 });const host: HTMLElement = fixture.nativeElement;
+    const marked = host.querySelector('.unavailable-item')!;
+    expect(marked.textContent).toContain('Unavailable item');expect(marked.textContent).toContain('doesn\'t match the vault\'s records');
+    expect(marked.querySelector('button, a, input, mat-expansion-panel-header')).toBeNull();
+    expect(host.querySelectorAll('mat-expansion-panel-header').length).toBe(1);
+    expect(host.textContent).toContain('2 saved items are missing from the vault');
+    load([sample]);expect(host.querySelector('.unavailable-item')).toBeNull();expect(host.textContent).not.toContain('missing from the vault');
+  });
+
   it('distinguishes loading, first-use, filtered-empty and persistent failure/recovery states', () => {
     expect(fixture.nativeElement.textContent).toContain('first item');
     component.refreshVault();fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Loading your Vault');

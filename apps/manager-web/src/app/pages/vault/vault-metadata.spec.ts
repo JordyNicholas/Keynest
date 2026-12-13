@@ -1,4 +1,4 @@
-import { expiryStatus } from './vault-metadata';
+import { expiryStatus, ITEM_UNAVAILABLE, missingItemsMessage } from './vault-metadata';
 
 describe('Expiry labels use exact duration boundaries', () => {
   const now = Date.parse('2026-11-21T12:00:00Z');
@@ -11,5 +11,15 @@ describe('Expiry labels use exact duration boundaries', () => {
     ]);
     expect(expiryStatus(undefined, now)).toEqual({ tone: 'neutral', label: 'No expiry' });
     expect(expiryStatus('invalid', now)).toEqual({ tone: 'neutral', label: 'No expiry' });
+  });
+});
+
+describe('Rollback-anchor read checks (ADR-0025)', () => {
+  it('says nothing when no item is missing and counts missing items in plain words otherwise', () => {
+    expect(missingItemsMessage(undefined)).toBe('');
+    expect(missingItemsMessage(0)).toBe('');
+    expect(missingItemsMessage(1)).toBe('1 saved item is missing from the vault and can\'t be shown. Ask whoever runs Keynest to check the vault.');
+    expect(missingItemsMessage(3)).toContain('3 saved items are missing');
+    expect(ITEM_UNAVAILABLE).toContain('won\'t show or change it');
   });
 });
