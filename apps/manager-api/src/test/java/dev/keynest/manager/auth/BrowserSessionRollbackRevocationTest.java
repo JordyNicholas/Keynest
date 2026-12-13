@@ -99,7 +99,19 @@ class BrowserSessionRollbackRevocationTest {
       .isEqualTo(2);
     assertThat(count(direct, "SELECT COUNT(*) FROM browser_csrf_bootstraps")).isEqualTo(1);
 
-    // 2. Roll back: start with the flag off. The state is gone as soon as the context exists.
+    // 1c. D20: a restart with the flag left at auto and the origin set keeps browser sessions on, so nothing is revoked.
+    for (String[] properties : List.of(new String[]{"keynest.browser-session.origin=https://keynest.example"},
+      new String[]{"keynest.browser-session.enabled=auto", "keynest.browser-session.origin=https://keynest.example"}))
+      try (var auto = start(properties)) {
+        assertThat(auto.getBeanNamesForType(BrowserSessionRollbackRevocation.class)).isEmpty();
+        var jdbc = auto.getBean(JdbcTemplate.class);
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM auth_sessions WHERE transport_kind = 'BROWSER_COOKIE'"))
+          .isEqualTo(2);
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM browser_csrf_sessions")).isEqualTo(2);
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM verification_challenges")).isEqualTo(1);
+      }
+
+    // 2. Roll back: start with the flag at auto and no origin, so off. The state is gone as soon as the context exists.
     try (var disabled = start()) {
       var jdbc = disabled.getBean(JdbcTemplate.class);
       assertThat(count(jdbc, "SELECT COUNT(*) FROM auth_sessions WHERE transport_kind = 'BROWSER_COOKIE'")).isZero();

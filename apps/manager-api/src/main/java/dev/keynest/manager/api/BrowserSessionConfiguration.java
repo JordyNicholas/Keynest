@@ -16,8 +16,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 
 /**
- * Registers the browser cookie lifecycle routes only when an operator enables them (#413). With the flag off (the
- * default) none of these beans exist and {@code /api/v1/browser/**} stays an unknown, default-denied route.
+ * Registers the browser cookie lifecycle routes only when the operator's configuration enables them (#413): the flag
+ * {@code true}, or its {@code auto} default with an origin set (D20, resolved before this condition by
+ * {@link dev.keynest.manager.config.BrowserSessionModeResolver}). With the flag off none of these beans exist and
+ * {@code /api/v1/browser/**} stays an unknown, default-denied route.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "keynest.browser-session", name = "enabled", havingValue = "true")
@@ -31,7 +33,8 @@ public class BrowserSessionConfiguration {
       admission = new BrowserHttpAdmission(properties.getOrigin());
     } catch (IllegalArgumentException invalid) {
       throw new IllegalStateException("keynest.browser-session.origin must be one canonical HTTPS origin "
-        + "(scheme and host only, lower case, no default port) when keynest.browser-session.enabled=true");
+        + "(scheme and host only, lower case, no default port) when browser sessions are on "
+        + "(keynest.browser-session.enabled=true, or auto with an origin set)");
     }
     var csrf = new BrowserCsrfComponents(state);
     var filter = new BrowserLifecycleFilter(admission, csrf, new BrowserSignInComponents(signIns, csrf, clients),
