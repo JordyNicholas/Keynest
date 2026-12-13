@@ -23,6 +23,8 @@ public class VaultKeyProperties {
   private SealWriteFormat sealFloor = SealWriteFormat.V1;
   private final SealMigration sealMigration = new SealMigration();
 
+  private final Anchor anchor = new Anchor();
+
   /** Seal formats Manager can write or require. */
   public enum SealWriteFormat {
     V1, V2
@@ -62,6 +64,33 @@ public class VaultKeyProperties {
 
   public SealMigration getSealMigration() {
     return sealMigration;
+  }
+
+  public Anchor getAnchor() {
+    return anchor;
+  }
+
+  /**
+   * The rollback anchor (ADR-0025 §2). It follows the keyring (D21): with the keyring off it is off too, and setting
+   * {@code enabled=true} then refuses startup. Off until the anchor's first slice is complete; ADR-0025 makes it the
+   * default once its evidence exists.
+   */
+  public static class Anchor {
+    /** Unset means the default, which is off for now. */
+    private Boolean enabled;
+
+    public Boolean getEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(Boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    /** Whether the operator set {@code enabled=true}; while the anchor is off by default, nothing else turns it on. */
+    public boolean requested() {
+      return Boolean.TRUE.equals(enabled);
+    }
   }
 
   /** Operator-enabled bulk migration to Seal v2 with item AAD v1 (ADR-0024 §5). Off by default. */

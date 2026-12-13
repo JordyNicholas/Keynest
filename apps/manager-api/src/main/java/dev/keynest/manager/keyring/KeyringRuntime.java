@@ -1,5 +1,6 @@
 package dev.keynest.manager.keyring;
 
+import dev.keynest.manager.anchor.AnchorLog;
 import dev.keynest.manager.state.StateDirectory;
 
 import java.nio.file.Path;
@@ -83,6 +84,16 @@ public final class KeyringRuntime implements AutoCloseable {
   /** The locked state directory, when the keyring is on. */
   Optional<StateDirectory> stateDirectory() {
     return Optional.ofNullable(stateDirectory);
+  }
+
+  /**
+   * The rollback anchor's logs in the state directory, keyed by the keyring's master keys (ADR-0025 §2), when the keyring
+   * is on. With the keyring off there is no state directory, so there is no anchor either (D21).
+   */
+  public Optional<AnchorLog> anchorLog() {
+    if (keyring == null)
+      return Optional.empty();
+    return Optional.of(new AnchorLog(stateDirectory, new KeyringAnchorKeys(keyring)));
   }
 
   /** Where the keyring file lives, when the keyring is on. */

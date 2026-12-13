@@ -4,16 +4,20 @@ import dev.keynest.manager.keyring.VaultKeys;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.UUID;
 
 @Entity
 @Table(name = "vault_items")
+@EntityListeners(VaultItemAnchorListener.class)
 public class VaultItem {
 
   @Id
@@ -48,6 +52,13 @@ public class VaultItem {
   @Column(name = "data_key_sealed")
   private Boolean dataKeySealed;
 
+  /**
+   * ADR-0025 §1: starts at 1 and rises by one whenever a write seals a new envelope, in the same transaction. The rollback
+   * anchor records it.
+   */
+  @Column(name = "generation", nullable = false)
+  private long generation = 1;
+
   @Column(name = "expires_at")
   private Instant expiresAt;
 
@@ -79,11 +90,11 @@ public class VaultItem {
     this.dataKeySealed = VaultKeys.namesDataKey(envelopeBytes);
     this.policyId = policyId;
     this.aadVersion = aadVersion;
-    this.expiresAt = expiresAt;
-    this.lastRotatedAt = lastRotatedAt;
+    this.expiresAt = stored(expiresAt);
+    this.lastRotatedAt = stored(lastRotatedAt);
     this.notifyBeforeDays = notifyBeforeDays;
-    this.createdAt = createdAt;
-    this.updatedAt = updatedAt;
+    this.createdAt = stored(createdAt);
+    this.updatedAt = stored(updatedAt);
   }
 
   public UUID getId() {
@@ -122,7 +133,10 @@ public class VaultItem {
     return envelopeBytes;
   }
 
+  /** Sets the envelope; a different envelope raises the generation by one (ADR-0025 §1). */
   public void setEnvelopeBytes(byte[] envelopeBytes) {
+    if (!Arrays.equals(this.envelopeBytes, envelopeBytes))
+      generation = Math.addExact(generation, 1);
     this.envelopeBytes = envelopeBytes;
     this.sealVersion = sealVersionOf(envelopeBytes);
     this.dataKeySealed = VaultKeys.namesDataKey(envelopeBytes);
@@ -131,6 +145,10 @@ public class VaultItem {
   /** Whether the envelope names a per-user data key (ADR-0026 §4); null until recorded. Bookkeeping only. */
   public Boolean getDataKeySealed() {
     return dataKeySealed;
+  }
+
+  public long getGeneration() {
+    return generation;
   }
 
   public Short getSealVersion() {
@@ -165,7 +183,7 @@ public class VaultItem {
   }
 
   public void setExpiresAt(Instant expiresAt) {
-    this.expiresAt = expiresAt;
+    this.expiresAt = stored(expiresAt);
   }
 
   public Instant getLastRotatedAt() {
@@ -173,7 +191,7 @@ public class VaultItem {
   }
 
   public void setLastRotatedAt(Instant lastRotatedAt) {
-    this.lastRotatedAt = lastRotatedAt;
+    this.lastRotatedAt = stored(lastRotatedAt);
   }
 
   public Integer getNotifyBeforeDays() {
@@ -193,6 +211,14 @@ public class VaultItem {
   }
 
   public void setUpdatedAt(Instant updatedAt) {
-    this.updatedAt = updatedAt;
+    this.updatedAt = stored(updatedAt);
+  }
+
+  /**
+   * The value as the database keeps it: UTC microseconds, the precision PostgreSQL stores (ADR-0025 §2). The anchor's
+   * details digest is computed from these values, so a row read back gives the same digest as the one written.
+   */
+  static Instant stored(Instant value) {
+    return value == null ? null : value.truncatedTo(ChronoUnit.MICROS);
   }
 }

@@ -6,7 +6,7 @@ import { AuthService, BROWSER_CSRF_HEADER } from '../auth/auth.service';
 import { BrowserSessionService } from '../auth/browser-session.service';
 import { API_BASE_URL, SESSION_TRANSPORT } from '../injectionTokens';
 import { httpErrorMessage } from './http-error-message';
-import { BROWSER_CSRF_RETRY, SessionFailures } from './session-failure';
+import { BROWSER_CSRF_RETRY, SessionFailures, VAULT_WRITE_UNCERTAIN } from './session-failure';
 import { VaultPageComponent } from './vault/vault.component';
 
 const SEARCH = '/api/v1/vault/items/search';
@@ -47,6 +47,18 @@ describe('SessionFailures (#435)', () => {
     expect(failures.message({ status: 503, error: { error: 'browser_csrf_unavailable' } }, 'load Vault'))
       .toBe(httpErrorMessage(503, 'load Vault'));
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('says an uncertain Vault write may have been saved, and keeps the shared 503 message otherwise', () => {
+    configure('bearer');
+    const failures = TestBed.inject(SessionFailures);
+    expect(failures.message({ status: 503, error: { code: 'VAULT_WRITE_UNCERTAIN' } }, 'save this Vault item'))
+      .toBe(VAULT_WRITE_UNCERTAIN);
+    for (const error of [null, {}, { code: 'VAULT_ANCHOR_UNAVAILABLE' }, { code: 42 }, { error: 'VAULT_WRITE_UNCERTAIN' }]) {
+      expect(failures.message({ status: 503, error }, 'save this Vault item')).toBe(httpErrorMessage(503, 'save this Vault item'));
+    }
+    expect(failures.message({ status: 500, error: { code: 'VAULT_WRITE_UNCERTAIN' } }, 'save this Vault item'))
+      .toBe(httpErrorMessage(500, 'save this Vault item'));
   });
 
   it('does not treat a CSRF-looking 403 as stale in bearer builds', () => {
