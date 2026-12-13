@@ -118,6 +118,32 @@ class VaultAnchorStartupIntegrationTest {
   }
 
   @Test
+  void aCleanRunOfEveryWritePathStartsAgain() throws IOException {
+    String database = database();
+    Path state = directory("clean");
+    UUID owner;
+    try (ConfigurableApplicationContext context = start(database, state, "--keynest.vault.anchor.enabled=true")) {
+      UserAccount account = user(context);
+      owner = account.getId();
+      VaultService vault = context.getBean(VaultService.class);
+      UUID kept = create(context, account, "Kept");
+      UUID removed = create(context, account, "Removed");
+      vault.update(account, kept, new VaultService.UpdateVaultItemRequest("Kept, renamed", "https://example.test/kept",
+        "someone@example.test", "Gx8!rT5#wQ2$kL7&mZ", null, 45, 3, null));
+      vault.update(account, kept, new VaultService.UpdateVaultItemRequest("Kept, renamed", "https://example.test/kept",
+        "someone@example.test", null, null, 45, 3, null));
+      vault.delete(account, removed);
+    }
+
+    try (ConfigurableApplicationContext context = start(database, state, "--keynest.vault.anchor.enabled=true")) {
+      assertThat(context.getBean(VaultAnchor.class).enabled()).isTrue();
+      AnchorState anchored = log(context).load(owner).orElseThrow();
+      assertThat(anchored.intents()).isEmpty();
+      assertThat(anchored.items()).hasSize(1);
+    }
+  }
+
+  @Test
   void startupResolvesPendingRecordsAgainstTheCommittedRows() throws IOException {
     String database = database();
     Path state = directory("crash");
