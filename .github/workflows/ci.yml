@@ -293,7 +293,8 @@ jobs:
           scripts/fixtures/wait-api-ready.sh
           python3 scripts/check-container-runtime.py --compose-file deploy/docker-compose.hosted.yml
           # The empty KEYNEST_VAULT_ANCHOR_ENABLED from Compose follows the keyring, so the rollback anchor is on (ADR-0025).
-          docker compose -f deploy/docker-compose.hosted.yml logs manager-api | grep "Rollback anchor on: 0 user logs verified" > /dev/null
+          docker compose -f deploy/docker-compose.hosted.yml logs manager-api | grep "Rollback anchor on: 0 user logs verified" > /dev/null \
+            || { echo "::error::the rollback anchor is not on after a fresh hosted start"; exit 1; }
           python3 scripts/compose-smoke.py --disposable --compose-file deploy/docker-compose.hosted.yml --cors-origin "$KEYNEST_CORS_ALLOWED_ORIGINS"
           postgres="$(docker compose -f deploy/docker-compose.hosted.yml ps -q postgres)"
           test "$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$postgres")" = 0
