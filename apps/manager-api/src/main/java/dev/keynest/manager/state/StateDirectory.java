@@ -346,6 +346,100 @@ public final class StateDirectory implements AutoCloseable {
     }
   }
 
+  /**
+   * Appends {@code content} to {@code file} and syncs it, for append-only logs. A missing file is created with mode
+   * {@code 0600}, and its directory is synced too. An existing file must be a regular file, not a link, with no group or
+   * other permissions, and exactly {@code expectedSize} bytes long, so an append never lands after bytes this process
+   * did not write. Returns the new size.
+   *
+   * <p>
+   * An append is not atomic. When writing or syncing the file fails, this cuts it back to {@code expectedSize} on a
+   * best-effort basis before it throws (a new file may stay, empty); a refusal before writing (a changed size, open
+   * permissions) touches nothing. A caller that sees a failure treats the end of the file as unknown until it reads
+   * the file again.
+   */
+  public long append(Path file, long expectedSize, byte[] content) {
+    requireOpen();
+    requireInside(file);
+    Path directory = file.getParent();
+    if (directory == null)
+      throw new IllegalArgumentException("not a state file");
+    boolean created = false;
+    try {
+      if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+        if (expectedSize != 0)
+          throw new StateDirectoryException("state file refused: " + root.relativize(file) + " is missing");
+        try {
+          Files.createFile(file, posix(OWNER_FILE));
+          created = true;
+        } catch (FileAlreadyExistsException e) {
+          // Checked below.
+        }
+      }
+      checkStateFile(file);
+      try (FileChannel channel = FileChannel.open(file, Set.of(StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS))) {
+        long size = channel.size();
+        if (size != expectedSize)
+          throw new StateDirectoryException("state file refused: " + root.relativize(file) + " changed unexpectedly");
+        ByteBuffer buffer = ByteBuffer.wrap(content);
+        long position = size;
+        try {
+          while (buffer.hasRemaining())
+            position += channel.write(buffer, position);
+          channel.force(true);
+        } catch (IOException e) {
+          cutBack(channel, size, e);
+          throw e;
+        }
+        if (created)
+          syncDirectory(directory);
+        return position;
+      }
+    } catch (IOException e) {
+      throw new StateDirectoryException("state file refused: " + root.relativize(file) + " cannot be appended to", e);
+    }
+  }
+
+  /**
+   * Cuts {@code file} from exactly {@code currentSize} bytes to {@code size} bytes and syncs it, to drop an incomplete
+   * final record of an append-only log that the caller has read. A file of any other size is refused untouched, so bytes
+   * the caller has not seen are never removed. The file must be a regular file, not a link, with no group or other
+   * permissions.
+   */
+  public void truncate(Path file, long currentSize, long size) {
+    requireOpen();
+    requireInside(file);
+    if (size < 0 || size > currentSize)
+      throw new IllegalArgumentException("bad size");
+    checkStateFile(file);
+    try (FileChannel channel = FileChannel.open(file, Set.of(StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS))) {
+      if (channel.size() != currentSize)
+        throw new StateDirectoryException("state file refused: " + root.relativize(file) + " changed unexpectedly");
+      channel.truncate(size);
+      channel.force(true);
+    } catch (IOException e) {
+      throw new StateDirectoryException("state file refused: " + root.relativize(file) + " cannot be truncated", e);
+    }
+  }
+
+  private static void cutBack(FileChannel channel, long size, IOException failure) {
+    try {
+      channel.truncate(size);
+      channel.force(true);
+    } catch (IOException e) {
+      failure.addSuppressed(e);
+    }
+  }
+
+  private void checkStateFile(Path file) {
+    PosixFileAttributes attributes = attributes(file);
+    if (!attributes.isRegularFile())
+      throw new StateDirectoryException("state file refused: " + root.relativize(file) + " is not a regular file");
+    if (attributes.permissions().stream().anyMatch(GROUP_OR_OTHER::contains))
+      throw new StateDirectoryException(
+        "state file refused: " + root.relativize(file) + " has group or other permissions; set its mode to 0600");
+  }
+
   /** Deletes {@code file} if it exists, then syncs its directory. A directory is never deleted. */
   public void delete(Path file) {
     requireOpen();
