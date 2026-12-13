@@ -74,6 +74,23 @@ class VaultAnchorStartupIntegrationTest {
   }
 
   @Test
+  void itemsWrittenWhileTheAnchorWasOffRefuseStartup() throws IOException {
+    String database = database();
+    Path state = directory("off-then-on");
+    UserAccount owner;
+    try (ConfigurableApplicationContext context = start(database, state, "--keynest.vault.anchor.enabled=true")) {
+      owner = user(context);
+      create(context, owner, "Anchored");
+    }
+    try (ConfigurableApplicationContext context = start(database, state)) {
+      create(context, owner, "While off");
+    }
+
+    assertThatThrownBy(() -> start(database, state, "--keynest.vault.anchor.enabled=true"))
+      .hasStackTraceContaining(VaultAnchor.UNANCHORED.formatted(1));
+  }
+
+  @Test
   void startupResolvesPendingRecordsAgainstTheCommittedRows() throws IOException {
     String database = database();
     Path state = directory("crash");

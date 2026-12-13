@@ -18,10 +18,13 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,9 +54,45 @@ class VaultAnchorIntegrationTest {
   PlatformTransactionManager transactions;
 
   @AfterEach
-  void clearFaults() {
+  void clearFaultsAndCheckTheLockWasReleased() {
     anchor.faults(step -> {
     });
+    anchor.lockWait(Duration.ofSeconds(30));
+    // Every test writes on one thread and the lock is reentrant, so a lock a failure path left held would go unseen.
+    assertThat(anchor.writerLock().isLocked()).isFalse();
+  }
+
+  @Test
+  void aWriteThatCannotTakeTheWriterLockIsRefused() throws Exception {
+    UserAccount owner = user();
+    long before = items.count();
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    Thread holder = new Thread(() -> {
+      anchor.writerLock().lock();
+      try {
+        held.countDown();
+        release.await();
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      } finally {
+        anchor.writerLock().unlock();
+      }
+    });
+    holder.start();
+    try {
+      assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
+      anchor.lockWait(Duration.ofMillis(100));
+
+      assertThatThrownBy(() -> create(owner, "Waiting")).isInstanceOf(VaultAnchorUnavailable.class);
+      assertThat(items.count()).isEqualTo(before);
+    } finally {
+      release.countDown();
+      holder.join(10_000);
+    }
+    anchor.lockWait(Duration.ofSeconds(30));
+    create(owner, "After");
+    assertThat(items.count()).isEqualTo(before + 1);
   }
 
   @Test

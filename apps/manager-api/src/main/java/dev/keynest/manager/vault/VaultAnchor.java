@@ -23,6 +23,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -68,7 +69,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * startup log says rollback detection is off, and {@code keynest.vault.anchor.enabled=true} refuses startup. With the
  * keyring on it is off until {@code keynest.vault.anchor.enabled=true}, which is not the default before the first slice
  * is complete. When it is on, startup verifies every log and refuses users whose items exist without a log, because the
- * first anchor of an existing installation is not available yet. A user with no items gets a log at their first write.
+ * first anchor of an existing installation is not available yet. For the same reason startup refuses rows that are in
+ * neither their owner's items nor pending records, which are rows written while the anchor was off. A user with no items
+ * gets a log at their first write.
  * The checks of rows against the anchor at read and at startup come in a later change.
  */
 @Component
@@ -79,9 +82,10 @@ public class VaultAnchor {
   static final String MISSING_LOGS = "rollback anchor refused: %d users have vault items but no anchor log";
   static final String MISMATCH = "rollback anchor refused: a vault row matches neither state of its pending anchor "
     + "record";
+  static final String UNANCHORED = "rollback anchor refused: %d vault items are not in their owner's anchor log";
 
   private static final Logger log = LoggerFactory.getLogger(VaultAnchor.class);
-  private static final long LOCK_WAIT_SECONDS = 30;
+  private static final Duration LOCK_WAIT = Duration.ofSeconds(30);
 
   private final AnchorLog logs;
   private final JdbcTemplate jdbc;
@@ -100,6 +104,7 @@ public class VaultAnchor {
   private final Set<UUID> reload = new HashSet<>();
   private volatile Faults faults = step -> {
   };
+  private volatile Duration lockWait = LOCK_WAIT;
 
   public VaultAnchor(VaultKeyProperties properties, KeyringRuntime keyring, JdbcTemplate jdbc,
     PlatformTransactionManager transactions, EntityManager em) {
@@ -144,6 +149,15 @@ public class VaultAnchor {
       long missing = owners.stream().filter(owner -> !states.containsKey(owner)).count();
       if (missing > 0)
         throw new IllegalStateException(MISSING_LOGS.formatted(missing));
+      // Every write while the anchor is on leaves its item in the log, as an item or a pending record. A row that is in
+      // neither was written while the anchor was off; its first anchor needs the re-anchor step (ADR-0025 §4).
+      long unanchored = jdbc.query("SELECT id, user_id FROM vault_items", (row, number) -> {
+        AnchorState state = states.get(row.getObject("user_id", UUID.class));
+        UUID id = row.getObject("id", UUID.class);
+        return state.item(id).isPresent() || state.intent(id).isPresent();
+      }).stream().filter(known -> !known).count();
+      if (unanchored > 0)
+        throw new IllegalStateException(UNANCHORED.formatted(unanchored));
       for (UUID user : new ArrayList<>(states.keySet()))
         reconcile(user, states.get(user), this::committedRowsNow);
     } finally {
@@ -269,6 +283,16 @@ public class VaultAnchor {
     this.faults = faults;
   }
 
+  /** Test seam: how long a write waits for the writer lock before it is refused. */
+  void lockWait(Duration wait) {
+    this.lockWait = wait;
+  }
+
+  /** Test seam: the process-wide writer lock, to check it is released and to hold it from another thread. */
+  ReentrantLock writerLock() {
+    return writer;
+  }
+
   /** Test seam: runs before each append of the write order, which a test can make fail. */
   @FunctionalInterface
   interface Faults {
@@ -375,7 +399,7 @@ public class VaultAnchor {
 
     private void lock() {
       try {
-        if (!writer.tryLock(LOCK_WAIT_SECONDS, TimeUnit.SECONDS))
+        if (!writer.tryLock(lockWait.toNanos(), TimeUnit.NANOSECONDS))
           throw new VaultAnchorUnavailable();
       } catch (InterruptedException interrupted) {
         Thread.currentThread().interrupt();

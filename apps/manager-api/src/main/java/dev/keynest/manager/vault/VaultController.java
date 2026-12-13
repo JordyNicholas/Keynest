@@ -59,7 +59,10 @@ public class VaultController {
       .body(Map.of("code", "VAULT_ANCHOR_UNAVAILABLE"));
   }
 
-  /** ADR-0025 §2: the write committed but its anchor record did not, so the client checks before trying again. */
+  /**
+   * ADR-0025 §2: the write committed but its anchor record did not. Clients must not retry on this code: they read the
+   * vault again and check before trying again.
+   */
   @ExceptionHandler(VaultWriteUncertain.class)
   ResponseEntity<Map<String, String>> writeUncertain() {
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore())

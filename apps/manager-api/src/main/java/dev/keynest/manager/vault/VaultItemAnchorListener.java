@@ -20,7 +20,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>
  * Hibernate creates this listener through Spring. The anchor is looked up when an event arrives, because the anchor
- * needs the keyring, which needs the transaction manager, which needs this listener.
+ * needs the keyring, which needs the transaction manager, which needs this listener. Every application context has the
+ * anchor; a test slice without it has nothing to record, as with the anchor off.
  */
 @Component
 public class VaultItemAnchorListener {
@@ -35,17 +36,17 @@ public class VaultItemAnchorListener {
   @PrePersist
   @PreRemove
   void enlist(VaultItem item) {
-    anchor.getObject().enlist();
+    anchor.ifAvailable(VaultAnchor::enlist);
   }
 
   @PostPersist
   @PostUpdate
   void written(VaultItem item) {
-    anchor.getObject().written(item);
+    anchor.ifAvailable(found -> found.written(item));
   }
 
   @PostRemove
   void removed(VaultItem item) {
-    anchor.getObject().removed(item);
+    anchor.ifAvailable(found -> found.removed(item));
   }
 }

@@ -341,6 +341,12 @@ At no step does the log show a key, a code, a passphrase or a secret.
 - If the write committed but its outcome could not be recorded, the API answers `503` with `VAULT_WRITE_UNCERTAIN`, and Manager Web says the change may have been saved. The API keeps the new state and records it with that user's next write. A restore reports this as `RESTORE_FAILED`, which Manager Web already shows as "may have finished".
 - After a crash, each item with an unrecorded outcome is resolved at the next start against its committed row: the new state is recorded as committed, the old state (or no row, for a new item) as rolled back. A row that matches neither refuses startup, or refuses that user's writes when found while running.
 
+**Once on, leave it on.** Writes made while the anchor is off are not recorded. A start with the anchor on refuses rows that are in neither their owner's log nor a pending record, so switching it off and on again refuses startup until the re-anchor step exists; edits made while it was off will be caught by the coming startup checks. To go back, set it to `false` and leave it there.
+
+**Keyring rotation and compromise.** Logs are not re-signed when the master key rotates yet. While the anchor is on, do not run the compromise procedure and do not let a retired master key lose its bytes: every log under a key the keyring no longer holds becomes unverifiable, and startup refuses. If that happens, set `keynest.vault.anchor.enabled=false` to start again. The keyring steps that re-sign logs come with the rest of the anchor.
+
+**Clients.** `VAULT_WRITE_UNCERTAIN` means the write may already be saved, so clients must not retry on it: they read the vault again first.
+
 Each log holds one record per write and is not compacted yet. Back up the state directory together with the keyring, as for any other state there.
 
 ## Hosts without a persistent disk
