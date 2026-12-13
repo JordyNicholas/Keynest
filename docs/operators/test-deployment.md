@@ -213,9 +213,7 @@ Use the [walkthrough checklist](#walkthrough-checklist) below, in a normal windo
 
 This follows the [single-instance switch procedure](browser-sessions.md#switch-and-rollback-single-instance).
 
-1. On Render, add:
-   - `KEYNEST_BROWSER_ORIGIN` = `WEB_ORIGIN`;
-   - `KEYNEST_BROWSER_SESSION_ENABLED` = `true`.
+1. On Render, add `KEYNEST_BROWSER_ORIGIN` = `WEB_ORIGIN`, and set `KEYNEST_BROWSER_SESSION_ENABLED` = `true` (or delete it, since its default `auto` turns browser sessions on once the origin is set). A `false` left from an earlier rollback must not stay.
 
    Keep `KEYNEST_CORS_ALLOWED_ORIGINS` as it is. Choose **Save and deploy**, then wait as described under [Render overlaps deploys](#3-render-api-gives-api_origin).
 2. On Vercel, set `KEYNEST_SESSION_TRANSPORT` = `browser-cookie` and redeploy the Web (step 4.1 and 4.2).

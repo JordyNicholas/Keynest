@@ -94,6 +94,15 @@ Rollback uses a provenance-aware compatible build: disable new cookie issuance, 
 
 Automated fixtures continue during implementation. Maintainer walkthroughs, real selected-mailbox receipt and actual deployed-ingress/recovery acceptance stay pending while the maintainer is blocked. Green fixtures do not close H1, T01/T02 or M1. This design acceptance is neither cookie implementation acceptance nor authorization to contact a provider, enable hosting, deploy a mode switch or publish a release.
 
+## Amendment (D20): same-origin default
+
+**Status: implemented under roadmap D20 (T02); merges only after the owner's yes.** The owner decided on December 11, 2026 that browser sessions become the default where Manager Web and the API share one origin, "once Firefox (and Safari, where a device is available) pass". When this was prepared, the HTTPS CI fixture passed in Chrome and Firefox, the owner's Firefox walkthrough on Windows was pending on #278 and Safari was untested; whether that is enough is part of the owner's yes. This amends the operator selection above in two places and keeps every other rule:
+
+- **API:** `KEYNEST_BROWSER_SESSION_ENABLED` defaults to `auto`, which becomes `true` when `KEYNEST_BROWSER_ORIGIN` is set and `false` when it is blank. The value is resolved once from configuration at startup, before route conditions and the flag-off revocation read it; request `Host`, `Origin` and forwarding headers still never select the mode or the origin, and cookie issuance is still never enabled by a request. The external origin is still configured explicitly, because the API cannot derive it. An explicit `true` or `false` wins, so the rollback procedure (flag `false`, origin kept for the clear route) is unchanged. Any value other than `auto`, `true` or `false` still fails startup.
+- **Web:** a build without `KEYNEST_SESSION_TRANSPORT` selects `browser-cookie` when its API destination is a same-origin path, and `bearer` when it is an absolute URL. `bearer` remains an explicit choice for a same-origin build. When the bootstrap is refused without a `browser_*` lifecycle code (the API answers a disabled route like any unknown route: `401 authentication_required`, or a plain CORS `403` behind a TLS-terminating proxy), a browser-cookie build refuses sign-in with a fixed message that names both settings. The API's answer is unchanged, so disabled routes stay indistinguishable from unknown ones. The build never falls back to a bearer, so a misconfiguration cannot silently restore script-readable credentials.
+
+Split-origin deployments and local HTTP development keep bearer sessions, as before. T02's residual risk for them stays in the [threat model](../../security/threat-model.md).
+
 ## Primary references and remaining checks
 
 - [Accepted bearer decision](../../architecture/decisions/ADR-0007-session-token-storage-and-browser-transport.md), [accepted provenance](../../architecture/decisions/ADR-0022-session-transport-provenance.md), [focused design boundary](ADR_0007_REASSESSMENT.md).
