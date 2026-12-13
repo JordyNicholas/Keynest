@@ -154,6 +154,7 @@ public class VaultKeyValidator {
     String backupConfirmed = strip(keyring.getBackupConfirmed());
     String rotateDataKeys = strip(keyring.getRotateDataKeys());
     String scope = strip(keyring.getScope());
+    String compromise = strip(keyring.getCompromise());
     String backup = strip(keyring.getBackup());
     String restore = strip(keyring.getRestore());
     String restoreFrom = strip(keyring.getRestoreFrom());
@@ -162,18 +163,20 @@ public class VaultKeyValidator {
     if (!scope.isEmpty() && rotateDataKeys.isEmpty())
       throw new IllegalStateException("keynest.keyring.scope requires keynest.keyring.rotate-data-keys");
     if (rotate.isEmpty() && rotateUnbacked.isEmpty() && backupConfirmed.isEmpty() && rotateDataKeys.isEmpty()
-      && backup.isEmpty() && restore.isEmpty())
+      && compromise.isEmpty() && backup.isEmpty() && restore.isEmpty())
       return;
     if (!keyring.isEnabled())
       throw new IllegalStateException("keyring code actions require keynest.keyring.enabled=true");
     int actions = (rotate.isEmpty() ? 0 : 1) + (backupConfirmed.isEmpty() ? 0 : 1) + (rotateDataKeys.isEmpty() ? 0 : 1)
-      + (backup.isEmpty() ? 0 : 1) + (restore.isEmpty() ? 0 : 1);
+      + (compromise.isEmpty() ? 0 : 1) + (backup.isEmpty() ? 0 : 1) + (restore.isEmpty() ? 0 : 1);
     if (actions > 1)
-      throw new IllegalStateException("keynest.keyring.rotate, backup-confirmed, rotate-data-keys, backup and restore "
-        + "cannot be set together; run one per start");
+      throw new IllegalStateException(
+        "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, compromise, backup and "
+          + "restore cannot be set together; run one per start");
     requestOrCode("keynest.keyring.rotate", rotate);
     requestOrCode("keynest.keyring.backup-confirmed", backupConfirmed);
     requestOrCode("keynest.keyring.rotate-data-keys", rotateDataKeys);
+    requestOrCode("keynest.keyring.compromise", compromise);
     if (KeyringProperties.normalizedScope(scope) == null)
       throw new IllegalStateException("keynest.keyring.scope must be all or a user ID");
     requestOrCode("keynest.keyring.restore", restore);

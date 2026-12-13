@@ -48,16 +48,18 @@ final class KeyringOperations {
    * @param backupConfirmed  {@code keynest.keyring.backup-confirmed}: blank, {@code request} or a code
    * @param rotateDataKeys   {@code keynest.keyring.rotate-data-keys}: blank, {@code request} or a code
    * @param scope            {@code keynest.keyring.scope}, normalized: {@code all} or a user ID in lower case
+   * @param compromise       {@code keynest.keyring.compromise}: blank, {@code request} or a code
    * @param retiredRetention {@code keynest.keyring.retired-retention}: how long a retired key keeps its bytes
    */
   record Settings(String rotate, String rotateUnbacked, String backupConfirmed, String rotateDataKeys, String scope,
-    Duration retiredRetention) {
+    String compromise, Duration retiredRetention) {
 
     Settings {
       rotate = blankToEmpty(rotate);
       rotateUnbacked = blankToEmpty(rotateUnbacked);
       backupConfirmed = blankToEmpty(backupConfirmed);
       rotateDataKeys = blankToEmpty(rotateDataKeys);
+      compromise = blankToEmpty(compromise);
       scope = KeyringProperties.normalizedScope(scope);
       if (scope == null)
         throw new IllegalArgumentException("keynest.keyring.scope must be all or a user ID");
@@ -66,7 +68,7 @@ final class KeyringOperations {
 
     /** No data key rotation. */
     Settings(String rotate, String rotateUnbacked, String backupConfirmed, Duration retiredRetention) {
-      this(rotate, rotateUnbacked, backupConfirmed, "", KeyringCodes.ALL, retiredRetention);
+      this(rotate, rotateUnbacked, backupConfirmed, "", KeyringCodes.ALL, "", retiredRetention);
     }
 
     private static String blankToEmpty(String value) {
@@ -77,8 +79,8 @@ final class KeyringOperations {
     @Override
     public String toString() {
       return "Settings[rotate=" + shown(rotate) + ", rotateUnbacked=" + shown(rotateUnbacked) + ", backupConfirmed="
-        + shown(backupConfirmed) + ", rotateDataKeys=" + shown(rotateDataKeys) + ", scope=" + scope
-        + ", retiredRetention=" + retiredRetention + "]";
+        + shown(backupConfirmed) + ", rotateDataKeys=" + shown(rotateDataKeys) + ", scope=" + scope + ", compromise="
+        + shown(compromise) + ", retiredRetention=" + retiredRetention + "]";
     }
 
     private static String shown(String value) {
@@ -213,6 +215,8 @@ final class KeyringOperations {
         current = confirmBackup(current, settings.backupConfirmed());
       else if (!settings.rotateDataKeys().isEmpty())
         current = rotateDataKeys(current, settings.rotateDataKeys(), settings.scope());
+      else if (!settings.compromise().isEmpty())
+        current = compromise(current, settings.compromise());
       // Codes issued for the counter this action moved past no longer work: they do not stay on disk.
       if (current.counter() != counter)
         codes.removeStale(current.epoch(), current.counter());
@@ -382,8 +386,63 @@ final class KeyringOperations {
   }
 
   /**
+   * ADR-0026 §3, the compromise procedure, the response to a suspected leak of a master key or of the keyring file. It
+   * skips the backup gate and never reuses the pending key: every active data key is retired, so each user's next write
+   * creates a new one and the background reseal moves the items; every master key in use is replaced by fresh active and
+   * pending keys and marked compromised; the data keys are re-wrapped under the new active key; and the marked keys lose
+   * their bytes as soon as the check before retirement passes, with no retention period.
+   *
+   * <p>
+   * The data key table changes first: if writing the keyring file then fails, the code still works and a second start
+   * retires only what became active since. If the re-wrap does not finish, the marked keys stay retiring with their bytes
+   * until a later start finishes it.
+   */
+  private KeyringFile compromise(KeyringFile keyring, String value) {
+    if (dataKeys == null)
+      throw new IllegalStateException("keynest.keyring.compromise refused: no data key table");
+    if (keyring.keys().size() + 2 > KeyringFile.MAX_KEYS)
+      throw new IllegalStateException(
+        "keynest.keyring.compromise refused: the keyring file holds " + keyring.keys().size()
+          + " master keys and has no room for the two new keys; it holds at most " + KeyringFile.MAX_KEYS);
+    if (KeyringCodes.REQUEST.equalsIgnoreCase(value)) {
+      Path path = issue(keyring, KeyringCodes.Action.COMPROMISE);
+      throw new CodeIssued("keyring: the one-time code for keynest.keyring.compromise was written to " + path
+        + ". Start Keynest again with keynest.keyring.compromise set to that code. It replaces every master key and "
+        + "data key in use and removes the old master keys from the keyring file once nothing needs them.");
+    }
+    if (!matches(keyring, KeyringCodes.Action.COMPROMISE, value))
+      throw refused("keynest.keyring.compromise");
+    Instant now = clock.instant();
+    int retiredDataKeys = dataKeys.retire(KeyringCodes.ALL, now);
+    KeyringFile replaced = keyring.compromised(random, now);
+    replace(keyring, replaced);
+    codes.remove(KeyringCodes.Action.COMPROMISE);
+    long marked = replaced.keys().stream().filter(MasterKey::compromised).count();
+    LOG.warn("Compromise procedure: {} is the new active master key; {} master keys are marked compromised and lose "
+      + "their bytes as soon as every data key is re-wrapped under the new key; {} active data keys are retiring, and "
+      + "the background reseal moves the stored items to new data keys. Back up the Keynest state directory now, and "
+      + "confirm it with keynest.keyring.backup-confirmed.", replaced.active().id(), marked, retiredDataKeys);
+    long retiredWithBytes = replaced.keys().stream()
+      .filter(key -> key.state() == MasterKeyState.RETIRED && key.hasKeyBytes()).count();
+    if (retiredWithBytes > 0)
+      LOG.warn("{} retired master keys keep their bytes for the retention period: the compromise procedure does not "
+        + "remove them, so data they protected in older database backups stays exposed.", retiredWithBytes);
+    if (replaced.legacy().isPresent())
+      LOG.warn("The legacy vault key stays in the keyring: items still sealed under it stay exposed until the "
+        + "migration moves them and the legacy floor is raised.");
+    keyring.destroy();
+    try {
+      return housekeeping(replaced, null);
+    } catch (RuntimeException e) {
+      replaced.destroy();
+      throw e;
+    }
+  }
+
+  /**
    * Re-wraps data keys, retires keys once the check before retirement passes, and removes retired key bytes after the
-   * retention period. {@code retention} is {@code null} right after a rotation, which removes nothing.
+   * retention period. {@code retention} is {@code null} right after a rotation, which removes nothing after a retention
+   * period. A key the compromise procedure marked loses its bytes as soon as it retires, whatever the retention.
    */
   private KeyringFile housekeeping(KeyringFile keyring, Duration retention) {
     Instant now = clock.instant();
@@ -399,10 +458,17 @@ final class KeyringOperations {
     int retired = 0;
     int reopened = 0;
     int removed = 0;
+    int compromised = 0;
     List<MasterKey> next = new ArrayList<>(keyring.keys().size());
     for (MasterKey key : keyring.keys()) {
       MasterKey copy;
-      if (key.state() == MasterKeyState.RETIRING && result.verified()) {
+      if (key.state() == MasterKeyState.RETIRING && result.verified() && key.compromised()) {
+        // ADR-0026 §3, compromise procedure: no retention period for a key that may be known to someone else.
+        MasterKey retiredKey = key.inState(MasterKeyState.RETIRED, now);
+        copy = retiredKey.withoutKeyBytes();
+        retiredKey.destroy();
+        compromised++;
+      } else if (key.state() == MasterKeyState.RETIRING && result.verified()) {
         copy = key.inState(MasterKeyState.RETIRED, now);
         retired++;
       } else if (key.state() == MasterKeyState.RETIRED && key.hasKeyBytes()
@@ -422,7 +488,7 @@ final class KeyringOperations {
       }
       next.add(copy);
     }
-    if (retired + reopened + removed == 0) {
+    if (retired + reopened + removed + compromised == 0) {
       next.forEach(MasterKey::destroy);
       return keyring;
     }
@@ -432,6 +498,10 @@ final class KeyringOperations {
       LOG.info("{} master keys retired: every data key is wrapped under the active key and unwraps with it.", retired);
     if (reopened > 0)
       LOG.warn("{} retired master keys are retiring again: stored data keys still name them.", reopened);
+    if (compromised > 0)
+      LOG.warn("{} compromised master keys retired and their key bytes were removed from the keyring file: every data "
+        + "key is wrapped under the active key and unwraps with it. Back up the Keynest state directory now; older "
+        + "database backups need a keyring backup from their own time to be restored.", compromised);
     if (removed > 0)
       LOG.info("Removed the key bytes of {} retired master keys after the retention period; their IDs stay in the "
         + "keyring file.", removed);

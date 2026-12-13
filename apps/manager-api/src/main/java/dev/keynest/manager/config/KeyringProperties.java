@@ -89,6 +89,13 @@ public class KeyringProperties {
   /** Which data keys {@link #getRotateDataKeys()} rotates: {@code all} (the default) or one user ID. */
   private String scope = "";
 
+  /**
+   * ADR-0026 §3: the compromise procedure, the response to a suspected leak of a master key or of the keyring file.
+   * {@code request} writes a one-time code to {@code keyring/codes/compromise.code} and stops; the code replaces every
+   * master key and data key in use and removes the old master keys' bytes once nothing needs them.
+   */
+  private String compromise = "";
+
   /** How long a retired master key keeps its bytes, so older database backups can still be restored (ADR-0026 §3). */
   private Duration retiredRetention = Duration.ofDays(365);
 
@@ -154,6 +161,14 @@ public class KeyringProperties {
 
   public void setScope(String scope) {
     this.scope = scope;
+  }
+
+  public String getCompromise() {
+    return compromise;
+  }
+
+  public void setCompromise(String compromise) {
+    this.compromise = compromise;
   }
 
   public Duration getRetiredRetention() {

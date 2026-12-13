@@ -1,8 +1,8 @@
 # Keyring and the Keynest state directory (ADR-0026)
 
-[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, data key rotation, the scheduled master key rotation, the retention of retired keys, keyring backup and restore, and the rotation drill.
+[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, data key rotation, the scheduled master key rotation, the compromise procedure, the retention of retired keys, keyring backup and restore, and the rotation drill.
 
-**Status.** The keyring is **on by default**. A new installation needs no `KEYNEST_VAULT_KEY_HEX`: its first start creates the keyring, and every user's items are sealed with that user's own data key. An upgraded installation imports its environment key at the first start with this version (below). Switch the keyring off only on a host without a persistent disk ([below](#hosts-without-a-persistent-disk)), and switch it off **before** you upgrade such a host: once data keys exist, Keynest refuses to start without the keyring file. Data key rotation by one-time code and the scheduled master key rotation are part of the second slice (below); the compromise procedure and the unlock with a secret come next.
+**Status.** The keyring is **on by default**. A new installation needs no `KEYNEST_VAULT_KEY_HEX`: its first start creates the keyring, and every user's items are sealed with that user's own data key. An upgraded installation imports its environment key at the first start with this version (below). Switch the keyring off only on a host without a persistent disk ([below](#hosts-without-a-persistent-disk)), and switch it off **before** you upgrade such a host: once data keys exist, Keynest refuses to start without the keyring file. Data key rotation by one-time code, the scheduled master key rotation and the compromise procedure are part of the second slice (below); the unlock with a secret comes next.
 
 | Setting (Docker environment variable) | Default | Effect |
 | --- | --- | --- |
@@ -18,6 +18,7 @@
 | `keynest.keyring.backup-confirmed` (`KEYNEST_KEYRING_BACKUP_CONFIRMED`) | empty | `request`, then a one-time code: records a backup of the state directory (below). |
 | `keynest.keyring.rotate-data-keys` (`KEYNEST_KEYRING_ROTATE_DATA_KEYS`) | empty | `request`, then a one-time code: gives users new data keys (below). |
 | `keynest.keyring.scope` (`KEYNEST_KEYRING_SCOPE`) | empty (`all`) | Whose data keys `rotate-data-keys` rotates: `all`, or one user ID. |
+| `keynest.keyring.compromise` (`KEYNEST_KEYRING_COMPROMISE`) | empty | `request`, then a one-time code: replaces every master key and data key after a suspected leak (below). |
 | `keynest.keyring.reseal.interval-millis` (`KEYNEST_KEYRING_RESEAL_INTERVAL_MILLIS`) | `30000` | How often the background reseal moves items off retiring data keys, 1000 to 3600000 (below). |
 | `keynest.keyring.retired-retention` (`KEYNEST_KEYRING_RETIRED_RETENTION`) | `365d` | How long a retired master key keeps its bytes (below). |
 | `keynest.keyring.backup` (`KEYNEST_KEYRING_BACKUP`) | empty | A file path: writes an encrypted keyring backup there, then stops (below). |
@@ -161,7 +162,7 @@ A confirmation counts for the next rotation when it is later than the moment the
 
 ## Rotating the master key
 
-A rotation activates the pending master key, moves the active key to **retiring**, generates a new pending key and re-wraps every data key under the new active key. Data keys and items do not change. A rotation limits how long one master key is in use; it does **not** recover from a leaked key or a leaked state directory backup, since every such backup also holds the pending key. The compromise procedure for that comes in a later step.
+A rotation activates the pending master key, moves the active key to **retiring**, generates a new pending key and re-wraps every data key under the new active key. Data keys and items do not change. A rotation limits how long one master key is in use; it does **not** recover from a leaked key or a leaked state directory backup, since every such backup also holds the pending key. Use [the compromise procedure](#the-compromise-procedure) for that.
 
 1. **Request.** Start with `keynest.keyring.rotate=request` (`KEYNEST_KEYRING_ROTATE=request`). The start writes `keyring/codes/rotate.code`.
    - If no confirmed backup holds the pending key, the error says so plainly and also writes `keyring/codes/rotate-unbacked.code`. Back the state directory up, confirm it (above) and request a new code. Or rotate anyway with both codes, and back up right after: until then, losing the state directory loses the vault.
@@ -190,7 +191,7 @@ Each run records a `KEYRING_ROTATION_SCHEDULED` security event: `SUCCESS` when i
 
 ## Rotating data keys
 
-A data key rotation gives users new data keys and moves their items to them. Use it when one user's data key, or every user's, may have been exposed, for example through a memory dump of the running API. It does not change master keys, and it does not help against a leaked state directory: rotate the master key for that.
+A data key rotation gives users new data keys and moves their items to them. Use it when one user's data key, or every user's, may have been exposed, for example through a memory dump of the running API. It does not change master keys, and it does not help against a leaked keyring file or state directory backup: use [the compromise procedure](#the-compromise-procedure) for that.
 
 1. **Request.** Start with `keynest.keyring.rotate-data-keys=request` (`KEYNEST_KEYRING_ROTATE_DATA_KEYS=request`). `keynest.keyring.scope` (`KEYNEST_KEYRING_SCOPE`) chooses whose keys: `all` (or empty) for every user, or one user's ID (the UUID in `users.id`). The start writes `keyring/codes/rotate-data-keys.code`, with the scope on its `scope=` line. It refuses when no user in the scope has an active data key, and refuses a scope that is neither `all` nor a user ID.
 2. **Rotate.** Start with `keynest.keyring.rotate-data-keys=<code>` and the **same** scope. The code was made for that scope: a code requested for one user does not rotate everyone's keys, and the other way round. Each active data key in the scope becomes **retiring** in one database transaction, before the keyring's operation counter moves, and the log says how many. Nothing else changes in that start, and the API starts as usual.
@@ -204,6 +205,37 @@ A data key rotation gives users new data keys and moves their items to them. Use
 The request and the rotation log the scope, which for one user is that user's ID. Codes, keys and item contents are never logged.
 
 **Backups.** Database backups taken before the rotation still hold the old data keys, wrapped under master keys that the keyring keeps, and in those backups the old keys are still **active**. After restoring such a backup, new writes use the old keys again: rotate the data keys again. A backup taken while the reseal was running holds retiring keys, and the background job moves those items again. If a data key was exposed, treat every database backup from before the rotation as holding it.
+
+## The compromise procedure
+
+Use it when a master key, the keyring file or a state directory backup may have leaked: a lost disk, a stolen server, or a backup copied somewhere it should not be. It is the only response that helps. A rotation activates the pending key, which every copy of the keyring file also holds, and a data key rotation leaves the master keys as they are.
+
+1. **Request.** Start with `keynest.keyring.compromise=request` (`KEYNEST_KEYRING_COMPROMISE=request`). The start writes `keyring/codes/compromise.code` and stops. The procedure always covers every user, so `keynest.keyring.scope` is refused with it, and it runs alone, like every code action.
+2. **Replace.** Start with `keynest.keyring.compromise=<code>`. No confirmed backup is needed. Before the API serves requests, this start:
+   - moves every active data key to **retiring**, in one database transaction, before the keyring file changes;
+   - marks the active, pending and retiring master keys **compromised** and moves them to retiring, and generates new active and pending keys. The old pending key is never used, because it may have leaked with the rest;
+   - re-wraps every data key under the new active key, as a rotation does;
+   - once every data key is under the new key and unwraps with it, retires the compromised keys and **removes their bytes from the keyring file at once**, with no retention period. Their IDs and dates stay.
+
+   The log names the new active key and says how many master keys were marked and how many data keys are retiring, then how many compromised keys lost their bytes.
+3. **Back up now.** Back up the state directory and confirm it ([Confirming a backup](#confirming-a-backup)), and make a new [keyring backup](#keyring-backups). Every earlier state directory backup and keyring backup holds the compromised keys. The next scheduled rotation waits for this confirmation.
+4. **Let the items move.** From then on, the background reseal moves every item to a new data key, as in [Rotating data keys](#rotating-data-keys). Wait for the log line "Data key reseal: no retiring data key is left".
+5. **Remove the setting.** Left set, the code is refused at the next start.
+
+**If something stops halfway.** If writing the keyring file fails after the database step, nothing else changed and the code still works: start again with it. If a data key cannot be re-wrapped, the log counts it, and the compromised keys stay retiring, with their bytes, until a later start re-wraps every row; restore that row from a matching database backup, and the bytes go at that start. While a compromised key is still retiring, Keynest versions without the compromise procedure refuse the keyring file, so finish the re-wrap before you roll back to one.
+
+**What stays exposed.** The procedure protects what Keynest stores from now on, not copies made before it. Whoever has the leaked key can still read:
+- **database backups taken before the procedure**, and the database itself as it was then, since its data keys are wrapped under the leaked key. Until the reseal finishes, live items are still sealed under those data keys; only copies of the database from before the procedure expose them;
+- **state directory backups and keyring backups taken before the procedure**, which hold the compromised keys;
+- **retired master keys that still have their bytes** within the retention period. The procedure leaves them, so older database backups stay restorable, and the log says how many there are. If they leaked, the data they protected in older database backups was exposed anyway. Set `keynest.keyring.retired-retention` to `0s` for one start to remove them ([Retired keys and retention](#retired-keys-and-retention));
+- **items still sealed under the legacy key**, which stays in the keyring until the migration moves them and the legacy floor is raised ([Moving an upgraded installation](#moving-an-upgraded-installation-to-data-keys)). The log warns when the keyring still holds it;
+- older disk blocks and file-system snapshots of the state directory.
+
+Delete or lock away the copies you no longer need.
+
+**Restoring an older database afterwards** needs a keyring backup from its own time, because the current keyring no longer has the compromised keys' bytes. That restore brings them back as retired keys, so run the compromise procedure again once the restored database is in place.
+
+Codes and keys are never logged.
 
 ## Keyring backups
 
