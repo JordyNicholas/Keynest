@@ -74,20 +74,47 @@ class VaultAnchorStartupIntegrationTest {
   }
 
   @Test
-  void itemsWrittenWhileTheAnchorWasOffRefuseStartup() throws IOException {
-    String database = database();
-    Path state = directory("off-then-on");
-    UserAccount owner;
-    try (ConfigurableApplicationContext context = start(database, state, "--keynest.vault.anchor.enabled=true")) {
-      owner = user(context);
-      create(context, owner, "Anchored");
+  void itemsCreatedChangedOrDeletedWhileTheAnchorWasOffRefuseStartup() throws IOException {
+    for (String change : List.of("create", "rename", "delete")) {
+      String database = database();
+      Path state = directory("off-then-on-" + change);
+      UserAccount owner;
+      UUID id;
+      try (ConfigurableApplicationContext context = start(database, state, "--keynest.vault.anchor.enabled=true")) {
+        owner = user(context);
+        id = create(context, owner, "Anchored");
+      }
+      try (ConfigurableApplicationContext context = start(database, state)) {
+        VaultService vault = context.getBean(VaultService.class);
+        switch (change) {
+          case "create" -> create(context, owner, "While off");
+          case "rename" -> vault.update(owner, id,
+            new VaultService.UpdateVaultItemRequest("Renamed", null, null, null, null, null, null, null));
+          default -> vault.delete(owner, id);
+        }
+      }
+
+      assertThatThrownBy(() -> start(database, state, "--keynest.vault.anchor.enabled=true")).as(change)
+        .hasStackTraceContaining(VaultAnchor.STALE.formatted(1));
     }
-    try (ConfigurableApplicationContext context = start(database, state)) {
-      create(context, owner, "While off");
+  }
+
+  @Test
+  void aRowRolledBackBehindTheAnchorRefusesStartup() throws IOException {
+    String database = database();
+    Path state = directory("rolled-back");
+    try (ConfigurableApplicationContext context = start(database, state, "--keynest.vault.anchor.enabled=true")) {
+      UserAccount owner = user(context);
+      UUID id = create(context, owner, "Original");
+      JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
+      byte[] before = jdbc.queryForObject("SELECT envelope_bytes FROM vault_items WHERE id = ?", byte[].class, id);
+      context.getBean(VaultService.class).update(owner, id,
+        new VaultService.UpdateVaultItemRequest("Original", null, null, "Gx8!rT5#wQ2$kL7&mZ", null, null, null, null));
+      jdbc.update("UPDATE vault_items SET envelope_bytes = ?, generation = 1 WHERE id = ?", before, id);
     }
 
     assertThatThrownBy(() -> start(database, state, "--keynest.vault.anchor.enabled=true"))
-      .hasStackTraceContaining(VaultAnchor.UNANCHORED.formatted(1));
+      .hasStackTraceContaining(VaultAnchor.STALE.formatted(1));
   }
 
   @Test

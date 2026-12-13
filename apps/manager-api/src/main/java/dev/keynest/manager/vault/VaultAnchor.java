@@ -69,10 +69,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * startup log says rollback detection is off, and {@code keynest.vault.anchor.enabled=true} refuses startup. With the
  * keyring on it is off until {@code keynest.vault.anchor.enabled=true}, which is not the default before the first slice
  * is complete. When it is on, startup verifies every log and refuses users whose items exist without a log, because the
- * first anchor of an existing installation is not available yet. For the same reason startup refuses rows that are in
- * neither their owner's items nor pending records, which are rows written while the anchor was off. A user with no items
- * gets a log at their first write.
- * The checks of rows against the anchor at read and at startup come in a later change.
+ * first anchor of an existing installation is not available yet. For the same reason startup refuses rows, outside
+ * pending records, that differ from their owner's anchor (created, changed or deleted while the anchor was off, or rolled
+ * back). A user with no items gets a log at their first write.
+ * The checks of rows against the anchor at read come in a later change.
  */
 @Component
 public class VaultAnchor {
@@ -82,7 +82,7 @@ public class VaultAnchor {
   static final String MISSING_LOGS = "rollback anchor refused: %d users have vault items but no anchor log";
   static final String MISMATCH = "rollback anchor refused: a vault row matches neither state of its pending anchor "
     + "record";
-  static final String UNANCHORED = "rollback anchor refused: %d vault items are not in their owner's anchor log";
+  static final String STALE = "rollback anchor refused: %d vault items differ from their owner's anchor log";
 
   private static final Logger log = LoggerFactory.getLogger(VaultAnchor.class);
   private static final Duration LOCK_WAIT = Duration.ofSeconds(30);
@@ -145,24 +145,37 @@ public class VaultAnchor {
       for (UUID user : logs.users())
         states.put(user,
           logs.load(user).orElseThrow(() -> new AnchorLogException(AnchorLogException.Reason.UNWRITABLE)));
-      List<UUID> owners = jdbc.queryForList("SELECT DISTINCT user_id FROM vault_items", UUID.class);
-      long missing = owners.stream().filter(owner -> !states.containsKey(owner)).count();
+      Map<UUID, Map<UUID, AnchorItemState>> rows = new HashMap<>();
+      jdbc.query("SELECT " + VaultAnchorRow.COLUMNS + " FROM vault_items", result -> {
+        VaultAnchorRow row = VaultAnchorRow.read(result);
+        rows.computeIfAbsent(row.userId(), user -> new HashMap<>()).put(row.id(), row.state());
+      });
+      long missing = rows.keySet().stream().filter(owner -> !states.containsKey(owner)).count();
       if (missing > 0)
         throw new IllegalStateException(MISSING_LOGS.formatted(missing));
-      // Every write while the anchor is on leaves its item in the log, as an item or a pending record. A row that is in
-      // neither was written while the anchor was off; its first anchor needs the re-anchor step (ADR-0025 §4).
-      long unanchored = jdbc.query("SELECT id, user_id FROM vault_items", (row, number) -> {
-        AnchorState state = states.get(row.getObject("user_id", UUID.class));
-        UUID id = row.getObject("id", UUID.class);
-        return state.item(id).isPresent() || state.intent(id).isPresent();
-      }).stream().filter(known -> !known).count();
-      if (unanchored > 0)
-        throw new IllegalStateException(UNANCHORED.formatted(unanchored));
+      long stale = 0;
+      for (Map.Entry<UUID, AnchorState> user : states.entrySet())
+        stale += stale(user.getValue(), rows.getOrDefault(user.getKey(), Map.of()));
+      if (stale > 0)
+        throw new IllegalStateException(STALE.formatted(stale));
       for (UUID user : new ArrayList<>(states.keySet()))
         reconcile(user, states.get(user), this::committedRowsNow);
     } finally {
       writer.unlock();
     }
+  }
+
+  /**
+   * The user's rows that differ from their anchor, outside pending records (which reconciliation resolves). Every write
+   * while the anchor is on keeps each row equal to its anchored state, so a difference was made while the anchor was off,
+   * or is a rollback; either way the anchor cannot vouch for that user until the re-anchor step (ADR-0025 §4).
+   */
+  private static long stale(AnchorState state, Map<UUID, AnchorItemState> rows) {
+    Map<UUID, AnchorChange> intents = state.intents();
+    long stale = rows.entrySet().stream().filter(row -> !intents.containsKey(row.getKey()))
+      .filter(row -> !state.item(row.getKey()).map(row.getValue()::equals).orElse(false)).count();
+    stale += state.items().keySet().stream().filter(id -> !intents.containsKey(id) && !rows.containsKey(id)).count();
+    return stale;
   }
 
   /** Enlists the current read-write transaction, once, before anything it changes is flushed. */
@@ -408,6 +421,11 @@ public class VaultAnchor {
       locked.set(true);
     }
 
+    /**
+     * Throws {@link VaultWriteUncertain} when a commit record fails, which stops Spring from calling later
+     * {@code afterCommit} callbacks of the same transaction. No other one exists; a new one must not depend on running
+     * after this.
+     */
     @Override
     public void afterCommit() {
       boolean uncertain = false;
