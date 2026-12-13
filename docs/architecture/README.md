@@ -31,7 +31,7 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 
 External key services come later. One-time codes go to an owner-only file in the state directory, never the API log.
 
-[0025 Vault rollback detection](decisions/ADR-0025-vault-rollback-detection.md) was **accepted** on December 12, 2026 (#453; owner decisions D13, D21 and D22). Nothing in it is implemented yet. It covers same-format rollback, the T05 residual risk left after ADR-0024, with three parts:
+[0025 Vault rollback detection](decisions/ADR-0025-vault-rollback-detection.md) was **accepted** on December 13, 2026 (#453; owner decisions D13, D21 and D22). Nothing in it is implemented yet. It covers same-format rollback, the T05 residual risk left after ADR-0024, with three parts:
 - a per-item generation bound in a new item AAD v2;
 - an operator-held, HMAC-authenticated anchor in a dedicated Keynest state directory, checked on every read and at startup;
 - a browser check, on for every account.

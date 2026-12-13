@@ -2,9 +2,9 @@
 
 ## Status
 
-**Accepted** — December 12, 2026 (America/Sao_Paulo), #453, owner decision D22 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed on December 7, 2026. Acceptance fixes the design below; it is not evidence of implementation, and nothing in it is implemented yet. Implementation goes through focused major PRs (M-b) in the build order of part 6. Each carries the evidence listed below, and each needs the owner's yes before it merges (D17).
+**Accepted** — December 13, 2026 (America/Sao_Paulo), #453, owner decision D22 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed on December 7, 2026. Acceptance fixes the design below; it is not evidence of implementation, and nothing in it is implemented yet. Implementation goes through focused major PRs (M-b) in the build order of part 6. Each carries the evidence listed below, and each needs the owner's yes before it merges (D17).
 
-**Owner decision, December 12, 2026 (D22).** Asked whether to accept this ADR as it stands after D21, the owner answered: "OWNER_ANSWER".
+**Owner decision, December 13, 2026 (D22).** Asked whether to accept this ADR as it stands after D21, the owner answered: "Accept".
 
 The Keynest state directory rules in part 2 (location and defaults, startup checks, owner-only permissions, the single-writer lock and atomic replacement) were accepted on December 11, 2026 through [ADR-0026](ADR-0026-keyring-and-rotation.md) (D18), which relies on them. The rest was accepted with D22.
 
@@ -293,7 +293,7 @@ Each slice carries the evidence below that applies to it. The keyring's own seco
 
 **Settled.** The four questions in #453 (on by default, write cost and file format, a second reseal for item AAD v2, item details) were answered on December 7 (Status). The state directory rules were accepted with ADR-0026 (D18), and the December 12 readiness revision brings in what that acceptance settled for keys, codes, migration and backups. Running several API instances stays with the M2 shared-state work (E3), as the owner agreed on December 11. The four questions that revision left open were settled by D21 (Status): the keyring's second slice goes ahead without waiting, the anchor follows the keyring, the anchor is built first, and the browser check is on for every account.
 
-No question is open. The owner accepted this ADR on December 12 (D22).
+No question is open. The owner accepted this ADR on December 13 (D22).
 
 ## Deferred to later designs
 
