@@ -348,6 +348,30 @@ class VaultKeyValidatorTest {
   }
 
   @Test
+  void theCompactionScheduleIsASixFieldCronExpressionOrADashAndTheThresholdIsPositive() {
+    assertThat(new VaultKeyProperties().getAnchor().getCompaction().getCron()).isEqualTo("0 30 3 * * *");
+    assertThat(new VaultKeyProperties().getAnchor().getCompaction().getMinRecords()).isEqualTo(1000);
+    for (String cron : new String[]{"0 30 3 * * *", "0 0 * * * *", "-"}) {
+      VaultKeyProperties good = properties("ab".repeat(32), false);
+      good.getAnchor().getCompaction().setCron(cron);
+      assertThatCode(() -> validator(good).validate()).as(cron).doesNotThrowAnyException();
+    }
+    for (String cron : new String[]{"30 3 * * *", "", " ", null, " - ", " 0 30 3 * * * ", "@daily", "0 61 3 * * *"}) {
+      VaultKeyProperties bad = properties("ab".repeat(32), false);
+      bad.getAnchor().getCompaction().setCron(cron);
+      assertThatThrownBy(() -> validator(bad).validate()).as(cron)
+        .hasMessage("keynest.vault.anchor.compaction.cron must be a 6-field cron expression with seconds first, such "
+          + "as 0 30 3 * * *, or - to turn scheduled compaction off");
+    }
+    for (long minRecords : new long[]{0, -1}) {
+      VaultKeyProperties bad = properties("ab".repeat(32), false);
+      bad.getAnchor().getCompaction().setMinRecords(minRecords);
+      assertThatThrownBy(() -> validator(bad).validate())
+        .hasMessage("keynest.vault.anchor.compaction.min-records must be at least 1");
+    }
+  }
+
+  @Test
   void oneKeyringActionRunsPerStartAndTheAcknowledgementGoesWithARotationCode() {
     VaultKeyProperties vault = properties("ab".repeat(32), false);
     KeyringProperties both = keyring();

@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -153,9 +154,35 @@ public final class AnchorLog {
    * Returns the new state. {@code state} is marked broken first, so after a failure the log is loaded again.
    */
   public AnchorState rewrite(AnchorState state) {
+    return rewrite(state, Map.of());
+  }
+
+  /**
+   * {@link #rewrite(AnchorState)} with {@code committed}, changes whose commit happened but whose {@code commit} record
+   * could not be appended, recorded in the snapshot: compaction writes the anchor the process holds (ADR-0025 §2). A
+   * committed change resolves its pending record, which must intend that same change; one with no pending record left
+   * (its {@code commit} reached the file) must already be the anchored state. Other pending records are kept. Refuses
+   * before writing anything when a change does not fit.
+   *
+   * @throws AnchorLogException {@code MALFORMED} when a committed change does not fit {@code state}, {@code UNWRITABLE}
+   *                            when the replacement fails
+   */
+  public AnchorState rewrite(AnchorState state, Map<UUID, AnchorChange> committed) {
     requireUsable(state);
-    Map<UUID, AnchorItemState> items = state.items();
-    Map<UUID, AnchorChange> intents = state.intents();
+    Map<UUID, AnchorItemState> items = new HashMap<>(state.items());
+    Map<UUID, AnchorChange> intents = new HashMap<>(state.intents());
+    for (Map.Entry<UUID, AnchorChange> change : committed.entrySet()) {
+      UUID id = change.getKey();
+      AnchorChange intent = intents.remove(id);
+      AnchorItemState anchored = items.get(id);
+      AnchorItemState next = change.getValue().next().orElse(null);
+      if (intent == null ? !Objects.equals(anchored, next) : !intent.equals(change.getValue()))
+        throw malformed();
+      if (next == null)
+        items.remove(id);
+      else
+        items.put(id, next);
+    }
     // Whether or not the replacement lands, the old state may no longer describe the file.
     state.markBroken();
     return writeSnapshot(state.userId(), state.lastSequence() + 1, items, intents);

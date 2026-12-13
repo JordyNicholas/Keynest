@@ -415,6 +415,34 @@ class AnchorLogTest {
   }
 
   @Test
+  void compactionRecordsKnownCommitsAndRefusesOnesThatDoNotFit() {
+    AnchorState state = withCommittedItem();
+    log.append(state, List.of(new AnchorRecord.Pending(ITEM_2, item(1, 2)), new AnchorRecord.Delete(ITEM_1)));
+    byte[] onFile = log.fileDigest(USER);
+
+    // A known commit must be the change its pending record intends.
+    assertRefused(() -> log.rewrite(state, Map.of(ITEM_2, AnchorChange.to(item(1, 3)))),
+      AnchorLogException.Reason.MALFORMED);
+    // One with no pending record left must already be anchored.
+    assertRefused(() -> log.rewrite(state, Map.of(UUID.randomUUID(), AnchorChange.to(item(1, 3)))),
+      AnchorLogException.Reason.MALFORMED);
+    assertThat(state.broken()).as("a refusal writes nothing").isFalse();
+    assertThat(log.fileDigest(USER)).isEqualTo(onFile);
+
+    AnchorState compacted = log.rewrite(state,
+      Map.of(ITEM_2, AnchorChange.to(item(1, 2)), ITEM_1, AnchorChange.removal()));
+
+    AnchorState loaded = log.load(USER).orElseThrow();
+    assertThat(loaded.items()).isEqualTo(Map.of(ITEM_2, item(1, 2)));
+    assertThat(loaded.intents()).isEmpty();
+    assertThat(compacted.items()).isEqualTo(loaded.items());
+    assertThat(loaded.lastSequence()).isEqualTo(state.lastSequence() + 1);
+    // A commit already on file is accepted when the anchor holds it.
+    assertThat(log.rewrite(compacted, Map.of(ITEM_2, AnchorChange.to(item(1, 2)))).items())
+      .isEqualTo(Map.of(ITEM_2, item(1, 2)));
+  }
+
+  @Test
   void rewritingAfterARotationMovesTheLogToTheNewKey() {
     AnchorState state = withCommittedItem();
     keys.put(KEY_B, 2);

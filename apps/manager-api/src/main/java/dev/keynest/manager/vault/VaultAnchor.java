@@ -705,6 +705,65 @@ public class VaultAnchor {
     return writer;
   }
 
+  /**
+   * ADR-0025 §2, compaction: replaces each log that has grown past {@code minRecords} records since its snapshot with one
+   * snapshot of the anchor this process holds, continuing its numbering. Takes {@link #writer} one user at a time, so
+   * vault writes pause only briefly; a user whose lock stays taken for the whole wait is left for the next run. The
+   * snapshot records the commits whose {@code commit} append failed and keeps every pending record. A log that cannot be
+   * read again, or whose known commits do not fit it, is left as it is: the next write or start deals with it. The
+   * caller keeps keyring rotation and migration jobs out (ADR-0026 §3). Nothing about users or items is logged.
+   */
+  public Compaction compact(long minRecords) {
+    if (logs == null)
+      return new Compaction(0, 0, 0, 0);
+    int compacted = 0;
+    int belowThreshold = 0;
+    int busy = 0;
+    int failed = 0;
+    for (UUID user : new TreeSet<>(states.keySet())) {
+      boolean locked;
+      try {
+        locked = writer.tryLock(lockWait.toNanos(), TimeUnit.NANOSECONDS);
+      } catch (InterruptedException interrupted) {
+        // Keep the interrupt: every later user is skipped the same way.
+        Thread.currentThread().interrupt();
+        locked = false;
+      }
+      if (!locked) {
+        busy++;
+        continue;
+      }
+      try {
+        AnchorState state = states.get(user);
+        if (state.broken() || reload.contains(user)) {
+          state = logs.load(user).orElseThrow(() -> new AnchorLogException(AnchorLogException.Reason.UNWRITABLE));
+          states.put(user, state);
+          reload.remove(user);
+        }
+        if (state.recordsSinceSnapshot() < minRecords) {
+          belowThreshold++;
+          continue;
+        }
+        faults.before(Step.COMPACT);
+        AnchorState compactedState = logs.rewrite(state, committedUnrecorded.getOrDefault(user, Map.of()));
+        states.put(user, compactedState);
+        committedUnrecorded.remove(user);
+        compacted++;
+      } catch (RuntimeException failure) {
+        // A rewrite that failed marked the state broken, so the user's next write reads the log again.
+        failed++;
+        log.warn("Rollback anchor compaction left a log as it was ({})", reason(failure));
+      } finally {
+        writer.unlock();
+      }
+    }
+    return new Compaction(compacted, belowThreshold, busy, failed);
+  }
+
+  /** What one compaction run did, in numbers of user logs; {@code busy} includes users left after an interrupt. */
+  public record Compaction(int compacted, int belowThreshold, int busy, int failed) {
+  }
+
   /** Test seam: runs before each append of the write order, which a test can make fail. */
   @FunctionalInterface
   interface Faults {
@@ -712,7 +771,7 @@ public class VaultAnchor {
   }
 
   enum Step {
-    PENDING, COMMIT, ABORT, RECHECK
+    PENDING, COMMIT, ABORT, RECHECK, COMPACT
   }
 
   /** How a row differs from its owner's anchor (ADR-0025): the names security events and startup use. */

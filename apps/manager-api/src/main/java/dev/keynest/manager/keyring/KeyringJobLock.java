@@ -7,9 +7,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * ADR-0026 §3, mutual exclusion: the scheduled master key rotation, the Seal and keyring migration and the data key
- * reseal never run at the same time. The batch jobs try the lock and skip a tick while a rotation runs; the rotation
- * waits for a running batch to finish.
+ * ADR-0026 §3, mutual exclusion: the scheduled master key rotation, the Seal and keyring migration, the data key reseal
+ * and the rollback anchor's compaction (ADR-0025 §2) never run at the same time. The batch jobs try the lock and skip a
+ * tick while another job runs; the rotation and the compaction wait for a running job to finish.
  */
 @Component
 public final class KeyringJobLock {
@@ -22,7 +22,7 @@ public final class KeyringJobLock {
   }
 
   /** Waits at most {@code wait} for the lock; {@code false} when another job kept it, or the wait was interrupted. */
-  boolean tryLock(Duration wait) {
+  public boolean tryLock(Duration wait) {
     try {
       return lock.tryLock(wait.toMillis(), TimeUnit.MILLISECONDS);
     } catch (InterruptedException e) {

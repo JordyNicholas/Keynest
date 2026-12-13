@@ -110,6 +110,40 @@ public class VaultKeyProperties {
     public String reanchorCode() {
       return reanchor == null || reanchor.isBlank() ? null : reanchor;
     }
+
+    private final Compaction compaction = new Compaction();
+
+    public Compaction getCompaction() {
+      return compaction;
+    }
+
+    /** When logs are compacted (ADR-0025 §2): a schedule and a size threshold. Recording never waits for it. */
+    public static class Compaction {
+      /** {@code -} leaves compaction unscheduled. */
+      public static final String DISABLED = "-";
+      /** Nightly at 03:30, server time. */
+      public static final String DEFAULT_CRON = "0 30 3 * * *";
+
+      private String cron = DEFAULT_CRON;
+      private long minRecords = 1000;
+
+      public String getCron() {
+        return cron;
+      }
+
+      public void setCron(String cron) {
+        this.cron = cron;
+      }
+
+      /** A log is compacted once it holds at least this many records after its snapshot. */
+      public long getMinRecords() {
+        return minRecords;
+      }
+
+      public void setMinRecords(long minRecords) {
+        this.minRecords = minRecords;
+      }
+    }
   }
 
   /** Operator-enabled bulk migration to Seal v2 with item AAD v1 (ADR-0024 §5). Off by default. */

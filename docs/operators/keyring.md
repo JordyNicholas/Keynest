@@ -27,6 +27,8 @@
 | `keynest.keyring.restore-from` (`KEYNEST_KEYRING_RESTORE_FROM`) | empty | The keyring backup file to restore. |
 | `keynest.vault.anchor.enabled` (`KEYNEST_VAULT_ANCHOR_ENABLED`) | `false` | Records every vault write in the rollback anchor and checks every read; a preview ([below](#the-rollback-anchor-preview)). |
 | `keynest.vault.anchor.reanchor` (`KEYNEST_VAULT_ANCHOR_REANCHOR`) | empty | For one start only: the one-time code that accepts the database as the anchor ([below](#the-rollback-anchor-preview)). |
+| `keynest.vault.anchor.compaction.cron` (`KEYNEST_VAULT_ANCHOR_COMPACTION_CRON`) | `0 30 3 * * *` | When the anchor logs are compacted: a 6-field cron expression, seconds first, in server time; `-` turns it off ([below](#the-rollback-anchor-preview)). |
+| `keynest.vault.anchor.compaction.min-records` (`KEYNEST_VAULT_ANCHOR_COMPACTION_MIN_RECORDS`) | `1000` | Records a log needs after its last snapshot before a run compacts it; at least 1. |
 
 ## The state directory
 
@@ -333,7 +335,7 @@ At no step does the log show a key, a code, a passphrase or a secret.
 
 ## The rollback anchor (preview)
 
-[ADR-0025](../architecture/decisions/ADR-0025-vault-rollback-detection.md) adds a rollback anchor: one log per user in the state directory, `anchor/users/<user ID>.log`, that records the generation, envelope digest and details digest of each of that user's items. Its records are chained with HMAC-SHA-256 under a key derived from the keyring's master key. It is being built in steps and is **off by default**. This version records writes, compares every row with the anchor at startup, checks every read, and takes the first anchor of an installation that already has items with a one-time code; compaction and the keyring steps come next.
+[ADR-0025](../architecture/decisions/ADR-0025-vault-rollback-detection.md) adds a rollback anchor: one log per user in the state directory, `anchor/users/<user ID>.log`, that records the generation, envelope digest and details digest of each of that user's items. Its records are chained with HMAC-SHA-256 under a key derived from the keyring's master key. It is being built in steps and is **off by default**. This version records writes, compares every row with the anchor at startup, checks every read, takes the first anchor of an installation that already has items with a one-time code, and compacts the logs on a schedule; the keyring steps come next.
 
 **Turning it on.** Set `keynest.vault.anchor.enabled=true` (`KEYNEST_VAULT_ANCHOR_ENABLED`). The Compose files do not pass the anchor's settings yet: add `KEYNEST_VAULT_ANCHOR_ENABLED` and, for the one start that needs it, `KEYNEST_VAULT_ANCHOR_REANCHOR` to the API service's `environment`.
 - On a new installation, or one whose database has no vault items, it starts at once, and each user gets a log at their first write.
@@ -372,6 +374,8 @@ A log whose records fail their integrity check, or that is malformed, still refu
 
 Expiry reminders read the database directly and are not checked: a reminder may still name an item that differs from the log. Counts in Overview's totals and expiry filters include unavailable items.
 
+**Compaction.** Logs only grow: every write adds records. Each night at 03:30 server time (`keynest.vault.anchor.compaction.cron`), every log with at least 1000 records after its last snapshot (`keynest.vault.anchor.compaction.min-records`) is replaced by one snapshot of the same anchor, written atomically, with its numbering continued. Recording never waits for it. The run takes the writer lock one user at a time, so a vault write may pause briefly; a user whose lock stays taken for 30 seconds is left for the next run. It never runs at the same time as a master key rotation, the keyring or Seal migration, or the data key reseal: it waits up to five minutes for one to finish and otherwise skips the run. A write whose `commit` record failed is recorded in the snapshot, and records of writes still in progress are kept. A run missed while the API was down is not made up. Each run records a `VAULT_ANCHOR_COMPACTION` security event with counts only; startup refuses a 5-field or unreadable schedule and a threshold below 1.
+
 **Once on, leave it on.** Writes made while the anchor is off are not recorded, so switching it off, saving, and switching it on again refuses startup until you confirm the changes with a code. To go back, set it to `false` and leave it there.
 
 **Restoring a database backup.** Restoring the database rolls rows back, which is exactly what the anchor refuses, so the start after a restore refuses with mostly `older` and `missing` rows. Once you have checked that the restore was deliberate, confirm it with the code. Restoring the state directory from an older file backup does the opposite: the logs go back and the rows look `newer`; confirm it the same way only if you restored it on purpose.
@@ -380,7 +384,7 @@ Expiry reminders read the database directly and are not checked: a reminder may 
 
 **Clients.** `VAULT_WRITE_UNCERTAIN` means the write may already be saved, so clients must not retry on it: they read the vault again first.
 
-Each log holds one record per write and is not compacted yet. Back up the state directory together with the keyring, as for any other state there.
+Each log holds one record per write until a scheduled run compacts it. Back up the state directory together with the keyring, as for any other state there.
 
 ## Hosts without a persistent disk
 
