@@ -71,8 +71,10 @@ final class VaultAnchorCompaction {
       jobs.unlock();
     }
     if (result.compacted() > 0 || result.busy() > 0 || result.failed() > 0)
-      LOG.info("Rollback anchor compaction: {} logs compacted, {} below the threshold, {} left while a write held the "
-        + "lock, {} left as they were", result.compacted(), result.belowThreshold(), result.busy(), result.failed());
+      LOG.info(
+        "Rollback anchor compaction: {} logs compacted, {} below the threshold, {} left for the next run (a write "
+          + "held the lock, or the run was interrupted), {} left as they were",
+        result.compacted(), result.belowThreshold(), result.busy(), result.failed());
     events.recordAnchorCompaction(
       result.failed() > 0 ? SecurityEventLogger.Outcome.ERROR : SecurityEventLogger.Outcome.SUCCESS, result.compacted(),
       result.belowThreshold(), result.busy(), result.failed());

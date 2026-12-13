@@ -384,7 +384,7 @@ Expiry reminders read the database directly and are not checked: a reminder may 
 
 **Clients.** `VAULT_WRITE_UNCERTAIN` means the write may already be saved, so clients must not retry on it: they read the vault again first.
 
-Each log holds one record per write and is not compacted yet. Back up the state directory together with the keyring, as for any other state there.
+Each log holds one record per write until a scheduled run compacts it. Back up the state directory together with the keyring, as for any other state there.
 
 ## Hosts without a persistent disk
 
