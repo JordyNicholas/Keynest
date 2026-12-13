@@ -9,4 +9,6 @@ export type VaultItem = {
   notifyBeforeDays?: number;
   createdAt?: string;
   updatedAt?: string;
+  /** The item differs from the server's rollback record (ADR-0025): only its ID is sent. */
+  unavailable?: boolean;
 };

@@ -8,8 +8,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Fixed-field HTTP outcomes, and the outcome of a scheduled keyring job; this is not a durable or actor-attributed
- * audit log.
+ * Fixed-field HTTP outcomes, the outcome of a scheduled keyring job and rollback anchor mismatches; this is not a durable
+ * or actor-attributed audit log.
  */
 @Component
 public class SecurityEventLogger {
@@ -19,7 +19,9 @@ public class SecurityEventLogger {
   public enum Action {
     REGISTRATION_REQUEST, REGISTRATION_ACTIVATE, OWNER_VERIFICATION_REQUEST, OWNER_VERIFICATION_CONFIRM, AUTH_REGISTER, AUTH_BOOTSTRAP, AUTH_LOGIN, AUTH_LOGOUT, AUTH_LOGOUT_ALL, AUTH_PASSWORD_CHANGE, AUTH_ME, VAULT_LIST, VAULT_READ, VAULT_CREATE, VAULT_UPDATE, VAULT_DELETE, VAULT_REVEAL, VAULT_EXPORT_PREVIEW, VAULT_EXPORT_DOWNLOAD, VAULT_RESTORE_PREVIEW, VAULT_RESTORE_APPLY, AI_POLICY_EXPLAIN, BROWSER_BOOTSTRAP, BROWSER_LOGIN, BROWSER_LOGOUT, BROWSER_CLEAR, BROWSER_LOGOUT_ALL, BROWSER_PASSWORD,
     /** A scheduled master key rotation (ADR-0026 §3): not an HTTP request, so its status is 0. */
-    KEYRING_ROTATION_SCHEDULED
+    KEYRING_ROTATION_SCHEDULED,
+    /** A vault row differs from its owner's rollback anchor (ADR-0025): not an HTTP request, so its status is 0. */
+    VAULT_ANCHOR_MISMATCH
   }
 
   public enum Outcome {
@@ -41,5 +43,16 @@ public class SecurityEventLogger {
   public void recordJob(Action action, Outcome outcome) {
     LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0",
       UUID.randomUUID(), Instant.now(), action, outcome);
+  }
+
+  /**
+   * ADR-0025: a vault row differs from its owner's rollback anchor. Names the item ID and the kind of mismatch (older,
+   * newer, changed, unknown, missing), never content, owner or digests.
+   */
+  public void recordAnchorMismatch(UUID itemId, String kind) {
+    LOG.warn(
+      "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0 item_id={} "
+        + "mismatch={}",
+      UUID.randomUUID(), Instant.now(), Action.VAULT_ANCHOR_MISMATCH, Outcome.REJECTED, itemId, kind);
   }
 }

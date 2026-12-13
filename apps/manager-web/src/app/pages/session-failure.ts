@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { AuthService } from '../auth/auth.service';
 import { BrowserSessionService } from '../auth/browser-session.service';
 import { httpErrorMessage } from './http-error-message';
+import { ITEM_UNAVAILABLE } from './vault/vault-metadata';
 
 /** Shown after a stale browser-session CSRF refusal; the tab's presentation is refreshed so a retry can succeed (#435). */
 export const BROWSER_CSRF_RETRY = 'This tab\'s session check was out of date. Try again. If this keeps happening, sign out and sign in again.';
@@ -15,6 +16,7 @@ export const VAULT_WRITE_UNCERTAIN = 'Your change may have been saved. Refresh V
  * - Browser-cookie `403` with a `browser_csrf_*` code: the CSRF presentation is stale. One presentation refresh runs
  *   under the lifecycle lock and the user is asked to retry; nothing is repeated automatically.
  * - `503` with `VAULT_WRITE_UNCERTAIN`: the write may have been saved, so the user checks before repeating it.
+ * - `409` with `VAULT_ITEM_UNAVAILABLE`: the item, or one with the same login, differs from the rollback record (ADR-0025).
  * Only local messages reach the UI; the server body is read for its fixed code alone.
  */
 @Injectable({ providedIn: 'root' })
@@ -32,6 +34,8 @@ export class SessionFailures {
       return BROWSER_CSRF_RETRY;
     } else if (status === 503 && response?.error?.code === 'VAULT_WRITE_UNCERTAIN') {
       return VAULT_WRITE_UNCERTAIN;
+    } else if (status === 409 && response?.error?.code === 'VAULT_ITEM_UNAVAILABLE') {
+      return ITEM_UNAVAILABLE;
     }
     return httpErrorMessage(status, action);
   }

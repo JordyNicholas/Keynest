@@ -228,7 +228,10 @@ class VaultAnchorIntegrationTest {
     assertThatThrownBy(() -> create(owner, "Second")).isInstanceOf(VaultAnchorUnavailable.class);
 
     assertThat(anchored(owner).intent(first)).isPresent();
-    assertThat(items.findByUserIdOrderByUpdatedAtDesc(owner.getId())).hasSize(1);
+    // The rolled-back row is refused at read too: it is neither the anchored state nor the known commit.
+    assertThatThrownBy(() -> vault.get(owner, first)).isInstanceOf(VaultItemUnavailable.class);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM vault_items WHERE user_id = ?", Long.class, owner.getId()))
+      .isEqualTo(1L);
   }
 
   @Test

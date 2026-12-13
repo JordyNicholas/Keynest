@@ -429,7 +429,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultController",
-    "source_sha256": "766cdb12746c35093b097072094b03b27a3cd5ce7fc851bcb8fcaaf1bdca9612",
+    "source_sha256": "e69b50c7a470ed010e0e214f14592deaeb59211bd199a842560a8e13381318a5",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -513,7 +513,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultMetadataQueries",
-    "source_sha256": "3fae95e98b0efdd181f256445bafc68bb84b1e8132d5f316d8204f775e1c9194",
+    "source_sha256": "63b1a4e470c41e722015924021c1de4df4517de007ca0b25eb2f1e2d4c417f95",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -527,8 +527,23 @@
   },
   {
     "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultQueryService",
+    "source_sha256": "16da644b56d433def84ec8d48addaf940786fd6771f2eef2f0c201f8f3149cf9",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "anchor",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultQueryService$Overview",
-    "source_sha256": "03aa54ad4a60bb98140bab9c05657c6f67d235fc8cbc5daae76ee42de75ea0db",
+    "source_sha256": "16da644b56d433def84ec8d48addaf940786fd6771f2eef2f0c201f8f3149cf9",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -567,7 +582,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultQueryService$SearchPage",
-    "source_sha256": "03aa54ad4a60bb98140bab9c05657c6f67d235fc8cbc5daae76ee42de75ea0db",
+    "source_sha256": "16da644b56d433def84ec8d48addaf940786fd6771f2eef2f0c201f8f3149cf9",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -797,8 +812,16 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultService",
-    "source_sha256": "272c782af844d7fba30c9bf0310ab5cbdbd52eb29aa696450654d8d09dc560c4",
+    "source_sha256": "43140e7eb5dfded45264b82d0a90694b556b6780be7404a959eeda6755d5e24c",
     "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "anchor",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
       {
         "type": "EI_EXPOSE_REP2",
         "priority": 2,
@@ -842,7 +865,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultAnchor",
-    "source_sha256": "fa05ec676f2d1603b399cee83a8cc24769aa6c0fb1367bdcdae7e758b9716803",
+    "source_sha256": "f788fe6745c9717546de7b8f1250665696564beac5927520519ef77545dbcf19",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",

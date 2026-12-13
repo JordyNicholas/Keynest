@@ -16,7 +16,8 @@ import org.springframework.stereotype.Component;
  * <p>
  * Loading, persisting or removing an item in a read-write transaction enlists the transaction with the anchor before any
  * flush, so the anchor's step 1 runs before the commit. Each insert, update and delete the flush writes is then handed
- * to the anchor. A change in a transaction the anchor did not enlist, or after its step 1, is refused.
+ * to the anchor. A change in a transaction the anchor did not enlist, or after its step 1, is refused. Every load is also
+ * checked against the anchor, which refuses an item that differs from it.
  *
  * <p>
  * Hibernate creates this listener through Spring. The anchor is looked up when an event arrives, because the anchor
@@ -32,7 +33,12 @@ public class VaultItemAnchorListener {
     this.anchor = anchor;
   }
 
+  /** Enlists a read-write transaction, then checks the loaded item against its owner's anchor (ADR-0025). */
   @PostLoad
+  void loaded(VaultItem item) {
+    anchor.ifAvailable(found -> found.loaded(item));
+  }
+
   @PrePersist
   @PreRemove
   void enlist(VaultItem item) {

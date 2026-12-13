@@ -94,8 +94,13 @@ class VaultAnchorStartupIntegrationTest {
         }
       }
 
+      VaultAnchor.Mismatch kind = switch (change) {
+        case "create" -> VaultAnchor.Mismatch.UNKNOWN;
+        case "rename" -> VaultAnchor.Mismatch.CHANGED;
+        default -> VaultAnchor.Mismatch.MISSING;
+      };
       assertThatThrownBy(() -> start(database, state, "--keynest.vault.anchor.enabled=true")).as(change)
-        .hasStackTraceContaining(VaultAnchor.STALE.formatted(1));
+        .hasStackTraceContaining(stale(kind));
     }
   }
 
@@ -114,7 +119,12 @@ class VaultAnchorStartupIntegrationTest {
     }
 
     assertThatThrownBy(() -> start(database, state, "--keynest.vault.anchor.enabled=true"))
-      .hasStackTraceContaining(VaultAnchor.STALE.formatted(1));
+      .hasStackTraceContaining(stale(VaultAnchor.Mismatch.OLDER));
+  }
+
+  /** The startup refusal for one mismatch of {@code kind}: counts per kind only, every kind named. */
+  private static String stale(VaultAnchor.Mismatch kind) {
+    return VaultAnchor.STALE.formatted(VaultAnchor.summary(java.util.Map.of(kind, 1L)));
   }
 
   @Test

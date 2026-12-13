@@ -22,3 +22,9 @@
 .selection-badge input:focus-visible + .badge-face { outline: 2px solid var(--kn-color-accent); outline-offset: 3px; }
 .selection-badge input:checked + .badge-face { background: var(--kn-color-accent); color: var(--kn-color-accent-ink); }
 .selection-badge input:checked + .badge-face::after { display: none; }
+/* ADR-0025: an item that differs from the server's rollback record shows only this marker, never its details. */
+.unavailable-item { display: flex; align-items: center; gap: 1rem; padding: 1rem; border-style: dashed; }
+.unavailable-item .badge-face { inline-size: 2.75rem; block-size: 2.75rem; flex: none; color: var(--kn-color-danger); }
+.unavailable-item .badge-face::after { display: none; }
+.unavailable-card { display: grid; gap: 0.25rem; }
+.unavailable-note { margin-block: 0.5rem; }

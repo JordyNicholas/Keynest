@@ -51,6 +51,13 @@ public class VaultQueryController {
     return queries.search(RequestOwner.require(request), body);
   }
 
+  /** ADR-0025: the rollback anchor could not check the listed items. */
+  @ExceptionHandler(VaultAnchorUnavailable.class)
+  ResponseEntity<java.util.Map<String, String>> anchorUnavailable() {
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore())
+      .body(java.util.Map.of("code", "VAULT_ANCHOR_UNAVAILABLE"));
+  }
+
   @ExceptionHandler(HttpMessageNotReadableException.class)
   ResponseEntity<java.util.Map<String, String>> unreadableBody() {
     return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())

@@ -52,11 +52,24 @@ public class VaultController {
       .body(Map.of("code", "VAULT_ITEM_DUPLICATE"));
   }
 
-  /** ADR-0025 §2: the rollback anchor could not record the write, so it was refused before its commit. */
+  /**
+   * ADR-0025: the rollback anchor could not record the write, so it was refused before its commit, or could not check a
+   * read.
+   */
   @ExceptionHandler(VaultAnchorUnavailable.class)
   ResponseEntity<Map<String, String>> anchorUnavailable() {
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore())
       .body(Map.of("code", "VAULT_ANCHOR_UNAVAILABLE"));
+  }
+
+  /**
+   * ADR-0025: the item differs from its owner's rollback anchor, so neither it nor a write that read it is served until
+   * the operator acts. The duplicate check refuses a create the same way.
+   */
+  @ExceptionHandler(VaultItemUnavailable.class)
+  ResponseEntity<Map<String, String>> itemUnavailable() {
+    return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
+      .body(Map.of("code", "VAULT_ITEM_UNAVAILABLE"));
   }
 
   /**

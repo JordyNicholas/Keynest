@@ -6,13 +6,24 @@ export type ExpiryFilter = 'all' | 'attention' | 'expired' | 'soon' | 'upcoming'
 export type SearchField = 'all' | 'label' | 'url' | 'username';
 export type VaultOrder = 'label' | 'expiry';
 export type ExpiryCounts = { total: number; expired: number; soon: number; upcoming: number; later: number; unset: number };
+/** `missingItems`: saved items the server's rollback record holds whose rows are gone (ADR-0025). */
 export type VaultPage = {
-  asOf: string; items: VaultItem[]; totalMatches: number; page: number; size: number; totalPages: number; counts: ExpiryCounts;
+  asOf: string; items: VaultItem[]; totalMatches: number; page: number; size: number; totalPages: number; counts: ExpiryCounts; missingItems?: number;
 };
-export type VaultSummary = Pick<VaultItem, 'id' | 'label' | 'url' | 'expiresAt' | 'createdAt' | 'updatedAt'>;
+export type VaultSummary = Pick<VaultItem, 'id' | 'label' | 'url' | 'expiresAt' | 'createdAt' | 'updatedAt' | 'unavailable'>;
 export type VaultOverview = {
-  asOf: string; counts: ExpiryCounts; nextExpiry: VaultSummary | null; attention: VaultSummary[]; recent: VaultSummary[]; policy: BuiltInPolicy;
+  asOf: string; counts: ExpiryCounts; nextExpiry: VaultSummary | null; attention: VaultSummary[]; recent: VaultSummary[]; policy: BuiltInPolicy; missingItems?: number;
 };
+
+/** Shown for an item that differs from the server's rollback record (ADR-0025); its details are never sent. */
+export const ITEM_UNAVAILABLE = 'This item doesn\'t match the vault\'s records, so Keynest won\'t show or change it. Ask whoever runs Keynest to check the vault.';
+
+/** Shown when saved items the server's rollback record holds are gone from the vault (ADR-0025). */
+export function missingItemsMessage(count: number | undefined): string {
+  if (!count) return '';
+  const items = count === 1 ? '1 saved item is' : `${count} saved items are`;
+  return `${items} missing from the vault and can't be shown. Ask whoever runs Keynest to check the vault.`;
+}
 export const expiryFilters: { id: ExpiryFilter; label: string; tone: 'neutral' | 'urgent' | 'warning' | 'healthy'; icon: IconName; count: (counts: ExpiryCounts) => number }[] = [
   { id: 'all', tone: 'neutral', icon: 'list', label: 'All items', count: counts => counts.total },
   { id: 'attention', tone: 'urgent', icon: 'alert', label: 'Need attention', count: counts => counts.expired + counts.soon },

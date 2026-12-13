@@ -332,7 +332,7 @@ At no step does the log show a key, a code, a passphrase or a secret.
 
 ## The rollback anchor (preview)
 
-[ADR-0025](../architecture/decisions/ADR-0025-vault-rollback-detection.md) adds a rollback anchor: one log per user in the state directory, `anchor/users/<user ID>.log`, that records the generation, envelope digest and details digest of each of that user's items. Its records are chained with HMAC-SHA-256 under a key derived from the keyring's master key. It is being built in steps and is **off by default**. This version records writes and compares every row with the anchor at startup; the checks at read, and the first anchor of an installation that already has items, come next.
+[ADR-0025](../architecture/decisions/ADR-0025-vault-rollback-detection.md) adds a rollback anchor: one log per user in the state directory, `anchor/users/<user ID>.log`, that records the generation, envelope digest and details digest of each of that user's items. Its records are chained with HMAC-SHA-256 under a key derived from the keyring's master key. It is being built in steps and is **off by default**. This version records writes, compares every row with the anchor at startup and checks every read; the first anchor of an installation that already has items comes next.
 
 **Turning it on.** Set `keynest.vault.anchor.enabled=true` (`KEYNEST_VAULT_ANCHOR_ENABLED`) on a new installation, or one whose database has no vault items. A start then verifies every log and refuses, with a message that gives only a count, while any user has items but no log. With the keyring off the anchor is off too, the startup log says that rollback detection is off, and setting it to `true` refuses startup.
 
@@ -341,7 +341,21 @@ At no step does the log show a key, a code, a passphrase or a secret.
 - If the write committed but its outcome could not be recorded, the API answers `503` with `VAULT_WRITE_UNCERTAIN`, and Manager Web says the change may have been saved. The API keeps the new state and records it with that user's next write. A restore reports this as `RESTORE_FAILED`, which Manager Web already shows as "may have finished".
 - After a crash, each item with an unrecorded outcome is resolved at the next start against its committed row: the new state is recorded as committed, the old state (or no row, for a new item) as rolled back. A row that matches neither refuses startup, or refuses that user's writes when found while running.
 
-**Startup compares every row.** A start with the anchor on refuses, with a count only, when a row differs from its owner's log outside a pending record: an item created, changed or deleted behind the anchor, or a row put back from an older copy. Until the re-anchor step exists, the only way to start again is to set the anchor to `false`.
+**Startup compares every row.** A start with the anchor on refuses, with counts only, when a row differs from its owner's log outside a pending record: an item created, changed or deleted behind the anchor, or a row put back from an older copy. Until the re-anchor step exists, the only way to start again is to set the anchor to `false`. The message gives one count for each kind of difference, for example `older=1, newer=0, changed=0, unknown=0, missing=0`:
+- `older`: the row has an earlier generation than the log, as when a row is put back from an older copy.
+- `newer`: the row has a later generation than the log.
+- `changed`: the row has the log's generation but a different envelope or details.
+- `unknown`: the log has no record of the item.
+- `missing`: the log has the item but the database has no row.
+
+**Reads are checked too.** While the API runs, every read of an item is compared with its owner's log: reveal, view, export, restore's comparison with existing items, the duplicate check, and the details shown in the vault list, search and Overview. A row that differs is never served or changed:
+- Revealing, viewing, updating or deleting it answers `409` with `VAULT_ITEM_UNAVAILABLE`, and Manager Web says the item doesn't match the vault's records.
+- Lists keep the item and show it as unavailable, with no details. Search and Overview also report `missingItems`, the count of items the log has but the database lacks, and Manager Web says how many are missing.
+- An export, a restore or a duplicate check that meets such a row is refused as a whole (`503 EXPORT_DATA_UNAVAILABLE`, `RESTORE_FAILED`, `409 VAULT_ITEM_UNAVAILABLE`); the Seal migration and the reseals leave the item as it is and try it again in a later pass.
+- Each difference is logged once per item and kind as a security event, `action=VAULT_ANCHOR_MISMATCH outcome=REJECTED item_id=<item ID> mismatch=<kind>`, with the kinds above. The event names no user, label or secret.
+- Before refusing, the API reads the row again under the writer lock, so a read that only saw an older snapshot during a write is not a difference. If the lock is not free within 30 seconds, the read is refused with `503 VAULT_ANCHOR_UNAVAILABLE` and nothing is reported.
+
+Expiry reminders read the database directly and are not checked: a reminder may still name an item that differs from the log. Counts in Overview's totals and expiry filters include unavailable items.
 
 **Once on, leave it on.** Writes made while the anchor is off are not recorded, so switching it off, saving, and switching it on again refuses startup. To go back, set it to `false` and leave it there.
 

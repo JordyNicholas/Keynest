@@ -14,7 +14,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Bounded read model. No query selects a VaultItem entity or envelope_bytes. */
+/**
+ * Bounded read model. No query selects a VaultItem entity or envelope_bytes. Item rows come back with what the rollback
+ * anchor's details digest covers and the generation (ADR-0025), so the caller can check them without the envelope.
+ */
 @Repository
 public class VaultMetadataQueries {
   private final EntityManager em;
@@ -46,13 +49,11 @@ public class VaultMetadataQueries {
     return em.createQuery(query).getSingleResult();
   }
 
-  List<VaultMetadata> page(UUID owner, VaultSearch search, Instant asOf, int page) {
+  List<VaultAnchorRow> page(UUID owner, VaultSearch search, Instant asOf, int page) {
     var cb = em.getCriteriaBuilder();
-    CriteriaQuery<VaultMetadata> query = cb.createQuery(VaultMetadata.class);
+    CriteriaQuery<Tuple> query = cb.createTupleQuery();
     var item = query.from(VaultItem.class);
-    query.select(cb.construct(VaultMetadata.class, item.get("id"), item.get("label"), item.get("url"),
-      item.get("username"), item.get("policyId"), item.get("expiresAt"), item.get("lastRotatedAt"),
-      item.get("notifyBeforeDays"), item.get("createdAt"), item.get("updatedAt")));
+    query.multiselect(listed(item));
     query.where(filters(cb, item, owner, search, asOf));
     var order = new ArrayList<jakarta.persistence.criteria.Order>();
     if (search.order() == VaultSearch.Order.EXPIRY) {
@@ -62,15 +63,15 @@ public class VaultMetadataQueries {
     order.add(cb.asc(cb.lower(item.get("label"))));
     order.add(cb.asc(item.get("id")));
     query.orderBy(order);
-    return em.createQuery(query).setFirstResult(page * search.size()).setMaxResults(search.size()).getResultList();
+    return em.createQuery(query).setFirstResult(page * search.size()).setMaxResults(search.size()).getResultList()
+      .stream().map(row -> row(owner, row)).toList();
   }
 
-  List<VaultMetadata.Summary> summaries(UUID owner, Instant asOf, String kind) {
+  List<VaultAnchorRow> summaries(UUID owner, Instant asOf, String kind) {
     var cb = em.getCriteriaBuilder();
-    var query = cb.createQuery(VaultMetadata.Summary.class);
+    CriteriaQuery<Tuple> query = cb.createTupleQuery();
     var item = query.from(VaultItem.class);
-    query.select(cb.construct(VaultMetadata.Summary.class, item.get("id"), item.get("label"), item.get("url"),
-      item.get("expiresAt"), item.get("createdAt"), item.get("updatedAt")));
+    query.multiselect(listed(item));
     var predicates = new ArrayList<Predicate>();
     predicates.add(cb.equal(item.get("userId"), owner));
     if ("attention".equals(kind))
@@ -80,7 +81,32 @@ public class VaultMetadataQueries {
     query.where(predicates.toArray(Predicate[]::new));
     query.orderBy("recent".equals(kind) ? cb.desc(item.get("updatedAt")) : cb.asc(item.get("expiresAt")),
       cb.asc(item.get("id")));
-    return em.createQuery(query).setMaxResults("next".equals(kind) ? 1 : 5).getResultList();
+    return em.createQuery(query).setMaxResults("next".equals(kind) ? 1 : 5).getResultList().stream()
+      .map(row -> row(owner, row)).toList();
+  }
+
+  /** Every item ID of the owner, to find anchored items whose rows are gone. */
+  List<UUID> ids(UUID owner) {
+    var cb = em.getCriteriaBuilder();
+    var query = cb.createQuery(UUID.class);
+    var item = query.from(VaultItem.class);
+    query.select(item.get("id")).where(cb.equal(item.get("userId"), owner));
+    return em.createQuery(query).getResultList();
+  }
+
+  private static List<jakarta.persistence.criteria.Selection<?>> listed(Root<VaultItem> item) {
+    return List.of(item.get("id"), item.get("generation"), item.get("label"), item.get("username"), item.get("url"),
+      item.get("policyId"), item.get("expiresAt"), item.get("lastRotatedAt"), item.get("notifyBeforeDays"),
+      item.get("aadVersion"), item.get("createdAt"), item.get("updatedAt"));
+  }
+
+  /** A listed row: everything but the envelope, which stays {@code null}. */
+  private static VaultAnchorRow row(UUID owner, Tuple values) {
+    return new VaultAnchorRow(values.get(0, UUID.class), owner, values.get(1, Long.class), null,
+      values.get(2, String.class), values.get(3, String.class), values.get(4, String.class),
+      values.get(5, String.class), VaultItem.stored(values.get(6, Instant.class)),
+      VaultItem.stored(values.get(7, Instant.class)), values.get(8, Integer.class), values.get(9, Integer.class),
+      VaultItem.stored(values.get(10, Instant.class)), VaultItem.stored(values.get(11, Instant.class)));
   }
 
   private Predicate[] filters(CriteriaBuilder cb, Root<VaultItem> item, UUID owner, VaultSearch search, Instant asOf) {
