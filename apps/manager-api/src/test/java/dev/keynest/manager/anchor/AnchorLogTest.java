@@ -415,6 +415,50 @@ class AnchorLogTest {
   }
 
   @Test
+  void reSigningMovesEveryOtherLogToTheActiveKeyAndKeepsItsAnchor() throws IOException {
+    AnchorState state = withCommittedItem();
+    log.append(state, List.of(new AnchorRecord.Pending(ITEM_2, item(1, 2))));
+    AnchorState other = log.create(OTHER_USER);
+    log.append(other, List.of(new AnchorRecord.Pending(ITEM_2, item(3, 3))));
+    long sequence = state.lastSequence();
+    assertThat(log.namedKeys()).isEqualTo(Map.of(USER, KEY_A, OTHER_USER, KEY_A));
+
+    // A rotation: KEY_B becomes active, KEY_A keeps its bytes while it retires.
+    keys.put(KEY_B, 2);
+    keys.active = KEY_B;
+    byte[] tampered = Files.readAllBytes(file(OTHER_USER));
+    tampered[tampered.length - 33] ^= 1;
+    Files.write(file(OTHER_USER), tampered);
+
+    assertThat(log.resignAll()).isEqualTo(new AnchorLog.Resigned(1, 1));
+
+    AnchorState loaded = log.load(USER).orElseThrow();
+    assertThat(loaded.masterKeyId()).isEqualTo(KEY_B);
+    assertThat(loaded.items()).isEqualTo(Map.of(ITEM_1, item(1, 1)));
+    assertThat(loaded.intents()).isEqualTo(Map.of(ITEM_2, AnchorChange.to(item(1, 2))));
+    assertThat(loaded.lastSequence()).isEqualTo(sequence + 1);
+    // The tampered log is left as it was, still naming the old key, which therefore stays in use.
+    assertThat(Files.readAllBytes(file(OTHER_USER))).isEqualTo(tampered);
+    assertThat(log.namedKeys()).isEqualTo(Map.of(USER, KEY_B, OTHER_USER, KEY_A));
+    // Once the old key is gone, only the re-signed log still verifies.
+    keys.remove(KEY_A);
+    assertThat(log.load(USER).orElseThrow().masterKeyId()).isEqualTo(KEY_B);
+    assertRefused(() -> log.load(OTHER_USER), AnchorLogException.Reason.UNVERIFIABLE);
+    assertThat(log.resignAll()).isEqualTo(new AnchorLog.Resigned(0, 1));
+    assertThat(log.activeKeyId()).isEqualTo(KEY_B);
+  }
+
+  @Test
+  void namedKeysSkipsFilesWhoseFirstRecordCannotBeRead() throws IOException {
+    log.create(USER);
+    log.create(OTHER_USER);
+    Files.write(file(OTHER_USER), "KNANCHOR".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    Files.writeString(file(USER).resolveSibling("notes.txt"), "not a log");
+
+    assertThat(log.namedKeys()).isEqualTo(Map.of(USER, KEY_A));
+  }
+
+  @Test
   void compactionRecordsKnownCommitsAndRefusesOnesThatDoNotFit() {
     AnchorState state = withCommittedItem();
     log.append(state, List.of(new AnchorRecord.Pending(ITEM_2, item(1, 2)), new AnchorRecord.Delete(ITEM_1)));

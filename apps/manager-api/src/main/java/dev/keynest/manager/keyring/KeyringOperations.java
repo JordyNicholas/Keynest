@@ -1,5 +1,6 @@
 package dev.keynest.manager.keyring;
 
+import dev.keynest.manager.anchor.AnchorLog;
 import dev.keynest.manager.config.KeyringProperties;
 import dev.keynest.manager.state.StateDirectory;
 import org.slf4j.Logger;
@@ -15,15 +16,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The keyring work done at startup, after the keyring file is opened (ADR-0026 §3).
  *
  * <ol>
  * <li>Code files made for another epoch or operation counter are deleted.</li>
- * <li>Housekeeping: data keys not wrapped under the active master key are re-wrapped; once the check before retirement
- * passes, retiring master keys become retired; a retired key's bytes are removed after the retention period, unless a
- * stored data key still names it.</li>
+ * <li>Housekeeping: with the rollback anchor on, its logs are re-signed under the active master key; data keys not
+ * wrapped under the active master key are re-wrapped; once the check before retirement passes and no anchor log names
+ * them, retiring master keys become retired; a retired key's bytes are removed after the retention period, unless a
+ * stored data key or an anchor log still names it.</li>
  * <li>At most one operator action runs: a manual master key rotation ({@code keynest.keyring.rotate}), a backup
  * confirmation ({@code keynest.keyring.backup-confirmed}), a data key rotation ({@code keynest.keyring.rotate-data-keys}
  * for {@code keynest.keyring.scope}) or the compromise procedure ({@code keynest.keyring.compromise}). With the value {@code request}, the start writes the action's
@@ -130,6 +133,7 @@ final class KeyringOperations {
   private final DataKeyRotation dataKeys;
   private final SecureRandom random;
   private final Clock clock;
+  private final AnchorSteps anchors;
 
   /**
    * The data key table operations a data key rotation by code needs. {@code count} and {@code retire} take the
@@ -181,6 +185,11 @@ final class KeyringOperations {
 
   private KeyringOperations(StateDirectory directory, Path file, Installer installer, MasterKeySweep sweep,
     DataKeyRotation dataKeys, SecureRandom random, Clock clock) {
+    this(directory, file, installer, sweep, dataKeys, random, clock, AnchorSteps.OFF);
+  }
+
+  private KeyringOperations(StateDirectory directory, Path file, Installer installer, MasterKeySweep sweep,
+    DataKeyRotation dataKeys, SecureRandom random, Clock clock, AnchorSteps anchors) {
     this.directory = Objects.requireNonNull(directory, "directory");
     this.file = Objects.requireNonNull(file, "file");
     this.installer = installer != null ? installer : next -> KeyringBootstrap.write(this.directory, this.file, next);
@@ -189,6 +198,15 @@ final class KeyringOperations {
     this.dataKeys = dataKeys;
     this.random = Objects.requireNonNull(random, "random");
     this.clock = Objects.requireNonNull(clock, "clock");
+    this.anchors = Objects.requireNonNull(anchors, "anchors");
+  }
+
+  /**
+   * These operations with the rollback anchor's steps (ADR-0026 §3 steps 3 and 4): housekeeping re-signs the anchor logs
+   * under the active master key, and a key that a log still names is neither retired nor stripped of its bytes.
+   */
+  KeyringOperations withAnchor(AnchorSteps steps) {
+    return new KeyringOperations(directory, file, installer, sweep, dataKeys, random, clock, steps);
   }
 
   /**
@@ -453,6 +471,7 @@ final class KeyringOperations {
    */
   private KeyringFile housekeeping(KeyringFile keyring, Duration retention) {
     Instant now = clock.instant();
+    Set<String> anchored = anchorReferences(keyring);
     MasterKeySweep.Result result = sweep.run(keyring, now);
     if (result.rewrapped() > 0)
       LOG.info("Re-wrapped {} data keys under the active master key {}.", result.rewrapped(), keyring.active().id());
@@ -469,25 +488,27 @@ final class KeyringOperations {
     List<MasterKey> next = new ArrayList<>(keyring.keys().size());
     for (MasterKey key : keyring.keys()) {
       MasterKey copy;
-      if (key.state() == MasterKeyState.RETIRING && result.verified() && key.compromised()) {
+      boolean referenced = result.referencedKeyIds().contains(key.id()) || anchored.contains(key.id());
+      if (key.state() == MasterKeyState.RETIRING && result.verified() && !anchored.contains(key.id())
+        && key.compromised()) {
         // ADR-0026 §3, compromise procedure: no retention period for a key that may be known to someone else.
         MasterKey retiredKey = key.inState(MasterKeyState.RETIRED, now);
         copy = retiredKey.withoutKeyBytes();
         retiredKey.destroy();
         compromised++;
-      } else if (key.state() == MasterKeyState.RETIRING && result.verified()) {
+      } else if (key.state() == MasterKeyState.RETIRING && result.verified() && !anchored.contains(key.id())) {
         copy = key.inState(MasterKeyState.RETIRED, now);
         retired++;
-      } else if (key.state() == MasterKeyState.RETIRED && key.hasKeyBytes()
-        && result.referencedKeyIds().contains(key.id())) {
-        // ADR-0026 §3: a retired key that stored data keys still name (a restored database) is retiring again.
+      } else if (key.state() == MasterKeyState.RETIRED && key.hasKeyBytes() && referenced) {
+        // ADR-0026 §3: a retired key that stored data keys or anchor logs still name (a restored database or state
+        // directory) is retiring again.
         copy = key.inState(MasterKeyState.RETIRING, now);
         reopened++;
       } else if (retention != null && key.state() == MasterKeyState.RETIRED && key.hasKeyBytes()
-        && KeyringKeyIds.isMasterKeyId(key.id()) && !result.referencedKeyIds().contains(key.id())
-        && !key.since().plus(retention).isAfter(now)) {
-        // Only keyring master keys (mk:) lose their bytes here: they wrap data keys alone, so the rows above are every
-        // reference. A retired legacy key may still seal items; its removal is a later ADR-0026 step.
+        && KeyringKeyIds.isMasterKeyId(key.id()) && !referenced && !key.since().plus(retention).isAfter(now)) {
+        // Only keyring master keys (mk:) lose their bytes here: they wrap data keys and sign anchor logs, so the rows
+        // and logs above are every reference. A retired legacy key may still seal items; its removal is a later
+        // ADR-0026 step.
         copy = key.withoutKeyBytes();
         removed++;
       } else {
@@ -498,9 +519,11 @@ final class KeyringOperations {
     long stillCompromised = next.stream().filter(MasterKey::compromised).count();
     if (stillCompromised > 0)
       // Repeated on every start until the re-wrap finishes: the leaked keys are still in the keyring file.
-      LOG.warn("{} compromised master keys still hold their bytes in the keyring file: {} data keys could not be "
-        + "re-wrapped under the active key and {} do not unwrap with it. Restore or delete those data keys and start "
-        + "Keynest again.", stillCompromised, result.failed(), result.unreadable());
+      LOG.warn(
+        "{} compromised master keys still hold their bytes in the keyring file: {} data keys could not be "
+          + "re-wrapped under the active key, {} do not unwrap with it, and rollback anchor logs still name {} other "
+          + "master keys. Restore or delete those data keys, or re-anchor those logs, and start Keynest again.",
+        stillCompromised, result.failed(), result.unreadable(), anchoredOther(anchored, keyring));
     if (retired + reopened + removed + compromised == 0) {
       next.forEach(MasterKey::destroy);
       return keyring;
@@ -520,6 +543,26 @@ final class KeyringOperations {
         + "keyring file.", removed);
     keyring.destroy();
     return changed;
+  }
+
+  /** How many of the master keys anchor logs name are not {@code keyring}'s active key. */
+  private static long anchoredOther(Set<String> anchored, KeyringFile keyring) {
+    return anchored.stream().filter(id -> !id.equals(keyring.active().id())).count();
+  }
+
+  /**
+   * ADR-0026 §3 steps 3 and 4 for the rollback anchor: re-signs the logs under {@code keyring}'s active key, then returns
+   * the master keys logs still name, which stay retiring and keep their bytes.
+   */
+  private Set<String> anchorReferences(KeyringFile keyring) {
+    AnchorLog.Resigned resigned = anchors.resign(keyring);
+    if (resigned.resigned() > 0)
+      LOG.info("Re-signed {} rollback anchor logs under the active master key {}.", resigned.resigned(),
+        keyring.active().id());
+    if (resigned.left() > 0)
+      LOG.warn("{} rollback anchor logs could not be re-signed under the active master key; the master keys they name "
+        + "stay retiring, with their bytes, until a later start or rotation re-signs them.", resigned.left());
+    return anchors.namedKeyIds(keyring);
   }
 
   /** Writes {@code next}; on failure it is destroyed and {@code current} stays the caller's to destroy. */

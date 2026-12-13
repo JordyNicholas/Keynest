@@ -1,5 +1,6 @@
 package dev.keynest.manager.keyring;
 
+import dev.keynest.manager.anchor.AnchorLog;
 import dev.keynest.manager.state.StateDirectory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -147,11 +148,21 @@ final class KeyringBackups {
         current = decodeCurrent(currentBytes);
       merge = KeyringMerge.merge(current, backup, inputs.inventory().wrappingKeyIds(), random, clock.instant());
       int missing = missingKeys(merge.keyring(), inputs.inventory());
+      int unverifiableLogs = anchorLogsMissingKeys(merge.keyring());
       LOG.info(
         "Keyring restore from {}: {} master keys added, {} already present, {} removed key bytes restored, "
-          + "rotation completed from the backup's pending key: {}, master keys still missing: {}.",
+          + "rotation completed from the backup's pending key: {}, master keys still missing: {}, rollback anchor "
+          + "logs whose master key is still missing: {}.",
         backupPath, merge.added(), merge.present(), merge.bytesRestored(), merge.completesRotation() ? "yes" : "no",
-        missing);
+        missing, unverifiableLogs);
+      if (unverifiableLogs > 0)
+        // ADR-0026 §5: such a log cannot be verified; with the anchor on, the start after the restore refuses and
+        // writes a re-anchor code (ADR-0025 §4).
+        LOG.warn(
+          "{} rollback anchor logs name a master key the restored keyring does not have. With the rollback "
+            + "anchor on, the start after the restore reports them as unverifiable logs and writes a re-anchor code: "
+            + "starting with keynest.vault.anchor.reanchor set to it accepts the database as it is now.",
+          unverifiableLogs);
       if (missing > 0)
         throw new IllegalStateException("keynest.keyring.restore refused: after the merge, " + missing + " master keys "
           + "that stored data needs are still missing; a newer keyring backup is needed");
@@ -201,6 +212,18 @@ final class KeyringBackups {
       throw new IllegalStateException("keynest.keyring.restore refused: the current keyring file cannot be read ("
         + e.getMessage() + "); move it out of the Keynest state directory to restore from the backup alone");
     }
+  }
+
+  /**
+   * Anchor logs that name a master key whose bytes the merged keyring lacks (ADR-0026 §5): counted for the operator, not
+   * refused, since re-anchoring rebuilds them. Logs are read whether or not the anchor is on.
+   */
+  int anchorLogsMissingKeys(KeyringFile merged) {
+    int missing = 0;
+    for (String keyId : new AnchorLog(directory, new KeyringFileAnchorKeys(merged)).namedKeys().values())
+      if (merged.keys().stream().noneMatch(key -> key.id().equals(keyId) && key.hasKeyBytes()))
+        missing++;
+    return missing;
   }
 
   /** Master keys that stored data keys or items need and the merged keyring cannot supply. */

@@ -1,14 +1,18 @@
 package dev.keynest.manager.keyring;
 
 import dev.keynest.manager.ManagerApiApplication;
+import dev.keynest.manager.anchor.AnchorLog;
 import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.auth.UserAccount;
+import dev.keynest.manager.state.StateDirectory;
+import dev.keynest.manager.state.StateDirectoryLocation;
 import dev.keynest.manager.testing.TestAccounts;
 import dev.keynest.manager.vault.VaultDataKeyReseal;
 import dev.keynest.manager.vault.VaultItemRepository;
 import dev.keynest.manager.vault.VaultSealMigration;
 import dev.keynest.manager.vault.VaultService;
 import dev.keynest.seal.SealV2Envelope;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -51,12 +55,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <li>rotate a data key, at the encryption threshold and then by code for one user, with the background reseal moving
  * the items and deleting the retiring keys;</li>
  * <li>restore the older database backup;</li>
- * <li>re-anchor: skipped until ADR-0025's anchor exists;</li>
+ * <li>re-anchor: the start refuses the older rows with a confirmation code, and the next start with that code accepts the
+ * database as it is now (ADR-0025 §4);</li>
  * <li>reveal every item.</li>
  * </ol>
  *
  * The two rollback variants restore the keyring backup as well: merged onto the newer keyring after the old key's bytes
- * were removed, and onto no keyring at all, which completes the rotation. The upgrade drill moves an installation on
+ * were removed, and onto no keyring at all, which completes the rotation. These three run with the rollback anchor on,
+ * so the rotation re-signs its logs (ADR-0026 §3 step 3). In the drill the older database has older and missing items,
+ * which step 7 re-anchors; the variants change no item after the backup, so their older database matches the anchor
+ * and needs no re-anchor. The upgrade drill moves an installation on
  * the environment key to data keys, raises both floors, then restores a database backup from before the migration with
  * the floors lowered. Every item reveals in each, and no code, passphrase or secret reaches the log. The operator page
  * (docs/operators/keyring.md, "The rotation drill") repeats this by hand.
@@ -134,11 +142,12 @@ class KeyringRotationDrillTest {
     }
     assertThat(codeFile(drill.state(), "rotate-data-keys")).doesNotExist();
 
-    // 7. Re-anchoring waits for ADR-0025's anchor. 8. Every item from the backup reveals: the start re-wraps the
+    // 7. Re-anchor: the older rows differ from the anchor, so the start refuses with a confirmation code; the start with
+    // that code accepts the database as it is now. 8. Every item from the backup reveals: the start re-wraps the
     // restored data keys under the active master key, whose predecessor still has its bytes.
     String active = keyring(drill.state()).active().id();
     assertThat(active).isEqualTo(drill.firstPending());
-    try (ConfigurableApplicationContext restored = start(drill)) {
+    try (ConfigurableApplicationContext restored = reanchor(drill, () -> start(drill))) {
       assertRevealsAll(restored, drill.secrets(), drill.tokens());
       assertThat(restored.getBean(VaultItemRepository.class).findById(later)).isEmpty();
       assertThat(wrappedRows(restored).values())
@@ -186,7 +195,8 @@ class KeyringRotationDrillTest {
       // Then the older database backup too: its rows still name the retired key, which kept its bytes.
       restoreDatabase(restored, drill.databaseBackup());
     }
-    assertThat(output).contains("rotation completed from the backup's pending key: yes, master keys still missing: 0");
+    assertThat(output).contains("rotation completed from the backup's pending key: yes, master keys still missing: 0, "
+      + "rollback anchor logs whose master key is still missing: 0.");
     try (ConfigurableApplicationContext rolledBack = start(drill)) {
       assertRevealsAll(rolledBack, drill.secrets(), drill.tokens());
       assertThat(wrappedRows(rolledBack).values()).allSatisfy(
@@ -315,6 +325,9 @@ class KeyringRotationDrillTest {
     assertThat(rotatedKeyring.active().id()).isEqualTo(created.pending().id());
     assertThat(key(rotatedKeyring, created.active().id()).state()).isEqualTo(MasterKeyState.RETIRED);
     assertThat(key(rotatedKeyring, created.active().id()).hasKeyBytes()).isTrue();
+    // The rotation re-signed both users' anchor logs under the new key, so the old key could retire in the same start.
+    assertThat(anchorLogKeys(state, rotatedKeyring)).hasSize(2)
+      .allSatisfy((user, keyId) -> assertThat(keyId).isEqualTo(created.pending().id()));
     return new Drilled(drill.database(), state, databaseBackup, keyringBackup, passphrase, secrets, tokens,
       created.active().id(), created.pending().id());
   }
@@ -467,10 +480,37 @@ class KeyringRotationDrillTest {
       List.of("--spring.datasource.url=jdbc:h2:mem:" + drill.database() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
         "--keynest.vault.key-hex=", "--keynest.vault.allow-demo-key=false", "--keynest.rate-limit.enabled=false",
         "--spring.main.banner-mode=off", "--keynest.state-dir=" + drill.state(),
-        "--keynest.vault.seal-migration.batch-size=2", "--keynest.keyring.reseal.interval-millis=3600000"));
+        "--keynest.vault.seal-migration.batch-size=2", "--keynest.keyring.reseal.interval-millis=3600000",
+        "--keynest.vault.anchor.enabled=true"));
     args.addAll(List.of(extra));
     return new SpringApplicationBuilder(ManagerApiApplication.class).web(WebApplicationType.NONE)
       .run(args.toArray(String[]::new));
+  }
+
+  /**
+   * Step 7, re-anchoring: {@code refused} is a start after a database restore, which the anchor refuses with a
+   * confirmation code for the older rows. The start with that code accepts the database as it is now, and is returned
+   * running.
+   */
+  private ConfigurableApplicationContext reanchor(Drilled drill, ThrowingCallable refused) throws IOException {
+    assertThatThrownBy(refused).rootCause()
+      .hasMessageStartingWith("rollback anchor refused: the database differs from the anchor (")
+      .hasMessageFindingMatch("older=[1-9]").hasMessageFindingMatch("missing=[1-9]");
+    Matcher matcher = CODE_LINE
+      .matcher(Files.readString(drill.state().toRealPath().resolve("anchor/codes/reanchor.code")));
+    assertThat(matcher.find()).isTrue();
+    String code = matcher.group(1);
+    codesSeen.add(code);
+    ConfigurableApplicationContext reanchored = start(drill, "--keynest.vault.anchor.reanchor=" + code);
+    assertThat(drill.state().toRealPath().resolve("anchor/codes/reanchor.code")).doesNotExist();
+    return reanchored;
+  }
+
+  /** The master key each anchor log names, read from the state directory while no API holds it. */
+  private static Map<UUID, String> anchorLogKeys(Path state, KeyringFile keyring) {
+    try (StateDirectory directory = StateDirectory.open(new StateDirectoryLocation(state, false))) {
+      return new AnchorLog(directory, new KeyringFileAnchorKeys(keyring)).namedKeys();
+    }
   }
 
   /** A start of an upgraded installation, still with its environment key. */

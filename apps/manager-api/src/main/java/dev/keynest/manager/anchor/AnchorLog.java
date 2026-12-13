@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -41,7 +42,8 @@ import java.util.UUID;
  * <li>Only the first frame is a snapshot. Appends never rewrite the file. Each call writes its frames and syncs once, so
  * a multi-row write costs one sync per step. A failed append marks the state broken, so the log is read again.</li>
  * <li>{@link #rewrite} replaces a log atomically with one snapshot of its current anchor, under the active master key:
- * compaction and the re-signing a master key rotation needs.</li>
+ * compaction and the re-signing a master key rotation needs ({@link #resignAll} at startup).</li>
+ * <li>{@link #namedKeys} reads which master key each log names, for the keyring's check before retirement.</li>
  * </ul>
  *
  * Nothing here logs. Callers hold the vault writer lock around writes; this class does not serialize them.
@@ -224,6 +226,71 @@ public final class AnchorLog {
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("SHA-256 is unavailable", e);
     }
+  }
+
+  /**
+   * The master key each user's log names, read from its first record without checking its MAC: what the keyring's check
+   * before retirement keeps (ADR-0026 §3, step 4). The answer only ever keeps a key in use, so an unchecked read is
+   * enough; a log whose first record cannot be read names no key here, and startup refuses it on its own.
+   */
+  public Map<UUID, String> namedKeys() {
+    Map<UUID, String> named = new TreeMap<>();
+    for (UUID user : users()) {
+      try {
+        byte[] bytes = stateDirectory.read(file(user), MAX_FILE);
+        if (bytes == null || bytes.length < HEADER_LENGTH
+          || !Arrays.equals(bytes, 0, MAGIC.length, MAGIC, 0, MAGIC.length) || bytes[MAGIC.length] != FORMAT_VERSION)
+          continue;
+        byte[] body = completeBody(ByteBuffer.wrap(bytes, HEADER_LENGTH, bytes.length - HEADER_LENGTH), true);
+        if (body != null && AnchorRecordCodec.decode(body).record() instanceof AnchorRecord.Snapshot snapshot)
+          named.put(user, snapshot.masterKeyId());
+      } catch (AnchorLogException | StateDirectoryException e) {
+        // Names no key: startup refuses this log when the anchor reads it.
+      }
+    }
+    return named;
+  }
+
+  /** The ID of the master key new snapshots are signed under: the keyring's active key. */
+  public String activeKeyId() {
+    return masterKeys.activeKeyId();
+  }
+
+  /**
+   * Re-signs every log that names another master key than the active one: each is loaded, which verifies it under the
+   * key it names, and replaced with one snapshot of the same anchor under the active key ({@link #rewrite}), pending
+   * records included (ADR-0025 §2, ADR-0026 §3 step 3). Only for a process that holds no anchor state, so at startup
+   * before the anchor loads: a running anchor re-signs through its own state. A log that cannot be loaded or replaced is
+   * left as it is and counted; startup reports it when the anchor reads it.
+   */
+  public Resigned resignAll() {
+    String active = masterKeys.activeKeyId();
+    int resigned = 0;
+    int left = 0;
+    for (Map.Entry<UUID, String> named : namedKeys().entrySet()) {
+      if (active.equals(named.getValue()))
+        continue;
+      try {
+        Optional<AnchorState> state = load(named.getKey());
+        if (state.isEmpty())
+          continue;
+        rewrite(state.get());
+        resigned++;
+      } catch (AnchorLogException | StateDirectoryException e) {
+        left++;
+      }
+    }
+    return new Resigned(resigned, left);
+  }
+
+  /**
+   * What re-signing after a master key rotation did, in numbers of user logs.
+   *
+   * @param resigned logs now under the active master key
+   * @param left     logs still under another key: they could not be read again or replaced, or their user's writes
+   *                 kept the lock; the key they name stays in use until a later rotation or start re-signs them
+   */
+  public record Resigned(int resigned, int left) {
   }
 
   /**

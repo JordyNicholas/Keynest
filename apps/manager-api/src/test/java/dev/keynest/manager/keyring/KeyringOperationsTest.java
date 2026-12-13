@@ -1,5 +1,10 @@
 package dev.keynest.manager.keyring;
 
+import dev.keynest.manager.anchor.AnchorItemState;
+import dev.keynest.manager.anchor.AnchorLog;
+import dev.keynest.manager.anchor.AnchorMasterKeys;
+import dev.keynest.manager.anchor.AnchorRecord;
+import dev.keynest.manager.anchor.AnchorState;
 import dev.keynest.manager.state.StateDirectory;
 import dev.keynest.manager.state.StateDirectoryLocation;
 import org.junit.jupiter.api.AfterEach;
@@ -17,8 +22,11 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -32,6 +40,10 @@ class KeyringOperationsTest {
 
   private static final Duration YEAR = Duration.ofDays(365);
   private static final String USER = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+  private static final UUID ANCHOR_USER = UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3302");
+  private static final UUID ANCHOR_ITEM = UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3303");
+  private static final AnchorItemState ANCHORED = new AnchorItemState(1, new byte[32], new byte[32]);
+  private static final Instant LAST_BACKUP = NOW.minusSeconds(60);
   private static final Pattern CODE_LINE = Pattern.compile("(?m)^code=([A-Z2-7]{16})$");
 
   @TempDir
@@ -270,6 +282,81 @@ class KeyringOperationsTest {
 
     assertThat(key(after, retiring.id()).state()).isEqualTo(MasterKeyState.RETIRING);
     assertThat(output.getAll()).contains("1 data keys name the active master key but do not unwrap with it");
+  }
+
+  @Test
+  void aRotationReSignsTheAnchorLogsSoTheOldKeyRetiresInTheSameStart(CapturedOutput output) {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, LAST_BACKUP));
+    String oldActive = keyring.active().id();
+    String pending = keyring.pending().id();
+    AnchorState state = logUnder(keyring, oldActive).create(ANCHOR_USER);
+    logUnder(keyring, oldActive).append(state, java.util.List.of(new AnchorRecord.Pending(ANCHOR_ITEM, ANCHORED)));
+    requestRotation(keyring);
+
+    KeyringFile rotated = anchored().run(reopen(), settings(code("rotate"), "", ""));
+
+    assertThat(rotated.active().id()).isEqualTo(pending);
+    assertThat(key(rotated, oldActive).state()).isEqualTo(MasterKeyState.RETIRED);
+    AnchorState resigned = logUnder(rotated, pending).load(ANCHOR_USER).orElseThrow();
+    assertThat(resigned.masterKeyId()).isEqualTo(pending);
+    assertThat(resigned.intents()).containsOnlyKeys(ANCHOR_ITEM);
+    assertThat(resigned.lastSequence()).isEqualTo(state.lastSequence() + 1);
+    assertThat(output.getAll()).contains("Re-signed 1 rollback anchor logs under the active master key " + pending);
+  }
+
+  @Test
+  void aKeyThatAnAnchorLogStillNamesKeepsItsBytesAndStaysRetiring(CapturedOutput output) throws IOException {
+    MasterKey retiring = SweepFixture.master(MasterKeyState.RETIRING, NOW.minusSeconds(60));
+    MasterKey expired = SweepFixture.master(MasterKeyState.RETIRED, NOW.minus(YEAR).minusSeconds(1));
+    KeyringFile keyring = stored(SweepFixture.keyring(3, null, retiring, expired));
+    // Logs that cannot be re-signed: a record after the snapshot has a length no writer produces.
+    UUID other = UUID.fromString("3f2504e0-4f89-41d3-9a0c-0305e82c3399");
+    logUnder(keyring, retiring.id()).create(ANCHOR_USER);
+    logUnder(keyring, expired.id()).create(other);
+    for (UUID user : new UUID[]{ANCHOR_USER, other})
+      Files.write(logFile(user), new byte[]{0x7f, (byte) 0xff, (byte) 0xff, (byte) 0xff},
+        java.nio.file.StandardOpenOption.APPEND);
+
+    // With the anchor off, logs keep no key.
+    KeyringFile ignored = operations().run(keyring, settings("", "", ""));
+    assertThat(key(ignored, retiring.id()).state()).isEqualTo(MasterKeyState.RETIRED);
+    assertThat(key(ignored, expired.id()).hasKeyBytes()).isFalse();
+
+    KeyringFile restoredKeyring = stored(SweepFixture.keyring(3, null, retiring, expired));
+    KeyringFile after = anchored().run(restoredKeyring, settings("", "", ""));
+
+    assertThat(key(after, retiring.id()).state()).as("a log still names it").isEqualTo(MasterKeyState.RETIRING);
+    assertThat(key(after, expired.id()).state()).as("retiring again, past its retention")
+      .isEqualTo(MasterKeyState.RETIRING);
+    assertThat(key(after, expired.id()).hasKeyBytes()).isTrue();
+    assertThat(output.getAll()).contains("2 rollback anchor logs could not be re-signed under the active master key");
+
+    // Once the logs are gone (in practice re-anchored), both retire at the next start and keep retention's bytes.
+    Files.delete(logFile(ANCHOR_USER));
+    Files.delete(logFile(other));
+    KeyringFile later = anchored().run(reopen(), settings("", "", ""));
+    assertThat(key(later, retiring.id()).state()).isEqualTo(MasterKeyState.RETIRED);
+    assertThat(key(later, expired.id()).state()).isEqualTo(MasterKeyState.RETIRED);
+    assertThat(key(later, expired.id()).hasKeyBytes()).isTrue();
+  }
+
+  @Test
+  void aCompromiseReSignsTheAnchorLogsBeforeTheOldKeysLoseTheirBytes() {
+    KeyringFile keyring = stored(SweepFixture.keyring(0, LAST_BACKUP));
+    String oldActive = keyring.active().id();
+    logUnder(keyring, oldActive).create(ANCHOR_USER);
+    db.store(keyring.active());
+    FakeDataKeys dataKeys = new FakeDataKeys(1);
+    assertThatThrownBy(() -> operations(dataKeys).run(keyring, compromiseSettings("request")))
+      .isInstanceOf(KeyringOperations.CodeIssued.class);
+
+    KeyringFile after = operations(dataKeys).withAnchor(AnchorSteps.atStartup(directory)).run(reopen(),
+      compromiseSettings(code("compromise")));
+
+    assertThat(key(after, oldActive).state()).isEqualTo(MasterKeyState.RETIRED);
+    assertThat(key(after, oldActive).hasKeyBytes()).isFalse();
+    assertThat(logUnder(after, after.active().id()).load(ANCHOR_USER).orElseThrow().masterKeyId())
+      .isEqualTo(after.active().id());
   }
 
   @Test
@@ -573,6 +660,30 @@ class KeyringOperationsTest {
 
   private static KeyringOperations.Settings compromiseSettings(String compromise) {
     return new KeyringOperations.Settings("", "", "", "", KeyringCodes.ALL, compromise, YEAR);
+  }
+
+  private KeyringOperations anchored() {
+    return operations().withAnchor(AnchorSteps.atStartup(directory));
+  }
+
+  /** An anchor log whose new snapshots are signed under {@code keyId}, with {@code keyring}'s key bytes. */
+  private AnchorLog logUnder(KeyringFile keyring, String keyId) {
+    KeyringFileAnchorKeys keys = new KeyringFileAnchorKeys(keyring);
+    return new AnchorLog(directory, new AnchorMasterKeys() {
+      @Override
+      public String activeKeyId() {
+        return keyId;
+      }
+
+      @Override
+      public Optional<byte[]> keyCopy(String masterKeyId) {
+        return keys.keyCopy(masterKeyId);
+      }
+    });
+  }
+
+  private Path logFile(UUID user) {
+    return temp.resolve("state").resolve("anchor").resolve("users").resolve(user + ".log");
   }
 
   private KeyringOperations operations() {

@@ -6,6 +6,7 @@ import dev.keynest.manager.anchor.AnchorItemState;
 import dev.keynest.manager.anchor.AnchorLog;
 import dev.keynest.manager.anchor.AnchorLogException;
 import dev.keynest.manager.anchor.AnchorRecord;
+import dev.keynest.manager.anchor.AnchorResigning;
 import dev.keynest.manager.anchor.AnchorState;
 import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.keyring.KeyringRuntime;
@@ -52,6 +53,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -104,7 +106,7 @@ import java.util.function.Supplier;
  * is marked unavailable, and a security event names the item and the {@link Mismatch} kind once per process.
  */
 @Component
-public class VaultAnchor {
+public class VaultAnchor implements AnchorResigning {
 
   static final String KEYRING_OFF = "rollback anchor refused: keynest.vault.anchor.enabled=true needs the keyring "
     + "(keynest.keyring.enabled=true)";
@@ -714,12 +716,33 @@ public class VaultAnchor {
    * caller keeps keyring rotation and migration jobs out (ADR-0026 §3). Nothing about users or items is logged.
    */
   public Compaction compact(long minRecords) {
+    int[] counts = rewriteEach(state -> state.recordsSinceSnapshot() >= minRecords, "compaction");
+    return new Compaction(counts[0], counts[1], counts[2], counts[3]);
+  }
+
+  /**
+   * ADR-0026 §3 step 3: after a master key rotation, replaces each log that names another master key than the active one
+   * with one snapshot of the anchor this process holds, under the active key, as {@link #compact} does. The keyring
+   * calls it while it holds its job lock, once the rotated keyring is in use; a log left here keeps the key it names in
+   * use, and the next rotation or start re-signs it.
+   */
+  @Override
+  public AnchorLog.Resigned resign() {
     if (logs == null)
-      return new Compaction(0, 0, 0, 0);
-    int compacted = 0;
-    int belowThreshold = 0;
-    int busy = 0;
-    int failed = 0;
+      return new AnchorLog.Resigned(0, 0);
+    String active = logs.activeKeyId();
+    int[] counts = rewriteEach(state -> !active.equals(state.masterKeyId()), "re-signing");
+    return new AnchorLog.Resigned(counts[0], counts[2] + counts[3]);
+  }
+
+  /**
+   * Rewrites, one user at a time under {@link #writer}, each log whose state {@code due} accepts. Returns rewritten,
+   * not due, busy and failed counts.
+   */
+  private int[] rewriteEach(Predicate<AnchorState> due, String what) {
+    int[] counts = new int[4];
+    if (logs == null)
+      return counts;
     for (UUID user : new TreeSet<>(states.keySet())) {
       boolean locked;
       try {
@@ -730,7 +753,7 @@ public class VaultAnchor {
         locked = false;
       }
       if (!locked) {
-        busy++;
+        counts[2]++;
         continue;
       }
       try {
@@ -740,24 +763,24 @@ public class VaultAnchor {
           states.put(user, state);
           reload.remove(user);
         }
-        if (state.recordsSinceSnapshot() < minRecords) {
-          belowThreshold++;
+        if (!due.test(state)) {
+          counts[1]++;
           continue;
         }
         faults.before(Step.COMPACT);
-        AnchorState compactedState = logs.rewrite(state, committedUnrecorded.getOrDefault(user, Map.of()));
-        states.put(user, compactedState);
+        AnchorState rewritten = logs.rewrite(state, committedUnrecorded.getOrDefault(user, Map.of()));
+        states.put(user, rewritten);
         committedUnrecorded.remove(user);
-        compacted++;
+        counts[0]++;
       } catch (RuntimeException failure) {
         // A rewrite that failed marked the state broken, so the user's next write reads the log again.
-        failed++;
-        log.warn("Rollback anchor compaction left a log as it was ({})", reason(failure));
+        counts[3]++;
+        log.warn("Rollback anchor {} left a log as it was ({})", what, reason(failure));
       } finally {
         writer.unlock();
       }
     }
-    return new Compaction(compacted, belowThreshold, busy, failed);
+    return counts;
   }
 
   /** What one compaction run did, in numbers of user logs; {@code busy} includes users left after an interrupt. */

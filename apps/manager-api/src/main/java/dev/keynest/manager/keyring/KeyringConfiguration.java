@@ -1,5 +1,6 @@
 package dev.keynest.manager.keyring;
 
+import dev.keynest.manager.anchor.AnchorResigning;
 import dev.keynest.manager.config.KeyringProperties;
 import dev.keynest.manager.config.StateDirectoryProperties;
 import dev.keynest.manager.config.VaultKeyProperties;
@@ -10,6 +11,7 @@ import dev.keynest.seal.KeynestSeal;
 import dev.keynest.manager.security.SecurityEventLogger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -88,7 +90,9 @@ class KeyringConfiguration {
       var operations = new KeyringOperations(directory, opened.file(),
         new MasterKeySweep(jdbc, transactions, new DataKeyWrapping(seal)),
         KeyringOperations.DataKeyRotation.of(new UserDataKeyStore(jdbc), transactions), new SecureRandom(),
-        Clock.systemUTC());
+        Clock.systemUTC())
+        // ADR-0026 §3 steps 3 and 4: the anchor has not loaded its logs yet, so the keyring re-signs the files itself.
+        .withAnchor(vaultProperties.getAnchor().requested() ? AnchorSteps.atStartup(directory) : AnchorSteps.OFF);
       KeyringFile keyring = operations.run(opened.keyring(),
         new KeyringOperations.Settings(keyringProperties.getRotate(), keyringProperties.getRotateUnbacked(),
           keyringProperties.getBackupConfirmed(), keyringProperties.getRotateDataKeys(), keyringProperties.getScope(),
@@ -161,13 +165,18 @@ class KeyringConfiguration {
   @Bean
   @ConditionalOnProperty(prefix = "keynest.keyring", name = "enabled", havingValue = "true", matchIfMissing = true)
   KeyringScheduledRotation keyringScheduledRotation(KeyringRuntime runtime, KeyringJobLock jobs,
-    SecurityEventLogger events, JdbcTemplate jdbc, KeynestSeal seal, PlatformTransactionManager transactionManager) {
+    SecurityEventLogger events, JdbcTemplate jdbc, KeynestSeal seal, PlatformTransactionManager transactionManager,
+    VaultKeyProperties vaultProperties, ObjectProvider<AnchorResigning> anchor) {
     KeyringHolder holder = runtime.holder()
       .orElseThrow(() -> new IllegalStateException("scheduled rotation needs the keyring"));
-    var operations = KeyringOperations.running(runtime.stateDirectory().orElseThrow(),
-      runtime.keyringFile().orElseThrow(), holder,
-      new MasterKeySweep(jdbc, new TransactionTemplate(transactionManager), new DataKeyWrapping(seal)),
-      new SecureRandom(), Clock.systemUTC());
+    var operations = KeyringOperations
+      .running(runtime.stateDirectory().orElseThrow(), runtime.keyringFile().orElseThrow(), holder,
+        new MasterKeySweep(jdbc, new TransactionTemplate(transactionManager), new DataKeyWrapping(seal)),
+        new SecureRandom(), Clock.systemUTC())
+      // ADR-0026 §3 steps 3 and 4: the running anchor re-signs the logs it holds once the rotated keyring is in use.
+      .withAnchor(vaultProperties.getAnchor().requested()
+        ? AnchorSteps.running(runtime.stateDirectory().orElseThrow(), anchor::getObject)
+        : AnchorSteps.OFF);
     return new KeyringScheduledRotation(holder, operations, jobs, events, KeyringScheduledRotation.JOB_WAIT);
   }
 }
