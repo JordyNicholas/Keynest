@@ -217,3 +217,18 @@ mat-panel-title.vault-header {
     padding: 1.25rem;
   }
 }
+
+.rollback-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--kn-color-danger);
+  border-radius: 1rem;
+  background: var(--kn-color-danger-surface);
+  color: var(--kn-color-ink);
+}
+.rollback-warning p { margin: 0; flex: 1 1 20rem; }

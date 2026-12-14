@@ -87,7 +87,19 @@ public class VaultService {
   @Transactional(readOnly = true)
   public VaultItemSecretView reveal(UserAccount user, UUID id) {
     VaultItem item = requireOwned(user, id);
-    return new VaultItemSecretView(toView(item), openPassword(item));
+    String password = openPassword(item);
+    return new VaultItemSecretView(toView(item), password, revealedGeneration(item));
+  }
+
+  /**
+   * ADR-0025 §3: the generation a reveal reports for the browser check. Only a row opened under item AAD v2 reports
+   * one, because only then did the decryption itself prove the generation the envelope was sealed for; a row on an
+   * older AAD reports none, so the browser never records an unauthenticated generation.
+   */
+  static Long revealedGeneration(VaultItem item) {
+    return Integer.valueOf(VaultItemAad.VERSION_ITEM_V2).equals(item.getAadVersion())
+      ? Long.valueOf(item.getGeneration())
+      : null;
   }
 
   @Transactional
@@ -434,6 +446,10 @@ public class VaultService {
     }
   }
 
-  public record VaultItemSecretView(VaultItemView item, String password) {
+  /**
+   * A revealed password. {@code generation} is the item generation authenticated by item AAD v2 (ADR-0025 §3), or
+   * {@code null} for a row on an older AAD, whose generation the decryption did not prove.
+   */
+  public record VaultItemSecretView(VaultItemView item, String password, Long generation) {
   }
 }

@@ -56,7 +56,7 @@ class AccountPasswordPolicyIntegrationTest {
     mvc.perform(post("/api/v1/vault/items").header("Authorization", bob).contentType(MediaType.APPLICATION_JSON)
       .content("{\"label\":\"Default\",\"password\":\"aabbccdd\"}")).andExpect(status().isBadRequest());
     mvc.perform(post("/api/v1/vault/items/" + item + "/reveal").header("Authorization", alice))
-      .andExpect(jsonPath("$.password", is(original)));
+      .andExpect(jsonPath("$.password", is(original))).andExpect(jsonPath("$.generation", is(1)));
     mvc
       .perform(put("/api/v1/vault/items/" + item).header("Authorization", alice).contentType(MediaType.APPLICATION_JSON)
         .content("{\"password\":\"aabbccdd\"}"))
@@ -64,7 +64,9 @@ class AccountPasswordPolicyIntegrationTest {
     mvc.perform(put(SETTINGS).header("Authorization", alice).contentType(MediaType.APPLICATION_JSON)
       .content("{\"mode\":\"default\"}")).andExpect(status().isOk());
     mvc.perform(post("/api/v1/vault/items/" + item + "/reveal").header("Authorization", alice))
-      .andExpect(status().isOk()).andExpect(jsonPath("$.password", is("aabbccdd")));
+      .andExpect(status().isOk()).andExpect(jsonPath("$.password", is("aabbccdd")))
+      // ADR-0025 §3: the password change raised the generation the reveal reports for the browser check.
+      .andExpect(jsonPath("$.generation", is(2)));
     mvc.perform(post("/api/v1/tools/validate").header("Authorization", alice).contentType(MediaType.APPLICATION_JSON)
       .content("{\"password\":\"aabbccdd\",\"policyId\":\"" + policy + "\"}")).andExpect(status().isConflict());
   }

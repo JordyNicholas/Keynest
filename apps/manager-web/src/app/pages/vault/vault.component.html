@@ -5,6 +5,15 @@
 <kn-inline-error [(message)]="error" />
 <kn-inline-error [(message)]="selectionError" />
 @if (restoreStatus()) { <p role="status">{{ restoreStatus() }}</p> }
+@if (rollbackWarning()) {
+  <div class="rollback-warning" role="alert">
+    <p><strong>Older password than expected.</strong> {{ rollbackWarning() }}</p>
+    <div class="row">
+      <button mat-stroked-button type="button" (click)="dismissRollback()">Dismiss</button>
+      <button mat-stroked-button type="button" (click)="acceptRollback()">I’ve checked, keep this version</button>
+    </div>
+  </div>
+}
 <section class="selection-bar" [class.active]="exportIds().size > 0" aria-label="Selected items">
   <p #selectionSummary class="selection-summary" role="status" tabindex="-1">
     @if (exportIds().size) { <strong>{{ exportIds().size }} selected</strong> <span class="selection-scope">across pages and filters (maximum 500)</span> }
