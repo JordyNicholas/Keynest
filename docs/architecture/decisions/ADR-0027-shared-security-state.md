@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed** — December 14, 2026 (America/Sao_Paulo), #PRNUM. Nothing in this ADR is implemented. Acceptance would fix the design below; it would not be evidence of implementation. Implementation would go through focused major PRs (M-b) in the build order of part 9, each carrying the evidence listed below, and each needs the owner's yes before it merges (D17).
+**Proposed** — December 14, 2026 (America/Sao_Paulo), #520. Nothing in this ADR is implemented. Acceptance would fix the design below; it would not be evidence of implementation. Implementation would go through focused major PRs (M-b) in the build order of part 9, each carrying the evidence listed below, and each needs the owner's yes before it merges (D17).
 
 This is the M2 Track A item "shared limiter and audit storage, with operation on more than one API instance" ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)). D20 moved it from M1 to M2 on December 11, 2026. It answers review finding E3 ([December 2 review](../../design/2026-12-02-source-product-market-review.md)), which recommends PostgreSQL first and moving the limiter and the audit together, and ADR-0025 part 5, which says the anchor needs a store that serializes writers across instances before several instances are supported.
 
