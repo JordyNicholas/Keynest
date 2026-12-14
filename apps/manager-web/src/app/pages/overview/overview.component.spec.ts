@@ -81,10 +81,10 @@ describe('Owner-specific account overview', () => {
   });
 
   it('cancels older requests and clears account data on replacement, logout and destruction', () => {
-    component.refresh();expect(initial.cancelled).toBeTrue();const latest = http.expectOne(endpoint);latest.flush(sampleOverview());
+    component.refresh();expect(initial.cancelled).toBe(true);const latest = http.expectOne(endpoint);latest.flush(sampleOverview());
     expect(component.overview()?.counts.total).toBe(3);TestBed.inject(AuthService).setSession('other-session', 'other@example.test');fixture.detectChanges();
     expect(component.overview()).toBeNull();expect(component.error()).toContain('session changed');
-    component.refresh();const pending = http.expectOne(endpoint);fixture.destroy();expect(pending.cancelled).toBeTrue();expect(component.overview()).toBeNull();
+    component.refresh();const pending = http.expectOne(endpoint);fixture.destroy();expect(pending.cancelled).toBe(true);expect(component.overview()).toBeNull();
   });
 
   it('discards a response after immediate sign-out and does not mistake authentication failure for an empty account', () => {
@@ -92,7 +92,7 @@ describe('Owner-specific account overview', () => {
     expect(component.error()).toContain('session ended');
     TestBed.inject(AuthService).setSession('new-session', 'sample@example.test');fixture.detectChanges();component.refresh();
     http.expectOne(endpoint).flush({}, { status: 401, statusText: 'Unauthorized' });fixture.detectChanges();
-    expect(TestBed.inject(AuthService).signedIn()).toBeFalse();expect(fixture.nativeElement.querySelector('.empty')).toBeNull();
+    expect(TestBed.inject(AuthService).signedIn()).toBe(false);expect(fixture.nativeElement.querySelector('.empty')).toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/account?returnTo=%2Foverview"]')).not.toBeNull();
   });
 });

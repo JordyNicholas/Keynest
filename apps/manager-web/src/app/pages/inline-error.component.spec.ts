@@ -1,6 +1,6 @@
 import { OverlayContainer } from '@angular/cdk/overlay';
 import { Component, signal } from '@angular/core';
-import { fakeAsync, tick, TestBed } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { InlineErrorComponent } from './inline-error.component';
 
 @Component({
@@ -29,12 +29,13 @@ describe('Viewport error feedback', () => {
     expect(overlay.textContent).not.toContain('Could not save this item.');
     fixture.destroy();
   });
-  it('expires after five seconds, clears the parent and can show the same error on a new attempt', fakeAsync(() => {
+  it('expires after five seconds, clears the parent and can show the same error on a new attempt', async () => {
+    vi.useFakeTimers();
     const fixture = TestBed.createComponent(NoticeHost);
     fixture.detectChanges();
-    tick(4999);
+    await vi.advanceTimersByTimeAsync(4999);
     expect(fixture.nativeElement.querySelector('[role=alert]')).not.toBeNull();
-    tick(1);
+    await vi.advanceTimersByTimeAsync(1);
     fixture.detectChanges();
     expect(fixture.componentInstance.error()).toBe('');
     expect(fixture.nativeElement.querySelector('[role=alert]')).toBeNull();
@@ -42,28 +43,29 @@ describe('Viewport error feedback', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role=alert]')).not.toBeNull();
     fixture.destroy();
-    tick(5000);
-  }));
+    await vi.advanceTimersByTimeAsync(5000);
+  });
 
-  it('pauses while reading or focusing, then restarts a full display interval', fakeAsync(() => {
+  it('pauses while reading or focusing, then restarts a full display interval', async () => {
+    vi.useFakeTimers();
     const fixture = TestBed.createComponent(NoticeHost);
     fixture.detectChanges();
     const notice: HTMLElement = fixture.nativeElement.querySelector('[role=alert]');
-    tick(3000);
+    await vi.advanceTimersByTimeAsync(3000);
     notice.dispatchEvent(new MouseEvent('mouseenter'));
-    tick(6000);
+    await vi.advanceTimersByTimeAsync(6000);
     expect(fixture.componentInstance.error()).not.toBe('');
     notice.dispatchEvent(new MouseEvent('mouseleave'));
     notice.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    tick(6000);
+    await vi.advanceTimersByTimeAsync(6000);
     expect(fixture.componentInstance.error()).not.toBe('');
     notice.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: fixture.nativeElement.querySelector('input') }));
-    tick(4999);
+    await vi.advanceTimersByTimeAsync(4999);
     expect(fixture.componentInstance.error()).not.toBe('');
-    tick(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(fixture.componentInstance.error()).toBe('');
     fixture.destroy();
-  }));
+  });
 
   it('supports keyboard dismissal with focus return and a close target that fits narrow screens', () => {
     const fixture = TestBed.createComponent(NoticeHost);

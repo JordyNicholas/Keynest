@@ -14,8 +14,8 @@ function checkReferences(host: HTMLElement): void {
   expect(links.length).toBeGreaterThan(0);
   for (const link of links) {
     expect(link.target).toBe('_blank');
-    expect(link.relList.contains('noopener')).toBeTrue();
-    expect(link.relList.contains('noreferrer')).toBeTrue();
+    expect(link.relList.contains('noopener')).toBe(true);
+    expect(link.relList.contains('noreferrer')).toBe(true);
     expect(link.textContent).toContain('opens in a new tab');
   }
 }
@@ -49,7 +49,7 @@ describe('Account entry and reference presentation', () => {
     const harness = await RouterTestingHarness.create('/?auth=signin');
     await harness.fixture.whenStable();
     const dialog = TestBed.inject(MatDialog).openDialogs[0];
-    expect(document.querySelector('.cdk-overlay-backdrop')?.classList.contains('kn-auth-backdrop')).toBeTrue();
+    expect(document.querySelector('.cdk-overlay-backdrop')?.classList.contains('kn-auth-backdrop')).toBe(true);
     const host = document.querySelector<HTMLElement>('kn-auth-dialog')!;
     expect(host.querySelector('label[for=auth-password]')?.textContent).toContain('Keynest password');
     expect(host.querySelector<HTMLInputElement>('#auth-password')?.type).toBe('password');

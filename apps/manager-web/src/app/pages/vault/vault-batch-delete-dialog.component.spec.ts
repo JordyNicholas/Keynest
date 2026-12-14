@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -11,10 +12,10 @@ const ids = ['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00
 
 describe('Vault batch delete dialog', () => {
   let closing: Subject<void>;
-  let ref: { beforeClosed: () => Subject<void>; close: jasmine.Spy; disableClose: boolean };
+  let ref: { beforeClosed: () => Subject<void>; close: Mock; disableClose: boolean };
   beforeEach(() => {
     sessionStorage.clear();closing = new Subject<void>();
-    ref = { beforeClosed: () => closing, close: jasmine.createSpy('close'), disableClose: false };
+    ref = { beforeClosed: () => closing, close: vi.fn(), disableClose: false };
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: MAT_DIALOG_DATA, useValue: { ids } },
       { provide: MatDialogRef, useValue: ref },
@@ -40,14 +41,14 @@ describe('Vault batch delete dialog', () => {
     expect(host.textContent).toContain('Keynest cannot undo this');
     const { account } = fill('2', 'Synthetic current credential');
     component.confirm(new Event('submit'));
-    expect(account.value).toBe('');expect(ref.disableClose).toBeTrue();
+    expect(account.value).toBe('');expect(ref.disableClose).toBe(true);
     const request = http.expectOne('/api/v1/vault/items/batch-delete');
     expect(request.request.method).toBe('POST');
     expect(request.request.headers.get('Authorization')).toBe('Bearer synthetic-session');
     expect(request.request.body).toEqual({ itemIds: ids, confirmCount: 2, accountPassword: 'Synthetic current credential' });
     component.confirm(new Event('submit'));http.expectNone('/api/v1/vault/items/batch-delete');
     request.flush({ deletedCount: 2 });fixture.detectChanges();
-    expect(ref.close).toHaveBeenCalledWith({ deletedCount: 2 });expect(ref.disableClose).toBeFalse();
+    expect(ref.close).toHaveBeenCalledWith({ deletedCount: 2 });expect(ref.disableClose).toBe(false);
   });
 
   it('refuses a wrong count or a missing password without any request', () => {
@@ -68,9 +69,9 @@ describe('Vault batch delete dialog', () => {
       fill('2', 'Synthetic current credential');component.confirm(new Event('submit'));
       http.expectOne('/api/v1/vault/items/batch-delete').flush(code ? { code } : null, { status, statusText: 'Refused' });
       fixture.detectChanges();
-      expect(component.error()).withContext(String(code)).toContain(text);
+      expect(component.error(), String(code)).toContain(text);
       expect(component.error()).toContain('Nothing was deleted');
-      expect(component.busy()).toBeFalse();expect(ref.disableClose).toBeFalse();
+      expect(component.busy()).toBe(false);expect(ref.disableClose).toBe(false);
     }
     expect(ref.close).not.toHaveBeenCalled();
     fill('2', 'Synthetic current credential');component.confirm(new Event('submit'));
@@ -88,7 +89,7 @@ describe('Vault batch delete dialog', () => {
     send().flush({ code: 'DELETE_SELECTION_UNAVAILABLE' }, { status: 400, statusText: 'Bad Request' });
     send().flush({ deletedCount: 1 });
     send().flush(null);
-    expect(ref.close.calls.allArgs()).toEqual(Array(7).fill([{ uncertain: true }]));
+    expect(ref.close.mock.calls).toEqual(Array(7).fill([{ uncertain: true }]));
     expect(component.error()).toBe('');
   });
 
@@ -97,7 +98,7 @@ describe('Vault batch delete dialog', () => {
     fill('2', 'Synthetic current credential');component.confirm(new Event('submit'));
     http.expectOne('/api/v1/vault/items/batch-delete').flush({ code: 'DELETE_SESSION_REQUIRED' }, { status: 401, statusText: 'Unauthorized' });
     expect(auth.token()).toBe('');expect(ref.close).toHaveBeenCalledWith();
-    ref.close.calls.reset();auth.setSession('another-synthetic-session', 'sample@example.test');fixture.detectChanges();
+    ref.close.mockClear();auth.setSession('another-synthetic-session', 'sample@example.test');fixture.detectChanges();
     expect(ref.close).toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed, fakeAsync, tick } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { MatDialogRef } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
 import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
@@ -13,7 +13,7 @@ describe('Owner email verification request', () => {
     sessionStorage.clear();closing = new Subject<void>();
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' },
-      { provide: MatDialogRef, useValue: { beforeClosed: () => closing, close: jasmine.createSpy('close') } },
+      { provide: MatDialogRef, useValue: { beforeClosed: () => closing, close: vi.fn() } },
     ] });
     TestBed.inject(AuthService).setSession('synthetic-initiating-session', 'owner@example.invalid');
   });
@@ -32,32 +32,33 @@ describe('Owner email verification request', () => {
     expect(Object.keys(request.request.body)).toEqual(['currentPassword']);
     expect(request.request.headers.get('Authorization')).toBe('Bearer synthetic-initiating-session');
     request.flush({}, { status: 202, statusText: 'Accepted' });
-    expect(component.notice()).toContain('same tab/session');expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+    expect(component.notice()).toContain('same tab/session');expect(TestBed.inject(AuthService).signedIn()).toBe(true);
     component.submit(new Event('submit'));http.expectNone(() => true);
   });
   for (const status of [403, 422, 429, 503]) {
     it(`retains existing access after a ${status} refusal and never automatically retries`, () => {
       const { component, http, submit } = open();submit();
       http.expectOne('/api/v1/account/email-verification/request').flush({}, { status, statusText: 'Refused' });
-      expect(component.error()).not.toBe('');expect(component.busy()).toBeFalse();
-      expect(TestBed.inject(AuthService).signedIn()).toBeTrue();http.expectNone(() => true);
+      expect(component.error()).not.toBe('');expect(component.busy()).toBe(false);
+      expect(TestBed.inject(AuthService).signedIn()).toBe(true);http.expectNone(() => true);
     });
   }
   it('cancels pending transport and clears idle credentials when closed or the session changes', () => {
     const { fixture, input, component, http, submit } = open();
     input.value = 'Idle credential';component.visible.set(true);component.conceal();
-    expect(input.value).toBe('');expect(component.visible()).toBeFalse();
+    expect(input.value).toBe('');expect(component.visible()).toBe(false);
     submit();const request = http.expectOne('/api/v1/account/email-verification/request');
     TestBed.inject(AuthService).setSession('replacement-session', 'other@example.invalid');fixture.detectChanges();
-    expect(request.cancelled).toBeTrue();expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
+    expect(request.cancelled).toBe(true);expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
     closing.next();fixture.destroy();
   });
-  it('reports uncertainty after a bounded timeout and never retries', fakeAsync(() => {
+  it('reports uncertainty after a bounded timeout and never retries', async () => {
+    vi.useFakeTimers();
     const { fixture, component, http, submit } = open();submit();
-    const request = http.expectOne('/api/v1/account/email-verification/request');tick(20001);
-    expect(request.cancelled).toBeTrue();expect(component.error()).toContain('may have been accepted');
-    tick(20000);http.expectNone(() => true);fixture.destroy();
-  }));
+    const request = http.expectOne('/api/v1/account/email-verification/request');await vi.advanceTimersByTimeAsync(20001);
+    expect(request.cancelled).toBe(true);expect(component.error()).toContain('may have been accepted');
+    await vi.advanceTimersByTimeAsync(20000);http.expectNone(() => true);fixture.destroy();
+  });
 });
 
 /** #438 review follow-up: the request dialog in browser-cookie builds. */
@@ -65,7 +66,7 @@ describe('Owner email verification request in browser-cookie builds', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
-      { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: jasmine.createSpy('close') } },
+      { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: vi.fn() } },
     ] });
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf', false);
   });
@@ -81,7 +82,7 @@ describe('Owner email verification request in browser-cookie builds', () => {
   it('sends the CSRF header and no bearer, and says where to open the link', () => {
     const { component, request } = submitted();
     expect(request.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
-    expect(request.request.headers.has('Authorization')).toBeFalse();
+    expect(request.request.headers.has('Authorization')).toBe(false);
     request.flush({}, { status: 202, statusText: 'Accepted' });
     expect(component.notice()).toContain('in this browser while signed in');
   });

@@ -1,6 +1,7 @@
+import type { Mock } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed, fakeAsync, tick } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { MatDialogRef } from '@angular/material/dialog';
 import { provideRouter, Router } from '@angular/router';
 import { Subject } from 'rxjs';
@@ -9,6 +10,7 @@ import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { BrowserOwnerOperation, BrowserSessionService } from '../../auth/browser-session.service';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { SignOutDevicesDialogComponent } from './sign-out-devices-dialog.component';
+import { watchStorageWrites } from '../../../testing/storage-writes';
 
 describe('Sign out all devices dialog', () => {
   let closing: Subject<void>;
@@ -16,10 +18,10 @@ describe('Sign out all devices dialog', () => {
     closing = new Subject<void>();
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
       { provide: API_BASE_URL, useValue: '/api/v1' },
-      { provide: MatDialogRef, useValue: { beforeClosed: () => closing, close: jasmine.createSpy('close'), disableClose: false } },
+      { provide: MatDialogRef, useValue: { beforeClosed: () => closing, close: vi.fn(), disableClose: false } },
     ] });
     TestBed.inject(AuthService).setSession('synthetic-session', 'sample@example.invalid');
-    spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
   });
   afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
   function open() {
@@ -36,18 +38,18 @@ describe('Sign out all devices dialog', () => {
     const toggle: HTMLButtonElement = fixture.nativeElement.querySelector('[aria-controls]');
     input.value = 'Synthetic current credential';toggle.click();fixture.detectChanges();
     expect(input.type).toBe('text');expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    toggle.click();fixture.detectChanges();expect(input.type).toBe('password');expect(component.visible()).toBeFalse();
-    closing.next();expect(input.value).toBe('');expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+    toggle.click();fixture.detectChanges();expect(input.type).toBe('password');expect(component.visible()).toBe(false);
+    closing.next();expect(input.value).toBe('');expect(TestBed.inject(AuthService).signedIn()).toBe(true);
   });
 
   it('sends only current proof once, clears it immediately and signs out locally on success', () => {
     const { component, input, http, submit } = open();
-    const storage = [spyOn(localStorage, 'setItem'), spyOn(sessionStorage, 'setItem')];
+    const writes = watchStorageWrites(), storage = [writes.local, writes.session];
     submit();component.submit(new Event('submit'));expect(input.value).toBe('');
     const request = http.expectOne('/api/v1/auth/logout-all');
     expect(request.request.body).toEqual({ accountPassword: 'Synthetic current credential' });
     expect(request.request.headers.get('Authorization')).toBe('Bearer synthetic-session');
-    request.flush({ status: 'ok' });expect(TestBed.inject(AuthService).signedIn()).toBeFalse();
+    request.flush({ status: 'ok' });expect(TestBed.inject(AuthService).signedIn()).toBe(false);
     expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/', { replaceUrl: true });
     storage.forEach(spy => expect(spy).not.toHaveBeenCalled());
   });
@@ -57,7 +59,7 @@ describe('Sign out all devices dialog', () => {
     it(`retains the session after a definite ${failure.status}/${failure.code} refusal`, () => {
       const { component, http, submit } = open();submit();
       http.expectOne('/api/v1/auth/logout-all').flush({ code: failure.code }, { status: failure.status, statusText: 'Refused' });
-      expect(TestBed.inject(AuthService).signedIn()).toBeTrue();expect(component.busy()).toBeFalse();expect(component.error()).not.toBe('');
+      expect(TestBed.inject(AuthService).signedIn()).toBe(true);expect(component.busy()).toBe(false);expect(component.error()).not.toBe('');
       submit();http.expectOne('/api/v1/auth/logout-all').flush({ status: 'ok' });
     });
   }
@@ -67,22 +69,23 @@ describe('Sign out all devices dialog', () => {
       const { http, submit } = open();submit();const request = http.expectOne('/api/v1/auth/logout-all');
       if (failure === 0) request.error(new ProgressEvent('error'));
       else request.flush({ code: failure === 401 ? 'SESSION_REQUIRED' : 'REVOCATION_UNAVAILABLE' }, { status: failure, statusText: 'Unavailable' });
-      expect(TestBed.inject(AuthService).signedIn()).toBeFalse();http.expectNone('/api/v1/auth/logout-all');
+      expect(TestBed.inject(AuthService).signedIn()).toBe(false);http.expectNone('/api/v1/auth/logout-all');
     });
   }
 
-  it('times out a single request and requires fresh sign-in', fakeAsync(() => {
+  it('times out a single request and requires fresh sign-in', async () => {
+    vi.useFakeTimers();
     const { http, submit, fixture } = open();submit();const request = http.expectOne('/api/v1/auth/logout-all');
-    tick(15000);expect(request.cancelled).toBeTrue();expect(TestBed.inject(AuthService).signedIn()).toBeFalse();
-    tick(15000);http.expectNone('/api/v1/auth/logout-all');fixture.destroy();
-  }));
+    await vi.advanceTimersByTimeAsync(15000);expect(request.cancelled).toBe(true);expect(TestBed.inject(AuthService).signedIn()).toBe(false);
+    await vi.advanceTimersByTimeAsync(15000);http.expectNone('/api/v1/auth/logout-all');fixture.destroy();
+  });
 
   it('clears idle secrets on hiding the tab and treats pending cancellation as uncertain', () => {
-    const { component, input, http, submit } = open();spyOnProperty(document, 'hidden', 'get').and.returnValue(true);
+    const { component, input, http, submit } = open();vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     input.value = 'Synthetic current credential';component.visible.set(true);component.onVisibilityChange();
-    expect(input.value).toBe('');expect(component.visible()).toBeFalse();expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+    expect(input.value).toBe('');expect(component.visible()).toBe(false);expect(TestBed.inject(AuthService).signedIn()).toBe(true);
     submit();const request = http.expectOne('/api/v1/auth/logout-all');component.onVisibilityChange();
-    expect(request.cancelled).toBeTrue();expect(TestBed.inject(AuthService).signedIn()).toBeFalse();
+    expect(request.cancelled).toBe(true);expect(TestBed.inject(AuthService).signedIn()).toBe(false);
   });
 
   it('preserves a replacement account session on a stale completion', () => {
@@ -93,23 +96,23 @@ describe('Sign out all devices dialog', () => {
 
   it('treats closing submitted work as uncertain and cancels the transport', () => {
     const { http, submit } = open();submit();const request = http.expectOne('/api/v1/auth/logout-all');
-    closing.next();expect(request.cancelled).toBeTrue();expect(TestBed.inject(AuthService).signedIn()).toBeFalse();
+    closing.next();expect(request.cancelled).toBe(true);expect(TestBed.inject(AuthService).signedIn()).toBe(false);
   });
 });
 
 /** #413 slice 8c: browser-cookie builds go through the browser-session service, never the /auth bearer route. */
 describe('SignOutDevicesDialogComponent in browser-cookie builds', () => {
-  let operation: jasmine.Spy;
+  let operation: Mock;
   let answer: (result: BrowserOwnerOperation) => void;
   beforeEach(() => {
-    operation = jasmine.createSpy('signOutEverywhere').and.callFake(() => new Promise<BrowserOwnerOperation>(resolve => { answer = resolve; }));
+    operation = vi.fn().mockImplementation(() => new Promise<BrowserOwnerOperation>(resolve => { answer = resolve; }));
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
       { provide: BrowserSessionService, useValue: { signOutEverywhere: operation } },
-      { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: jasmine.createSpy('close'), disableClose: false } },
+      { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: vi.fn(), disableClose: false } },
     ] });
     TestBed.inject(AuthService).setBrowserSession('sample@example.invalid', 'session-csrf');
-    spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
   });
   afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
   function submit() {
@@ -122,13 +125,13 @@ describe('SignOutDevicesDialogComponent in browser-cookie builds', () => {
 
   it('calls the browser-session operation with the typed values and clears the fields', async () => {
     const { fixture, fields, component } = submit();
-    expect(operation).toHaveBeenCalledOnceWith('Synthetic current credential');
-    expect(fields.every(field => field.value === '')).toBeTrue();
-    expect(component.busy()).toBeTrue();
-    const snack = spyOn(fixture.debugElement.injector.get(MatSnackBar), 'open');
+    expect(operation).toHaveBeenCalledExactlyOnceWith('Synthetic current credential');
+    expect(fields.every(field => field.value === '')).toBe(true);
+    expect(component.busy()).toBe(true);
+    const snack = vi.spyOn(fixture.debugElement.injector.get(MatSnackBar), 'open').mockImplementation(() => undefined as never);
     answer({ outcome: 'done' });await new Promise(resolve => setTimeout(resolve));
-    expect(component.busy()).toBeFalse();
-    expect(snack.calls.mostRecent().args[0]).toContain('Signed out on all devices');
+    expect(component.busy()).toBe(false);
+    expect(snack.mock.lastCall![0]).toContain('Signed out on all devices');
     expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
     TestBed.inject(HttpTestingController).expectNone(() => true);
   });
@@ -136,7 +139,7 @@ describe('SignOutDevicesDialogComponent in browser-cookie builds', () => {
   it('shows a wrong password as such and keeps the dialog open', async () => {
     const { component } = submit();
     answer({ outcome: 'refused', status: 403, error: 'browser_password_incorrect' });await new Promise(resolve => setTimeout(resolve));
-    expect(component.busy()).toBeFalse();
+    expect(component.busy()).toBe(false);
     expect(component.error()).toContain('verification failed');
     expect(TestBed.inject(MatDialogRef).close).not.toHaveBeenCalled();
   });
@@ -149,9 +152,9 @@ describe('SignOutDevicesDialogComponent in browser-cookie builds', () => {
 
   it('treats a lost answer as uncertain and leaves to sign-in without retrying', async () => {
     const { fixture } = submit();
-    const snack = spyOn(fixture.debugElement.injector.get(MatSnackBar), 'open');
+    const snack = vi.spyOn(fixture.debugElement.injector.get(MatSnackBar), 'open').mockImplementation(() => undefined as never);
     answer({ outcome: 'uncertain' });await new Promise(resolve => setTimeout(resolve));
-    expect(snack.calls.mostRecent().args[0]).toContain('may have completed');
+    expect(snack.mock.lastCall![0]).toContain('may have completed');
     expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/', { replaceUrl: true });
     expect(operation).toHaveBeenCalledTimes(1);
   });
@@ -161,14 +164,14 @@ describe('SignOutDevicesDialogComponent in browser-cookie builds', () => {
     answer({ outcome: 'refused', status: 503, error: 'browser_password_busy' });await new Promise(resolve => setTimeout(resolve));
     expect(component.error()).toContain('busy');
     expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
-    expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+    expect(TestBed.inject(AuthService).signedIn()).toBe(true);
   });
 
   it('keeps waiting for the locked operation when the tab is hidden while busy', async () => {
     const { component } = submit();
-    spyOnProperty(document, 'hidden').and.returnValue(true);
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     component.onVisibilityChange();
-    expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+    expect(TestBed.inject(AuthService).signedIn()).toBe(true);
     expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
     answer({ outcome: 'refused', status: 403, error: 'browser_password_incorrect' });await new Promise(resolve => setTimeout(resolve));
     expect(component.error()).toContain('verification failed');

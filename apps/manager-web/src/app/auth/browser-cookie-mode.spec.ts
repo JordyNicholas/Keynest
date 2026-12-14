@@ -1,6 +1,7 @@
+import type { Mock } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed, fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { API_BASE_URL, SESSION_TRANSPORT } from '../injectionTokens';
 import { AccountPageComponent } from '../pages/account/account.component';
@@ -23,14 +24,14 @@ const sample: VaultItem = { id: '00000000-0000-0000-0000-000000000001', label: '
 
 /** #413 slice 4: pages built with KEYNEST_SESSION_TRANSPORT=browser-cookie. */
 describe('Browser-cookie builds', () => {
-  let signIn: jasmine.Spy;
+  let signIn: Mock;
   let supported = true;
-  let signOut: jasmine.Spy;
+  let signOut: Mock;
 
   beforeEach(() => {
     sessionStorage.clear();localStorage.clear();supported = true;
-    signIn = jasmine.createSpy('signIn');
-    signOut = jasmine.createSpy('signOut').and.resolveTo('signed-out');
+    signIn = vi.fn();
+    signOut = vi.fn().mockResolvedValue('signed-out');
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
       { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut } }] });
@@ -45,14 +46,14 @@ describe('Browser-cookie builds', () => {
     }
 
     it('signs in through the browser session, never the bearer route, and clears the password field', async () => {
-      signIn.and.resolveTo({ outcome: 'signed-in' });
+      signIn.mockResolvedValue({ outcome: 'signed-in' });
       const { form: entry } = form();
-      const done = jasmine.createSpy('authenticated');entry.authenticated.subscribe(done);
+      const done = vi.fn();entry.authenticated.subscribe(done);
       entry.email.set(' owner@example.invalid ');entry.password.set('Synthetic browser passphrase!42');
       entry.submit();
       expect(entry.password()).toBe('');
-      expect(signIn).toHaveBeenCalledOnceWith('owner@example.invalid', 'Synthetic browser passphrase!42');
-      await signIn.calls.mostRecent().returnValue;await Promise.resolve();
+      expect(signIn).toHaveBeenCalledExactlyOnceWith('owner@example.invalid', 'Synthetic browser passphrase!42');
+      await signIn.mock.results.at(-1)!.value;await Promise.resolve();
       expect(done).toHaveBeenCalled();
       TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/login');
     });
@@ -62,34 +63,35 @@ describe('Browser-cookie builds', () => {
       for (const [result, text] of [[{ outcome: 'refused', status: 401 }, 'incorrect'], [{ outcome: 'refused', status: 403 }, 'refused this browser request'],
         [{ outcome: 'refused', status: 409 }, 'already signed in'], [{ outcome: 'off' }, 'KEYNEST_BROWSER_ORIGIN'],
         [{ outcome: 'unknown' }, 'will not be retried']] as const) {
-        signIn.and.resolveTo(result);
+        signIn.mockResolvedValue(result);
         entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');entry.submit();
-        await signIn.calls.mostRecent().returnValue;await Promise.resolve();
+        await signIn.mock.results.at(-1)!.value;await Promise.resolve();
         expect(entry.error()).toContain(text);
       }
       expect(signIn).toHaveBeenCalledTimes(5);
     });
 
-    it('waits for a starting API, then signs in again only when the first attempt never reached it (#467)', fakeAsync(() => {
+    it('waits for a starting API, then signs in again only when the first attempt never reached it (#467)', async () => {
+      vi.useFakeTimers();
       const http = TestBed.inject(HttpTestingController);
       const healthy = { status: 'ok', product: 'keynest-manager-api', policyId: 'default' };
       const { form: entry } = form();
-      const done = jasmine.createSpy('authenticated');entry.authenticated.subscribe(done);
-      signIn.and.returnValues(Promise.resolve({ outcome: 'starting', starting: 'not-reached' }), Promise.resolve({ outcome: 'signed-in' }));
+      const done = vi.fn();entry.authenticated.subscribe(done);
+      signIn.mockReturnValueOnce(Promise.resolve({ outcome: 'starting', starting: 'not-reached' })).mockReturnValueOnce(Promise.resolve({ outcome: 'signed-in' }));
       entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');entry.submit();
-      flushMicrotasks();
-      expect(entry.password()).toBe('');expect(entry.waiting()).toBeTrue();expect(signIn).toHaveBeenCalledTimes(1);
-      tick(1000);http.expectOne('/api/v1/tools/health').flush(healthy);flushMicrotasks();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(entry.password()).toBe('');expect(entry.waiting()).toBe(true);expect(signIn).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1000);http.expectOne('/api/v1/tools/health').flush(healthy);await vi.advanceTimersByTimeAsync(0);
       expect(signIn).toHaveBeenCalledTimes(2);
-      expect(signIn.calls.mostRecent().args).toEqual(['owner@example.invalid', 'Synthetic browser passphrase!42']);
-      expect(done).toHaveBeenCalledTimes(1);expect(entry.waiting()).toBeFalse();
+      expect(signIn.mock.lastCall!).toEqual(['owner@example.invalid', 'Synthetic browser passphrase!42']);
+      expect(done).toHaveBeenCalledTimes(1);expect(entry.waiting()).toBe(false);
 
-      signIn.calls.reset();signIn.and.resolveTo({ outcome: 'starting', starting: 'maybe-reached' });
+      signIn.mockClear();signIn.mockResolvedValue({ outcome: 'starting', starting: 'maybe-reached' });
       entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');entry.submit();
-      flushMicrotasks();tick(1000);http.expectOne('/api/v1/tools/health').flush(healthy);flushMicrotasks();
-      expect(signIn).toHaveBeenCalledTimes(1);expect(entry.pending()).toBeFalse();expect(entry.error()).toContain('Sign in again');
+      await vi.advanceTimersByTimeAsync(0);await vi.advanceTimersByTimeAsync(1000);http.expectOne('/api/v1/tools/health').flush(healthy);await vi.advanceTimersByTimeAsync(0);
+      expect(signIn).toHaveBeenCalledTimes(1);expect(entry.pending()).toBe(false);expect(entry.error()).toContain('Sign in again');
       http.expectNone('/api/v1/auth/login');
-    }));
+    });
 
     it('offers no account creation and refuses signup locally', () => {
       const { form: entry, host } = form('signup');
@@ -117,17 +119,17 @@ describe('Browser-cookie builds', () => {
     const fixture = TestBed.createComponent(AccountPageComponent);fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
     TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/me');
-    for (const id of ['#open-change-password', '#open-sign-out-devices']) expect(host.querySelector(id)).withContext(id).not.toBeNull();
-    expect(host.querySelector('#request-email-verification')).withContext('verified or unknown mailbox').toBeNull();
+    for (const id of ['#open-change-password', '#open-sign-out-devices']) expect(host.querySelector(id), id).not.toBeNull();
+    expect(host.querySelector('#request-email-verification'), 'verified or unknown mailbox').toBeNull();
     expect(host.querySelector('#browser-session-account-notice')).toBeNull();
-    for (const id of ['#password-policy-heading', '#ai-settings']) expect(host.querySelector(id)).withContext(id).not.toBeNull();
+    for (const id of ['#password-policy-heading', '#ai-settings']) expect(host.querySelector(id), id).not.toBeNull();
     expect(host.querySelector('#browser-session-settings-notice')).toBeNull();
     expect([...host.querySelectorAll('button')].map(button => button.textContent?.trim())).toContain('Sign out');
     // #413 slice 8a: the policy settings load with the CSRF header and no bearer.
     fixture.componentInstance.policyOpen.set(true);fixture.detectChanges();
     const policy = TestBed.inject(HttpTestingController).expectOne('/api/v1/account/password-policy');
     expect(policy.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
-    expect(policy.request.headers.has('Authorization')).toBeFalse();
+    expect(policy.request.headers.has('Authorization')).toBe(false);
     policy.flush({ id: 'keynest.default.v1', name: 'Default', mode: 'default', rules: {
       minLength: 15, maxLength: 128, requiredGroups: [], minCategories: 0, excludeAmbiguous: false, bannedSubstrings: [], bannedRegexes: [] } });
     fixture.destroy();
@@ -151,7 +153,7 @@ describe('Browser-cookie builds', () => {
     const http = TestBed.inject(HttpTestingController);
     const search = http.expectOne('/api/v1/vault/items/search');
     expect(search.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
-    expect(search.request.headers.has('Authorization')).toBeFalse();
+    expect(search.request.headers.has('Authorization')).toBe(false);
     search.flush({ asOf: '2026-12-03T12:00:00Z', items: [sample], totalMatches: 1, page: 0, size: 10, totalPages: 1,
       counts: { total: 1, expired: 0, soon: 0, upcoming: 0, later: 0, unset: 1 } });
     fixture.detectChanges();
@@ -161,17 +163,17 @@ describe('Browser-cookie builds', () => {
     expect(host.querySelector('input[type=checkbox]')).not.toBeNull();
     expect(host.querySelector('#browser-session-vault-notice')).toBeNull();
     fixture.componentInstance.expandedId.set(sample.id);fixture.detectChanges();
-    expect(labels().some(label => label.includes('Reveal'))).toBeTrue();
-    for (const present of ['Edit details', 'Rotate', 'Delete']) expect(labels().some(label => label.includes(present))).withContext(present).toBeTrue();
+    expect(labels().some(label => label.includes('Reveal'))).toBe(true);
+    for (const present of ['Edit details', 'Rotate', 'Delete']) expect(labels().some(label => label.includes(present)), present).toBe(true);
     fixture.componentInstance.reveal(sample.id);
     const reveal = http.expectOne(`/api/v1/vault/items/${sample.id}/reveal`);
     expect(reveal.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
     reveal.flush({ password: 'synthetic secret' });
-    spyOn(window, 'confirm').and.returnValue(true);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fixture.componentInstance.remove(sample.id);
     const removal = http.expectOne(request => request.method === 'DELETE' && request.url === `/api/v1/vault/items/${sample.id}`);
     expect(removal.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
-    expect(removal.request.headers.has('Authorization')).toBeFalse();
+    expect(removal.request.headers.has('Authorization')).toBe(false);
     removal.flush({ status: 'deleted' });
     http.expectOne('/api/v1/vault/items/search').flush({ asOf: '2026-12-03T12:00:00Z', items: [], totalMatches: 0, page: 0, size: 10,
       totalPages: 0, counts: { total: 0, expired: 0, soon: 0, upcoming: 0, later: 0, unset: 0 } });
@@ -181,24 +183,24 @@ describe('Browser-cookie builds', () => {
   it('adds a Vault item with the CSRF header and never a bearer', () => {
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
     const fixture = TestBed.createComponent(VaultCreatePageComponent);fixture.detectChanges();
-    const router = TestBed.inject(Router);spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const router = TestBed.inject(Router);vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
     fixture.componentInstance.label.set('Cookie example');
     const password = document.createElement('input');password.value = 'Synthetic password!42';
     fixture.componentInstance.save(new Event('submit'), password);
     expect(password.value).toBe('');
     const create = TestBed.inject(HttpTestingController).expectOne(request => request.method === 'POST' && request.url === '/api/v1/vault/items');
     expect(create.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
-    expect(create.request.headers.has('Authorization')).toBeFalse();
+    expect(create.request.headers.has('Authorization')).toBe(false);
     create.flush({ id: sample.id });
     expect(router.navigateByUrl).toHaveBeenCalledWith('/vault');
   });
 
   it('first-owner setup signs in through the browser session after creating the owner', async () => {
-    signIn.and.resolveTo({ outcome: 'signed-in' });
+    signIn.mockResolvedValue({ outcome: 'signed-in' });
     const fixture = TestBed.createComponent(SetupComponent);
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/v1/auth/bootstrap').flush({ open: true });fixture.detectChanges();
-    const router = TestBed.inject(Router);spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const router = TestBed.inject(Router);vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
     const host = fixture.nativeElement as HTMLElement;
     host.querySelector<HTMLInputElement>('#setup-token')!.value = 'A'.repeat(21) + '_' + 'b'.repeat(21);
     host.querySelector<HTMLInputElement>('#setup-email')!.value = 'owner@example.invalid';
@@ -206,26 +208,26 @@ describe('Browser-cookie builds', () => {
     host.querySelector<HTMLInputElement>('#setup-confirmation')!.value = 'Synthetic owner password!42';
     fixture.componentInstance.submit(new Event('submit'));
     http.expectOne(r => r.method === 'POST' && r.url === '/api/v1/auth/bootstrap').flush({ code: 'BOOTSTRAP_OWNER_CREATED' }, { status: 201, statusText: 'Created' });
-    await signIn.calls.mostRecent().returnValue;await new Promise(resolve => setTimeout(resolve));
-    expect(signIn).toHaveBeenCalledOnceWith('owner@example.invalid', 'Synthetic owner password!42');
+    await signIn.mock.results.at(-1)!.value;await new Promise(resolve => setTimeout(resolve));
+    expect(signIn).toHaveBeenCalledExactlyOnceWith('owner@example.invalid', 'Synthetic owner password!42');
     http.expectNone('/api/v1/auth/login');
     expect(router.navigateByUrl).toHaveBeenCalledWith('/overview');
   });
 
   it('says so and stays in the workspace when sign-out is not confirmed', async () => {
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
-    signOut.and.resolveTo('uncertain');
-    const router = TestBed.inject(Router);spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    signOut.mockResolvedValue('uncertain');
+    const router = TestBed.inject(Router);vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
     const shell = TestBed.createComponent(ShellComponent);shell.detectChanges();
     shell.componentInstance.logout();
-    await signOut.calls.mostRecent().returnValue;await new Promise(resolve => setTimeout(resolve));
+    await signOut.mock.results.at(-1)!.value;await new Promise(resolve => setTimeout(resolve));
     shell.detectChanges();
-    expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+    expect(TestBed.inject(AuthService).signedIn()).toBe(true);
     expect((shell.nativeElement as HTMLElement).querySelector('#sign-out-uncertain')?.textContent).toContain(BROWSER_SIGN_OUT_UNCERTAIN);
     expect(router.navigateByUrl).not.toHaveBeenCalledWith('/');
     const account = TestBed.createComponent(AccountPageComponent);account.detectChanges();
     account.componentInstance.logout();
-    await signOut.calls.mostRecent().returnValue;await new Promise(resolve => setTimeout(resolve));
+    await signOut.mock.results.at(-1)!.value;await new Promise(resolve => setTimeout(resolve));
     expect(account.componentInstance.error()).toBe(BROWSER_SIGN_OUT_UNCERTAIN);
   });
 
@@ -239,21 +241,21 @@ describe('Browser-cookie builds', () => {
   });
 
   it('first-owner setup clears the refused cookies on request and checks again', async () => {
-    const sessions = TestBed.inject(BrowserSessionService) as unknown as { clearCookies: jasmine.Spy };
-    sessions.clearCookies = jasmine.createSpy('clearCookies').and.resolveTo(204);
+    const sessions = TestBed.inject(BrowserSessionService) as unknown as { clearCookies: Mock };
+    sessions.clearCookies = vi.fn().mockResolvedValue(204);
     const fixture = TestBed.createComponent(SetupComponent);
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/v1/auth/bootstrap').flush({ error: 'ambiguous_credentials' }, { status: 400, statusText: 'Bad Request' });
     fixture.detectChanges();
     (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('#setup-clear-cookies')!.click();
-    await sessions.clearCookies.calls.mostRecent().returnValue;await Promise.resolve();
+    await sessions.clearCookies.mock.results.at(-1)!.value;await Promise.resolve();
     http.expectOne('/api/v1/auth/bootstrap').flush({ open: true });
     expect(fixture.componentInstance.state()).toBe('open');
     // A signed-in browser is told to sign out instead; nothing is cleared.
-    sessions.clearCookies.and.resolveTo(409);
+    sessions.clearCookies.mockResolvedValue(409);
     fixture.componentInstance.state.set('browser-cookie');
     fixture.componentInstance.clearCookies();
-    await sessions.clearCookies.calls.mostRecent().returnValue;await Promise.resolve();
+    await sessions.clearCookies.mock.results.at(-1)!.value;await Promise.resolve();
     expect(fixture.componentInstance.error()).toContain('Sign out instead');
     http.expectNone('/api/v1/auth/bootstrap');
   });
@@ -263,7 +265,7 @@ describe('Browser-cookie builds', () => {
     const fixture = TestBed.createComponent(GeneratePasswordPageComponent);
     const policy = TestBed.inject(HttpTestingController).expectOne('/api/v1/tools/policy');
     expect(policy.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
-    expect(policy.request.headers.has('Authorization')).toBeFalse();
+    expect(policy.request.headers.has('Authorization')).toBe(false);
     policy.flush({ id: 'keynest.default.v1', name: 'Default', rules: {
       minLength: 15, maxLength: 128, requiredGroups: [], minCategories: 0, excludeAmbiguous: false, bannedSubstrings: [], bannedRegexes: [] } });
     fixture.detectChanges();
@@ -315,11 +317,11 @@ describe('Browser-cookie Vault editing', () => {
     expect(content.querySelector('h1')?.textContent).toContain('Edit vault item');
     const label = content.querySelector<HTMLInputElement>('input[name=label]')!;
     label.value = 'Renamed in the browser';label.dispatchEvent(new Event('input'));
-    spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     content.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     const save = http.expectOne(request => request.method === 'PUT' && request.url === '/api/v1/vault/items/item-1');
     expect(save.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
-    expect(save.request.headers.has('Authorization')).toBeFalse();
+    expect(save.request.headers.has('Authorization')).toBe(false);
     expect(save.request.body.label).toBe('Renamed in the browser');
     save.flush({});
   });

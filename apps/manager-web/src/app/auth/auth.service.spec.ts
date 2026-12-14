@@ -45,10 +45,10 @@ describe('AuthService', () => {
 
   it('keeps the bearer transport by default and never sends a CSRF header there', () => {
     const auth = TestBed.inject(AuthService);
-    expect(auth.browserCookie).toBeFalse();
+    expect(auth.browserCookie).toBe(false);
     auth.setSession('opaque-token', 'user@example.com');
     expect(auth.authHeaders().get('Authorization')).toBe('Bearer opaque-token');
-    expect(auth.authHeaders().has(BROWSER_CSRF_HEADER)).toBeFalse();
+    expect(auth.authHeaders().has(BROWSER_CSRF_HEADER)).toBe(false);
     expect(() => auth.setBrowserSession('user@example.com', 'synthetic-csrf')).toThrowError(/not enabled/);
   });
 
@@ -59,7 +59,7 @@ describe('AuthService', () => {
 
       const auth = service('browser-cookie');
 
-      expect(auth.signedIn()).toBeFalse();
+      expect(auth.signedIn()).toBe(false);
       expect(sessionStorage.getItem('keynest.token')).toBeNull();
       expect(localStorage.getItem('keynest.token')).toBeNull();
       expect(() => auth.setSession('bearer', 'user@example.com')).toThrowError(/not used/);
@@ -71,17 +71,17 @@ describe('AuthService', () => {
 
       auth.setBrowserSession('user@example.com', 'synthetic-csrf');
 
-      expect(auth.signedIn()).toBeTrue();
+      expect(auth.signedIn()).toBe(true);
       expect(auth.email()).toBe('user@example.com');
       expect(auth.token()).toMatch(/^browser-session:[0-9a-f-]{36}$/);
       expect(auth.token()).not.toContain('synthetic-csrf');
       expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('synthetic-csrf');
-      expect(auth.authHeaders().has('Authorization')).toBeFalse();
+      expect(auth.authHeaders().has('Authorization')).toBe(false);
       expect(sessionStorage.length).toBe(0);
       expect(localStorage.length).toBe(0);
 
       auth.clearSession();
-      expect(auth.signedIn()).toBeFalse();
+      expect(auth.signedIn()).toBe(false);
       expect(auth.authHeaders().keys()).toEqual([]);
     });
 
@@ -97,7 +97,7 @@ describe('AuthService', () => {
       expect(auth.email()).toBe('other@example.com');
       auth.clearSession();
       auth.refreshBrowserSession('user@example.com', 'fourth');
-      expect(auth.signedIn()).toBeTrue();
+      expect(auth.signedIn()).toBe(true);
     });
 
     it('gives every new view of the session a new marker, so stale answers are dropped', () => {
@@ -118,15 +118,15 @@ describe('AuthService emailVerified in browser-cookie builds', () => {
     expect(auth.emailVerified()).toBeNull();
     auth.setBrowserSession('owner@example.invalid', 'csrf-a', false);
     const marker = auth.token();
-    expect(auth.emailVerified()).toBeFalse();
+    expect(auth.emailVerified()).toBe(false);
     auth.refreshBrowserSession('owner@example.invalid', 'csrf-b');
-    expect(auth.emailVerified()).withContext('absent value keeps the known one').toBeFalse();
+    expect(auth.emailVerified(), 'absent value keeps the known one').toBe(false);
     expect(auth.token()).toBe(marker);
     auth.refreshBrowserSession('owner@example.invalid', 'csrf-c', true);
-    expect(auth.emailVerified()).toBeTrue();expect(auth.token()).toBe(marker);
+    expect(auth.emailVerified()).toBe(true);expect(auth.token()).toBe(marker);
     auth.refreshBrowserSession('other@example.invalid', 'csrf-d');
     expect(auth.token()).not.toBe(marker);
-    expect(auth.emailVerified()).withContext('another account starts unknown').toBeNull();
+    expect(auth.emailVerified(), 'another account starts unknown').toBeNull();
     auth.clearSession();
     expect(auth.emailVerified()).toBeNull();
   });

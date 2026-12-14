@@ -72,7 +72,7 @@ describe('Browser check of revealed generations (ADR-0025 §3)', () => {
   });
 
   it('keeps working when storage refuses writes', () => {
-    spyOn(Storage.prototype, 'setItem').and.throwError('QuotaExceededError');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
     expect(store.check(first, 2)).toBe('recorded');
     expect(localStorage.getItem(REVEALED_GENERATIONS_KEY)).toBeNull();
   });

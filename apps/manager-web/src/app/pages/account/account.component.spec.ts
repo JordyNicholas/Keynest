@@ -36,8 +36,8 @@ describe('AccountPageComponent', () => {
       .flush({ email: 'test@example.com', emailVerified: false });
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('#email-verification-pending')?.textContent).toContain('continue using');
-    expect(fixture.nativeElement.querySelector('#open-change-password').disabled).toBeFalse();
-    expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+    expect(fixture.nativeElement.querySelector('#open-change-password').disabled).toBe(false);
+    expect(TestBed.inject(AuthService).signedIn()).toBe(true);
     TestBed.inject(AuthService).setSession('different-session', 'other@example.test');fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('#email-verification-pending')).toBeNull();
   });
@@ -47,8 +47,8 @@ describe('AccountPageComponent', () => {
     TestBed.inject(AuthService).setSession('test-session', 'test@example.com');
     const fixture = TestBed.createComponent(AccountPageComponent);const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/v1/auth/me').flush({ email: 'test@example.com' });fixture.detectChanges();
-    const open = spyOn(fixture.debugElement.injector.get(MatDialog), 'open');fixture.componentInstance.signOutDevices();
-    expect(open).toHaveBeenCalledWith(SignOutDevicesDialogComponent, jasmine.objectContaining({
+    const open = vi.spyOn(fixture.debugElement.injector.get(MatDialog), 'open').mockImplementation(() => undefined as never);fixture.componentInstance.signOutDevices();
+    expect(open).toHaveBeenCalledWith(SignOutDevicesDialogComponent, expect.objectContaining({
       id: 'sign-out-devices', ariaLabelledBy: 'sign-out-devices-title', restoreFocus: true,
     }));http.expectNone('/api/v1/auth/logout-all');
   });
@@ -57,8 +57,8 @@ describe('AccountPageComponent', () => {
     TestBed.inject(AuthService).setSession('test-session', 'test@example.com');
     const fixture = TestBed.createComponent(AccountPageComponent);const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/v1/auth/me').flush({ email: 'test@example.com' });fixture.detectChanges();
-    const open = spyOn(fixture.debugElement.injector.get(MatDialog), 'open');fixture.componentInstance.changePassword();
-    expect(open).toHaveBeenCalledWith(ChangePasswordDialogComponent, jasmine.objectContaining({
+    const open = vi.spyOn(fixture.debugElement.injector.get(MatDialog), 'open').mockImplementation(() => undefined as never);fixture.componentInstance.changePassword();
+    expect(open).toHaveBeenCalledWith(ChangePasswordDialogComponent, expect.objectContaining({
       id: 'change-password', ariaLabelledBy: 'change-password-title', restoreFocus: true,
     }));http.expectNone('/api/v1/auth/password');
   });
@@ -100,6 +100,6 @@ describe('AccountPageComponent', () => {
     expect(request.request.body).toEqual({ providerId: 'openai', policyId: 'keynest.default.v1' });
     expect(input.value).toBe('');
     toggle(false);
-    expect(request.cancelled).toBeTrue();
+    expect(request.cancelled).toBe(true);
   });
 });

@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -14,10 +15,10 @@ const STALE = { error: 'browser_csrf_required' };
 
 /** #435: stale-CSRF and expired-session answers on Vault requests reconcile the session instead of a generic message. */
 describe('SessionFailures (#435)', () => {
-  let refresh: jasmine.Spy;
+  let refresh: Mock;
 
   function configure(transport: 'bearer' | 'browser-cookie') {
-    refresh = jasmine.createSpy('refreshPresentation').and.resolveTo();
+    refresh = vi.fn().mockResolvedValue(undefined);
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: transport },
       { provide: BrowserSessionService, useValue: { enabled: transport === 'browser-cookie', supported: () => true,
@@ -73,8 +74,8 @@ describe('SessionFailures (#435)', () => {
     const auth = TestBed.inject(AuthService);
     auth.setBrowserSession('owner@example.invalid', 'session-csrf');
     expect(TestBed.inject(SessionFailures).message({ status: 401 }, 'load Vault')).toBe(httpErrorMessage(401, 'load Vault'));
-    expect(auth.signedIn()).toBeFalse();
-    expect(auth.authHeaders().has(BROWSER_CSRF_HEADER)).toBeFalse();
+    expect(auth.signedIn()).toBe(false);
+    expect(auth.authHeaders().has(BROWSER_CSRF_HEADER)).toBe(false);
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -82,7 +83,7 @@ describe('SessionFailures (#435)', () => {
     beforeEach(() => {
       configure('browser-cookie');
       TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'stale-csrf');
-      spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     });
 
     it('asks for a retry after a stale-CSRF refusal and keeps the tab signed in', () => {
@@ -92,7 +93,7 @@ describe('SessionFailures (#435)', () => {
       fixture.detectChanges();
       expect(fixture.componentInstance.loadFailure()).toBe(BROWSER_CSRF_RETRY);
       expect(refresh).toHaveBeenCalledTimes(1);
-      expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+      expect(TestBed.inject(AuthService).signedIn()).toBe(true);
       fixture.destroy();
     });
 
@@ -101,7 +102,7 @@ describe('SessionFailures (#435)', () => {
       const http = TestBed.inject(HttpTestingController);
       http.expectOne(SEARCH).flush(null, { status: 401, statusText: 'Unauthorized' });
       fixture.detectChanges();
-      expect(TestBed.inject(AuthService).signedIn()).toBeFalse();
+      expect(TestBed.inject(AuthService).signedIn()).toBe(false);
       expect(fixture.componentInstance.loadFailure()).toContain('Sign in');
       expect(refresh).not.toHaveBeenCalled();
       fixture.destroy();

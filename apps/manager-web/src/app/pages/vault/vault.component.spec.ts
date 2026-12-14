@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
@@ -29,7 +29,7 @@ describe('Bounded Vault browsing', () => {
   beforeEach(() => {
     sessionStorage.clear();localStorage.clear();sessionStorage.setItem('keynest.token', 'session-token');
     TestBed.configureTestingModule({ imports: [VaultPageComponent], providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: API_BASE_URL, useValue: '/api/v1' }] });
-    spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     fixture = TestBed.createComponent(VaultPageComponent);component = fixture.componentInstance;http = TestBed.inject(HttpTestingController);
     const request = http.expectOne(endpoint);expect(request.request.method).toBe('POST');
     expect(request.request.headers.get('Authorization')).toBe('Bearer session-token');
@@ -63,17 +63,17 @@ describe('Bounded Vault browsing', () => {
     load([sample, second]);
     const controls = Array.from(fixture.nativeElement.querySelectorAll('input, select')) as (HTMLInputElement | HTMLSelectElement)[];
     expect(controls.length).toBeGreaterThan(4);
-    for (const control of controls) expect(control.id || control.name).withContext(control.outerHTML).not.toBe('');
+    for (const control of controls) expect(control.id || control.name, control.outerHTML).not.toBe('');
     expect(new Set(controls.map(control => control.id).filter(Boolean)).size).toBe(controls.filter(control => control.id).length);
   });
 
   it('conceals before restore, prevents overlapping dialogs and refreshes only after confirmed success for the same session', () => {
     load();open();reveal();let closed = new Subject<RestoreResult | undefined>();
-    const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
-    const launch = spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
+    const dialog = { afterClosed: () => closed, close: vi.fn() };
+    const launch = vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue(dialog as never);
     component.openRestore();expect(component.revealed()).toEqual({});expect(launch).toHaveBeenCalledTimes(1);
-    const config = launch.calls.mostRecent().args[1] as { autoFocus: string; ariaLabelledBy: string; restoreFocus: boolean };
-    expect(config.autoFocus).toBe('first-heading');expect(config.ariaLabelledBy).toBe('restore-title');expect(config.restoreFocus).toBeTrue();
+    const config = launch.mock.lastCall![1] as { autoFocus: string; ariaLabelledBy: string; restoreFocus: boolean };
+    expect(config.autoFocus).toBe('first-heading');expect(config.ariaLabelledBy).toBe('restore-title');expect(config.restoreFocus).toBe(true);
     component.openRestore();component.openExport();expect(launch).toHaveBeenCalledTimes(1);http.expectNone(endpoint);
     closed.next(undefined);closed.complete();http.expectNone(endpoint);closed = new Subject<RestoreResult | undefined>();
     component.openRestore();closed.next({ restoredCount: 2, updatedCount: 0, skippedCount: 0, receivingPolicyUnchanged: true });http.expectOne(endpoint).flush(page([sample]));
@@ -81,8 +81,8 @@ describe('Bounded Vault browsing', () => {
   });
 
   it('closes restore on a session change and never refreshes another account from an old result', () => {
-    const closed = new Subject<RestoreResult>();const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
-    spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);component.openRestore();
+    const closed = new Subject<RestoreResult>();const dialog = { afterClosed: () => closed, close: vi.fn() };
+    vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue(dialog as never);component.openRestore();
     TestBed.inject(AuthService).setSession('different-session', 'other@example.test');fixture.detectChanges();expect(dialog.close).toHaveBeenCalled();
     closed.next({ restoredCount: 2, updatedCount: 0, skippedCount: 0, receivingPolicyUnchanged: true });http.expectNone(endpoint);closed.complete();
   });
@@ -96,49 +96,49 @@ describe('Bounded Vault browsing', () => {
     expect(card.querySelectorAll('.badge-initial').length).toBe(1);expect(card.querySelector('.item-avatar')).toBeNull();
     expect(checkbox.getAttribute('aria-label')).toContain('Example account');
     checkbox.focus();expect(document.activeElement).toBe(checkbox);checkbox.click();fixture.detectChanges();
-    expect(component.exportIds().has(sample.id)).toBeTrue();expect(header.getAttribute('aria-expanded')).toBe('false');
-    expect(card.classList.contains('is-selected')).toBeTrue();expect(card.querySelector('.badge-check')?.textContent).toBe('✓');
-    header.click();fixture.detectChanges();expect(header.getAttribute('aria-expanded')).toBe('true');expect(checkbox.checked).toBeTrue();
+    expect(component.exportIds().has(sample.id)).toBe(true);expect(header.getAttribute('aria-expanded')).toBe('false');
+    expect(card.classList.contains('is-selected')).toBe(true);expect(card.querySelector('.badge-check')?.textContent).toBe('✓');
+    header.click();fixture.detectChanges();expect(header.getAttribute('aria-expanded')).toBe('true');expect(checkbox.checked).toBe(true);
     checkbox.click();fixture.detectChanges();expect(header.getAttribute('aria-expanded')).toBe('true');expect(component.exportIds().size).toBe(0);
   });
 
   it('shows a selection bar with the count, Export selected, Delete selected and Clear selection only while items are selected', () => {
     load([sample, second]);const host: HTMLElement = fixture.nativeElement;
     const bar = host.querySelector<HTMLElement>('section.selection-bar')!;const summary = bar.querySelector<HTMLElement>('[role=status]')!;
-    expect(bar.getAttribute('aria-label')).toBe('Selected items');expect(bar.classList.contains('active')).toBeFalse();
+    expect(bar.getAttribute('aria-label')).toBe('Selected items');expect(bar.classList.contains('active')).toBe(false);
     expect(summary.textContent).toContain('Select items with the badge');expect(bar.querySelectorAll('button').length).toBe(0);
     host.querySelectorAll<HTMLInputElement>('.selection-badge input')[0].click();host.querySelectorAll<HTMLInputElement>('.selection-badge input')[1].click();fixture.detectChanges();
-    expect(bar.classList.contains('active')).toBeTrue();expect(bar.querySelector('[role=status]')).toBe(summary);
+    expect(bar.classList.contains('active')).toBe(true);expect(bar.querySelector('[role=status]')).toBe(summary);
     expect(summary.textContent).toContain('2 selected');expect(summary.textContent).toContain('maximum 500');
     expect(Array.from(bar.querySelectorAll('button'), button => button.textContent?.trim())).toEqual(['Export selected', 'Delete selected', 'Clear selection']);
-    load([]);expect(bar.classList.contains('active')).toBeTrue();expect(summary.textContent).toContain('2 selected');
+    load([]);expect(bar.classList.contains('active')).toBe(true);expect(summary.textContent).toContain('2 selected');
   });
 
   it('opens the existing export flow with the selection, conceals first and honors reduced motion', () => {
     load();open();reveal();component.selectForExport(sample.id, true);fixture.detectChanges();
-    const closed = new Subject<void>();const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
-    const launch = spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
-    spyOn(window, 'matchMedia').and.returnValue({ matches: true, media: '(prefers-reduced-motion: reduce)', addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined } as unknown as MediaQueryList);
+    const closed = new Subject<void>();const dialog = { afterClosed: () => closed, close: vi.fn() };
+    const launch = vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue(dialog as never);
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, media: '(prefers-reduced-motion: reduce)', addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined } as unknown as MediaQueryList);
     const exportSelected = Array.from(fixture.nativeElement.querySelectorAll('.selection-bar button') as NodeListOf<HTMLButtonElement>).find(button => button.textContent?.trim() === 'Export selected')!;
     exportSelected.click();
     expect(launch).toHaveBeenCalledTimes(1);expect(component.revealed()).toEqual({});
-    const config = launch.calls.mostRecent().args[1] as { data: { ids: string[] }; enterAnimationDuration: number; exitAnimationDuration: number; restoreFocus: boolean; autoFocus: string; ariaLabelledBy: string };
+    const config = launch.mock.lastCall![1] as { data: { ids: string[] }; enterAnimationDuration: number; exitAnimationDuration: number; restoreFocus: boolean; autoFocus: string; ariaLabelledBy: string };
     expect(config.autoFocus).toBe('first-heading');expect(config.ariaLabelledBy).toBe('export-title');
-    expect(config.data.ids).toEqual([sample.id]);expect(config.enterAnimationDuration).toBe(0);expect(config.exitAnimationDuration).toBe(0);expect(config.restoreFocus).toBeTrue();
-    exportSelected.click();expect(launch).toHaveBeenCalledTimes(1);expect(component.exportIds().has(sample.id)).toBeTrue();
+    expect(config.data.ids).toEqual([sample.id]);expect(config.enterAnimationDuration).toBe(0);expect(config.exitAnimationDuration).toBe(0);expect(config.restoreFocus).toBe(true);
+    exportSelected.click();expect(launch).toHaveBeenCalledTimes(1);expect(component.exportIds().has(sample.id)).toBe(true);
     closed.next();closed.complete();http.expectNone(request => request.url.includes('/exports/'));
   });
 
   it('opens the batch delete confirmation with the selection, then clears it, reports the count and refreshes', () => {
     load([sample, second]);open();reveal();component.selectForExport(sample.id, true);component.selectForExport(second.id, true);fixture.detectChanges();
-    let closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
-    const launch = spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
+    let closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: vi.fn() };
+    const launch = vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue(dialog as never);
     const host: HTMLElement = fixture.nativeElement;
     const deleteSelected = Array.from(host.querySelectorAll<HTMLButtonElement>('.selection-bar button')).find(button => button.textContent?.trim() === 'Delete selected')!;
     deleteSelected.click();
     expect(launch).toHaveBeenCalledTimes(1);expect(component.revealed()).toEqual({});
-    const config = launch.calls.mostRecent().args[1] as { data: { ids: string[] }; restoreFocus: boolean; ariaLabelledBy: string };
-    expect(config.data.ids).toEqual([sample.id, second.id]);expect(config.restoreFocus).toBeTrue();expect(config.ariaLabelledBy).toBe('batch-delete-title');
+    const config = launch.mock.lastCall![1] as { data: { ids: string[] }; restoreFocus: boolean; ariaLabelledBy: string };
+    expect(config.data.ids).toEqual([sample.id, second.id]);expect(config.restoreFocus).toBe(true);expect(config.ariaLabelledBy).toBe('batch-delete-title');
     deleteSelected.click();component.openExport();component.openRestore();expect(launch).toHaveBeenCalledTimes(1);
     // Cancelling keeps the selection and changes nothing.
     closed.next(undefined);closed.complete();http.expectNone(endpoint);expect(component.exportIds().size).toBe(2);
@@ -150,8 +150,8 @@ describe('Bounded Vault browsing', () => {
 
   it('reports a stale selection without deleting anything and ignores results after a session change', () => {
     load([sample]);component.selectForExport(sample.id, true);fixture.detectChanges();
-    let closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
-    spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
+    let closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: vi.fn() };
+    vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue(dialog as never);
     component.openBatchDelete();closed.next({ stale: true });http.expectOne(endpoint).flush(page([sample]));closed.complete();
     expect(component.exportIds().size).toBe(0);expect(component.selectionError()).toContain('Nothing was deleted');
     component.selectForExport(sample.id, true);closed = new Subject<BatchDeleteResult | undefined>();component.openBatchDelete();
@@ -162,8 +162,8 @@ describe('Bounded Vault browsing', () => {
 
   it('reloads the Vault and asks the owner to check it when the delete outcome is unknown', () => {
     load([sample, second]);component.selectForExport(sample.id, true);fixture.detectChanges();
-    const closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
-    spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
+    const closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: vi.fn() };
+    vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue(dialog as never);
     component.openBatchDelete();closed.next({ uncertain: true });http.expectOne(endpoint).flush(page([second]));closed.complete();
     expect(component.exportIds().size).toBe(0);expect(component.restoreStatus()).toBe('');
     expect(component.selectionError()).toContain('could not confirm whether the items were deleted');
@@ -176,7 +176,7 @@ describe('Bounded Vault browsing', () => {
     clear.focus();clear.click();fixture.detectChanges();
     expect(component.exportIds().size).toBe(0);expect(host.querySelectorAll('.selection-bar button').length).toBe(0);
     expect(document.activeElement).toBe(host.querySelector('.selection-bar [role=status]'));
-    expect(host.querySelector('.selection-bar')?.classList.contains('active')).toBeFalse();
+    expect(host.querySelector('.selection-bar')?.classList.contains('active')).toBe(false);
     expect(Array.from(host.querySelectorAll<HTMLInputElement>('.selection-badge input'), input => input.checked)).toEqual([false, false]);
   });
 
@@ -191,16 +191,17 @@ describe('Bounded Vault browsing', () => {
     expect(header.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('debounces private search, cancels older reads and combines field/expiry scopes in the body', fakeAsync(() => {
-    component.search('literal%_');tick(249);http.expectNone(endpoint);tick(1);
+  it('debounces private search, cancels older reads and combines field/expiry scopes in the body', async () => {
+    vi.useFakeTimers();
+    component.search('literal%_');await vi.advanceTimersByTimeAsync(249);http.expectNone(endpoint);await vi.advanceTimersByTimeAsync(1);
     const first = http.expectOne(endpoint);expect(first.request.urlWithParams).toBe(endpoint);expect(first.request.body.query).toBe('literal%_');
-    component.search('new query');expect(first.cancelled).toBeTrue();tick(250);
+    component.search('new query');expect(first.cancelled).toBe(true);await vi.advanceTimersByTimeAsync(250);
     const latest = http.expectOne(endpoint);latest.flush(page([sample]));
     component.setField('username');const field = http.expectOne(endpoint);expect(field.request.body.field).toBe('username');field.flush(page([sample]));
     component.setExpiry('attention');const expiry = http.expectOne(endpoint);expect(expiry.request.body.expiry).toBe('attention');expect(expiry.request.body.query).toBe('new query');expiry.flush(page());
-    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { expiry: 'attention', item: null } }));
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { expiry: 'attention', item: null } }));
     expect(JSON.stringify(history.state)).not.toContain('new query');
-  }));
+  });
 
   it('honors page sizes, sorting and returned last-page clamping', () => {
     for (const size of [10, 25, 30, 50]) { component.setSize(size);const request = http.expectOne(endpoint);expect(request.request.body.size).toBe(size);request.flush(page([sample], { size, totalMatches: 100 })); }
@@ -215,7 +216,7 @@ describe('Bounded Vault browsing', () => {
     const host: HTMLElement = fixture.nativeElement;
     expect(host.querySelector('.expiry-filters button[data-tone=healthy]')?.textContent).toContain('30+ days');
     expect(host.querySelectorAll('.expiry-filters button[data-tone=urgent]').length).toBe(3);
-    const focus = spyOn(host.querySelector<HTMLElement>('#vault-heading')!, 'focus');
+    const focus = vi.spyOn(host.querySelector<HTMLElement>('#vault-heading')!, 'focus').mockImplementation(() => undefined as never);
     host.querySelector<HTMLButtonElement>('kn-pagination [aria-label="Page 2"]')!.click();
     const request = http.expectOne(endpoint);expect(request.request.body.page).toBe(1);
     request.flush(page([sample], { page: 1, totalMatches: 30, totalPages: 3 }));fixture.detectChanges();
@@ -224,11 +225,12 @@ describe('Bounded Vault browsing', () => {
     host.querySelector<HTMLButtonElement>('kn-pagination [aria-label="Page 2"]')!.click();http.expectNone(endpoint);
   });
 
-  it('clears search while retaining the expiry filter and restoring input focus', fakeAsync(() => {
-    component.setExpiry('later');http.expectOne(endpoint).flush(page());component.search('label');tick(250);http.expectOne(endpoint).flush(page());
-    fixture.detectChanges();const input = fixture.nativeElement.querySelector('#vault-search');spyOn(input, 'focus');
+  it('clears search while retaining the expiry filter and restoring input focus', async () => {
+    vi.useFakeTimers();
+    component.setExpiry('later');http.expectOne(endpoint).flush(page());component.search('label');await vi.advanceTimersByTimeAsync(250);http.expectOne(endpoint).flush(page());
+    fixture.detectChanges();const input = fixture.nativeElement.querySelector('#vault-search');vi.spyOn(input, 'focus').mockImplementation(() => undefined as never);
     component.clearSearch(input);const request = http.expectOne(endpoint);expect(request.request.body.expiry).toBe('later');expect(request.request.body.query).toBe('');request.flush(page());expect(input.focus).toHaveBeenCalled();
-  }));
+  });
 
   it('marks an item that differs from the rollback anchor unavailable, with no details or actions, and counts missing items', () => {
     const gone: VaultItem = { id: '00000000-0000-0000-0000-000000000009', label: '', policyId: '', unavailable: true };
@@ -252,16 +254,17 @@ describe('Bounded Vault browsing', () => {
 
   it('keeps one panel open and cancels pending reveals when another item opens', () => {
     load([sample, second]);open();component.reveal(sample.id);const request = http.expectOne(`/api/v1/vault/items/${sample.id}/reveal`);
-    open(1);expect(request.cancelled).toBeTrue();expect(component.expandedId()).toBe(second.id);
+    open(1);expect(request.cancelled).toBe(true);expect(component.expandedId()).toBe(second.id);
     expect(component.revealed()).toEqual({});
     expect(fixture.nativeElement.querySelectorAll('mat-expansion-panel-header[aria-expanded=true]').length).toBe(1);
   });
 
-  it('uses POST, counts down and conceals at fifteen seconds', fakeAsync(() => {
+  it('uses POST, counts down and conceals at fifteen seconds', async () => {
+    vi.useFakeTimers();
     load();open();reveal();expect(component.remainingSeconds()[sample.id]).toBe(15);
-    tick(1000);expect(component.remainingSeconds()[sample.id]).toBe(14);tick(13999);expect(component.revealed()[sample.id]).toBe('synthetic secret');
-    tick(1);expect(component.revealed()[sample.id]).toBeUndefined();expect(component.remainingSeconds()[sample.id]).toBeUndefined();
-  }));
+    await vi.advanceTimersByTimeAsync(1000);expect(component.remainingSeconds()[sample.id]).toBe(14);await vi.advanceTimersByTimeAsync(13999);expect(component.revealed()[sample.id]).toBe('synthetic secret');
+    await vi.advanceTimersByTimeAsync(1);expect(component.revealed()[sample.id]).toBeUndefined();expect(component.remainingSeconds()[sample.id]).toBeUndefined();
+  });
 
   it('conceals immediately on collapse, refresh and scope changes and never reveals an absent/collapsed row', () => {
     component.reveal(sample.id);http.expectNone(request => request.url.endsWith('/reveal'));
@@ -278,16 +281,16 @@ describe('Bounded Vault browsing', () => {
   });
 
   it('cancels obsolete page responses and discards a response after sign-out before its effect runs', () => {
-    component.refreshVault();const first = http.expectOne(endpoint);component.refreshVault();expect(first.cancelled).toBeTrue();
+    component.refreshVault();const first = http.expectOne(endpoint);component.refreshVault();expect(first.cancelled).toBe(true);
     const second = http.expectOne(endpoint);TestBed.inject(AuthService).clearSession();second.flush(page([sample]));
-    expect(component.items()).toEqual([]);expect(component.vaultLoaded()).toBeFalse();
+    expect(component.items()).toEqual([]);expect(component.vaultLoaded()).toBe(false);
   });
 
   it('confirms deletion once, then refreshes bounded counts and reconciles the page', () => {
-    load();const confirm = spyOn(window, 'confirm').and.returnValue(false);component.remove(sample.id);http.expectNone(request => request.method === 'DELETE');
-    confirm.and.returnValue(true);component.remove(sample.id);component.remove(sample.id);const request = http.expectOne(`/api/v1/vault/items/${sample.id}`);
+    load();const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);component.remove(sample.id);http.expectNone(request => request.method === 'DELETE');
+    confirm.mockReturnValue(true);component.remove(sample.id);component.remove(sample.id);const request = http.expectOne(`/api/v1/vault/items/${sample.id}`);
     expect(request.request.method).toBe('DELETE');request.flush(null, { status: 204, statusText: 'No Content' });
-    http.expectOne(endpoint).flush(page());expect(component.items()).toEqual([]);expect(component.counts()?.total).toBe(0);expect(component.pending()).toBeFalse();
+    http.expectOne(endpoint).flush(page());expect(component.items()).toEqual([]);expect(component.counts()?.total).toBe(0);expect(component.pending()).toBe(false);
   });
 
   it('warns when a reveal comes back older than this browser revealed, without repairing or hiding it (ADR-0025 §3)', () => {
@@ -330,14 +333,14 @@ describe('Bounded Vault browsing', () => {
   it('forgets the generations of items the owner deletes here, and keeps them when the outcome is unknown', () => {
     localStorage.setItem(REVEALED_GENERATIONS_KEY, JSON.stringify({ [sample.id]: 4, [second.id]: 2 }));
     load([sample, second]);component.selectForExport(second.id, true);fixture.detectChanges();
-    let closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
-    spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
+    let closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: vi.fn() };
+    vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue(dialog as never);
     component.openBatchDelete();closed.next({ uncertain: true });http.expectOne(endpoint).flush(page([sample, second]));closed.complete();
     expect(recorded()).toEqual({ [sample.id]: 4, [second.id]: 2 });
     component.selectForExport(second.id, true);closed = new Subject<BatchDeleteResult | undefined>();component.openBatchDelete();
     closed.next({ deletedCount: 1 });http.expectOne(endpoint).flush(page([sample]));closed.complete();
     expect(recorded()).toEqual({ [sample.id]: 4 });
-    spyOn(window, 'confirm').and.returnValue(true);component.remove(sample.id);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);component.remove(sample.id);
     http.expectOne(`/api/v1/vault/items/${sample.id}`).flush(null, { status: 204, statusText: 'No Content' });http.expectOne(endpoint).flush(page());
     expect(localStorage.getItem(REVEALED_GENERATIONS_KEY)).toBeNull();
   });

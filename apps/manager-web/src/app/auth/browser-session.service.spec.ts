@@ -27,7 +27,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
   async function next(url: string): Promise<TestRequest> {
     for (let i = 0; i < 200; i++) {
       const found = http.match(url);
-      if (found.length > 1) fail(`more than one ${url} request`);
+      if (found.length > 1) expect.fail(`more than one ${url} request`);
       if (found.length === 1) return found[0];
       await new Promise(resolve => setTimeout(resolve, 2));
     }
@@ -37,9 +37,9 @@ describe('BrowserSessionService (#413 slice 4)', () => {
   function control(request: TestRequest, csrf: string | null) {
     expect(request.request.method).toBe('POST');
     expect(request.request.headers.get('X-Keynest-Browser')).toBe('1');
-    expect(request.request.headers.has('Authorization')).toBeFalse();
+    expect(request.request.headers.has('Authorization')).toBe(false);
     expect(request.request.headers.get(BROWSER_CSRF_HEADER)).toBe(csrf);
-    expect(request.request.withCredentials).toBeFalse();
+    expect(request.request.withCredentials).toBe(false);
   }
 
   beforeEach(() => { sessionStorage.clear();localStorage.clear(); });
@@ -47,8 +47,8 @@ describe('BrowserSessionService (#413 slice 4)', () => {
 
   it('is inert in bearer builds', async () => {
     configure('bearer');
-    expect(sessions.enabled).toBeFalse();
-    expect(await sessions.discover()).toBeFalse();
+    expect(sessions.enabled).toBe(false);
+    expect(await sessions.discover()).toBe(false);
     expect(await sessions.signIn('owner@example.invalid', PASSWORD)).toEqual({ outcome: 'unsupported' });
     await sessions.signOut();
     http.expectNone(() => true);
@@ -61,24 +61,24 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     control(request, null);
     expect(request.request.body).toEqual({});
     request.flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'presented-csrf' });
-    expect(await first).toBeTrue();
-    expect(await second).toBeTrue();
-    expect(auth.signedIn()).toBeTrue();
+    expect(await first).toBe(true);
+    expect(await second).toBe(true);
+    expect(auth.signedIn()).toBe(true);
     expect(auth.email()).toBe('owner@example.invalid');
     expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('presented-csrf');
     expect(sessionStorage.length + localStorage.length).toBe(0);
-    expect(await sessions.discover()).toBeTrue();
+    expect(await sessions.discover()).toBe(true);
   });
 
   it('reports no session for an anonymous presentation or a failed discovery', async () => {
     configure();
     let result = sessions.discover();
     (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
-    expect(await result).toBeFalse();
+    expect(await result).toBe(false);
     result = sessions.discover();
     (await next(BOOTSTRAP)).flush({}, { status: 503, statusText: 'Unavailable' });
-    expect(await result).toBeFalse();
-    expect(auth.signedIn()).toBeFalse();
+    expect(await result).toBe(false);
+    expect(auth.signedIn()).toBe(false);
   });
 
   it('signs in with the bootstrap CSRF and announces the change to other tabs', async () => {
@@ -114,7 +114,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
     (await next(LOGIN)).flush({ error: 'browser_session_required' }, { status: 401, statusText: 'Unauthorized' });
     expect(await result).toEqual({ outcome: 'refused', status: 401 });
-    expect(auth.signedIn()).toBeFalse();
+    expect(auth.signedIn()).toBe(false);
   });
 
   it('reports browser sessions off when the bootstrap is refused outside the browser routes (D20)', async () => {
@@ -132,7 +132,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     (await next(BOOTSTRAP)).flush(null, { status: 404, statusText: 'Not Found' });
     expect(await result).toEqual({ outcome: 'off' });
     http.expectNone(LOGIN);
-    expect(auth.signedIn()).toBeFalse();
+    expect(auth.signedIn()).toBe(false);
   });
 
   it('keeps browser lifecycle refusals as refusals, on the bootstrap and on sign-in', async () => {
@@ -166,7 +166,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
     (await next(LOGIN)).error(new ProgressEvent('error'), { status: 0, statusText: 'Offline' });
     expect(await result).toEqual({ outcome: 'unknown' });
-    expect(auth.signedIn()).toBeFalse();
+    expect(auth.signedIn()).toBe(false);
     await new Promise(resolve => setTimeout(resolve, 20));
     http.expectNone(LOGIN);
   });
@@ -187,7 +187,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
     (await next(LOGIN)).flush(page, { status: 504, statusText: 'Gateway Timeout' });
     expect(await result).toEqual({ outcome: 'starting', starting: 'maybe-reached' });
-    expect(auth.signedIn()).toBeFalse();
+    expect(auth.signedIn()).toBe(false);
     // After a bootstrap reached the API, even a host's 503 page for the login is treated as possibly passed on.
     result = sessions.signIn('owner@example.invalid', PASSWORD);
     (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
@@ -229,7 +229,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       expect(request.request.body).toEqual({});
       request.flush(null, { status: answer, statusText: 'Answer' });
       expect(await done).toBe('signed-out');
-      expect(auth.signedIn()).withContext(`answer ${answer}`).toBeFalse();
+      expect(auth.signedIn(), `answer ${answer}`).toBe(false);
     }
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(heard).toEqual(['signed-out', 'signed-out']);
@@ -247,8 +247,8 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       const request = await next(LOGOUT);
       if (answer) request.flush(null, { status: answer, statusText: 'Answer' });
       else request.error(new ProgressEvent('error'), { status: 0, statusText: 'Offline' });
-      expect(await done).withContext(`answer ${answer}`).toBe('uncertain');
-      expect(auth.signedIn()).toBeTrue();
+      expect(await done, `answer ${answer}`).toBe('uncertain');
+      expect(auth.signedIn()).toBe(true);
     }
     await new Promise(resolve => setTimeout(resolve, 20));
     http.expectNone(LOGOUT);
@@ -291,7 +291,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     let done = sessions.refreshPresentation();
     (await next(BOOTSTRAP)).flush({}, { status: 401, statusText: 'Unauthorized' });
     await done;
-    expect(auth.signedIn()).toBeFalse();
+    expect(auth.signedIn()).toBe(false);
     done = sessions.refreshPresentation();
     await done;
     http.expectNone(BOOTSTRAP);
@@ -332,8 +332,8 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     configure();
     const first = sessions.discover(), second = sessions.discover();
     (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
-    expect(await first).toBeFalse();
-    expect(await second).toBeFalse();
+    expect(await first).toBe(false);
+    expect(await second).toBe(false);
   });
 
   it('re-asks the server when another tab announces a change, ignoring anything else', async () => {
@@ -344,13 +344,13 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     other.postMessage('signed-in-but-not-fixed');
     await new Promise(resolve => setTimeout(resolve, 20));
     http.expectNone(BOOTSTRAP);
-    expect(auth.signedIn()).toBeTrue();
+    expect(auth.signedIn()).toBe(true);
     // A late notice after this tab already holds the live session keeps it, with the server's current CSRF value.
     other.postMessage('signed-in');
     const marker = auth.token();
     (await next(BOOTSTRAP)).flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'current-csrf' });
     await new Promise(resolve => setTimeout(resolve, 20));
-    expect(auth.signedIn()).toBeTrue();
+    expect(auth.signedIn()).toBe(true);
     expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('current-csrf');
     // The same session is not a session change for the pages: the marker is kept.
     expect(auth.token()).toBe(marker);
@@ -363,7 +363,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     other.postMessage('signed-out');
     (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
     await new Promise(resolve => setTimeout(resolve, 20));
-    expect(auth.signedIn()).toBeFalse();
+    expect(auth.signedIn()).toBe(false);
     // A signed-out tab ignores notices and allocates nothing.
     other.postMessage('signed-in');
     await new Promise(resolve => setTimeout(resolve, 20));
@@ -383,7 +383,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       else request.error(new ProgressEvent('error'), { status: 0, statusText: 'Offline' });
       expect(await done).toBe(expected);
     }
-    expect(auth.signedIn()).toBeTrue();
+    expect(auth.signedIn()).toBe(true);
   });
 
   it('refuses sign-in and discovery without Web Locks', async () => {
@@ -391,9 +391,9 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     const locks = Object.getOwnPropertyDescriptor(Navigator.prototype, 'locks');
     Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true });
     try {
-      expect(sessions.supported()).toBeFalse();
+      expect(sessions.supported()).toBe(false);
       expect(await sessions.signIn('owner@example.invalid', PASSWORD)).toEqual({ outcome: 'unsupported' });
-      expect(await sessions.discover()).toBeFalse();
+      expect(await sessions.discover()).toBe(false);
       http.expectNone(BOOTSTRAP);
     } finally {
       delete (navigator as unknown as Record<string, unknown>)['locks'];
@@ -416,7 +416,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       expect(request.request.body).toEqual({ currentPassword: PASSWORD });
       request.flush(null, { status: 204, statusText: 'No Content' });
       expect(await result).toEqual({ outcome: 'done' });
-      expect(auth.signedIn()).toBeFalse();
+      expect(auth.signedIn()).toBe(false);
       await new Promise(resolve => setTimeout(resolve, 20));channel.close();
       expect(told.length).toBe(1);
     });
@@ -427,7 +427,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       const result = sessions.signOutEverywhere('wrong');
       (await next(LOGOUT_ALL)).flush({ error: 'browser_password_incorrect' }, { status: 403, statusText: 'Forbidden' });
       expect(await result).toEqual({ outcome: 'refused', status: 403, error: 'browser_password_incorrect' });
-      expect(auth.signedIn()).toBeTrue();
+      expect(auth.signedIn()).toBe(true);
     });
 
     it('clears the tab when the session is already gone (401) and reports a lost answer as uncertain', async () => {
@@ -436,12 +436,12 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       let result = sessions.signOutEverywhere(PASSWORD);
       (await next(LOGOUT_ALL)).flush({}, { status: 401, statusText: 'Unauthorized' });
       expect(await result).toEqual({ outcome: 'refused', status: 401, error: undefined });
-      expect(auth.signedIn()).toBeFalse();
+      expect(auth.signedIn()).toBe(false);
       auth.setBrowserSession('owner@example.invalid', 'session-csrf');
       result = sessions.signOutEverywhere(PASSWORD);
       (await next(LOGOUT_ALL)).error(new ProgressEvent('error'));
       expect(await result).toEqual({ outcome: 'uncertain' });
-      expect(auth.signedIn()).toBeTrue();
+      expect(auth.signedIn()).toBe(true);
     });
 
     it('changes the password and adopts the fresh session and CSRF value as a new session', async () => {
@@ -456,7 +456,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       expect(await result).toEqual({ outcome: 'done' });
       expect(auth.token()).not.toBe(before);
       expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('fresh-csrf');
-      expect(auth.emailVerified()).toBeTrue();
+      expect(auth.emailVerified()).toBe(true);
     });
 
     it('treats a malformed success as uncertain and does not run once another lifecycle change took over', async () => {
