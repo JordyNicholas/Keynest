@@ -53,6 +53,11 @@ const remember = value => {
   secrets.add(value);
   return value;
 };
+/**
+ * A synthetic Vault or account password that the default policy accepts: no ambiguous 0 or 1 (#328), and
+ * never four equal characters in a row, which its banned run (.)\1{3,} refuses about once in a hundred runs.
+ */
+const synthPassword = suffix => remember(`Synth-${randomUUID().replace(/[-01]/g, '').replace(/(.)\1{2,}/g, '$1$1')}-${suffix}`);
 /** Cookie values issued through the TLS front during the run, and every API body it returned. */
 const issuedCookies = new Set();
 const proxiedBodies = [];
@@ -400,8 +405,7 @@ async function main() {
 
     // #413 slice 6: add, edit and delete a Vault item through the cookie Web, checked with the bearer.
     stage = 'VAULT_CREATE';
-    // The default policy refuses ambiguous characters such as 0 and 1.
-    const typed = remember(`Synth-${randomUUID().replace(/[-01]/g, '')}-Aa7!`);
+    const typed = synthPassword('Aa7!');
     await clickOn(a, 'a[href="/vault/new"]');
     await a.waitForSelector('form input[name="label"]', { visible: true });
     await fillIn(a, 'form input[name="label"]', 'Cookie-added item');
@@ -410,7 +414,8 @@ async function main() {
       && response.request().method() === 'POST');
     await clickOn(a, 'form button[type="submit"]');
     const createdByCookie = await createResponse;
-    assert.equal(createdByCookie.status(), 200, 'cookie create');
+    // The status code is printed so a refusal (for example by the password policy) can be told from a failure.
+    assert.equal(createdByCookie.status(), 200, `cookie create answered ${createdByCookie.status()}`);
     const addedId = JSON.parse(await createdByCookie.text()).id;
     await a.waitForFunction(() => location.pathname === '/vault');
     const addedReveal = await call('POST', `/api/v1/vault/items/${addedId}/reveal`, { headers: { Authorization: 'Bearer ' + bearer } });
@@ -628,7 +633,7 @@ async function main() {
 
     // #413 slice 8c: change the password and sign out every device from the Web, with two tabs signed in.
     stage = 'OWNER_PASSWORD';
-    const replacement = remember(`Synth-${randomUUID().replace(/[-01]/g, '')}-Bb8!`);
+    const replacement = synthPassword('Bb8!');
     await a.bringToFront();
     await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
