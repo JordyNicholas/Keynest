@@ -126,7 +126,7 @@ export class VaultPageComponent implements OnDestroy {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const dialog = this.dialogs.open(VaultExportDialogComponent, {
       data: { ids: [...this.exportIds()] }, width: '40rem', maxWidth: 'calc(100vw - 2rem)', maxHeight: 'calc(100dvh - 2rem)',
-      ariaLabelledBy: 'export-title', autoFocus: 'first-header', restoreFocus: true,
+      ariaLabelledBy: 'export-title', autoFocus: 'first-heading', restoreFocus: true,
       enterAnimationDuration: reduced ? 0 : 180, exitAnimationDuration: reduced ? 0 : 160,
     });
     this.exportDialog = dialog;
@@ -139,7 +139,7 @@ export class VaultPageComponent implements OnDestroy {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const dialog = this.dialogs.open<VaultRestoreDialogComponent, undefined, RestoreResult>(VaultRestoreDialogComponent, {
       width: '40rem', maxWidth: 'calc(100vw - 2rem)', maxHeight: 'calc(100dvh - 2rem)',
-      ariaLabelledBy: 'restore-title', autoFocus: 'first-header', restoreFocus: true,
+      ariaLabelledBy: 'restore-title', autoFocus: 'first-heading', restoreFocus: true,
       enterAnimationDuration: reduced ? 0 : 180, exitAnimationDuration: reduced ? 0 : 160,
     });
     this.restoreDialog = dialog;

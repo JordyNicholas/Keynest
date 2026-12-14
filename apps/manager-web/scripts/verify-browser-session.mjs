@@ -108,8 +108,8 @@ async function fillIn(page, selector, value) {
 
 /**
  * Waits until a Material dialog has finished opening (open, no longer opening), then two more frames, so its own
- * initial focus has run before anything is typed. Focus is not required inside: an autoFocus selector that matches
- * nothing leaves it on the opener. fillIn still checks that each value landed.
+ * initial focus has run before anything is typed. Focus is not checked here, because each dialog picks its own target;
+ * the first sign-in checks that it lands on the dialog title. fillIn still checks that each value landed.
  */
 async function dialogSettled(page) {
   await page.waitForFunction(() => {
@@ -345,6 +345,9 @@ async function main() {
     stage = 'SIGN_IN_DIALOG';
     await a.waitForSelector('#auth-email', { visible: true });
     await dialogSettled(a);
+    stage = 'SIGN_IN_FOCUS';
+    // The dialog's initial focus lands on its title (autoFocus 'first-heading', #501), not on the link that opened it.
+    await a.waitForFunction(() => document.activeElement?.id === 'auth-dialog-title', { timeout: 5000 });
     stage = 'SIGN_IN_FILL';
     await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', PASSWORD);
     stage = 'SIGN_IN_SUBMIT';

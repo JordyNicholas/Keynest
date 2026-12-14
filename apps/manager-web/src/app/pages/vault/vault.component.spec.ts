@@ -69,6 +69,8 @@ describe('Bounded Vault browsing', () => {
     const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
     const launch = spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
     component.openRestore();expect(component.revealed()).toEqual({});expect(launch).toHaveBeenCalledTimes(1);
+    const config = launch.calls.mostRecent().args[1] as { autoFocus: string; ariaLabelledBy: string; restoreFocus: boolean };
+    expect(config.autoFocus).toBe('first-heading');expect(config.ariaLabelledBy).toBe('restore-title');expect(config.restoreFocus).toBeTrue();
     component.openRestore();component.openExport();expect(launch).toHaveBeenCalledTimes(1);http.expectNone(endpoint);
     closed.next(undefined);closed.complete();http.expectNone(endpoint);closed = new Subject<RestoreResult | undefined>();
     component.openRestore();closed.next({ restoredCount: 2, updatedCount: 0, skippedCount: 0, receivingPolicyUnchanged: true });http.expectOne(endpoint).flush(page([sample]));
@@ -117,7 +119,8 @@ describe('Bounded Vault browsing', () => {
     const exportSelected = Array.from(fixture.nativeElement.querySelectorAll('.selection-bar button') as NodeListOf<HTMLButtonElement>).find(button => button.textContent?.trim() === 'Export selected')!;
     exportSelected.click();
     expect(launch).toHaveBeenCalledTimes(1);expect(component.revealed()).toEqual({});
-    const config = launch.calls.mostRecent().args[1] as { data: { ids: string[] }; enterAnimationDuration: number; exitAnimationDuration: number; restoreFocus: boolean };
+    const config = launch.calls.mostRecent().args[1] as { data: { ids: string[] }; enterAnimationDuration: number; exitAnimationDuration: number; restoreFocus: boolean; autoFocus: string; ariaLabelledBy: string };
+    expect(config.autoFocus).toBe('first-heading');expect(config.ariaLabelledBy).toBe('export-title');
     expect(config.data.ids).toEqual([sample.id]);expect(config.enterAnimationDuration).toBe(0);expect(config.exitAnimationDuration).toBe(0);expect(config.restoreFocus).toBeTrue();
     exportSelected.click();expect(launch).toHaveBeenCalledTimes(1);expect(component.exportIds().has(sample.id)).toBeTrue();
     closed.next();closed.complete();http.expectNone(request => request.url.includes('/exports/'));
