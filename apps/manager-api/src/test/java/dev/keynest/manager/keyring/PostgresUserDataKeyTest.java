@@ -13,8 +13,9 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.attribute.PosixFilePermissions;
 
-@SpringBootTest(properties = {"keynest.keyring.enabled=true", "keynest.rate-limit.enabled=false",
-  "keynest.keyring.reseal.interval-millis=3600000"})
+/** The data key suite on PostgreSQL with the rollback anchor off, so its row swaps reach the data key checks. */
+@SpringBootTest(properties = {"keynest.keyring.enabled=true", "keynest.vault.anchor.enabled=false",
+  "keynest.rate-limit.enabled=false", "keynest.keyring.reseal.interval-millis=3600000"})
 @Testcontainers(disabledWithoutDocker = true)
 class PostgresUserDataKeyTest extends UserDataKeyContract {
   @Container

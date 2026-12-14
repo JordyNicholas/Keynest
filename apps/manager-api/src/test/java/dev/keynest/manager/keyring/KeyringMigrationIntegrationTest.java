@@ -331,7 +331,9 @@ class KeyringMigrationIntegrationTest {
     List<String> args = new ArrayList<>(List.of("--spring.datasource.url=" + url(database),
       "--keynest.vault.key-hex=" + keyHex, "--keynest.vault.key-id=" + KEY_ID, "--keynest.vault.allow-demo-key=false",
       "--keynest.rate-limit.enabled=false", "--spring.main.banner-mode=off",
-      "--keynest.vault.seal-migration.batch-size=2", "--keynest.vault.seal-migration.interval-millis=3600000"));
+      "--keynest.vault.seal-migration.batch-size=2", "--keynest.vault.seal-migration.interval-millis=3600000",
+      // The keyring migration on its own; the upgrade drill rehearses it with the rollback anchor's defaults.
+      "--keynest.vault.anchor.enabled=false"));
     if (state != null)
       args.add("--keynest.state-dir=" + state);
     args.addAll(List.of(extra));

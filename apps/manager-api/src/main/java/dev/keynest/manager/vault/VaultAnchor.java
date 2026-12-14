@@ -83,9 +83,10 @@ import java.util.function.Supplier;
  *
  * <p>
  * <b>When it is on.</b> The anchor follows the keyring (D21): with {@code keynest.keyring.enabled=false} it is off, the
- * startup log says rollback detection is off, and {@code keynest.vault.anchor.enabled=true} refuses startup. With the
- * keyring on it is off until {@code keynest.vault.anchor.enabled=true}, which is not the default before the first slice
- * is complete. When it is on, startup verifies every log and compares every row with its owner's anchor. Rows the anchor
+ * startup log says rollback detection is off, and an explicit {@code keynest.vault.anchor.enabled=true} refuses startup.
+ * With the keyring on it is on unless {@code keynest.vault.anchor.enabled=false} (ADR-0025 "On by default"). A new
+ * installation, with no vault rows, starts its logs at each user's first write. When it is on, startup verifies every log
+ * and compares every row with its owner's anchor. Rows the anchor
  * cannot vouch for (items of a user with no log, which is how an existing installation starts; items of a log the keyring
  * cannot verify; rows created, changed or deleted while the anchor was off, or rolled back) refuse startup with the
  * counts per {@link Mismatch} kind and a one-time confirmation code in the state directory, never in the log. Starting
@@ -170,7 +171,7 @@ public class VaultAnchor implements AnchorResigning {
     Optional<AnchorLog> anchorLog = keyring.anchorLog();
     boolean requested = properties.getAnchor().requested();
     if (anchorLog.isEmpty()) {
-      if (requested)
+      if (properties.getAnchor().explicit())
         throw new IllegalStateException(KEYRING_OFF);
       log.warn("Rollback detection is off: the rollback anchor needs the keyring, which is switched off (ADR-0025)");
       if (properties.getAnchor().reanchorCode() != null)
@@ -179,7 +180,7 @@ public class VaultAnchor implements AnchorResigning {
       return;
     }
     if (!requested) {
-      log.info("Rollback detection is off: keynest.vault.anchor.enabled is not true (ADR-0025)");
+      log.warn("Rollback detection is off: keynest.vault.anchor.enabled=false (ADR-0025)");
       if (properties.getAnchor().reanchorCode() != null)
         log.warn("keynest.vault.anchor.reanchor is ignored while the rollback anchor is off; remove it (ADR-0025)");
       this.logs = null;

@@ -689,7 +689,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyProperties",
-    "source_sha256": "6b125a3a24f37535c1dd1b405b73f55a4cf90853acd4efbdedefdad9646cfb52",
+    "source_sha256": "94716da90ae594fde2bd3649dd29cb470a3f49b3f80fc36cfed850a46dc525e4",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -712,7 +712,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyProperties$Anchor",
-    "source_sha256": "6b125a3a24f37535c1dd1b405b73f55a4cf90853acd4efbdedefdad9646cfb52",
+    "source_sha256": "94716da90ae594fde2bd3649dd29cb470a3f49b3f80fc36cfed850a46dc525e4",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -880,7 +880,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultAnchor",
-    "source_sha256": "e6ab53988037916f79fd890b51b2a34c92136d59e5a081b94b8d14f38481ad7b",
+    "source_sha256": "995baf0d1db277cf3b52db8c05ad2a57a648a78daf9c4e0836e515c677db6590",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",
