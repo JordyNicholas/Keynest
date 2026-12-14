@@ -9,7 +9,7 @@ npm ci
 npm run test:ci
 ```
 
-For watch mode, run `npm test`. The component tests run on Vitest in headless Chrome through Playwright. Set `CHROME_BIN` to a locally installed Chrome or Chromium executable; without it, Playwright looks for its own downloaded browser. The component tests use mocked HTTP. The [packaged browser fixtures](../../docs/security/controls/web-csp-verification.md) exercise the production build with a disposable Manager API and PostgreSQL.
+For watch mode, run `npm test`. The component tests run on Vitest in headless Chrome through Playwright. Set `CHROME_BIN` to a locally installed Chrome or Chromium executable; without it, Playwright looks for its own downloaded browser. The `vite` override in `package.json` pins the version that `@angular/build` itself requires, because npm 10 cannot otherwise resolve Vitest's optional peers; move it whenever `@angular/build` moves to another `vite`. The component tests use mocked HTTP. The [packaged browser fixtures](../../docs/security/controls/web-csp-verification.md) exercise the production build with a disposable Manager API and PostgreSQL.
 
 ## Build
 
