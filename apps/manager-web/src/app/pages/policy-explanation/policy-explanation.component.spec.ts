@@ -39,14 +39,14 @@ describe('PolicyExplanationComponent', () => {
   }
 
   it('sends the credential only in a header and passes the explanation in transient navigation info', () => {
-    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const { request } = submit();
     expect(request.request.method).toBe('POST');
     expect(request.request.headers.get('Authorization')).toBe('Bearer test-session');
     expect(request.request.headers.get('X-Keynest-AI-Key')).toBe('test-provider-key');
     expect(request.request.body).toEqual({ providerId: 'openai', policyId: 'keynest.default.v1' });
     request.flush({ explanation: '<strong>Example</strong>' });
-    expect(navigate).toHaveBeenCalledOnceWith(['/tools'], {
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/tools'], {
       queryParams: { tool: 'check' },
       fragment: 'why-these-rules',
       info: { policyExplanation: '<strong>Example</strong>' },
@@ -62,19 +62,19 @@ describe('PolicyExplanationComponent', () => {
   });
 
   it('keeps the form open with key guidance when the provider rejects the credential', () => {
-    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const { fixture, host, request } = submit();
     request.flush({ error: 'AI_PROVIDER_AUTH_FAILED' }, { status: 502, statusText: 'Bad Gateway' });
     fixture.detectChanges();
     expect(host.querySelector('[role=alert]')?.textContent).toContain('did not accept this key');
-    expect(host.querySelector('input')?.disabled).toBeFalse();
+    expect(host.querySelector('input')?.disabled).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
   });
 
   it('cancels the outstanding request when leaving the page', () => {
     const { fixture, request } = submit();
     fixture.destroy();
-    expect(request.cancelled).toBeTrue();
+    expect(request.cancelled).toBe(true);
   });
 });
 
@@ -95,7 +95,7 @@ describe('PolicyExplanationComponent in browser-cookie builds', () => {
     const request = TestBed.inject(HttpTestingController).expectOne('/api/v1/ai/policy/explain');
     expect(request.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
     expect(request.request.headers.get('X-Keynest-AI-Key')).toBe('synthetic-provider-key');
-    expect(request.request.headers.has('Authorization')).toBeFalse();
+    expect(request.request.headers.has('Authorization')).toBe(false);
     request.flush({ code: 'AI_DISABLED' }, { status: 503, statusText: 'Service Unavailable' });
   });
 });

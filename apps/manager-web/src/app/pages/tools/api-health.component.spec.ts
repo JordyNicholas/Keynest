@@ -45,6 +45,6 @@ describe('Inline API connection check', () => {
     const request = http.expectOne(endpoint);
     const details = harness.routeNativeElement!.querySelector<HTMLDetailsElement>('#diagnostics-heading details')!;
     details.open = false;details.dispatchEvent(new Event('toggle'));harness.detectChanges();
-    expect(request.cancelled).toBeTrue();expect(details.querySelector('kn-api-health')).toBeNull();
+    expect(request.cancelled).toBe(true);expect(details.querySelector('kn-api-health')).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { PublicToolsComponent } from './public-tools.component';
 import { PublicGeneratorComponent } from './public-generator.component';
 import { PublicCheckerComponent } from './public-checker.component';
+import { watchStorageWrites } from '../../../testing/storage-writes';
 
 describe('Public homepage tools', () => {
   beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] }));
@@ -29,7 +30,7 @@ describe('Public homepage tools', () => {
   it('checks samples locally without persistence and clears input on close', () => {
     const fixture = TestBed.createComponent(PublicToolsComponent);fixture.detectChanges();fixture.componentInstance.open('check');fixture.detectChanges();
     const host: HTMLElement = fixture.nativeElement;const input = host.querySelector<HTMLInputElement>('#public-check-sample')!;
-    const persistent = spyOn(localStorage, 'setItem'), tab = spyOn(sessionStorage, 'setItem');
+    const { local: persistent, session: tab } = watchStorageWrites();
     input.value = 'aB2#mangoC3$deF4%';input.dispatchEvent(new Event('input'));fixture.detectChanges();
     expect(host.textContent).toContain('Meets the locally checked default rules');
     input.value = 'aB2#mangoooooC3$deF4%';input.dispatchEvent(new Event('input'));fixture.detectChanges();
@@ -73,7 +74,7 @@ describe('Public homepage tools', () => {
     const host: HTMLElement = fixture.nativeElement;
     const input = host.querySelector<HTMLInputElement>('#public-check-sample')!;
     const toggle = host.querySelector<HTMLButtonElement>('button[aria-controls="public-check-sample"]')!;
-    const persistent = spyOn(localStorage, 'setItem'), tab = spyOn(sessionStorage, 'setItem');
+    const { local: persistent, session: tab } = watchStorageWrites();
     expect(input.type).toBe('password');expect(toggle.textContent).toContain('Show password');
     input.value = 'Synthetic visibility sample';input.dispatchEvent(new Event('input'));fixture.detectChanges();
     const feedback = fixture.componentInstance.checks();

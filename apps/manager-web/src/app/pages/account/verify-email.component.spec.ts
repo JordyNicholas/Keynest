@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed, fakeAsync, tick } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
 import { captureVerificationFragment, clearVerificationLink } from '../../auth/verification-fragment';
@@ -25,13 +25,13 @@ describe('Explicit verification landing', () => {
   }
   it('is inert on load and submits exactly once without a session or confirmation field', () => {
     const { fixture, component, token, http, auth } = setup();http.expectNone(() => true);
-    expect(fixture.nativeElement.textContent.includes(token)).toBeFalse();
+    expect(fixture.nativeElement.textContent.includes(token)).toBe(false);
     passwords(fixture.nativeElement, 'New chosen password!42');component.submit(new Event('submit'));component.submit(new Event('submit'));
     const request = http.expectOne('/api/v1/auth/registrations/activate');
-    expect(Object.keys(request.request.body).sort()).toEqual(['newPassword', 'token']);expect(request.request.body.token === token).toBeTrue();
-    expect(request.request.headers.has('Authorization')).toBeFalse();
+    expect(Object.keys(request.request.body).sort()).toEqual(['newPassword', 'token']);expect(request.request.body.token === token).toBe(true);
+    expect(request.request.headers.has('Authorization')).toBe(false);
     expect(fixture.nativeElement.querySelector('#verification-password').value).toBe('');
-    request.flush(null, { status: 204, statusText: 'No Content' });expect(auth.signedIn()).toBeFalse();expect(component.available()).toBeFalse();
+    request.flush(null, { status: 204, statusText: 'No Content' });expect(auth.signedIn()).toBe(false);expect(component.available()).toBe(false);
     expect(component.notice()).toContain('Sign in normally');
   });
   it('keeps malformed form input local and requires explicit correction', () => {
@@ -39,24 +39,24 @@ describe('Explicit verification landing', () => {
     expect(component.error()).toContain('15');http.expectNone(() => true);
     passwords(fixture.nativeElement, 'Valid chosen password!42');component.submit(new Event('submit'));
     http.expectOne('/api/v1/auth/registrations/activate').flush({ code: 'INVALID_REQUEST' }, { status: 400, statusText: 'Bad Request' });
-    expect(component.available()).toBeTrue();expect(component.busy()).toBeFalse();
+    expect(component.available()).toBe(true);expect(component.busy()).toBe(false);
   });
   it('discards used/invalid or uncertain requests and never retries them', () => {
     const { fixture, component, http } = setup();passwords(fixture.nativeElement, 'Valid chosen password!42');component.submit(new Event('submit'));
     http.expectOne('/api/v1/auth/registrations/activate').flush({}, { status: 503, statusText: 'Unavailable' });
-    expect(component.available()).toBeFalse();expect(component.notice()).toContain('may have completed');
+    expect(component.available()).toBe(false);expect(component.notice()).toContain('may have completed');
     component.submit(new Event('submit'));http.expectNone(() => true);
   });
   it('requires a live initiating session for owner purpose without auto-submitting', () => {
-    const { component, http } = setup('EXISTING_OWNER');expect(component.available()).toBeFalse();http.expectNone(() => true);
+    const { component, http } = setup('EXISTING_OWNER');expect(component.available()).toBe(false);http.expectNone(() => true);
     expect(component.notice()).toContain('same tab and session');
   });
   it('sends only the owner token with current bearer and discards it on session change', () => {
     const { fixture, component, token, http, auth } = setup('EXISTING_OWNER', 'initiating-session');
     component.submit(new Event('submit'));const request = http.expectOne('/api/v1/account/email-verification/confirm');
-    expect(Object.keys(request.request.body)).toEqual(['token']);expect(request.request.body.token === token).toBeTrue();
+    expect(Object.keys(request.request.body)).toEqual(['token']);expect(request.request.body.token === token).toBe(true);
     expect(request.request.headers.get('Authorization')).toBe('Bearer initiating-session');
-    auth.setSession('different-session', 'other@example.invalid');fixture.detectChanges();expect(request.cancelled).toBeTrue();expect(component.available()).toBeFalse();
+    auth.setSession('different-session', 'other@example.invalid');fixture.detectChanges();expect(request.cancelled).toBe(true);expect(component.available()).toBe(false);
   });
   it('accepts a second same-document link without an automatic submission or retained first proof', () => {
     const { fixture, component, token: first, http } = setup();
@@ -67,22 +67,24 @@ describe('Explicit verification landing', () => {
     expect(fixture.nativeElement.querySelector('#verification-password').value).toBe('');
     passwords(fixture.nativeElement, 'Chosen replacement password!42');component.submit(new Event('submit'));
     const request = http.expectOne('/api/v1/auth/registrations/activate');
-    expect(request.request.body.token === replacement).toBeTrue();expect(request.request.body.token === first).toBeFalse();
+    expect(request.request.body.token === replacement).toBe(true);expect(request.request.body.token === first).toBe(false);
     request.flush(null, { status: 204, statusText: 'No Content' });
   });
-  it('expires in-memory proof and times out a submitted request without retry', fakeAsync(() => {
+  it('expires in-memory proof and times out a submitted request without retry', async () => {
+    vi.useFakeTimers();
     const { fixture, component, http } = setup();passwords(fixture.nativeElement, 'Chosen replacement password!42');component.submit(new Event('submit'));
-    const request = http.expectOne('/api/v1/auth/registrations/activate');tick(20001);
-    expect(request.cancelled).toBeTrue();expect(component.available()).toBeFalse();expect(component.notice()).toContain('may have completed');
-    tick(600000);http.expectNone(() => true);fixture.destroy();
-  }));
-  it('discards an unused proof after ten minutes', fakeAsync(() => {
-    const { fixture, component, http } = setup();tick(600000);
-    expect(component.available()).toBeFalse();component.submit(new Event('submit'));http.expectNone(() => true);fixture.destroy();
-  }));
+    const request = http.expectOne('/api/v1/auth/registrations/activate');await vi.advanceTimersByTimeAsync(20001);
+    expect(request.cancelled).toBe(true);expect(component.available()).toBe(false);expect(component.notice()).toContain('may have completed');
+    await vi.advanceTimersByTimeAsync(600000);http.expectNone(() => true);fixture.destroy();
+  });
+  it('discards an unused proof after ten minutes', async () => {
+    vi.useFakeTimers();
+    const { fixture, component, http } = setup();await vi.advanceTimersByTimeAsync(600000);
+    expect(component.available()).toBe(false);component.submit(new Event('submit'));http.expectNone(() => true);fixture.destroy();
+  });
   it('cancels and discards on pagehide or destruction without assuming server rollback', () => {
     const { fixture, component, http } = setup();passwords(fixture.nativeElement, 'Valid chosen password!42');component.submit(new Event('submit'));
-    const request = http.expectOne('/api/v1/auth/registrations/activate');component.leave();expect(request.cancelled).toBeTrue();expect(component.available()).toBeFalse();
+    const request = http.expectOne('/api/v1/auth/registrations/activate');component.leave();expect(request.cancelled).toBe(true);expect(component.available()).toBe(false);
     fixture.destroy();
   });
 });
@@ -103,27 +105,27 @@ describe('Explicit verification landing in browser-cookie builds', () => {
   }
   it('confirms an owner link with the CSRF header and no bearer, then reports the mailbox verified', () => {
     const { component, token, http, auth } = open('EXISTING_OWNER', true);
-    expect(component.available()).toBeTrue();
+    expect(component.available()).toBe(true);
     component.submit(new Event('submit'));
     const request = http.expectOne('/api/v1/account/email-verification/confirm');
-    expect(Object.keys(request.request.body)).toEqual(['token']);expect(request.request.body.token === token).toBeTrue();
+    expect(Object.keys(request.request.body)).toEqual(['token']);expect(request.request.body.token === token).toBe(true);
     expect(request.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
-    expect(request.request.headers.has('Authorization')).toBeFalse();
+    expect(request.request.headers.has('Authorization')).toBe(false);
     request.flush(null, { status: 204, statusText: 'No Content' });
-    expect(auth.emailVerified()).toBeTrue();expect(component.notice()).toContain('verified');
+    expect(auth.emailVerified()).toBe(true);expect(component.notice()).toContain('verified');
   });
   it('asks to sign in in this browser when no session is present, without keeping the proof', () => {
     const { component, http } = open('EXISTING_OWNER', false);
-    expect(component.available()).toBeFalse();expect(component.notice()).toContain('in this browser');http.expectNone(() => true);
+    expect(component.available()).toBe(false);expect(component.notice()).toContain('in this browser');http.expectNone(() => true);
   });
   it('drops account activation links', () => {
     const { component, http } = open('NEW_ACCOUNT', true);
-    expect(component.available()).toBeFalse();expect(component.notice()).toContain('Account activation links');http.expectNone(() => true);
+    expect(component.available()).toBe(false);expect(component.notice()).toContain('Account activation links');http.expectNone(() => true);
   });
   it('discards an owner proof when another tab switches accounts', () => {
     const { fixture, component, http, auth } = open('EXISTING_OWNER', true);
     component.submit(new Event('submit'));const request = http.expectOne('/api/v1/account/email-verification/confirm');
     auth.setBrowserSession('other@example.invalid', 'other-csrf');fixture.detectChanges();
-    expect(request.cancelled).toBeTrue();expect(component.available()).toBeFalse();
+    expect(request.cancelled).toBe(true);expect(component.available()).toBe(false);
   });
 });

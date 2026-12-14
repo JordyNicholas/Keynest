@@ -63,7 +63,7 @@ describe('Password tools in context', () => {
     check.click();const pending = http.expectOne('/api/v1/tools/validate?operation=update');
     harness.routeNativeElement!.querySelectorAll<HTMLElement>('mat-expansion-panel-header')[1].click();
     harness.detectChanges();await harness.fixture.whenStable();
-    expect(input.value).toBe('');expect(pending.cancelled).toBeTrue();
+    expect(input.value).toBe('');expect(pending.cancelled).toBe(true);
     expect(harness.routeNativeElement!.querySelector('kn-check-password-page')).toBeNull();
     expect(TestBed.inject(Router).url).toBe('/tools');
   });

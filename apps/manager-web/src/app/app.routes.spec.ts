@@ -76,12 +76,12 @@ describe('Manager entry routes', () => {
     const entry = host.querySelector<HTMLAnchorElement>('a[href="/?auth=signin"]')!;
     expect(entry.textContent?.trim()).toBe('Sign in');
     expect(host.querySelector('a[href="/?auth=signup"]')?.textContent).toContain('Start your vault');
-    const launch = spyOn(TestBed.inject(MatDialog), 'open').and.callThrough();
+    const launch = vi.spyOn(TestBed.inject(MatDialog), 'open');
     await harness.navigateByUrl(entry.getAttribute('href')!);
     await harness.fixture.whenStable();
     expect(launch).toHaveBeenCalledTimes(1);
-    const config = launch.calls.mostRecent().args[1] as { autoFocus: string; ariaLabelledBy: string; restoreFocus: boolean };
-    expect(config.autoFocus).toBe('first-heading');expect(config.ariaLabelledBy).toBe('auth-dialog-title');expect(config.restoreFocus).toBeTrue();
+    const config = launch.mock.lastCall![1] as { autoFocus: string; ariaLabelledBy: string; restoreFocus: boolean };
+    expect(config.autoFocus).toBe('first-heading');expect(config.ariaLabelledBy).toBe('auth-dialog-title');expect(config.restoreFocus).toBe(true);
     const dialog = TestBed.inject(MatDialog).openDialogs[0];
     expect(dialog.componentInstance.mode()).toBe('signin');
     const closed = firstValueFrom(dialog.afterClosed());dialog.close();await closed;await harness.fixture.whenStable();
@@ -103,8 +103,8 @@ describe('Manager entry routes', () => {
     form.email.set('sample@example.test');form.password.set('Existing account password');form.submit();
     const request = TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/login');
     const closed = firstValueFrom(dialog.afterClosed());
-    dialog.close();expect(request.cancelled).toBeTrue();expect(form.password()).toBe('');
-    await closed;await harness.fixture.whenStable();expect(TestBed.inject(AuthService).signedIn()).toBeFalse();
+    dialog.close();expect(request.cancelled).toBe(true);expect(form.password()).toBe('');
+    await closed;await harness.fixture.whenStable();expect(TestBed.inject(AuthService).signedIn()).toBe(false);
     expect(TestBed.inject(Router).url).toBe('/');
   });
 
@@ -156,7 +156,7 @@ describe('Manager entry routes', () => {
     expect(router.url).toBe('/account?ai=policy-explanation#ai-settings');
     http.expectOne('/api/v1/auth/me').flush({ email: 'demo@example.test' });
     harness.detectChanges();
-    expect(harness.routeNativeElement!.querySelector<HTMLDetailsElement>('#ai-settings details')?.open).toBeTrue();
+    expect(harness.routeNativeElement!.querySelector<HTMLDetailsElement>('#ai-settings details')?.open).toBe(true);
     http.expectNone('/api/v1/ai/policy/explain');
 
     const input = harness.routeNativeElement!.querySelector<HTMLInputElement>('#provider-key')!;
@@ -182,7 +182,7 @@ describe('Manager entry routes', () => {
     const request = TestBed.inject(HttpTestingController).expectOne('/api/v1/vault/overview');
     expect(request.request.headers.get('Authorization')).toBe('Bearer test-session');request.flush(emptyOverview());harness.detectChanges();
     expect(harness.routeNativeElement?.querySelector('nav[aria-label=Primary] a.active')?.textContent).toBe('Overview');
-    expect(harness.routeNativeElement?.querySelector('main')?.classList.contains('wide')).toBeTrue();
+    expect(harness.routeNativeElement?.querySelector('main')?.classList.contains('wide')).toBe(true);
     TestBed.inject(HttpTestingController).expectNone('/api/v1/vault/items');
   });
 
@@ -212,11 +212,11 @@ describe('Manager entry routes', () => {
     TestBed.inject(AuthService).setSession('test-session', 'sample@example.test');
     const harness = await RouterTestingHarness.create('/overview');const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/v1/vault/overview').flush(emptyOverview());harness.detectChanges();
-    expect(harness.routeNativeElement?.querySelector('main')?.classList.contains('wide')).toBeTrue();
+    expect(harness.routeNativeElement?.querySelector('main')?.classList.contains('wide')).toBe(true);
     await harness.navigateByUrl('/account');http.expectOne('/api/v1/auth/me').flush({ email: 'sample@example.test' });harness.detectChanges();
-    expect(harness.routeNativeElement?.querySelector('main')?.classList.contains('wide')).toBeFalse();
+    expect(harness.routeNativeElement?.querySelector('main')?.classList.contains('wide')).toBe(false);
     await harness.navigateByUrl('/vault');http.expectOne('/api/v1/vault/items/search').flush(emptyVaultPage);harness.detectChanges();
-    expect(harness.routeNativeElement?.querySelector('main')?.classList.contains('wide')).toBeTrue();
+    expect(harness.routeNativeElement?.querySelector('main')?.classList.contains('wide')).toBe(true);
   });
 
   it('opens an authorized selected item in the requested expiry scope without fetching the whole Vault', async () => {
@@ -240,7 +240,7 @@ describe('Manager entry routes', () => {
     harness.routeNativeElement!.querySelector<HTMLButtonElement>('.session-controls button')!.click();
     const request = http.expectOne('/api/v1/auth/logout');expect(request.request.headers.get('Authorization')).toBe('Bearer test-session');request.flush({});
     await harness.fixture.whenStable();harness.detectChanges();
-    expect(TestBed.inject(Router).url).toBe('/');expect(TestBed.inject(AuthService).signedIn()).toBeFalse();
+    expect(TestBed.inject(Router).url).toBe('/');expect(TestBed.inject(AuthService).signedIn()).toBe(false);
     expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toContain('Your passwords.');
   });
 });

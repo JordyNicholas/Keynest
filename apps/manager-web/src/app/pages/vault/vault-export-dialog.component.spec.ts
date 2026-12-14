@@ -1,11 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed, fakeAsync, tick } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
 import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
 import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { VaultExportDialogComponent } from './vault-export-dialog.component';
+import { watchStorageWrites } from '../../../testing/storage-writes';
 
 const id = '00000000-0000-0000-0000-000000000001';
 const preview = { destination: 'keynest', encrypted: true, version: 1, itemCount: 1, snapshot: 'a'.repeat(64), asOf: '2026-11-22T00:00:00Z' };
@@ -16,7 +17,7 @@ describe('Vault encrypted export dialog', () => {
     sessionStorage.clear();closing = new Subject<void>();
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: MAT_DIALOG_DATA, useValue: { ids: [id] } },
-      { provide: MatDialogRef, useValue: { beforeClosed: () => closing, close: jasmine.createSpy('close') } },
+      { provide: MatDialogRef, useValue: { beforeClosed: () => closing, close: vi.fn() } },
     ] });
     TestBed.inject(AuthService).setSession('synthetic-session', 'sample@example.test');
   });
@@ -48,12 +49,13 @@ describe('Vault encrypted export dialog', () => {
     expect(all.request.body).toEqual({ destination: 'keynest', scope: 'all' });all.flush(preview);
   });
 
-  it('clears credentials immediately and downloads only encrypted bytes under a generic filename', fakeAsync(() => {
+  it('clears credentials immediately and downloads only encrypted bytes under a generic filename', async () => {
+    vi.useFakeTimers();
     const { fixture, component, http, review, fill } = open();review();const fields = fill();
-    const storage = [spyOn(localStorage, 'setItem'), spyOn(sessionStorage, 'setItem')];
-    const create = spyOn(URL, 'createObjectURL').and.returnValue('blob:synthetic-export');
-    const revoke = spyOn(URL, 'revokeObjectURL');
-    const click = spyOn(HTMLAnchorElement.prototype, 'click').and.callFake(function(this: HTMLAnchorElement) {
+    const writes = watchStorageWrites(), storage = [writes.local, writes.session];
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-export');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined as never);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function(this: HTMLAnchorElement) {
       expect(this.download).toBe('keynest-vault.keynest');expect(this.href).toBe('blob:synthetic-export');
     });
     component.download(new Event('submit'));
@@ -64,9 +66,9 @@ describe('Vault encrypted export dialog', () => {
       accountPassword: 'Synthetic current credential', backupPassphrase: 'Synthetic separate export phrase' });
     request.flush(new Blob(['synthetic encrypted bytes'], { type: 'application/octet-stream' }));
     expect(create).toHaveBeenCalled();expect(click).toHaveBeenCalled();expect(component.preview()).toBeNull();
-    expect(component.status()).toContain('download started');tick(1000);expect(revoke).toHaveBeenCalledWith('blob:synthetic-export');
+    expect(component.status()).toContain('download started');await vi.advanceTimersByTimeAsync(1000);expect(revoke).toHaveBeenCalledWith('blob:synthetic-export');
     storage.forEach(spy => expect(spy).not.toHaveBeenCalled());fixture.destroy();
-  }));
+  });
 
   it('marks export passphrases as one-off secrets so password managers do not save them (#466)', () => {
     const { fixture, review } = open();review();const host: HTMLElement = fixture.nativeElement;
@@ -75,18 +77,18 @@ describe('Vault encrypted export dialog', () => {
     for (const id of ['export-passphrase', 'export-passphrase-confirmation']) {
       const field = host.querySelector<HTMLInputElement>('#' + id)!;
       expect(field.type).toBe('password');expect(field.getAttribute('autocomplete')).toBe('one-time-code');
-      expect(field.name).toBe('');expect(field.hasAttribute('data-1p-ignore')).toBeTrue();expect(field.getAttribute('data-lpignore')).toBe('true');
+      expect(field.name).toBe('');expect(field.hasAttribute('data-1p-ignore')).toBe(true);expect(field.getAttribute('data-lpignore')).toBe('true');
       expect(host.querySelector(`label[for="${id}"]`)).not.toBeNull();
     }
     for (const field of Array.from(host.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'))) {
-      expect(field.id).withContext(field.outerHTML).not.toBe('');
+      expect(field.id, field.outerHTML).not.toBe('');
     }
   });
 
   it('cancels native submission so unnamed secret fields are never serialised by the browser', () => {
     const { fixture, http, review, fill } = open();review();fill();
     const submit = new Event('submit', { cancelable: true });fixture.nativeElement.querySelector('form').dispatchEvent(submit);
-    expect(submit.defaultPrevented).toBeTrue();http.expectOne('/api/v1/vault/exports/download');
+    expect(submit.defaultPrevented).toBe(true);http.expectOne('/api/v1/vault/exports/download');
   });
 
   it('rejects mismatched passphrases without a download request', () => {
@@ -106,13 +108,13 @@ describe('Vault encrypted export dialog', () => {
   it('cancels download work on closing and clears credential inputs before the closing animation', () => {
     const { component, http, review, fill } = open();review();const fields = fill();component.download(new Event('submit'));
     const request = http.expectOne('/api/v1/vault/exports/download');closing.next();
-    expect(request.cancelled).toBeTrue();expect(component.preview()).toBeNull();
+    expect(request.cancelled).toBe(true);expect(component.preview()).toBeNull();
     for (const field of Object.values(fields)) expect(field.value).toBe('');
   });
 
   it('rejects non-binary responses and never creates a download URL for them', () => {
     const { component, http, review, fill } = open();review();fill();
-    const create = spyOn(URL, 'createObjectURL');component.download(new Event('submit'));
+    const create = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => undefined as never);component.download(new Event('submit'));
     http.expectOne('/api/v1/vault/exports/download').flush(new Blob(['{}'], { type: 'application/json' }));
     expect(create).not.toHaveBeenCalled();expect(component.preview()).toBeNull();expect(component.error()).toContain('unavailable');
   });
@@ -120,13 +122,13 @@ describe('Vault encrypted export dialog', () => {
   it('clears the session after an unauthenticated export response', () => {
     const { component, http } = open();component.review();
     http.expectOne('/api/v1/vault/exports/preview').flush({}, { status: 401, statusText: 'Unauthorized' });
-    expect(TestBed.inject(AuthService).signedIn()).toBeFalse();expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
+    expect(TestBed.inject(AuthService).signedIn()).toBe(false);expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
   });
 
   it('cancels pending previews and closes when the account session changes', () => {
     const { fixture, component, http } = open();component.review();const request = http.expectOne('/api/v1/vault/exports/preview');
     TestBed.inject(AuthService).setSession('different-session', 'other@example.test');fixture.detectChanges();
-    expect(request.cancelled).toBeTrue();expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
+    expect(request.cancelled).toBe(true);expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
   });
 });
 
@@ -136,32 +138,33 @@ describe('Vault encrypted export dialog in browser-cookie builds', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
       { provide: MAT_DIALOG_DATA, useValue: { ids: [] } },
-      { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: jasmine.createSpy('close') } },
+      { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: vi.fn() } },
     ] });
     TestBed.inject(AuthService).setBrowserSession('sample@example.test', 'session-csrf');
   });
   afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
-  it('previews and downloads with the CSRF header', fakeAsync(() => {
+  it('previews and downloads with the CSRF header', async () => {
+    vi.useFakeTimers();
     const fixture = TestBed.createComponent(VaultExportDialogComponent);fixture.detectChanges();
     const component = fixture.componentInstance, http = TestBed.inject(HttpTestingController);
     component.review();
     const review = http.expectOne('/api/v1/vault/exports/preview');
     expect(review.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
-    expect(review.request.headers.has('Authorization')).toBeFalse();
+    expect(review.request.headers.has('Authorization')).toBe(false);
     review.flush(preview);fixture.detectChanges();
     const host: HTMLElement = fixture.nativeElement;
     host.querySelector<HTMLInputElement>('#export-account-password')!.value = 'Synthetic current credential';
     for (const id of ['#export-passphrase', '#export-passphrase-confirmation'])
       host.querySelector<HTMLInputElement>(id)!.value = 'Synthetic separate export phrase';
-    spyOn(URL, 'createObjectURL').and.returnValue('blob:synthetic-export');spyOn(URL, 'revokeObjectURL');
-    spyOn(HTMLAnchorElement.prototype, 'click');
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-export');vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined as never);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined as never);
     component.download(new Event('submit'));
     const download = http.expectOne('/api/v1/vault/exports/download');
     expect(download.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
-    expect(download.request.headers.has('Authorization')).toBeFalse();
-    download.flush(new Blob(['synthetic encrypted bytes'], { type: 'application/octet-stream' }));tick(1000);
-  }));
+    expect(download.request.headers.has('Authorization')).toBe(false);
+    download.flush(new Blob(['synthetic encrypted bytes'], { type: 'application/octet-stream' }));await vi.advanceTimersByTimeAsync(1000);
+  });
 
   it('cancels the preview and closes when the browser session marker changes (cross-tab sign-in)', () => {
     const fixture = TestBed.createComponent(VaultExportDialogComponent);fixture.detectChanges();
@@ -169,7 +172,7 @@ describe('Vault encrypted export dialog in browser-cookie builds', () => {
     fixture.componentInstance.review();
     const pending = http.expectOne('/api/v1/vault/exports/preview');
     TestBed.inject(AuthService).setBrowserSession('other@example.test', 'other-csrf');TestBed.tick();
-    expect(pending.cancelled).toBeTrue();
+    expect(pending.cancelled).toBe(true);
     expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalled();
   });
 });

@@ -26,7 +26,7 @@ describe('authGuard', () => {
 
   function expectHomeRedirect(): void {
     const result = activateVault();
-    expect(result instanceof UrlTree).toBeTrue();
+    expect(result instanceof UrlTree).toBe(true);
     expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe('/');
   }
 
@@ -36,7 +36,7 @@ describe('authGuard', () => {
 
   it('allows a restored tab session to enter the vault', () => {
     sessionStorage.setItem('keynest.token', 'tab-session-token');
-    expect(activateVault()).toBeTrue();
+    expect(activateVault()).toBe(true);
   });
 
   it('rejects a legacy localStorage bearer and removes it', () => {
@@ -48,7 +48,7 @@ describe('authGuard', () => {
   it('redirects again after the tab session is cleared', () => {
     const auth = TestBed.inject(AuthService);
     auth.setSession('tab-session-token', 'user@example.com');
-    expect(activateVault()).toBeTrue();
+    expect(activateVault()).toBe(true);
 
     auth.clearSession();
 
@@ -58,7 +58,7 @@ describe('authGuard', () => {
 
 describe('authGuard in browser-cookie mode (#413)', () => {
   function configure(found: boolean) {
-    const discover = jasmine.createSpy('discover').and.resolveTo(found);
+    const discover = vi.fn().mockResolvedValue(found);
     TestBed.configureTestingModule({ providers: [provideRouter([]),
       { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
       { provide: BrowserSessionService, useValue: { enabled: true, discover } }] });
@@ -70,21 +70,21 @@ describe('authGuard in browser-cookie mode (#413)', () => {
 
   it('reconciles with the server before admitting a reloaded tab', async () => {
     const discover = configure(true);
-    expect(await activate()).toBeTrue();
+    expect(await activate()).toBe(true);
     expect(discover).toHaveBeenCalledTimes(1);
   });
 
   it('returns to the landing page when no browser session exists', async () => {
     configure(false);
     const result = await activate();
-    expect(result instanceof UrlTree).toBeTrue();
+    expect(result instanceof UrlTree).toBe(true);
     expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe('/');
   });
 
   it('does not ask the server again while the tab already holds the session', () => {
     const discover = configure(true);
     TestBed.inject(AuthService).setBrowserSession('user@example.com', 'synthetic-csrf');
-    expect(activate()).toBeTrue();
+    expect(activate()).toBe(true);
     expect(discover).not.toHaveBeenCalled();
   });
 });
@@ -94,23 +94,23 @@ describe('discoverSessionGuard', () => {
 
   it('never redirects and does not discover in bearer builds', () => {
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
-    expect(run()).toBeTrue();
+    expect(run()).toBe(true);
   });
 
   it('reconciles with the server first in browser-cookie builds and still allows a signed-out visitor', async () => {
-    const discover = jasmine.createSpy('discover').and.resolveTo(false);
+    const discover = vi.fn().mockResolvedValue(false);
     TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
       { provide: BrowserSessionService, useValue: { discover } }] });
-    expect(await run()).toBeTrue();
+    expect(await run()).toBe(true);
     expect(discover).toHaveBeenCalledTimes(1);
   });
 
   it('skips discovery when the tab is already signed in', () => {
-    const discover = jasmine.createSpy('discover');
+    const discover = vi.fn();
     TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
       { provide: BrowserSessionService, useValue: { discover } }] });
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
-    expect(run()).toBeTrue();
+    expect(run()).toBe(true);
     expect(discover).not.toHaveBeenCalled();
     TestBed.inject(AuthService).clearSession();
   });

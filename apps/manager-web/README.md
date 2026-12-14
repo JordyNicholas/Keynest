@@ -9,7 +9,7 @@ npm ci
 npm run test:ci
 ```
 
-For watch mode, run `npm test`. Set `CHROME_BIN` for a locally installed Chrome or Chromium executable. The component tests use mocked HTTP. The [packaged browser fixtures](../../docs/security/controls/web-csp-verification.md) exercise the production build with a disposable Manager API and PostgreSQL.
+For watch mode, run `npm test`. The component tests run on Vitest in headless Chrome through Playwright. Set `CHROME_BIN` to a locally installed Chrome or Chromium executable; without it, Playwright looks for its own downloaded browser. The component tests use mocked HTTP. The [packaged browser fixtures](../../docs/security/controls/web-csp-verification.md) exercise the production build with a disposable Manager API and PostgreSQL.
 
 ## Build
 

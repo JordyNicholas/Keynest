@@ -12,7 +12,7 @@ describe('Vault item actions', () => {
 
   it('uses descriptive labels and local icons, and preserves explicit reveal/conceal/delete actions', () => {
     const { fixture, component, host } = setup();
-    const reveal = jasmine.createSpy('reveal'), conceal = jasmine.createSpy('conceal'), remove = jasmine.createSpy('remove');
+    const reveal = vi.fn(), conceal = vi.fn(), remove = vi.fn();
     component.reveal.subscribe(reveal);component.conceal.subscribe(conceal);component.remove.subscribe(remove);
     expect(host.querySelector('.vault-actions')?.getAttribute('role')).toBe('group');
     expect(host.querySelectorAll('kn-icon[aria-hidden=true]').length).toBe(4);

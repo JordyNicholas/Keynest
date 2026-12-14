@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed, fakeAsync, tick } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { API_BASE_URL } from '../injectionTokens';
 import { AuthFormComponent } from './auth-form.component';
 import { API_READY_SIGN_IN_AGAIN, API_STARTING_WAIT, API_STILL_STARTING } from './api-wake';
@@ -31,7 +31,7 @@ describe('Shared account-entry form', () => {
     const { form, fixture, http, auth } = setup('signup');
     expect(fixture.nativeElement.querySelector('form')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('input[type=password]')).toBeNull();
-    form.submit();expect(form.password()).toBe('');expect(auth.signedIn()).toBeFalse();
+    form.submit();expect(form.password()).toBe('');expect(auth.signedIn()).toBe(false);
     const request = http.expectOne('/api/v1/auth/registrations/request');
     expect(Object.keys(request.request.body)).toEqual(['email']);
     request.flush({ message: 'accepted' });
@@ -45,26 +45,26 @@ describe('Shared account-entry form', () => {
   });
 
   it('submits once, announces pending state, then establishes a session and clears the password', async () => {
-    const { form, fixture, http, auth } = setup();const complete = jasmine.createSpy('authenticated');form.authenticated.subscribe(complete);
+    const { form, fixture, http, auth } = setup();const complete = vi.fn();form.authenticated.subscribe(complete);
     form.submit();form.submit();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('form').getAttribute('aria-busy')).toBe('true');
-    expect(fixture.nativeElement.querySelector('input').disabled).toBeTrue();
+    expect(fixture.nativeElement.querySelector('input').disabled).toBe(true);
     const request = http.expectOne('/api/v1/auth/login');
     request.flush({ token: 'tab-session', email: 'sample@example.test' });
-    expect(auth.token()).toBe('tab-session');expect(form.password()).toBe('');expect(form.pending()).toBeFalse();expect(complete).toHaveBeenCalledTimes(1);
+    expect(auth.token()).toBe('tab-session');expect(form.password()).toBe('');expect(form.pending()).toBe(false);expect(complete).toHaveBeenCalledTimes(1);
   });
 
   it('cancels immediately and discards fields without establishing a session', () => {
     const { form, http, auth } = setup();form.submit();const request = http.expectOne('/api/v1/auth/login');
-    form.cancel();expect(request.cancelled).toBeTrue();expect(form.email()).toBe('');expect(form.password()).toBe('');expect(form.pending()).toBeFalse();expect(auth.signedIn()).toBeFalse();
+    form.cancel();expect(request.cancelled).toBe(true);expect(form.email()).toBe('');expect(form.password()).toBe('');expect(form.pending()).toBe(false);expect(auth.signedIn()).toBe(false);
   });
 
   it('cancels pending requests on destruction and when another session replaces the attempt', () => {
     const { form, fixture, http, auth } = setup();form.submit();const request = http.expectOne('/api/v1/auth/login');
     auth.setSession('other-session', 'other@example.test');fixture.detectChanges();
-    expect(request.cancelled).toBeTrue();expect(auth.token()).toBe('other-session');
+    expect(request.cancelled).toBe(true);expect(auth.token()).toBe('other-session');
     form.email.set('sample@example.test');form.password.set('sample-password');form.submit();
-    const second = http.expectOne('/api/v1/auth/login');fixture.destroy();expect(second.cancelled).toBeTrue();expect(form.password()).toBe('');
+    const second = http.expectOne('/api/v1/auth/login');fixture.destroy();expect(second.cancelled).toBe(true);expect(form.password()).toBe('');
   });
 
   it('ignores a stale response before a session-change effect runs', () => {
@@ -75,74 +75,78 @@ describe('Shared account-entry form', () => {
 
   it('clears a cancelled attempt on mode change and permits retry after failure', () => {
     const { form, fixture, http } = setup();form.submit();const request = http.expectOne('/api/v1/auth/login');
-    form.switchMode();fixture.detectChanges();expect(request.cancelled).toBeTrue();expect(form.password()).toBe('');
+    form.switchMode();fixture.detectChanges();expect(request.cancelled).toBe(true);expect(form.password()).toBe('');
     expect(fixture.nativeElement.querySelector('input[type=password]')).toBeNull();
     form.switchMode();fixture.detectChanges();form.email.set('sample@example.test');
     form.password.set('Long enough existing password');form.submit();http.expectOne('/api/v1/auth/login').flush({}, { status: 429, statusText: 'Too Many Requests' });
-    expect(form.pending()).toBeFalse();expect(form.error()).toContain('Too many attempts');
+    expect(form.pending()).toBe(false);expect(form.error()).toContain('Too many attempts');
     form.submit();http.expectOne('/api/v1/auth/login').flush({}, { status: 503, statusText: 'Unavailable' });expect(form.error()).toContain('busy');
   });
 
   describe('while the API is starting (#467)', () => {
-    it('waits for the API when a host page answered instead, then signs in once more', fakeAsync(() => {
-      const { form, fixture, http, auth } = setup();const complete = jasmine.createSpy('authenticated');form.authenticated.subscribe(complete);
+    it('waits for the API when a host page answered instead, then signs in once more', async () => {
+      vi.useFakeTimers();
+      const { form, fixture, http, auth } = setup();const complete = vi.fn();form.authenticated.subscribe(complete);
       form.submit();
       const first = http.expectOne('/api/v1/auth/login');
       first.flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
       fixture.detectChanges();
-      expect(form.pending()).toBeTrue();expect(form.waiting()).toBeTrue();expect(form.error()).toBe('');
+      expect(form.pending()).toBe(true);expect(form.waiting()).toBe(true);expect(form.error()).toBe('');
       expect(fixture.nativeElement.querySelector('[role=status]').textContent).toContain(API_STARTING_WAIT);
       http.expectNone('/api/v1/auth/login');
-      tick(1000);http.expectOne('/api/v1/tools/health').flush(HEALTHY);
+      await vi.advanceTimersByTimeAsync(1000);http.expectOne('/api/v1/tools/health').flush(HEALTHY);
       const second = http.expectOne('/api/v1/auth/login');
       expect(second.request.body).toEqual({ email: 'sample@example.test', password: 'Sample master password' });
       second.flush({ token: 'tab-session', email: 'sample@example.test' });
-      expect(auth.token()).toBe('tab-session');expect(form.waiting()).toBeFalse();expect(complete).toHaveBeenCalledTimes(1);
-    }));
+      expect(auth.token()).toBe('tab-session');expect(form.waiting()).toBe(false);expect(complete).toHaveBeenCalledTimes(1);
+    });
 
-    it('does not repeat a sign-in a gateway may have passed on, and asks for a new attempt once the API answers', fakeAsync(() => {
+    it('does not repeat a sign-in a gateway may have passed on, and asks for a new attempt once the API answers', async () => {
+      vi.useFakeTimers();
       const { form, http, auth } = setup();
       form.submit();
       http.expectOne('/api/v1/auth/login').flush(WAKING_PAGE, { status: 504, statusText: 'Gateway Timeout' });
-      tick(1000);http.expectOne('/api/v1/tools/health').flush(HEALTHY);
+      await vi.advanceTimersByTimeAsync(1000);http.expectOne('/api/v1/tools/health').flush(HEALTHY);
       http.expectNone('/api/v1/auth/login');
-      expect(form.pending()).toBeFalse();expect(form.waiting()).toBeFalse();expect(form.error()).toBe(API_READY_SIGN_IN_AGAIN);
-      expect(auth.signedIn()).toBeFalse();
+      expect(form.pending()).toBe(false);expect(form.waiting()).toBe(false);expect(form.error()).toBe(API_READY_SIGN_IN_AGAIN);
+      expect(auth.signedIn()).toBe(false);
       form.submit();http.expectOne('/api/v1/auth/login').flush({ token: 'tab-session', email: 'sample@example.test' });
-      expect(auth.signedIn()).toBeTrue();
-    }));
+      expect(auth.signedIn()).toBe(true);
+    });
 
-    it('sends the sign-in again at most once per attempt', fakeAsync(() => {
+    it('sends the sign-in again at most once per attempt', async () => {
+      vi.useFakeTimers();
       const { form, http } = setup();
       form.submit();
       http.expectOne('/api/v1/auth/login').flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
-      tick(1000);http.expectOne('/api/v1/tools/health').flush(HEALTHY);
+      await vi.advanceTimersByTimeAsync(1000);http.expectOne('/api/v1/tools/health').flush(HEALTHY);
       http.expectOne('/api/v1/auth/login').flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
-      tick(60000);http.expectNone('/api/v1/tools/health');http.expectNone('/api/v1/auth/login');
-      expect(form.pending()).toBeFalse();expect(form.error()).toBe(API_STILL_STARTING);
-    }));
+      await vi.advanceTimersByTimeAsync(60000);http.expectNone('/api/v1/tools/health');http.expectNone('/api/v1/auth/login');
+      expect(form.pending()).toBe(false);expect(form.error()).toBe(API_STILL_STARTING);
+    });
 
-    it('stops waiting on cancel, and says so when the API never answers', fakeAsync(() => {
+    it('stops waiting on cancel, and says so when the API never answers', async () => {
+      vi.useFakeTimers();
       const { form, http } = setup();
       form.submit();
       http.expectOne('/api/v1/auth/login').flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
-      tick(1000);const probe = http.expectOne('/api/v1/tools/health');
-      form.cancel();expect(probe.cancelled).toBeTrue();expect(form.waiting()).toBeFalse();expect(form.pending()).toBeFalse();
-      tick(120000);http.expectNone('/api/v1/tools/health');http.expectNone('/api/v1/auth/login');
+      await vi.advanceTimersByTimeAsync(1000);const probe = http.expectOne('/api/v1/tools/health');
+      form.cancel();expect(probe.cancelled).toBe(true);expect(form.waiting()).toBe(false);expect(form.pending()).toBe(false);
+      await vi.advanceTimersByTimeAsync(120000);http.expectNone('/api/v1/tools/health');http.expectNone('/api/v1/auth/login');
       form.email.set('sample@example.test');form.password.set('Sample master password');form.submit();
       http.expectOne('/api/v1/auth/login').flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
       for (let i = 0; i < 20; i++) {
-        tick(5000);
+        await vi.advanceTimersByTimeAsync(5000);
         for (const request of http.match('/api/v1/tools/health')) request.flush(WAKING_PAGE, { status: 503, statusText: 'Service Unavailable' });
       }
       http.expectNone('/api/v1/auth/login');
-      expect(form.pending()).toBeFalse();expect(form.error()).toBe(API_STILL_STARTING);
-    }));
+      expect(form.pending()).toBe(false);expect(form.error()).toBe(API_STILL_STARTING);
+    });
 
     it('keeps the API\'s own JSON 503 as a busy answer without waiting', () => {
       const { form, http } = setup();
       form.submit();http.expectOne('/api/v1/auth/login').flush({ error: 'PASSWORD_OPERATIONS_BUSY' }, { status: 503, statusText: 'Unavailable' });
-      expect(form.waiting()).toBeFalse();expect(form.error()).toContain('busy');http.expectNone('/api/v1/tools/health');
+      expect(form.waiting()).toBe(false);expect(form.error()).toContain('busy');http.expectNone('/api/v1/tools/health');
     });
   });
 });

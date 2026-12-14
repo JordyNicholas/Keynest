@@ -10,7 +10,7 @@
     "test": "ng test",
     "test:config": "node --test scripts/api-base-url.test.mjs scripts/session-transport.test.mjs scripts/expiry-date.test.mjs scripts/dependency-compatibility.test.mjs scripts/ensure-default-policy.test.mjs scripts/web-security.test.mjs scripts/rotation-diagnostics.test.mjs",
     "test:build-config": "node scripts/verify-build-config.mjs",
-    "test:ci": "npm run test:config && ng test --watch=false --browsers=ChromeHeadless --no-progress"
+    "test:ci": "npm run test:config && ng test --watch=false --no-progress"
   },
   "private": true,
   "dependencies": {
@@ -32,17 +32,14 @@
   },
   "devDependencies": {
     "@angular-devkit/build-angular": "^21.2.22",
+    "@angular/build": "^21.2.31",
     "@angular/cli": "^21.2.26",
     "@angular/compiler-cli": "^21.2.26",
-    "@types/jasmine": "~5.1.0",
-    "jasmine-core": "~5.6.0",
-    "karma": "~6.4.0",
-    "karma-chrome-launcher": "~3.2.0",
-    "karma-coverage": "~2.2.0",
-    "karma-jasmine": "~5.1.0",
-    "karma-jasmine-html-reporter": "~2.1.0",
+    "@vitest/browser-playwright": "~4.1.12",
+    "playwright": "~1.66.0",
     "puppeteer-core": "25.19.0",
-    "typescript": "~5.9.3"
+    "typescript": "~5.9.3",
+    "vitest": "~4.1.12"
   },
   "overrides": {
     "@npmcli/package-json": {
@@ -66,6 +63,7 @@
     "terser": "5.51.4",
     "tar@^7.0.0": "7.5.24",
     "minimatch@^11.0.0": "11.0.10",
-    "css-what@^7.0.0": "8.1.0"
+    "css-what@^7.0.0": "8.1.0",
+    "vite": "7.3.8"
   }
 }

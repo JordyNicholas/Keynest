@@ -31,7 +31,7 @@ describe('Account password policy settings', () => {
     expect(save.request.body.mode).toBe('custom');
     expect(save.request.body.rules.bannedSubstrings).toEqual(['word', 'another']);
     expect(save.request.body.rules.minLength).toBe(8);
-    expect(save.request.body.rules.excludeAmbiguous).toBeFalse();
+    expect(save.request.body.rules.excludeAmbiguous).toBe(false);
     save.flush({ id: 'keynest.account.synthetic.v1', rules: save.request.body.rules });
     expect(component.mode).toBe('custom');
     component.mode = 'default';
@@ -39,7 +39,7 @@ describe('Account password policy settings', () => {
     const reset = http.expectOne('/api/v1/account/password-policy');
     expect(reset.request.body.mode).toBe('default');
     reset.flush({ id: 'keynest.default.v1', rules });
-    expect(component.rules!.excludeAmbiguous).toBeTrue();
+    expect(component.rules!.excludeAmbiguous).toBe(true);
     http.verify();
     fixture.destroy();
     auth.clearSession();
@@ -62,12 +62,12 @@ describe('Account password policy settings', () => {
       const http = TestBed.inject(HttpTestingController);
       const read = http.expectOne('/api/v1/account/password-policy');
       expect(read.request.headers.get(BROWSER_CSRF_HEADER)).toBe('csrf-a');
-      expect(read.request.headers.has('Authorization')).toBeFalse();
+      expect(read.request.headers.has('Authorization')).toBe(false);
       read.flush({ id: 'owner-a.custom', rules });
       fixture.componentInstance.save();
       const save = http.expectOne(request => request.method === 'PUT');
       expect(save.request.headers.get(BROWSER_CSRF_HEADER)).toBe('csrf-a');
-      expect(save.request.headers.has('Authorization')).toBeFalse();
+      expect(save.request.headers.has('Authorization')).toBe(false);
       save.flush({ id: 'owner-a.custom', rules });
     });
 
@@ -88,7 +88,7 @@ describe('Account password policy settings', () => {
       const component = fixture.componentInstance, http = TestBed.inject(HttpTestingController);
       const pending = http.expectOne('/api/v1/account/password-policy');
       TestBed.inject(AuthService).setBrowserSession('owner-b@example.test', 'csrf-b');TestBed.tick();
-      expect(pending.cancelled).toBeTrue();
+      expect(pending.cancelled).toBe(true);
       expect(component.rules).toBeNull();
     });
   });

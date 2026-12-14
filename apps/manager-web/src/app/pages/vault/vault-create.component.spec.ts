@@ -61,20 +61,20 @@ describe('VaultCreatePageComponent', () => {
     const request = http.expectOne(endpoint);
     expect(request.request.method).toBe('POST');
     expect(request.request.headers.get('Authorization')).toBe('Bearer test-session');
-    expect(request.request.body).toEqual(jasmine.objectContaining({
+    expect(request.request.body).toEqual(expect.objectContaining({
       label: 'Example login', generate: false, password: 'test-password',
     }));
     expect(input.value).toBe('');
     request.flush({ code: 'VAULT_PASSWORD_POLICY', violations: ['password.too_short'] },
       { status: 400, statusText: 'Bad Request' });
     expect(component.details()).toEqual(['Use a longer password.']);
-    expect(component.saving()).toBeFalse();
+    expect(component.saving()).toBe(false);
   });
 
   it('uses the selected options to generate locally and sends only the resulting password on save', async () => {
     const fixture = TestBed.createComponent(VaultCreatePageComponent);
     const http = TestBed.inject(HttpTestingController);
-    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture.componentInstance.label.set('Example login');
     fixture.detectChanges();
     await fixture.whenStable();
@@ -95,7 +95,7 @@ describe('VaultCreatePageComponent', () => {
     expect(length.min).toBe('16');
     const categories = Array.from(form.querySelectorAll<HTMLInputElement>('input[type=checkbox]'));
     expect(categories.length).toBe(4);
-    expect(categories.every((category) => category.checked && category.disabled)).toBeTrue();
+    expect(categories.every((category) => category.checked && category.disabled)).toBe(true);
     const keyword = form.querySelector<HTMLInputElement>('#generator-keyword')!;
     keyword.value = 'mango';
     length.value = '22';
@@ -105,7 +105,7 @@ describe('VaultCreatePageComponent', () => {
     const request = http.expectOne(endpoint);
     const { password, ...fields } = request.request.body;
     expect(fields).toEqual({
-      label: 'Example login', policyId: 'keynest.default.v1', username: '', url: '', expiresAt: jasmine.any(String), notifyBeforeDays: 14, generate: false,
+      label: 'Example login', policyId: 'keynest.default.v1', username: '', url: '', expiresAt: expect.any(String), notifyBeforeDays: 14, generate: false,
     });
     expect(password.length).toBe(22);
     expect(password).toMatch(/m[@a4]ngo/i);
@@ -122,7 +122,7 @@ describe('VaultCreatePageComponent', () => {
   it('keeps the form open and shows a dedicated error when the login is already saved', () => {
     const fixture = TestBed.createComponent(VaultCreatePageComponent);
     const component = fixture.componentInstance;
-    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     component.label.set('Another label');
     component.username.set('saved-login');
     component.url.set('https://example.test');
@@ -137,7 +137,7 @@ describe('VaultCreatePageComponent', () => {
     expect(component.label()).toBe('Another label');
     expect(component.username()).toBe('saved-login');
     expect(component.url()).toBe('https://example.test');
-    expect(component.saving()).toBeFalse();
+    expect(component.saving()).toBe(false);
     expect(input.value).toBe('');
     expect(navigate).not.toHaveBeenCalled();
   });

@@ -93,6 +93,9 @@ jobs:
 
       - name: Install, test and build Manager Web
         working-directory: apps/manager-web
+        env:
+          # Vitest's Playwright provider runs the unit tests in the runner's own Chrome.
+          CHROME_BIN: /usr/bin/google-chrome
         run: |
           npm ci
           npm run test:ci

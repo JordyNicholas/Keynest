@@ -55,7 +55,7 @@ describe('First-owner setup page', () => {
   it('creates the owner once, signs in through the normal login and clears secrets', () => {
     const { component, host, http } = setup();
     const router = TestBed.inject(Router);
-    spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
     fill(host, TOKEN, ' Owner@Example.invalid ', 'Synthetic owner password!42');
     component.submit(new Event('submit'));
     component.submit(new Event('submit'));
@@ -63,12 +63,12 @@ describe('First-owner setup page', () => {
     expect(host.querySelector<HTMLInputElement>('#setup-password')!.value).toBe('');
     const create = http.expectOne(r => r.method === 'POST' && r.url === '/api/v1/auth/bootstrap');
     expect(create.request.body).toEqual({ token: TOKEN, email: 'Owner@Example.invalid', password: 'Synthetic owner password!42' });
-    expect(create.request.headers.has('Authorization')).toBeFalse();
+    expect(create.request.headers.has('Authorization')).toBe(false);
     create.flush({ code: 'BOOTSTRAP_OWNER_CREATED' }, { status: 201, statusText: 'Created' });
     const login = http.expectOne('/api/v1/auth/login');
     expect(login.request.body).toEqual({ email: 'Owner@Example.invalid', password: 'Synthetic owner password!42' });
     login.flush({ token: 'synthetic-session', email: 'owner@example.invalid' });
-    expect(TestBed.inject(AuthService).signedIn()).toBeTrue();
+    expect(TestBed.inject(AuthService).signedIn()).toBe(true);
     expect(router.navigateByUrl).toHaveBeenCalledWith('/overview');
     expect(component.state()).toBe('done');
   });
@@ -104,7 +104,7 @@ describe('First-owner setup page', () => {
     second.http.expectOne(r => r.method === 'POST' && r.url === '/api/v1/auth/bootstrap').flush({ code: 'BOOTSTRAP_OWNER_CREATED' }, { status: 201, statusText: 'Created' });
     second.http.expectOne('/api/v1/auth/login').flush({}, { status: 503, statusText: 'Unavailable' });
     expect(second.component.notice()).toContain('was created');
-    expect(TestBed.inject(AuthService).signedIn()).toBeFalse();
+    expect(TestBed.inject(AuthService).signedIn()).toBe(false);
   });
   it('keeps the form usable on definite failures and returns focus to the token field', async () => {
     const { component, host, http, fixture } = setup();

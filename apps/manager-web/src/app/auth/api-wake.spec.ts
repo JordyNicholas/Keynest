@@ -1,7 +1,7 @@
 import { HttpErrorResponse, HttpHeaders, provideHttpClient } from '@angular/common/http';
 import { HttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed, fakeAsync, tick } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { API_READINESS_DELAYS_MS, API_READINESS_MAX_WAIT_MS, apiStarting, untilApiReady } from './api-wake';
 
 const HTML = '<!doctype html><title>Service waking up</title>';
@@ -33,49 +33,52 @@ describe('API starting detection (#467)', () => {
     beforeEach(() => TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] }));
     afterEach(() => TestBed.inject(HttpTestingController).verify());
 
-    it('probes the public health check with backoff until the API answers with its own JSON', fakeAsync(() => {
+    it('probes the public health check with backoff until the API answers with its own JSON', async () => {
+      vi.useFakeTimers();
       const http = TestBed.inject(HttpTestingController);
       const results: boolean[] = [];
       untilApiReady(TestBed.inject(HttpClient), '/api/v1').subscribe(ready => results.push(ready));
       http.expectNone('/api/v1/tools/health');
-      tick(1000);
+      await vi.advanceTimersByTimeAsync(1000);
       const first = http.expectOne('/api/v1/tools/health');
       expect(first.request.method).toBe('GET');
-      expect(first.request.headers.has('Authorization')).toBeFalse();
+      expect(first.request.headers.has('Authorization')).toBe(false);
       first.flush(HTML, { status: 503, statusText: 'Service Unavailable' });
-      tick(1999);http.expectNone('/api/v1/tools/health');tick(1);
+      await vi.advanceTimersByTimeAsync(1999);http.expectNone('/api/v1/tools/health');await vi.advanceTimersByTimeAsync(1);
       http.expectOne('/api/v1/tools/health').flush(HTML);
-      tick(4000);
+      await vi.advanceTimersByTimeAsync(4000);
       http.expectOne('/api/v1/tools/health').flush({ status: 'ok', product: 'keynest-manager-api', policyId: 'default' });
       expect(results).toEqual([true]);
-    }));
+    });
 
-    it('gives up after its bounded probes and stops when unsubscribed', fakeAsync(() => {
+    it('gives up after its bounded probes and stops when unsubscribed', async () => {
+      vi.useFakeTimers();
       const http = TestBed.inject(HttpTestingController);
       const results: boolean[] = [];
       untilApiReady(TestBed.inject(HttpClient), '/api/v1').subscribe(ready => results.push(ready));
       for (const delay of API_READINESS_DELAYS_MS) {
-        tick(delay);
+        await vi.advanceTimersByTimeAsync(delay);
         http.expectOne('/api/v1/tools/health').error(new ProgressEvent('error'), { status: 0, statusText: 'Offline' });
       }
       expect(results).toEqual([false]);
       expect(API_READINESS_DELAYS_MS.reduce((sum, delay) => sum + delay, 0)).toBeLessThan(API_READINESS_MAX_WAIT_MS);
       const stopped = untilApiReady(TestBed.inject(HttpClient), '/api/v1').subscribe();
-      tick(1000);const probe = http.expectOne('/api/v1/tools/health');
-      stopped.unsubscribe();expect(probe.cancelled).toBeTrue();
-      tick(60000);http.expectNone('/api/v1/tools/health');
-    }));
+      await vi.advanceTimersByTimeAsync(1000);const probe = http.expectOne('/api/v1/tools/health');
+      stopped.unsubscribe();expect(probe.cancelled).toBe(true);
+      await vi.advanceTimersByTimeAsync(60000);http.expectNone('/api/v1/tools/health');
+    });
 
-    it('ends the whole wait at its hard limit when probes hang', fakeAsync(() => {
+    it('ends the whole wait at its hard limit when probes hang', async () => {
+      vi.useFakeTimers();
       const http = TestBed.inject(HttpTestingController);
       const results: boolean[] = [];
       untilApiReady(TestBed.inject(HttpClient), '/api/v1').subscribe(ready => results.push(ready));
-      tick(API_READINESS_MAX_WAIT_MS - 1);expect(results).toEqual([]);
-      tick(1);expect(results).toEqual([false]);
+      await vi.advanceTimersByTimeAsync(API_READINESS_MAX_WAIT_MS - 1);expect(results).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);expect(results).toEqual([false]);
       // Each hanging probe timed out after 5 s and was cancelled before the next one started.
       const hung = http.match('/api/v1/tools/health');
-      expect(hung.length).toBe(11);expect(hung.every(request => request.cancelled)).toBeTrue();
-      tick(60000);http.expectNone('/api/v1/tools/health');
-    }));
+      expect(hung.length).toBe(11);expect(hung.every(request => request.cancelled)).toBe(true);
+      await vi.advanceTimersByTimeAsync(60000);http.expectNone('/api/v1/tools/health');
+    });
   });
 });

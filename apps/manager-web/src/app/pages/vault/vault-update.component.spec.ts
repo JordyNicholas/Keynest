@@ -59,7 +59,7 @@ describe('Vault update routes', () => {
     const component = harness.fixture.debugElement.query(By.directive(VaultUpdatePageComponent)).componentInstance as VaultUpdatePageComponent;
     const date = new Date(2032, 4, 21);component.expiryDate.set(date);
     content.querySelector<HTMLInputElement>('input[autocomplete=new-password]')!.value = 'Synthetic replacement';
-    spyOn(window, 'confirm').and.returnValue(true);submit();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);submit();
     const request = http.expectOne(endpoint);expect(request.request.body.expiresAt).toBe(expiryInstant(date));
     expect(request.request.body.password).toBe('Synthetic replacement');request.flush({});
   });
@@ -74,8 +74,8 @@ describe('Vault update routes', () => {
     label.dispatchEvent(new Event('input'));
     username.value = '';
     username.dispatchEvent(new Event('input'));
-    const confirm = spyOn(window, 'confirm');
-    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    const confirm = vi.spyOn(window, 'confirm').mockImplementation(() => undefined as never);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     submit();
 
     expect(confirm).not.toHaveBeenCalled();
@@ -115,11 +115,11 @@ describe('Vault update routes', () => {
     expect(input.type).toBe('password');
     const copy = Array.from(content.querySelectorAll('button'))
       .find((button) => button.textContent?.includes('Copy replacement'))!;
-    expect(copy.disabled).toBeTrue();
+    expect(copy.disabled).toBe(true);
     const button = (text: string) => Array.from(content.querySelectorAll('button'))
       .find((action) => action.textContent?.trim() === text)!;
     const visibility = button('Show password');
-    expect(visibility.disabled).toBeTrue();
+    expect(visibility.disabled).toBe(true);
     input.value = 'manually-typed-sample';
     input.dispatchEvent(new Event('input'));
     harness.detectChanges();
@@ -135,7 +135,7 @@ describe('Vault update routes', () => {
       generator.dispatchEvent(new Event('toggle'));
       harness.detectChanges();
     };
-    expect(generator.open).toBeFalse();
+    expect(generator.open).toBe(false);
     expect(content.querySelector('select[name=generationMode]')).toBeNull();
     http.expectNone('/api/v1/tools/policy');
     toggleGenerator(true);
@@ -182,7 +182,7 @@ describe('Vault update routes', () => {
     expect(replacement).not.toMatch(/[0OIl1]/);
     http.expectNone('/api/v1/tools/generate');
     TestBed.tick();
-    expect(copy.disabled).toBeFalse();
+    expect(copy.disabled).toBe(false);
     visibility.click();
     harness.detectChanges();
     expect(input.type).toBe('text');
@@ -190,9 +190,9 @@ describe('Vault update routes', () => {
     visibility.click();
     harness.detectChanges();
     expect(input.type).toBe('password');
-    const writeText = spyOn(navigator.clipboard, 'writeText').and.resolveTo();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
     copy.click();
-    expect(writeText).toHaveBeenCalledOnceWith(replacement);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(replacement);
     expect(input.type).toBe('password');
     http.expectNone(endpoint);
 
@@ -204,11 +204,11 @@ describe('Vault update routes', () => {
     expect(content.querySelector('#generator-keyword')).toBeNull();
     expect(input.value).toBe(replacement);
 
-    const confirm = spyOn(window, 'confirm').and.returnValue(false);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     submit();
     http.expectNone(endpoint);
-    confirm.and.returnValue(true);
-    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    confirm.mockReturnValue(true);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     visibility.click();
     harness.detectChanges();
     expect(input.type).toBe('text');
