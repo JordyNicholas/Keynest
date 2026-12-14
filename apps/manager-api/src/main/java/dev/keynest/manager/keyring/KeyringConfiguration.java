@@ -59,6 +59,7 @@ class KeyringConfiguration {
     StateDirectoryLocation location = StateDirectoryLocation.resolve(stateProperties.getStateDir(),
       environment.getProperty("spring.datasource.url"), System.getProperty("user.home"));
     StateDirectory directory = StateDirectory.open(location);
+    KeyringFileCodec codec = KeyringFileCodec.plain();
     try {
       boolean legacyRefused = keyringProperties.legacyRefused();
       // ADR-0026 §4: the legacy floor refuses startup while any stored item still uses the legacy key.
@@ -73,11 +74,16 @@ class KeyringConfiguration {
         environment.acceptsProfiles(Profiles.of("prod", "production")), inventory);
       var backups = new KeyringBackups(directory, new KeyringBackupFile(seal, KeyringBackupFile.ARGON2ID),
         new SecureRandom(), Clock.systemUTC());
+      // ADR-0026 §2: unlock at startup. The secret derives one key and is cleared; the key stays until shutdown.
+      var unlockFormat = new KeyringBackupFile(seal, KeyringBackupFile.ARGON2ID, KeyringBackupFile.UNLOCK);
+      codec = KeyringUnlockSecret.current(keyringProperties, unlockFormat, new SecureRandom(),
+        KeyringUnlockSecret.terminal());
       // ADR-0026 §5: a restore runs before the keyring is opened, so it also works when the keyring file was lost.
       if (!blank(keyringProperties.getRestore()))
         backups.restore(keyringProperties.getRestore(), keyringProperties.getRestoreFrom(),
-          keyringProperties.getBackupPassphraseFile(), inputs);
-      KeyringBootstrap.Result opened = KeyringBootstrap.open(directory, inputs, new SecureRandom(), Clock.systemUTC());
+          keyringProperties.getBackupPassphraseFile(), inputs, codec);
+      KeyringBootstrap.Result opened = KeyringBootstrap.open(directory, codec, inputs, new SecureRandom(),
+        Clock.systemUTC());
       if (directory.temporary())
         LOG.info("Keyring created in a temporary state directory for the in-memory database: {}", opened.file());
       else if (opened.created())
@@ -92,12 +98,23 @@ class KeyringConfiguration {
         KeyringOperations.DataKeyRotation.of(new UserDataKeyStore(jdbc), transactions), new SecureRandom(),
         Clock.systemUTC())
         // ADR-0026 §3 steps 3 and 4: the anchor has not loaded its logs yet, so the keyring re-signs the files itself.
-        .withAnchor(vaultProperties.getAnchor().requested() ? AnchorSteps.atStartup(directory) : AnchorSteps.OFF);
+        .withAnchor(vaultProperties.getAnchor().requested() ? AnchorSteps.atStartup(directory) : AnchorSteps.OFF)
+        .withCodec(codec);
       KeyringFile keyring = operations.run(opened.keyring(),
         new KeyringOperations.Settings(keyringProperties.getRotate(), keyringProperties.getRotateUnbacked(),
           keyringProperties.getBackupConfirmed(), keyringProperties.getRotateDataKeys(), keyringProperties.getScope(),
           keyringProperties.getCompromise(), keyringProperties.getRetiredRetention()));
       opened = new KeyringBootstrap.Result(keyring, opened.file(), opened.created());
+      if (!blank(keyringProperties.getUnlockChange())) {
+        // ADR-0026 §2: the change rewrites the file and always stops the start, so the keyring is cleared here.
+        try (KeyringFileCodec target = KeyringUnlockSecret.target(keyringProperties, unlockFormat,
+          new SecureRandom())) {
+          new KeyringUnlockChange(directory, opened.file(), new SecureRandom()).run(keyring, codec,
+            keyringProperties.getUnlockChange(), target);
+        } finally {
+          keyring.destroy();
+        }
+      }
       if (!blank(keyringProperties.getBackup())) {
         try {
           backups.backup(keyring, keyringProperties.getBackup(), keyringProperties.getBackupPassphraseFile());
@@ -133,8 +150,11 @@ class KeyringConfiguration {
         LOG.info("New vault items are sealed with per-user data keys, always as Seal v2.");
       else
         LOG.info("Stored vault items use the legacy key, so new items keep using it until they are migrated.");
-      return KeyringRuntime.on(directory, opened, dataKeyWrites, legacyRefused);
+      if (codec.mode() == KeyringFileCodec.Mode.PASSPHRASE)
+        LOG.info("The keyring file is locked with an unlock secret (keynest.keyring.unlock=passphrase).");
+      return KeyringRuntime.on(directory, opened, dataKeyWrites, legacyRefused, codec);
     } catch (RuntimeException e) {
+      codec.close();
       directory.close();
       throw e;
     }
@@ -170,7 +190,7 @@ class KeyringConfiguration {
     KeyringHolder holder = runtime.holder()
       .orElseThrow(() -> new IllegalStateException("scheduled rotation needs the keyring"));
     var operations = KeyringOperations
-      .running(runtime.stateDirectory().orElseThrow(), runtime.keyringFile().orElseThrow(), holder,
+      .running(runtime.stateDirectory().orElseThrow(), runtime.keyringFile().orElseThrow(), runtime.codec(), holder,
         new MasterKeySweep(jdbc, new TransactionTemplate(transactionManager), new DataKeyWrapping(seal)),
         new SecureRandom(), Clock.systemUTC())
       // ADR-0026 §3 steps 3 and 4: the running anchor re-signs the logs it holds once the rotated keyring is in use.

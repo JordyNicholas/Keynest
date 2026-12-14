@@ -117,7 +117,8 @@ class KeyringCodesTest {
   void actionsHaveTheAdrLabels() {
     assertThat(Stream.of(KeyringCodes.Action.values()).map(KeyringCodes.Action::label)).containsExactly(
       "keynest-keyring/v1/rotate", "keynest-keyring/v1/rotate-unbacked", "keynest-keyring/v1/backup-confirmed",
-      "keynest-keyring/v1/rotate-data-keys", "keynest-keyring/v1/compromise", "keynest-keyring/v1/restore");
+      "keynest-keyring/v1/rotate-data-keys", "keynest-keyring/v1/compromise", "keynest-keyring/v1/restore",
+      "keynest-keyring/v1/unlock-change");
   }
 
   static Stream<Vector> vectors() throws IOException {

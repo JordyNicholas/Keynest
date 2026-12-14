@@ -210,6 +210,22 @@ public final class KeyringFile {
   }
 
   /**
+   * ADR-0026 §2, an unlock change: the same keys under a new epoch, with the operation counted, so every code issued
+   * before the change stops matching. The caller destroys this object.
+   */
+  KeyringFile unlockChanged(SecureRandom random) {
+    byte[] next = new byte[EPOCH_BYTES];
+    random.nextBytes(next);
+    List<MasterKey> copies = keys.stream().map(key -> key.inState(key.state(), key.since())).toList();
+    try {
+      return new KeyringFile(next, counter + 1, lastBackup, copies);
+    } catch (RuntimeException e) {
+      copies.forEach(MasterKey::destroy);
+      throw e;
+    }
+  }
+
+  /**
    * The same keyring with {@code keys} in place of its keys: a housekeeping change (retirement, removal of retired key
    * bytes), which counts no operation. The caller destroys this object; {@code keys} must be fresh copies.
    */

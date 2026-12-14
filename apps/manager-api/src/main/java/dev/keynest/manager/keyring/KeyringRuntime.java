@@ -19,9 +19,11 @@ public final class KeyringRuntime implements AutoCloseable {
   private final Path keyringFile;
   private final LegacyVaultKey legacyKey;
   private final boolean dataKeyWrites;
+  private final KeyringFileCodec codec;
 
   private KeyringRuntime(StateDirectory stateDirectory, KeyringFile keyring, Path keyringFile, LegacyVaultKey legacyKey,
-    boolean dataKeyWrites) {
+    boolean dataKeyWrites, KeyringFileCodec codec) {
+    this.codec = codec;
     this.stateDirectory = stateDirectory;
     this.keyring = keyring == null ? null : new KeyringHolder(keyring);
     this.keyringFile = keyringFile;
@@ -30,7 +32,7 @@ public final class KeyringRuntime implements AutoCloseable {
   }
 
   static KeyringRuntime off(LegacyVaultKey environmentKey) {
-    return new KeyringRuntime(null, null, null, environmentKey, false);
+    return new KeyringRuntime(null, null, null, environmentKey, false, KeyringFileCodec.plain());
   }
 
   /**
@@ -47,6 +49,15 @@ public final class KeyringRuntime implements AutoCloseable {
    */
   static KeyringRuntime on(StateDirectory stateDirectory, KeyringBootstrap.Result opened, boolean dataKeyWrites,
     boolean legacyRefused) {
+    return on(stateDirectory, opened, dataKeyWrites, legacyRefused, KeyringFileCodec.plain());
+  }
+
+  /**
+   * @param codec  how the keyring file is written (ADR-0026 §2, unlock at startup); the runtime closes it, which clears
+   *               the key derived from the unlock secret
+   */
+  static KeyringRuntime on(StateDirectory stateDirectory, KeyringBootstrap.Result opened, boolean dataKeyWrites,
+    boolean legacyRefused, KeyringFileCodec codec) {
     if (legacyRefused && !dataKeyWrites)
       throw new IllegalStateException("keyring refused: the legacy floor needs data key writes");
     Optional<MasterKey> legacy = legacyRefused ? Optional.empty() : opened.keyring().legacy();
@@ -61,7 +72,7 @@ public final class KeyringRuntime implements AutoCloseable {
         Arrays.fill(key, (byte) 0);
       }
     }
-    return new KeyringRuntime(stateDirectory, opened.keyring(), opened.file(), legacyKey, dataKeyWrites);
+    return new KeyringRuntime(stateDirectory, opened.keyring(), opened.file(), legacyKey, dataKeyWrites, codec);
   }
 
   public boolean enabled() {
@@ -96,6 +107,11 @@ public final class KeyringRuntime implements AutoCloseable {
     return Optional.of(new AnchorLog(stateDirectory, new KeyringAnchorKeys(keyring)));
   }
 
+  /** How the keyring file is written: in the default mode, or sealed under the unlock secret's key. */
+  KeyringFileCodec codec() {
+    return codec;
+  }
+
   /** Where the keyring file lives, when the keyring is on. */
   public Optional<Path> keyringFile() {
     return Optional.ofNullable(keyringFile);
@@ -117,6 +133,7 @@ public final class KeyringRuntime implements AutoCloseable {
       legacyKey.destroy();
     if (keyring != null)
       keyring.close();
+    codec.close();
     if (stateDirectory != null)
       stateDirectory.close();
   }

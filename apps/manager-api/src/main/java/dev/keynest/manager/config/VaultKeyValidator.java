@@ -185,17 +185,21 @@ public class VaultKeyValidator {
       throw new IllegalStateException("keynest.keyring.restore-from requires keynest.keyring.restore");
     if (!scope.isEmpty() && rotateDataKeys.isEmpty())
       throw new IllegalStateException("keynest.keyring.scope requires keynest.keyring.rotate-data-keys");
+    validateUnlock();
+    String unlockChange = strip(keyring.getUnlockChange());
     if (rotate.isEmpty() && rotateUnbacked.isEmpty() && backupConfirmed.isEmpty() && rotateDataKeys.isEmpty()
-      && compromise.isEmpty() && backup.isEmpty() && restore.isEmpty())
+      && compromise.isEmpty() && backup.isEmpty() && restore.isEmpty() && unlockChange.isEmpty())
       return;
     if (!keyring.isEnabled())
       throw new IllegalStateException("keyring code actions require keynest.keyring.enabled=true");
     int actions = (rotate.isEmpty() ? 0 : 1) + (backupConfirmed.isEmpty() ? 0 : 1) + (rotateDataKeys.isEmpty() ? 0 : 1)
-      + (compromise.isEmpty() ? 0 : 1) + (backup.isEmpty() ? 0 : 1) + (restore.isEmpty() ? 0 : 1);
+      + (compromise.isEmpty() ? 0 : 1) + (backup.isEmpty() ? 0 : 1) + (restore.isEmpty() ? 0 : 1)
+      + (unlockChange.isEmpty() ? 0 : 1);
     if (actions > 1)
       throw new IllegalStateException(
-        "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, compromise, backup and "
-          + "restore cannot be set together; run one per start");
+        "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, compromise, backup, "
+          + "restore and unlock-change cannot be set together; run one per start");
+    requestOrCode("keynest.keyring.unlock-change", unlockChange);
     requestOrCode("keynest.keyring.rotate", rotate);
     requestOrCode("keynest.keyring.backup-confirmed", backupConfirmed);
     requestOrCode("keynest.keyring.rotate-data-keys", rotateDataKeys);
@@ -216,6 +220,30 @@ public class VaultKeyValidator {
         throw new IllegalStateException(
           "keynest.keyring.rotate-unbacked requires keynest.keyring.rotate set to a code");
     }
+  }
+
+  /**
+   * ADR-0026 §2: the unlock settings need the keyring; the unlock file only means something in {@code passphrase} mode,
+   * and the new unlock file only with {@code unlock-change}. Switching to {@code none} needs no new file, and a change
+   * that stays in {@code none} is refused.
+   */
+  private void validateUnlock() {
+    KeyringProperties.Unlock mode = keyring.getUnlock() == null ? KeyringProperties.Unlock.NONE : keyring.getUnlock();
+    String unlockFile = strip(keyring.getUnlockFile());
+    String unlockChange = strip(keyring.getUnlockChange());
+    String newUnlockFile = strip(keyring.getNewUnlockFile());
+    if (!keyring.isEnabled() && (mode != KeyringProperties.Unlock.NONE || !unlockFile.isEmpty()
+      || !unlockChange.isEmpty() || !newUnlockFile.isEmpty()))
+      throw new IllegalStateException("keynest.keyring.unlock settings require keynest.keyring.enabled=true");
+    if (!unlockFile.isEmpty() && mode != KeyringProperties.Unlock.PASSPHRASE)
+      throw new IllegalStateException(
+        "KEYNEST_KEYRING_UNLOCK_FILE (keynest.keyring.unlock-file) requires keynest.keyring.unlock=passphrase");
+    if (!newUnlockFile.isEmpty() && unlockChange.isEmpty())
+      throw new IllegalStateException(
+        "KEYNEST_KEYRING_NEW_UNLOCK_FILE (keynest.keyring.new-unlock-file) requires keynest.keyring.unlock-change");
+    if (!unlockChange.isEmpty() && mode == KeyringProperties.Unlock.NONE && newUnlockFile.isEmpty())
+      throw new IllegalStateException("keynest.keyring.unlock-change with keynest.keyring.unlock=none requires "
+        + "KEYNEST_KEYRING_NEW_UNLOCK_FILE, the file that holds the new unlock secret");
   }
 
   private static void requestOrCode(String setting, String value) {
