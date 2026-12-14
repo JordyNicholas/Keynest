@@ -29,7 +29,7 @@ New signup requires a complete valid installation SMTP configuration on the unre
 | GET, POST | `/vault/items` | List items or create one. Create accepts `generate: true` |
 | GET, PUT, DELETE | `/vault/items/{id}` | Read metadata, update, or delete one item |
 | POST | `/vault/items/batch-delete` | [Delete up to 500 selected items](vault-batch-delete.md) after an account password check, all or nothing |
-| POST | `/vault/items/{id}/reveal` | Open a sealed password with a `no-store` response |
+| POST | `/vault/items/{id}/reveal` | Open a sealed password with a `no-store` response. `generation` is the item generation proved by item AAD v2 (ADR-0025 §3), or `null` for a row below item AAD v2 |
 | GET | `/vault/overview` | [Account summary](vault-browsing.md#overview) from owner-scoped metadata |
 | POST | `/vault/items/search` | [Bounded metadata search](vault-browsing.md#search-page) |
 | POST | `/vault/exports/preview`, `/vault/exports/download` | [Review and download an encrypted backup](vault-export.md) |

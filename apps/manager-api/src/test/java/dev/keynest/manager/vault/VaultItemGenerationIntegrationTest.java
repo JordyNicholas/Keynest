@@ -76,18 +76,22 @@ class VaultItemGenerationIntegrationTest {
     assertThat(created.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V2);
     assertThat(created.getGeneration()).isEqualTo(1);
     assertThat(vault.reveal(owner, id).password()).isEqualTo(FIRST);
+    // ADR-0025 §3: the reveal reports the generation the decryption proved, for the browser check.
+    assertThat(vault.reveal(owner, id).generation()).isEqualTo(1L);
 
     rotate(id, SECOND);
     VaultItem rotated = items.findById(id).orElseThrow();
     assertThat(rotated.getGeneration()).isEqualTo(2);
     assertThat(rotated.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V2);
     assertThat(vault.reveal(owner, id).password()).isEqualTo(SECOND);
+    assertThat(vault.reveal(owner, id).generation()).isEqualTo(2L);
 
     // An edit that keeps the secret keeps the envelope and its generation.
     vault.update(owner, id,
       new VaultService.UpdateVaultItemRequest("Renamed", null, null, null, null, null, null, null));
     assertThat(items.findById(id).orElseThrow().getGeneration()).isEqualTo(2);
     assertThat(vault.reveal(owner, id).password()).isEqualTo(SECOND);
+    assertThat(vault.reveal(owner, id).generation()).isEqualTo(2L);
   }
 
   @Test
@@ -119,7 +123,10 @@ class VaultItemGenerationIntegrationTest {
     byte[] older = envelope(id);
     rotate(id, SECOND);
     jdbc.update("update vault_items set envelope_bytes = ?, generation = 1 where id = ?", older, id);
-    assertThat(vault.reveal(owner, id).password()).isEqualTo(FIRST);
+    VaultService.VaultItemSecretView rolledBack = vault.reveal(owner, id);
+    assertThat(rolledBack.password()).isEqualTo(FIRST);
+    // The reveal reports the lower generation, which is what the browser check compares (ADR-0025 §3).
+    assertThat(rolledBack.generation()).isEqualTo(1L);
   }
 
   @Test

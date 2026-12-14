@@ -11,6 +11,7 @@ import { VaultItem } from './vault-item';
 import { VaultPage } from './vault-metadata';
 import { RestoreResult } from './vault-restore-dialog.component';
 import { BatchDeleteResult } from './vault-batch-delete-dialog.component';
+import { REVEALED_GENERATIONS_KEY } from './revealed-generations';
 
 const sample: VaultItem = { id: '00000000-0000-0000-0000-000000000001', label: 'Example account', username: 'demo-user', url: 'https://example.test/login', policyId: 'keynest.default.v1' };
 const second: VaultItem = { ...sample, id: '00000000-0000-0000-0000-000000000002', label: 'Second account' };
@@ -26,7 +27,7 @@ describe('Bounded Vault browsing', () => {
   let component: VaultPageComponent;
   let http: HttpTestingController;
   beforeEach(() => {
-    sessionStorage.clear();sessionStorage.setItem('keynest.token', 'session-token');
+    sessionStorage.clear();localStorage.clear();sessionStorage.setItem('keynest.token', 'session-token');
     TestBed.configureTestingModule({ imports: [VaultPageComponent], providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: API_BASE_URL, useValue: '/api/v1' }] });
     spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     fixture = TestBed.createComponent(VaultPageComponent);component = fixture.componentInstance;http = TestBed.inject(HttpTestingController);
@@ -35,18 +36,19 @@ describe('Bounded Vault browsing', () => {
     expect(request.request.body).toEqual({ page: 0, size: 10, query: '', field: 'all', expiry: 'all', sort: 'label', itemId: null });
     request.flush(page());fixture.detectChanges();
   });
-  afterEach(() => { fixture.destroy();http.verify();TestBed.inject(AuthService).clearSession(); });
+  afterEach(() => { fixture.destroy();http.verify();TestBed.inject(AuthService).clearSession();localStorage.clear(); });
   function load(items: VaultItem[] = [sample], options: Partial<VaultPage> = {}) {
     component.refreshVault();http.expectOne(endpoint).flush(page(items, options));fixture.detectChanges();
   }
   function open(index = 0) {
     fixture.nativeElement.querySelectorAll('mat-expansion-panel-header')[index].click();fixture.detectChanges();
   }
-  function reveal() {
+  function reveal(generation?: number) {
     component.reveal(sample.id);
     const request = http.expectOne(`/api/v1/vault/items/${sample.id}/reveal`);expect(request.request.method).toBe('POST');
-    request.flush({ password: 'synthetic secret' });
+    request.flush(generation === undefined ? { password: 'synthetic secret' } : { password: 'synthetic secret', generation });fixture.detectChanges();
   }
+  const recorded = () => JSON.parse(localStorage.getItem(REVEALED_GENERATIONS_KEY) ?? '{}') as Record<string, number>;
 
   it('retains only selected identities across pages and filters, and clears them on session change', () => {
     load([sample]);component.selectForExport(sample.id, true);
@@ -286,5 +288,57 @@ describe('Bounded Vault browsing', () => {
     confirm.and.returnValue(true);component.remove(sample.id);component.remove(sample.id);const request = http.expectOne(`/api/v1/vault/items/${sample.id}`);
     expect(request.request.method).toBe('DELETE');request.flush(null, { status: 204, statusText: 'No Content' });
     http.expectOne(endpoint).flush(page());expect(component.items()).toEqual([]);expect(component.counts()?.total).toBe(0);expect(component.pending()).toBeFalse();
+  });
+
+  it('warns when a reveal comes back older than this browser revealed, without repairing or hiding it (ADR-0025 §3)', () => {
+    load();open();reveal(3);expect(component.rollbackWarning()).toBe('');expect(recorded()).toEqual({ [sample.id]: 3 });
+    // Only item IDs and generations reach storage: no label, account or secret.
+    expect(Object.keys(localStorage)).toEqual([REVEALED_GENERATIONS_KEY]);
+    const kept = JSON.stringify({ ...localStorage });
+    for (const text of ['synthetic secret', 'Example account', 'demo-user', 'example.test', 'session-token']) expect(kept).not.toContain(text);
+    component.conceal(sample.id);reveal(4);expect(component.rollbackWarning()).toBe('');
+    component.conceal(sample.id);reveal(2);
+    expect(component.revealed()[sample.id]).toBe('synthetic secret');expect(recorded()).toEqual({ [sample.id]: 4 });
+    const host: HTMLElement = fixture.nativeElement;const warning = host.querySelector<HTMLElement>('.rollback-warning[role=alert]')!;
+    expect(warning.textContent).toContain('“Example account” came back older than the version this browser revealed before');
+    expect(warning.textContent).not.toContain('synthetic secret');
+    // It stays through a refresh, unlike a passing error, and goes when dismissed.
+    component.refreshVault();http.expectOne(endpoint).flush(page([sample]));fixture.detectChanges();
+    expect(host.querySelector('.rollback-warning')).not.toBeNull();
+    host.querySelector<HTMLButtonElement>('.rollback-warning button')!.click();fixture.detectChanges();
+    expect(host.querySelector('.rollback-warning')).toBeNull();expect(recorded()).toEqual({ [sample.id]: 4 });
+    // Dismissing keeps the higher record, so the next reveal warns again; accepting keeps the checked version.
+    open();component.conceal(sample.id);reveal(2);fixture.detectChanges();expect(component.rollbackWarning()).not.toBe('');
+    const accept = Array.from(host.querySelectorAll<HTMLButtonElement>('.rollback-warning button')).find(button => button.textContent?.includes('keep this version'))!;
+    accept.click();fixture.detectChanges();
+    expect(host.querySelector('.rollback-warning')).toBeNull();expect(recorded()).toEqual({ [sample.id]: 2 });
+    component.conceal(sample.id);reveal(2);expect(component.rollbackWarning()).toBe('');
+  });
+
+  it('warns when a reveal of an item this browser saw before comes back with no generation', () => {
+    load();open();reveal(3);component.conceal(sample.id);reveal();
+    expect(component.rollbackWarning()).toContain('came back older');expect(recorded()).toEqual({ [sample.id]: 3 });
+  });
+
+  it('checks nothing for a reveal without a generation and clears the warning on a session change', () => {
+    load();open();reveal();expect(localStorage.getItem(REVEALED_GENERATIONS_KEY)).toBeNull();
+    component.conceal(sample.id);reveal(5);component.conceal(sample.id);reveal(1);expect(component.rollbackWarning()).not.toBe('');
+    TestBed.inject(AuthService).setSession('different-session', 'other@example.test');fixture.detectChanges();
+    expect(component.rollbackWarning()).toBe('');expect(recorded()).toEqual({ [sample.id]: 5 });
+  });
+
+  it('forgets the generations of items the owner deletes here, and keeps them when the outcome is unknown', () => {
+    localStorage.setItem(REVEALED_GENERATIONS_KEY, JSON.stringify({ [sample.id]: 4, [second.id]: 2 }));
+    load([sample, second]);component.selectForExport(second.id, true);fixture.detectChanges();
+    let closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: jasmine.createSpy('close') };
+    spyOn(TestBed.inject(MatDialog), 'open').and.returnValue(dialog as never);
+    component.openBatchDelete();closed.next({ uncertain: true });http.expectOne(endpoint).flush(page([sample, second]));closed.complete();
+    expect(recorded()).toEqual({ [sample.id]: 4, [second.id]: 2 });
+    component.selectForExport(second.id, true);closed = new Subject<BatchDeleteResult | undefined>();component.openBatchDelete();
+    closed.next({ deletedCount: 1 });http.expectOne(endpoint).flush(page([sample]));closed.complete();
+    expect(recorded()).toEqual({ [sample.id]: 4 });
+    spyOn(window, 'confirm').and.returnValue(true);component.remove(sample.id);
+    http.expectOne(`/api/v1/vault/items/${sample.id}`).flush(null, { status: 204, statusText: 'No Content' });http.expectOne(endpoint).flush(page());
+    expect(localStorage.getItem(REVEALED_GENERATIONS_KEY)).toBeNull();
   });
 });

@@ -21,6 +21,7 @@ import { PaginationComponent } from '../../ui/pagination.component';
 import { PreserveDisclosureSizeDirective } from '../../ui/preserve-disclosure-size.directive';
 import { VaultItem } from './vault-item';
 import { VaultItemDetailsComponent } from './vault-item-details.component';
+import { RevealedGenerations } from './revealed-generations';
 import { ExpiryCounts, ExpiryFilter, expiryFilters, expiryStatus, ITEM_UNAVAILABLE, missingItemsMessage, SearchField, VaultOrder, VaultPage } from './vault-metadata';
 
 @Component({
@@ -43,6 +44,7 @@ export class VaultPageComponent implements OnDestroy {
   private readonly changeDetector = inject(ChangeDetectorRef);
   readonly auth = inject(AuthService);
   private readonly failures = inject(SessionFailures);
+  private readonly generations = inject(RevealedGenerations);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private pageRequest?: Subscription;
@@ -70,6 +72,9 @@ export class VaultPageComponent implements OnDestroy {
   readonly counts = signal<ExpiryCounts | null>(null);
   /** ADR-0025: saved items gone from the vault that its rollback record still holds; never hidden. */
   readonly missingMessage = signal('');
+  /** ADR-0025 §3 browser check: a reveal came back older than this browser saw it. Stays on this page until dismissed. */
+  readonly rollbackWarning = signal('');
+  private rollbackItem: { id: string; generation: number | null } | null = null;
   readonly itemUnavailable = ITEM_UNAVAILABLE;
   readonly asOf = signal<string | null>(null);
   readonly selectedItem = signal<string | null>(null);
@@ -90,7 +95,7 @@ export class VaultPageComponent implements OnDestroy {
     effect(() => {
       const token = this.auth.token();
       if (session !== token) {
-        session = token;this.exportIds.set(new Set());this.selectionError.set('');this.restoreStatus.set('');this.exportDialog?.close();this.restoreDialog?.close();this.deleteDialog?.close();this.cancelPage();this.deleteRequest?.unsubscribe();this.clearPage();this.query.set('');this.selectedItem.set(null);
+        session = token;this.dismissRollback();this.exportIds.set(new Set());this.selectionError.set('');this.restoreStatus.set('');this.exportDialog?.close();this.restoreDialog?.close();this.deleteDialog?.close();this.cancelPage();this.deleteRequest?.unsubscribe();this.clearPage();this.query.set('');this.selectedItem.set(null);
         this.expiry.set('all');this.page.set(0);this.loading.set(false);
         this.loadFailure.set(token ? 'Your session changed. Refresh to load this account’s Vault.' : 'Your session ended. Sign in to load your Vault.');
       }
@@ -149,6 +154,8 @@ export class VaultPageComponent implements OnDestroy {
     this.deleteDialog = dialog;
     dialog.afterClosed().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(result => {
       if (this.deleteDialog === dialog) this.deleteDialog = undefined;
+      // A confirmed delete drops the items from the browser check even if the session changed meanwhile.
+      if (result && 'deletedCount' in result) this.generations.forget(ids);
       if (this.destroyRef.destroyed || this.auth.token() !== token || !result) return;
       if ('stale' in result) {
         this.clearExportSelection();
@@ -261,7 +268,7 @@ export class VaultPageComponent implements OnDestroy {
     const token = this.auth.token();
     if (!token || this.expandedId() !== id || !this.items().some(item => item.id === id) || this.revealRequests.has(id)) return;
     const request = Symbol();this.revealRequests.set(id, request);this.revealingId.set(id);
-    const subscription = this.http.post<{ password: string }>(`${this.api}/vault/items/${id}/reveal`, {}, { headers: this.auth.authHeaders() })
+    const subscription = this.http.post<{ password: string; generation?: number | null }>(`${this.api}/vault/items/${id}/reveal`, {}, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
         if (this.revealRequests.get(id) === request) {
           this.revealRequests.delete(id);this.revealSubscriptions.delete(id);
@@ -278,12 +285,25 @@ export class VaultPageComponent implements OnDestroy {
             if (!remaining) this.conceal(id);else this.remainingSeconds.update(current => ({ ...current, [id]: remaining }));
           }, 1000));
           this.concealTimers.set(id, setTimeout(() => this.conceal(id), this.revealDurationSeconds * 1000));this.error.set('');
+          if (this.generations.check(id, body.generation) === 'older') {
+            this.rollbackItem = { id, generation: typeof body.generation === 'number' ? body.generation : null };
+            this.rollbackWarning.set(rollbackMessage(this.items().find(item => item.id === id)?.label));
+          }
         },
         error: failure => {
           if (this.revealRequests.get(id) === request && this.auth.token() === token) this.error.set(this.failures.message(failure, 'reveal this password'));
         },
       });
     this.revealSubscriptions.set(id, subscription);
+  }
+
+  /** Hides the browser check's warning; the record keeps the higher version, so the next reveal warns again. */
+  dismissRollback(): void { this.rollbackItem = null;this.rollbackWarning.set(''); }
+
+  /** The owner checked the older version and keeps it (for example after restoring a database backup). */
+  acceptRollback(): void {
+    if (this.rollbackItem) this.generations.accept(this.rollbackItem.id, this.rollbackItem.generation);
+    this.dismissRollback();
   }
 
   conceal(id: string): void {
@@ -301,7 +321,7 @@ export class VaultPageComponent implements OnDestroy {
     this.pending.set(true);this.error.set('');this.conceal(id);
     this.deleteRequest = this.http.delete(`${this.api}/vault/items/${id}`, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.pending.set(false))).subscribe({
-        next: () => { if (this.auth.token() === token) this.refreshVault(); },
+        next: () => { this.generations.forget([id]);if (this.auth.token() === token) this.refreshVault(); },
         error: failure => { if (this.auth.token() === token) this.error.set(this.failures.message(failure, 'delete this item')); },
       });
   }
@@ -321,4 +341,10 @@ export class VaultPageComponent implements OnDestroy {
     for (const id of new Set([...this.revealRequests.keys(), ...this.concealTimers.keys(), ...Object.keys(this.revealed())])) this.conceal(id);
     this.remainingSeconds.set({});this.revealed.set({});
   }
+}
+
+/** The browser check's warning (ADR-0025 §3): plain words, the item's label only, never the password. */
+export function rollbackMessage(label: string | undefined): string {
+  const item = label ? `“${label}”` : 'This item';
+  return `${item} came back older than the version this browser revealed before. Keynest’s server data may have been rolled back, so don’t rely on this password. Ask whoever runs your Keynest server to check it before you change anything.`;
 }
