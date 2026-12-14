@@ -2,7 +2,6 @@ package dev.keynest.manager.auth;
 
 import dev.keynest.manager.testing.TestStateDirectories;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -10,10 +9,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-@Testcontainers(disabledWithoutDocker = true)
-@DirtiesContext
 @SpringBootTest(properties = {"spring.datasource.hikari.transaction-isolation=TRANSACTION_REPEATABLE_READ",
   "keynest.password-hashing.max-concurrent=4"})
+@Testcontainers(disabledWithoutDocker = true)
 class PostgresBrowserOwnerVerificationTest extends BrowserOwnerVerificationContract {
   @Container
   static final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"))

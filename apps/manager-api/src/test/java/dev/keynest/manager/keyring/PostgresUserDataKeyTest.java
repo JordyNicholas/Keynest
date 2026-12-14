@@ -1,7 +1,6 @@
 package dev.keynest.manager.keyring;
 
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -15,10 +14,9 @@ import java.nio.file.Files;
 import java.nio.file.attribute.PosixFilePermissions;
 
 /** The data key suite on PostgreSQL with the rollback anchor off, so its row swaps reach the data key checks. */
-@Testcontainers(disabledWithoutDocker = true)
-@DirtiesContext
 @SpringBootTest(properties = {"keynest.keyring.enabled=true", "keynest.vault.anchor.enabled=false",
   "keynest.rate-limit.enabled=false", "keynest.keyring.reseal.interval-millis=3600000"})
+@Testcontainers(disabledWithoutDocker = true)
 class PostgresUserDataKeyTest extends UserDataKeyContract {
   @Container
   static final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"))
