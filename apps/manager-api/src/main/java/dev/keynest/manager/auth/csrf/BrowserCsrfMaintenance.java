@@ -1,7 +1,10 @@
 package dev.keynest.manager.auth.csrf;
 
+import dev.keynest.manager.jobs.JobLeases;
+import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -16,15 +19,21 @@ import org.springframework.scheduling.annotation.Scheduled;
 class BrowserCsrfMaintenance {
   private static final Logger LOG = LoggerFactory.getLogger(BrowserCsrfMaintenance.class);
   private final BrowserCsrfState state;
+  private final JobLeases leases;
+  private final Duration interval;
 
-  BrowserCsrfMaintenance(BrowserCsrfState state) {
+  BrowserCsrfMaintenance(BrowserCsrfState state, JobLeases leases,
+    @Value("${keynest.browser-session.maintenance-delay:PT30S}") String interval) {
     this.state = state;
+    this.leases = leases;
+    this.interval = JobLeases.interval(interval);
   }
 
   @Scheduled(initialDelayString = "${keynest.browser-session.maintenance-delay:PT30S}", fixedDelayString = "${keynest.browser-session.maintenance-delay:PT30S}")
   void clean() {
     try {
-      state.cleanBatch();
+      // ADR-0027 §6: one instance at a time.
+      leases.runExclusive("browser-csrf-maintenance", interval, state::cleanBatch);
     } catch (RuntimeException failure) {
       LOG.warn("Browser session maintenance unavailable; a later bounded batch will retry.");
     }

@@ -24,7 +24,7 @@ The API keeps several pieces of security state in process memory. On one instanc
 | Restore plans (`VaultRestorePlans`): single-use tickets, 5 minutes, at most 64 | Process memory | T19 | Plans are lost; the owner reviews again | A plan made on one instance cannot be applied on the other |
 | One-at-a-time guards: export, backup file, restore, account verification, password change, session revocation; AI requests allow two at a time plus a limit per user | `Semaphore` per process | T13 | No lasting effect | Each instance has its own guards, not one per installation |
 | Security events (`SecurityEventLogger`) | Log lines only | None | Kept only by the log backend | Split across instance logs |
-| Scheduled jobs (ten `@Scheduled` methods) | Every instance runs every job | None | None | Cleanup and migration batches run on every instance |
+| Scheduled jobs (nine `@Scheduled` methods and the verification delivery schedule) | Every instance runs every job | None | None | Cleanup and migration batches run on every instance |
 | First-owner setup token (ADR-0023) | One token window per process | None | A new token | Each instance prints its own token |
 | Keyring and rollback anchor (ADR-0026, ADR-0025) | The Keynest state directory, locked to one process | T05, T06 | Kept | Two copies of the state directory drift apart (below) |
 
@@ -79,7 +79,8 @@ Some state is already shared through PostgreSQL: sessions, browser CSRF state wi
 - Each process start gets a random holder ID. A run renews its lease while it works and releases it at the end. A lease that is not renewed ends after twice the job's interval, and never sooner than 5 minutes, so a stopped instance never blocks a job for long and a slow batch does not overlap the next.
 - A job whose lease was lost may run again on another instance, so every leased job must be safe to repeat. The implementation checks each one.
 - **Installation-wide jobs take a lease:** session cleanup, verification maintenance, browser CSRF maintenance, the expiry outbox scan, reminder dispatch, the Seal migration batches, the data key reseal, and the cleanup and retention jobs of parts 2, 3, 4 and 7.
-- **Instance jobs keep running on their own:** data key cache maintenance, scheduled master key rotation and anchor compaction, which belong to the state directory (part 8).
+- **Instance jobs keep running on their own:** data key cache maintenance, scheduled master key rotation and anchor compaction, which belong to the state directory (part 8). The verification delivery schedule takes no lease either: it claims each delivery row before sending, so two instances never send the same message.
+- Lease statements commit on their own, never inside a caller's transaction (the code refuses that), so they use `CURRENT_TIMESTAMP`, which is statement time there on PostgreSQL and also works on H2, in place of `clock_timestamp()`.
 
 ### 7. Durable security events
 

@@ -1,5 +1,7 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.jobs.JobLeases;
+import dev.keynest.manager.testing.DirectJobLeases;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.mock;
@@ -16,7 +18,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class VaultSealMigrationSchedulerTest {
   private final ApplicationContextRunner runner = new ApplicationContextRunner()
     .withBean(VaultSealMigration.class, () -> mock(VaultSealMigration.class)).withBean(KeyringJobLock.class)
-    .withUserConfiguration(VaultSealMigrationScheduler.class)
+    .withUserConfiguration(VaultSealMigrationScheduler.class).withBean(JobLeases.class, DirectJobLeases::alwaysHeld)
     .withPropertyValues("keynest.vault.seal-migration.interval-millis=3600000");
 
   @Test
@@ -34,7 +36,8 @@ class VaultSealMigrationSchedulerTest {
   void aFailedBatchIsContainedForTheNextTick() {
     var migration = mock(VaultSealMigration.class);
     when(migration.runBatch()).thenThrow(new IllegalStateException("synthetic database outage"));
-    assertThatCode(() -> new VaultSealMigrationScheduler(migration, new KeyringJobLock()).tick())
+    assertThatCode(
+      () -> new VaultSealMigrationScheduler(migration, new KeyringJobLock(), DirectJobLeases.alwaysHeld(), 5000).tick())
       .doesNotThrowAnyException();
     verify(migration).runBatch();
   }
@@ -58,7 +61,7 @@ class VaultSealMigrationSchedulerTest {
     });
     rotation.start();
     assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
-    var scheduler = new VaultSealMigrationScheduler(migration, jobs);
+    var scheduler = new VaultSealMigrationScheduler(migration, jobs, DirectJobLeases.alwaysHeld(), 5000);
     scheduler.tick();
     verify(migration, never()).runBatch();
     release.countDown();

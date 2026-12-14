@@ -1,5 +1,7 @@
 package dev.keynest.manager.auth;
 
+import dev.keynest.manager.jobs.JobLeases;
+import dev.keynest.manager.testing.DirectJobLeases;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
@@ -20,7 +22,8 @@ class SessionCleanupSchedulerTest {
 
   private final ApplicationContextRunner context = new ApplicationContextRunner()
     .withUserConfiguration(PropertiesConfiguration.class, SessionCleanupScheduler.class)
-    .withBean(ExpiredSessionCleanup.class, () -> mock(ExpiredSessionCleanup.class));
+    .withBean(ExpiredSessionCleanup.class, () -> mock(ExpiredSessionCleanup.class))
+    .withBean(JobLeases.class, DirectJobLeases::alwaysHeld);
 
   @Test
   void registersOneDelayedTaskWithReminderAndAiFeaturesDisabled() {
@@ -59,7 +62,7 @@ class SessionCleanupSchedulerTest {
   void failureAllowsNextTickWithoutLoggingTheException(org.springframework.boot.test.system.CapturedOutput output) {
     var cleanup = mock(ExpiredSessionCleanup.class);
     when(cleanup.cleanBatch()).thenThrow(new IllegalStateException("sensitive database detail")).thenReturn(2);
-    var scheduler = new SessionCleanupScheduler(cleanup);
+    var scheduler = new SessionCleanupScheduler(cleanup, DirectJobLeases.alwaysHeld(), 300);
     scheduler.clean();
     scheduler.clean();
     verify(cleanup, times(2)).cleanBatch();
