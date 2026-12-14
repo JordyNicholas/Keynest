@@ -326,15 +326,17 @@ By default the keyring file is protected only by its permissions, so anyone who 
 | Change the secret | `KEYNEST_KEYRING_UNLOCK=passphrase`, `KEYNEST_KEYRING_UNLOCK_FILE` (old secret) | `KEYNEST_KEYRING_UNLOCK_CHANGE`, `KEYNEST_KEYRING_NEW_UNLOCK_FILE` (new secret) |
 | Go back to the default mode | `KEYNEST_KEYRING_UNLOCK=passphrase`, `KEYNEST_KEYRING_UNLOCK_FILE` | `KEYNEST_KEYRING_UNLOCK_CHANGE` |
 
-With Docker, after `docker compose stop manager-api`, the change looks like this (here, locking):
+With Docker, after `docker compose stop manager-api`, the change looks like this (here, locking, with the new secret in `./new-unlock`, readable by the API's user, uid 10001):
 
 ```sh
-docker compose run --rm -e KEYNEST_KEYRING_UNLOCK_CHANGE=request -e KEYNEST_KEYRING_NEW_UNLOCK_FILE=/run/secrets/new-unlock manager-api
+docker compose run --rm -v "$PWD/new-unlock:/run/secrets/new-unlock:ro" -e KEYNEST_KEYRING_UNLOCK_CHANGE=request -e KEYNEST_KEYRING_NEW_UNLOCK_FILE=/run/secrets/new-unlock manager-api
 docker compose run --rm --no-deps --entrypoint cat manager-api /var/lib/keynest/state/keyring/codes/unlock-change.code
-docker compose run --rm -e KEYNEST_KEYRING_UNLOCK_CHANGE=<code> -e KEYNEST_KEYRING_NEW_UNLOCK_FILE=/run/secrets/new-unlock manager-api
+docker compose run --rm -v "$PWD/new-unlock:/run/secrets/new-unlock:ro" -e KEYNEST_KEYRING_UNLOCK_CHANGE=<code> -e KEYNEST_KEYRING_NEW_UNLOCK_FILE=/run/secrets/new-unlock manager-api
 ```
 
-The start with the code rewrites the keyring file atomically in the target mode, with a new salt, checks that it opens with the new setting, and **stops** with a message that lists the settings for the next start. Then:
+For the usual starts afterwards, mount the secret file the same way and set `KEYNEST_KEYRING_UNLOCK_FILE` to its path in the container.
+
+The start with the code rewrites the keyring file atomically in the target mode, with a new salt, checks that it opens with the key derived from the new secret, and **stops** with a message that lists the settings for the next start. Then:
 
 1. remove `KEYNEST_KEYRING_UNLOCK_CHANGE` and `KEYNEST_KEYRING_NEW_UNLOCK_FILE`;
 2. set `KEYNEST_KEYRING_UNLOCK=passphrase` with `KEYNEST_KEYRING_UNLOCK_FILE` naming the new secret's file, or `KEYNEST_KEYRING_UNLOCK=none` without an unlock file after going back to the default mode;

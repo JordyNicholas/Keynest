@@ -33,9 +33,8 @@ final class KeyringPassphrase {
 
   /** Which secret a file holds; it names the secret and its setting in messages, never the value. */
   enum Secret {
-    BACKUP("keyring backup passphrase", "KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE"),
-    UNLOCK("keyring unlock secret", "KEYNEST_KEYRING_UNLOCK_FILE"),
-    NEW_UNLOCK("keyring new unlock secret", "KEYNEST_KEYRING_NEW_UNLOCK_FILE");
+    BACKUP("keyring backup passphrase", "KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE"), UNLOCK("keyring unlock secret",
+      "KEYNEST_KEYRING_UNLOCK_FILE"), NEW_UNLOCK("keyring new unlock secret", "KEYNEST_KEYRING_NEW_UNLOCK_FILE");
 
     private final String label;
     private final String setting;

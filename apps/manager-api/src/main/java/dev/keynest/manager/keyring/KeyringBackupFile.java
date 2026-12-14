@@ -58,7 +58,8 @@ final class KeyringBackupFile {
   private static final byte[] MAGIC = "KNKEYRNG".getBytes(StandardCharsets.US_ASCII);
   private static final int AAD_VERSION = 1;
   /** Seal v2 framing around the keyring bytes: version, suite, flags, key ID, extensions, nonce and tag. */
-  private static final int ENVELOPE_OVERHEAD = 1 + 2 + 1 + 1 + UNLOCK_KEY_ID.length() + 2 + 12 + 16;
+  private static final int ENVELOPE_OVERHEAD = 1 + 2 + 1 + 1 + Math.max(UNLOCK_KEY_ID.length(), KEY_ID.length()) + 2
+    + 12 + 16;
   static final int MAX_FILE_BYTES = HEADER_BYTES + ENVELOPE_OVERHEAD + KeyringFile.MAX_FILE_BYTES;
 
   static final String UNREADABLE = "keyring backup refused: the passphrase is wrong or the backup file is damaged";
@@ -272,8 +273,8 @@ final class KeyringBackupFile {
   private byte[] requireKey(byte[] key) {
     if (key == null || key.length != MasterKey.KEY_LENGTH) {
       clear(key);
-      throw new IllegalStateException((kind == BACKUP ? "keyring backup" : "keyring") + " refused: the key derivation "
-        + "returned no 32-byte key");
+      throw new IllegalStateException(
+        (kind == BACKUP ? "keyring backup" : "keyring") + " refused: the key derivation " + "returned no 32-byte key");
     }
     return key;
   }

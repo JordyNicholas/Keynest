@@ -107,8 +107,8 @@ class KeyringConfiguration {
       opened = new KeyringBootstrap.Result(keyring, opened.file(), opened.created());
       if (!blank(keyringProperties.getUnlockChange())) {
         // ADR-0026 §2: the change rewrites the file and always stops the start, so the keyring is cleared here.
-        try (KeyringFileCodec target = KeyringUnlockSecret.target(keyringProperties, unlockFormat,
-          new SecureRandom())) {
+        try (
+          KeyringFileCodec target = KeyringUnlockSecret.target(keyringProperties, unlockFormat, new SecureRandom())) {
           new KeyringUnlockChange(directory, opened.file(), new SecureRandom()).run(keyring, codec,
             keyringProperties.getUnlockChange(), target);
         } finally {

@@ -47,11 +47,15 @@ final class KeyringFileCodec implements AutoCloseable {
   static final String BACKUP_FILE = "keyring refused: the keyring file is a keyring backup; restore it with "
     + "keynest.keyring.restore instead";
 
+  static final String CLOSED = "keyring refused: the keyring file codec is closed";
+
   private static final KeyringFileCodec PLAIN = new KeyringFileCodec(Mode.NONE, null, null, null);
 
   private final Mode mode;
   private final KeyringBackupFile format;
   private final SecureRandom random;
+  private final Object lock = new Object();
+  private boolean closed;
   private char[] secret;
   private KeyringBackupFile.DerivedKey key;
 
@@ -88,7 +92,7 @@ final class KeyringFileCodec implements AutoCloseable {
    * Reads the keyring file's bytes. A plain file that does not parse is a {@link KeyringFileException}; a file in the
    * other mode, a wrong secret and a damaged sealed file are {@link IllegalStateException}s with fixed messages.
    */
-  synchronized KeyringFile decode(byte[] file) {
+  KeyringFile decode(byte[] file) {
     Objects.requireNonNull(file, "file");
     int fileMode = KeyringBackupFile.mode(file);
     if (fileMode == KeyringBackupFile.MODE_BACKUP)
@@ -96,15 +100,25 @@ final class KeyringFileCodec implements AutoCloseable {
     if (fileMode == KeyringBackupFile.MODE_UNLOCK) {
       if (mode != Mode.PASSPHRASE)
         throw new IllegalStateException(LOCKED_FILE);
-      if (key == null) {
+      synchronized (lock) {
+        requireOpen();
+        if (key != null)
+          return format.decode(file, key);
         requireSecret();
         try {
           key = format.derive(file, secret);
         } finally {
           clearSecret();
         }
+        try {
+          return format.decode(file, key);
+        } catch (RuntimeException e) {
+          // A key that did not open the file is never kept for a later write.
+          key.destroy();
+          key = null;
+          throw e;
+        }
       }
-      return format.decode(file, key);
     }
     if (mode == Mode.PASSPHRASE && fileMode == KeyringFile.MODE_PLAIN)
       throw new IllegalStateException(PLAIN_FILE);
@@ -112,19 +126,27 @@ final class KeyringFileCodec implements AutoCloseable {
   }
 
   /** The bytes to write for {@code keyring} in this codec's mode. */
-  synchronized byte[] encode(KeyringFile keyring) {
+  byte[] encode(KeyringFile keyring) {
     Objects.requireNonNull(keyring, "keyring");
     if (mode == Mode.NONE)
       return keyring.encode();
-    if (key == null) {
-      requireSecret();
-      try {
-        key = format.derive(secret, random);
-      } finally {
-        clearSecret();
+    synchronized (lock) {
+      requireOpen();
+      if (key == null) {
+        requireSecret();
+        try {
+          key = format.derive(secret, random);
+        } finally {
+          clearSecret();
+        }
       }
+      return format.encode(keyring, key);
     }
-    return format.encode(keyring, key);
+  }
+
+  private void requireOpen() {
+    if (closed)
+      throw new IllegalStateException(CLOSED);
   }
 
   private void requireSecret() {
@@ -141,11 +163,16 @@ final class KeyringFileCodec implements AutoCloseable {
 
   /** Clears the secret and the derived key, on a best-effort basis. */
   @Override
-  public synchronized void close() {
-    clearSecret();
-    if (key != null) {
-      key.destroy();
-      key = null;
+  public void close() {
+    if (mode == Mode.NONE)
+      return;
+    synchronized (lock) {
+      closed = true;
+      clearSecret();
+      if (key != null) {
+        key.destroy();
+        key = null;
+      }
     }
   }
 }

@@ -196,9 +196,8 @@ public class VaultKeyValidator {
       + (compromise.isEmpty() ? 0 : 1) + (backup.isEmpty() ? 0 : 1) + (restore.isEmpty() ? 0 : 1)
       + (unlockChange.isEmpty() ? 0 : 1);
     if (actions > 1)
-      throw new IllegalStateException(
-        "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, compromise, backup, "
-          + "restore and unlock-change cannot be set together; run one per start");
+      throw new IllegalStateException("keynest.keyring.rotate, backup-confirmed, rotate-data-keys, compromise, backup, "
+        + "restore and unlock-change cannot be set together; run one per start");
     requestOrCode("keynest.keyring.unlock-change", unlockChange);
     requestOrCode("keynest.keyring.rotate", rotate);
     requestOrCode("keynest.keyring.backup-confirmed", backupConfirmed);

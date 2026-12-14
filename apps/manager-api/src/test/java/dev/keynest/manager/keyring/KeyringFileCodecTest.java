@@ -22,8 +22,7 @@ class KeyringFileCodecTest {
     derivations.incrementAndGet();
     return KeyringBackupFileTest.FAST.derive(passphrase, salt, memoryKiB, passes, lanes);
   };
-  private final KeyringBackupFile unlock = new KeyringBackupFile(new KeynestSeal(), counting,
-    KeyringBackupFile.UNLOCK);
+  private final KeyringBackupFile unlock = new KeyringBackupFile(new KeynestSeal(), counting, KeyringBackupFile.UNLOCK);
   private final KeyringBackupFile backup = new KeyringBackupFile(new KeynestSeal(), KeyringBackupFileTest.FAST);
 
   private KeyringFileCodec codec(char[] secret) {
@@ -137,7 +136,22 @@ class KeyringFileCodecTest {
     byte[] file = codec.encode(SweepFixture.keyring(0, null));
     assertThat(new String(secret)).isEqualTo("\0".repeat(SECRET.length));
     codec.close();
-    assertThatThrownBy(() -> codec.decode(file)).hasMessageContaining("unlock secret was already used");
+    assertThatThrownBy(() -> codec.decode(file)).hasMessage(KeyringFileCodec.CLOSED);
+    assertThatThrownBy(() -> codec.encode(SweepFixture.keyring(0, null))).hasMessage(KeyringFileCodec.CLOSED);
+  }
+
+  @Test
+  void aKeyThatDidNotOpenTheFileIsNeverKeptForAWrite() {
+    byte[] file;
+    try (KeyringFileCodec writer = codec(SECRET)) {
+      file = writer.encode(SweepFixture.keyring(0, null));
+    }
+    try (KeyringFileCodec wrong = codec("Another synthetic unlock secret".toCharArray())) {
+      assertThatThrownBy(() -> wrong.decode(file)).hasMessage(KeyringBackupFile.UNLOCK_UNREADABLE);
+      // The wrong secret was used once and cleared; its key was dropped, so nothing can be written with it.
+      assertThatThrownBy(() -> wrong.encode(SweepFixture.keyring(0, null)))
+        .hasMessageContaining("unlock secret was already used");
+    }
   }
 
   @Test
@@ -149,7 +163,7 @@ class KeyringFileCodecTest {
   /** A tiny search helper. */
   private static final class Bytes {
     static int indexOf(byte[] haystack, byte[] needle) {
-      outer: for (int i = 0; i + needle.length <= haystack.length; i++) {
+      outer : for (int i = 0; i + needle.length <= haystack.length; i++) {
         for (int j = 0; j < needle.length; j++)
           if (haystack[i + j] != needle[j])
             continue outer;

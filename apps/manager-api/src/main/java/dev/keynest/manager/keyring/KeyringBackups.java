@@ -228,8 +228,13 @@ final class KeyringBackups {
       return codec.decode(bytes);
     } catch (KeyringFileException | IllegalStateException e) {
       // Fixed messages only: a codec refusal names the unlock setting, never the secret or key bytes.
-      throw new IllegalStateException("keynest.keyring.restore refused: the current keyring file cannot be read ("
-        + e.getMessage() + "); move it out of the Keynest state directory to restore from the backup alone");
+      // A wrong unlock secret looks like a damaged file: check the secret before discarding a keyring with newer keys.
+      String advice = KeyringBackupFile.UNLOCK_UNREADABLE.equals(e.getMessage())
+        ? "check KEYNEST_KEYRING_UNLOCK_FILE first; only if the secret is right, move the file out of the Keynest "
+          + "state directory to restore from the backup alone"
+        : "move it out of the Keynest state directory to restore from the backup alone";
+      throw new IllegalStateException(
+        "keynest.keyring.restore refused: the current keyring file cannot be read (" + e.getMessage() + "); " + advice);
     }
   }
 

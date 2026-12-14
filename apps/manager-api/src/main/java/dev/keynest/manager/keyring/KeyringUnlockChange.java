@@ -68,9 +68,9 @@ final class KeyringUnlockChange {
       Path path = codes.issue(KeyringCodes.Action.UNLOCK_CHANGE, scope, keyring.epoch(), keyring.counter(), code);
       LOG.warn("Keyring one-time code for {} ({}) issued: read it from {}.", KeyringCodes.Action.UNLOCK_CHANGE.id(),
         scope, path);
-      throw new KeyringOperations.CodeIssued("keyring: the one-time code for " + SETTING + " to the " + describe(target)
-        + " was written to " + path + ". Start Keynest again with " + SETTING + " set to that code and the same unlock "
-        + "settings.");
+      throw new KeyringOperations.CodeIssued(
+        "keyring: the one-time code for " + SETTING + " to the " + describe(target) + " was written to " + path
+          + ". Start Keynest again with " + SETTING + " set to that code and the same unlock " + "settings.");
     }
     if (!KeyringCodes.matches(code, setting))
       throw new IllegalStateException(SETTING + " refused: the code does not match. A code works once, for the target "
@@ -85,12 +85,13 @@ final class KeyringUnlockChange {
     } finally {
       changed.destroy();
     }
-    LOG.warn("Keyring file rewritten in the {}, with a new epoch: every earlier keyring code stops working. Older "
-      + "backups of the Keynest state directory stay in the old mode{}.", describe(target),
-      current.mode() == KeyringFileCodec.Mode.PASSPHRASE ? ", under the old unlock secret" : "");
+    LOG.warn(
+      "Keyring file rewritten in the {}, with a new epoch: every earlier keyring code stops working. Older "
+        + "backups of the Keynest state directory stay in the old mode{}.",
+      describe(target), current.mode() == KeyringFileCodec.Mode.PASSPHRASE ? ", under the old unlock secret" : "");
     throw new Changed("keyring: the keyring file is now in the " + describe(target) + ". Remove " + SETTING + " and "
-      + "KEYNEST_KEYRING_NEW_UNLOCK_FILE, " + nextSettings(target) + ", back up the Keynest state directory, then start "
-      + "Keynest again.");
+      + "KEYNEST_KEYRING_NEW_UNLOCK_FILE, " + nextSettings(target)
+      + ", back up the Keynest state directory, then start " + "Keynest again.");
   }
 
   /** Reads the file back with the target codec, so a secret that cannot open it is never reported as a success. */

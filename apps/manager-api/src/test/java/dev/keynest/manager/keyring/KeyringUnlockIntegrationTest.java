@@ -76,15 +76,15 @@ class KeyringUnlockIntegrationTest {
     assertThat(KeyringBackupFile.mode(locked)).isEqualTo(KeyringBackupFile.MODE_UNLOCK);
     assertNoKeyBytes(locked, original);
     assertThat(codeFile(state)).doesNotExist();
-    assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(keyringPath(state))))
-      .isEqualTo("rw-------");
+    assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(keyringPath(state)))).isEqualTo("rw-------");
 
     // Without the setting, without a secret, with a wrong secret: fixed refusals that name settings only.
     assertThatThrownBy(() -> start(database, state)).rootCause().hasMessage(KeyringFileCodec.LOCKED_FILE);
     assertThatThrownBy(() -> start(database, state, "--keynest.keyring.unlock=passphrase")).rootCause()
       .hasMessage(KeyringUnlockSecret.NO_SECRET);
-    assertThatThrownBy(() -> start(database, state, "--keynest.keyring.unlock=passphrase",
-      "--keynest.keyring.unlock-file=" + second)).rootCause().hasMessage(KeyringBackupFile.UNLOCK_UNREADABLE);
+    assertThatThrownBy(
+      () -> start(database, state, "--keynest.keyring.unlock=passphrase", "--keynest.keyring.unlock-file=" + second))
+      .rootCause().hasMessage(KeyringBackupFile.UNLOCK_UNREADABLE);
 
     // The right secret opens it; a manual rotation in unlock mode writes the file still locked.
     try (ConfigurableApplicationContext unlocked = start(database, state, unlockedWith(first))) {
@@ -95,8 +95,8 @@ class KeyringUnlockIntegrationTest {
     String rotate = codeFile(state, "rotate");
     String unbacked = codeFile(state, "rotate-unbacked");
     codesSeen.addAll(List.of(rotate, unbacked));
-    try (ConfigurableApplicationContext rotated = start(database, state, unlockedWith(first,
-      "--keynest.keyring.rotate=" + rotate, "--keynest.keyring.rotate-unbacked=" + unbacked))) {
+    try (ConfigurableApplicationContext rotated = start(database, state,
+      unlockedWith(first, "--keynest.keyring.rotate=" + rotate, "--keynest.keyring.rotate-unbacked=" + unbacked))) {
       assertReveals(rotated, token, item, secret);
     }
     byte[] afterRotation = Files.readAllBytes(keyringPath(state));
@@ -104,21 +104,21 @@ class KeyringUnlockIntegrationTest {
     assertThat(Arrays.copyOfRange(afterRotation, 22, 38)).isEqualTo(Arrays.copyOfRange(locked, 22, 38));
 
     // A new secret: new salt, new epoch; the old secret no longer opens the file, and old codes no longer match.
-    assertThatThrownBy(() -> start(database, state, unlockedWith(first, "--keynest.keyring.unlock-change=request",
-      "--keynest.keyring.new-unlock-file=" + second))).rootCause()
-      .isInstanceOf(KeyringOperations.CodeIssued.class);
+    assertThatThrownBy(() -> start(database, state,
+      unlockedWith(first, "--keynest.keyring.unlock-change=request", "--keynest.keyring.new-unlock-file=" + second)))
+      .rootCause().isInstanceOf(KeyringOperations.CodeIssued.class);
     String change = code(state);
     codesSeen.add(change);
-    assertThatThrownBy(() -> start(database, state, unlockedWith(first, "--keynest.keyring.unlock-change=" + change,
-      "--keynest.keyring.new-unlock-file=" + second))).rootCause()
-      .isInstanceOf(KeyringUnlockChange.Changed.class);
+    assertThatThrownBy(() -> start(database, state,
+      unlockedWith(first, "--keynest.keyring.unlock-change=" + change, "--keynest.keyring.new-unlock-file=" + second)))
+      .rootCause().isInstanceOf(KeyringUnlockChange.Changed.class);
     byte[] changed = Files.readAllBytes(keyringPath(state));
     assertThat(Arrays.copyOfRange(changed, 22, 38)).isNotEqualTo(Arrays.copyOfRange(locked, 22, 38));
     assertThatThrownBy(() -> start(database, state, unlockedWith(first))).rootCause()
       .hasMessage(KeyringBackupFile.UNLOCK_UNREADABLE);
-    assertThatThrownBy(() -> start(database, state, unlockedWith(second, "--keynest.keyring.unlock-change=" + change,
-      "--keynest.keyring.new-unlock-file=" + first))).rootCause()
-      .hasMessageStartingWith("keynest.keyring.unlock-change refused: the code does not match");
+    assertThatThrownBy(() -> start(database, state,
+      unlockedWith(second, "--keynest.keyring.unlock-change=" + change, "--keynest.keyring.new-unlock-file=" + first)))
+      .rootCause().hasMessageStartingWith("keynest.keyring.unlock-change refused: the code does not match");
     try (ConfigurableApplicationContext reopened = start(database, state, unlockedWith(second))) {
       assertReveals(reopened, token, item, secret);
     }
@@ -182,7 +182,7 @@ class KeyringUnlockIntegrationTest {
   }
 
   private static int indexOf(byte[] haystack, byte[] needle) {
-    outer: for (int i = 0; i + needle.length <= haystack.length; i++) {
+    outer : for (int i = 0; i + needle.length <= haystack.length; i++) {
       for (int j = 0; j < needle.length; j++)
         if (haystack[i + j] != needle[j])
           continue outer;
