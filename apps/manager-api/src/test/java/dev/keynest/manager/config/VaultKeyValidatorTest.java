@@ -105,6 +105,19 @@ class VaultKeyValidatorTest {
   }
 
   @Test
+  void theItemAadFloorNeedsTheSealFloorFirst() {
+    VaultKeyProperties floor = properties("ab".repeat(32), false);
+    floor.setSealFormat(VaultKeyProperties.SealWriteFormat.V2);
+    floor.setAadFloor(VaultKeyProperties.AadFloor.V2);
+    assertThatThrownBy(() -> validator(floor).validate()).isInstanceOf(IllegalStateException.class)
+      .hasMessage("keynest.vault.aad-floor=v2 requires keynest.vault.seal-floor=v2; raise the Seal floor first");
+    floor.setSealFloor(VaultKeyProperties.SealWriteFormat.V2);
+    assertThatCode(() -> validator(floor).validate()).doesNotThrowAnyException();
+    floor.setAadFloor(null);
+    assertThatThrownBy(() -> validator(floor).validate()).hasMessage("keynest.vault.aad-floor must be v1 or v2");
+  }
+
+  @Test
   void migrationBatchesAndIntervalsAreBounded() {
     for (int size : new int[]{0, -1, 1001}) {
       VaultKeyProperties properties = properties("ab".repeat(32), false);

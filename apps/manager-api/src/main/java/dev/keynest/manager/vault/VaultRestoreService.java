@@ -117,26 +117,32 @@ public class VaultRestoreService {
             JsonNode row = operation.row();
             UUID id = operation.targetId() == null ? UUID.randomUUID() : operation.targetId();
             String policyId = row.path("policyId").textValue();
-            // Preserve historical passwords rather than applying today's receiving policy.
-            byte[] envelope = vault.sealPassword(row.path("password").textValue(), receiver, id, policyId);
-            if (envelope.length > 8192)
-              throw new VaultRestoreFailure(RESTORE_LIMIT_EXCEEDED);
-            if (operation.targetId() == null)
-              em.persist(
-                new VaultItem(id, receiver, text(row, "label"), text(row, "url"), text(row, "username"), envelope,
-                  policyId, VaultItemAad.VERSION_ITEM_V1, instant(row, "expiresAt"), instant(row, "lastRotatedAt"),
-                  row.path("notifyBeforeDays").isNull() ? null : row.path("notifyBeforeDays").intValue(),
-                  instant(row, "createdAt"), instant(row, "updatedAt")));
-            else {
-              VaultItem target = em.find(VaultItem.class, id);
+            VaultItem target = null;
+            if (operation.targetId() != null) {
+              target = em.find(VaultItem.class, id);
               if (target == null || !receiver.equals(target.getUserId()))
                 throw new VaultRestoreFailure(RESTORE_CHANGED);
+            }
+            // Preserve historical passwords rather than applying today's receiving policy. The envelope is sealed for
+            // the generation the row will have (ADR-0025 §1): 1 for a new row, one more for an overwrite.
+            VaultService.Sealed sealed = vault.sealPassword(row.path("password").textValue(), receiver, id, policyId,
+              target == null ? 1 : VaultService.nextGeneration(target));
+            if (sealed.envelope().length > 8192)
+              throw new VaultRestoreFailure(RESTORE_LIMIT_EXCEEDED);
+            if (target == null) {
+              VaultItem created = new VaultItem(id, receiver, text(row, "label"), text(row, "url"),
+                text(row, "username"), sealed.envelope(), policyId, sealed.aadVersion(), instant(row, "expiresAt"),
+                instant(row, "lastRotatedAt"),
+                row.path("notifyBeforeDays").isNull() ? null : row.path("notifyBeforeDays").intValue(),
+                instant(row, "createdAt"), instant(row, "updatedAt"));
+              VaultService.requireGeneration(created, sealed);
+              em.persist(created);
+            } else {
               target.setLabel(text(row, "label"));
               target.setUrl(text(row, "url"));
               target.setUsername(text(row, "username"));
-              target.setEnvelopeBytes(envelope);
               target.setPolicyId(policyId);
-              target.setAadVersion(VaultItemAad.VERSION_ITEM_V1);
+              VaultService.store(target, sealed);
               target.setExpiresAt(instant(row, "expiresAt"));
               target.setLastRotatedAt(instant(row, "lastRotatedAt"));
               target.setNotifyBeforeDays(

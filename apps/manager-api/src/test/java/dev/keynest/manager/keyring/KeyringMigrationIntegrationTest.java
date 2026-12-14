@@ -44,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * ADR-0026 §4 on a real state directory: an upgraded installation moves its stored items from the legacy key to
- * per-user data keys with {@code keynest.keyring.migration.enabled=true}, one target per row (Seal v2, item AAD v1,
+ * per-user data keys with {@code keynest.keyring.migration.enabled=true}, one target per row (Seal v2, item AAD v2,
  * data key), across restarts and concurrent edits; then the Seal floor and the legacy floor are raised in order, after
  * which the legacy key is neither loaded nor read from the environment, and a row under the legacy key refuses startup.
  */
@@ -65,6 +65,7 @@ class KeyringMigrationIntegrationTest {
     String database = "keyring-migration-" + UUID.randomUUID();
     Map<UUID, String> secrets = new LinkedHashMap<>();
     byte[] legacySecond;
+    long legacySecondGeneration;
     byte[] migratedFirst;
     String firstToken;
     String secondToken;
@@ -98,8 +99,12 @@ class KeyringMigrationIntegrationTest {
       "--keynest.vault.seal-format=v2")) {
       assertThat(on.getBean(KeyringRuntime.class).dataKeyWrites()).isFalse();
       // Kept to put the row back under the legacy key later, like a restore of an older dump would.
-      legacySecond = on.getBean(VaultItemRepository.class).findById(List.copyOf(secrets.keySet()).get(1)).orElseThrow()
-        .getEnvelopeBytes().clone();
+      VaultItem second = on.getBean(VaultItemRepository.class).findById(List.copyOf(secrets.keySet()).get(1))
+        .orElseThrow();
+      legacySecond = second.getEnvelopeBytes().clone();
+      // Item AAD v2 binds the envelope to its generation, so a restore puts back both (ADR-0025 §1).
+      assertThat(second.getAadVersion()).isEqualTo(2);
+      legacySecondGeneration = second.getGeneration();
     }
 
     try (ConfigurableApplicationContext migrating = migrating(database, state)) {
@@ -126,14 +131,14 @@ class KeyringMigrationIntegrationTest {
       List<VaultSealMigration.Batch> pass = runPass(migrating.getBean(VaultSealMigration.class));
       assertThat(pass.stream().mapToInt(VaultSealMigration.Batch::migrated).sum()).isEqualTo(1);
       assertThat(pass.getLast().remaining()).isZero();
-      assertThat(output).contains("Keyring migration complete")
-        .contains("raise keynest.vault.seal-floor=v2, then keynest.keyring.legacy-floor=refuse");
+      assertThat(output).contains("Keyring migration complete").contains(
+        "raise keynest.vault.seal-floor=v2, then keynest.vault.aad-floor=v2, then keynest.keyring.legacy-floor=refuse");
 
-      // One target per row: Seal v2, item AAD v1, the owner's data key; every item still reveals.
+      // One target per row: Seal v2, item AAD v2, the owner's data key; every item still reveals.
       for (VaultItem row : items.findAll()) {
         assertThat(row.getEnvelopeBytes()[0]).isEqualTo((byte) 2);
         assertThat(row.getSealVersion()).isEqualTo((short) 2);
-        assertThat(row.getAadVersion()).isEqualTo(1);
+        assertThat(row.getAadVersion()).isEqualTo(2);
         assertThat(row.getDataKeySealed()).isTrue();
         assertThat(dataKeyId(row)).startsWith("dk:");
       }
@@ -168,6 +173,7 @@ class KeyringMigrationIntegrationTest {
     // that opens with the legacy key, and one that does not open at all. Startup under the floor refuses both.
     List<UUID> ids = List.copyOf(secrets.keySet());
     setEnvelope(database, ids.get(1), legacySecond);
+    setGeneration(database, ids.get(1), legacySecondGeneration);
     setEnvelope(database, ids.get(0), legacyEnvelope());
     assertThatThrownBy(() -> floored(database, state, OTHER_KEY_HEX)).rootCause()
       .hasMessage("keynest.keyring.legacy-floor=refuse refused: 2 vault items still use the legacy key; finish the "
@@ -259,6 +265,15 @@ class KeyringMigrationIntegrationTest {
       PreparedStatement update = connection
         .prepareStatement("UPDATE vault_items SET envelope_bytes = ?, data_key_sealed = TRUE WHERE id = ?")) {
       update.setBytes(1, envelope);
+      update.setObject(2, id);
+      assertThat(update.executeUpdate()).isEqualTo(1);
+    }
+  }
+
+  private static void setGeneration(String database, UUID id, long generation) throws SQLException {
+    try (Connection connection = DriverManager.getConnection(url(database), "sa", "");
+      PreparedStatement update = connection.prepareStatement("UPDATE vault_items SET generation = ? WHERE id = ?")) {
+      update.setLong(1, generation);
       update.setObject(2, id);
       assertThat(update.executeUpdate()).isEqualTo(1);
     }

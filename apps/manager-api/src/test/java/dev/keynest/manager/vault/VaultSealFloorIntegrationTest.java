@@ -81,7 +81,8 @@ class VaultSealFloorIntegrationTest {
     UUID downgraded = planted(false);
     assertThatThrownBy(() -> vault.reveal(owner, downgraded)).isInstanceOf(SealFormatException.class);
     jdbc.update("update vault_items set seal_version = 2 where id = ?", downgraded);
-    assertThat(items.countSealMigrationPending()).isZero();
+    // The Seal floor's startup check no longer sees it; the read still refuses it.
+    assertThat(items.countSealFloorPending()).isZero();
     assertThatThrownBy(() -> vault.reveal(owner, downgraded)).isInstanceOf(SealFormatException.class);
     items.deleteById(downgraded);
   }

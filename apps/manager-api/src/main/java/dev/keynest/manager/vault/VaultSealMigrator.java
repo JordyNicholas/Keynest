@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Migrates one vault row to Seal v2 with item AAD v1 (ADR-0024 §5), and with data key writes to the owner's data key
+ * Migrates one vault row to Seal v2 with item AAD v2 (ADR-0024 §5, ADR-0025 §1), and with data key writes to the owner's data key
  * (ADR-0026 §4), in its own transaction, under the same owner lock as user edits. One target per row, never
  * downgraded. Idempotent: a row already on its target is only recorded as such.
  */
@@ -56,8 +56,7 @@ public class VaultSealMigrator {
         item.setEnvelopeBytes(envelope);
       return Outcome.ALREADY_CURRENT;
     }
-    item.setEnvelopeBytes(vault.resealForMigration(item));
-    item.setAadVersion(VaultItemAad.VERSION_ITEM_V1);
+    VaultService.store(item, vault.resealForMigration(item));
     return Outcome.MIGRATED;
   }
 
@@ -75,8 +74,7 @@ public class VaultSealMigrator {
       return Outcome.GONE;
     if (!vault.needsDataKeyReseal(item))
       return Outcome.ALREADY_CURRENT;
-    item.setEnvelopeBytes(vault.resealToActiveDataKey(item));
-    item.setAadVersion(VaultItemAad.VERSION_ITEM_V1);
+    VaultService.store(item, vault.resealToActiveDataKey(item));
     return Outcome.MIGRATED;
   }
 

@@ -67,7 +67,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * which step 7 re-anchors; the variants change no item after the backup, so their older database matches the anchor
  * and needs no re-anchor. The upgrade drill, which is also the rollback anchor's rehearsal (ADR-0025 evidence §4),
  * moves an installation on the environment key to the keyring and the anchor with their defaults, confirms the first
- * anchor with its code, migrates to data keys, raises both floors, then restores a database backup from before the
+ * anchor with its code, migrates to data keys, raises the three floors, then restores a database backup from before the
  * migration with the floors lowered and re-anchors. Every item reveals in each, and no code, passphrase or secret
  * reaches the log. The operator page
  * (docs/operators/keyring.md, "The rotation drill") repeats this by hand.
@@ -252,7 +252,7 @@ class KeyringRotationDrillTest {
       assertRevealsAll(anchored, secrets, tokens);
     }
 
-    // The migration, recorded in the anchor, then the Seal floor and the legacy floor.
+    // The migration, recorded in the anchor, then the Seal floor, the item AAD floor and the legacy floor.
     try (ConfigurableApplicationContext migrating = upgrade(database, state, "--keynest.vault.seal-format=v2",
       "--keynest.keyring.migration.enabled=true")) {
       runPass(migrating.getBean(VaultSealMigration.class));
@@ -261,7 +261,8 @@ class KeyringRotationDrillTest {
     try (ConfigurableApplicationContext floored = floored(database, state)) {
       assertRevealsAll(floored, secrets, tokens);
       assertThat(floored.getBean(VaultItemRepository.class).findAll())
-        .allSatisfy(row -> assertThat(SealV2Envelope.fromBytes(row.getEnvelopeBytes()).keyId()).startsWith("dk:"));
+        .allSatisfy(row -> assertThat(SealV2Envelope.fromBytes(row.getEnvelopeBytes()).keyId()).startsWith("dk:"))
+        .allSatisfy(row -> assertThat(row.getAadVersion()).isEqualTo(2));
       restoreDatabase(floored, databaseBackup);
     }
 
@@ -570,7 +571,7 @@ class KeyringRotationDrillTest {
 
   private static ConfigurableApplicationContext floored(String database, Path state) {
     return upgrade(database, state, "--keynest.vault.seal-format=v2", "--keynest.vault.seal-floor=v2",
-      "--keynest.keyring.legacy-floor=refuse");
+      "--keynest.vault.aad-floor=v2", "--keynest.keyring.legacy-floor=refuse");
   }
 
   private Path ownerOnlyDirectory(String name) throws IOException {

@@ -21,9 +21,20 @@ public class VaultKeyProperties {
    * database writer cannot lower it. {@code v2} refuses v1 envelopes and needs the v2 writer and a finished migration.
    */
   private SealWriteFormat sealFloor = SealWriteFormat.V1;
+  /**
+   * Lowest item AAD version Manager accepts when reading vault envelopes (ADR-0025 §1). Operator configuration only, so
+   * a database writer cannot lower it. {@code v2} refuses rows below item AAD v2 and needs {@code seal-floor=v2} and a
+   * finished migration.
+   */
+  private AadFloor aadFloor = AadFloor.V1;
   private final SealMigration sealMigration = new SealMigration();
 
   private final Anchor anchor = new Anchor();
+
+  /** Item AAD floors (ADR-0025 §1). {@code v1} accepts every row Manager can open. */
+  public enum AadFloor {
+    V1, V2
+  }
 
   /** Seal formats Manager can write or require. */
   public enum SealWriteFormat {
@@ -60,6 +71,14 @@ public class VaultKeyProperties {
 
   public void setSealFloor(SealWriteFormat sealFloor) {
     this.sealFloor = sealFloor;
+  }
+
+  public AadFloor getAadFloor() {
+    return aadFloor;
+  }
+
+  public void setAadFloor(AadFloor aadFloor) {
+    this.aadFloor = aadFloor;
   }
 
   public SealMigration getSealMigration() {
@@ -150,7 +169,7 @@ public class VaultKeyProperties {
     }
   }
 
-  /** Operator-enabled bulk migration to Seal v2 with item AAD v1 (ADR-0024 §5). Off by default. */
+  /** Operator-enabled bulk migration to Seal v2 with item AAD v2 (ADR-0024 §5, ADR-0025 §1). Off by default. */
   public static class SealMigration {
     private boolean enabled;
     private int batchSize = 100;

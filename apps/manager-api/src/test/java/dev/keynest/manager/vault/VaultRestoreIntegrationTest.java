@@ -81,7 +81,9 @@ class VaultRestoreIntegrationTest {
     var restored = items.findByUserIdOrderByUpdatedAtDesc(receiver.getId()).getFirst();
     assertThat(restored.getId()).isNotEqualTo(original);
     assertThat(restored.getUserId()).isEqualTo(receiver.getId());
-    assertThat(restored.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V1);
+    // ADR-0025 §1: every variant writes Seal v2 (the keyring is on by default) on item AAD v2, at generation 1.
+    assertThat(restored.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V2);
+    assertThat(restored.getGeneration()).isEqualTo(1);
     assertThat(restored.getLabel()).isEqualTo(sourceItem.getLabel());
     assertThat(restored.getUrl()).isEqualTo(sourceItem.getUrl());
     assertThat(restored.getUsername()).isEqualTo(sourceItem.getUsername());
@@ -129,7 +131,7 @@ class VaultRestoreIntegrationTest {
         throw new IllegalStateException("synthetic provider detail");
       }
       return call.callRealMethod();
-    }).when(vault).sealPassword(anyString(), eq(receiver.getId()), any(), anyString());
+    }).when(vault).sealPassword(anyString(), eq(receiver.getId()), any(), anyString(), anyLong());
     assertThatThrownBy(() -> restore.restore(receiver.getId(), file, PHRASE.toCharArray(), preview.snapshot()))
       .isInstanceOf(VaultRestoreFailure.class).hasMessage("RESTORE_FAILED").hasNoCause();
     assertThat(items.findByUserIdOrderByUpdatedAtDesc(receiver.getId())).isEmpty();
@@ -196,7 +198,7 @@ class VaultRestoreIntegrationTest {
     assertThat(unchanged.skippedCount()).isEqualTo(1);
     assertThat(items.findByUserIdOrderByUpdatedAtDesc(source.getId())).hasSize(1);
     assertThat(Arrays.equals(envelope, items.findById(original).orElseThrow().getEnvelopeBytes())).isTrue();
-    verify(vault, never()).sealPassword(anyString(), any(), any(), anyString());
+    verify(vault, never()).sealPassword(anyString(), any(), any(), anyString(), anyLong());
 
     var first = restore.preview(receiver.getId(), file, PHRASE.toCharArray());
     assertThat(first.newItemCount()).isEqualTo(1);
@@ -377,7 +379,7 @@ class VaultRestoreIntegrationTest {
         throw new IllegalStateException("Synthetic later seal failure");
       }
       return call.callRealMethod();
-    }).when(vault).sealPassword(anyString(), eq(receiver.getId()), any(), anyString());
+    }).when(vault).sealPassword(anyString(), eq(receiver.getId()), any(), anyString(), anyLong());
     assertCode(() -> restore.restore(receiver.getId(), mixed, PHRASE.toCharArray(), preview.snapshot(),
       preview.decisions(), () -> {
       }), VaultRestoreFailure.Code.RESTORE_FAILED);

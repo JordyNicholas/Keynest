@@ -80,7 +80,7 @@ class VaultRestoreAuthorizationIntegrationTest {
       // Ordinary logout now serializes behind this already-locked owner mutation.
       independent.executeWithoutResult(status -> sessions.deleteByTokenDigest(digest));
       return envelope;
-    }).when(vault).sealPassword(anyString(), eq(receiver.getId()), any(), anyString());
+    }).when(vault).sealPassword(anyString(), eq(receiver.getId()), any(), anyString(), anyLong());
     mvc
       .perform(
         post(ApiPaths.VAULT_RESTORE_APPLY).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
