@@ -1,0 +1,14 @@
+<h2 mat-dialog-title id="batch-delete-title">Delete {{ label }}?</h2>
+<mat-dialog-content>
+  <p>This permanently deletes the {{ label }} you selected, across all pages and filters. Keynest cannot undo this. Export them first if you may need them again.</p>
+  <p>If any selected item has already been deleted or changed hands, nothing is deleted.</p>
+  <kn-inline-error [(message)]="error" />
+  <form ngNativeValidate (submit)="confirm($event)">
+    <label for="batch-delete-count">Type {{ ids.length }} to confirm how many items to delete</label>
+    <input #count id="batch-delete-count" type="text" inputmode="numeric" autocomplete="off" required maxlength="3" [disabled]="busy()" />
+    <label for="batch-delete-account-password">Keynest account password</label>
+    <input #account id="batch-delete-account-password" type="password" autocomplete="current-password" required maxlength="32768" [disabled]="busy()" />
+    <button mat-stroked-button class="danger-action" type="submit" [disabled]="busy()">{{ busy() ? 'Deleting…' : 'Delete ' + label }}</button>
+  </form>
+</mat-dialog-content>
+<mat-dialog-actions align="end"><button mat-stroked-button type="button" mat-dialog-close [disabled]="busy()">Cancel</button></mat-dialog-actions>

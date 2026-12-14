@@ -81,6 +81,7 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.VAULT_EXPORT_DOWNLOAD, VaultExportController.class, "download", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_RESTORE_PREVIEW, VaultRestoreController.class, "preview", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_RESTORE_APPLY, VaultRestoreController.class, "apply", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.VAULT_BATCH_DELETE, VaultBatchDeleteController.class, "delete", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED));
   private static final Map<Route, org.springframework.web.util.pattern.PathPattern> PATTERNS = ROUTES.stream()
     .collect(Collectors.toUnmodifiableMap(Function.identity(),
@@ -104,6 +105,8 @@ public class RouteAccessCatalog {
     // Export and restore (slice 7) use the typed browser paths with fresh per-step session and credential checks.
     "POST " + ApiPaths.VAULT_EXPORT_PREVIEW, "POST " + ApiPaths.VAULT_EXPORT_DOWNLOAD,
     "POST " + ApiPaths.VAULT_RESTORE_PREVIEW, "POST " + ApiPaths.VAULT_RESTORE_APPLY,
+    // Batch delete (#468) re-checks the account password and this exact session inside the deleting transaction.
+    "POST " + ApiPaths.VAULT_BATCH_DELETE,
     // Account password policy and AI explanations (slice 8a): plain owner routes, same per-use checks.
     "GET " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "PUT " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "POST " + ApiPaths.AI_EXPLAIN,
     // Owner email verification (slice 8b) uses the typed browser path bound to the initiating session.
