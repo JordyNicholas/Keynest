@@ -57,6 +57,8 @@ A database backup taken before the floor was raised brings back v1 rows. The API
 
 This run exercises the rollout on your own machine with the local Compose stack (`deploy/docker-compose.yml`, PostgreSQL and the demo vault key). It is a manual check, and it touches no deployed environment. Run the commands from the repository root.
 
+CI runs a similar rollout on every change, in the "Packaged Compose smoke" job (#449). With the keyring off, as on Render, it starts a fresh installation with the v2 writer and runs the full Compose smoke (setup, items, export and restore). It then saves items with the v1 writer, turns on the v2 writer with the migration, and raises both floors. After the migration and again after the floors, it checks that the saved items open with the same password, on item AAD v2. The refused starts in steps 2 and 5 below are covered by Manager tests, not by this CI run.
+
 `C` is shorthand for a Compose project of its own (`keynest-smoke`). It is separate from your normal local stack (`keynest-local`), so step 6 cannot delete that stack's data. Both use ports 8080 and 5432, so first stop any running local stack: `docker compose -p keynest-local -f deploy/docker-compose.yml stop`.
 
 ```bash

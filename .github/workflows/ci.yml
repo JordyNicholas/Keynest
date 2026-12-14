@@ -250,6 +250,45 @@ jobs:
           node apps/manager-web/scripts/verify-browser-session.mjs --disposable --rollback
           node apps/manager-web/scripts/verify-authenticated-csp.mjs --disposable
 
+      - name: Seal v2 rollout with the keyring off, as on Render (ADR-0024, #449)
+        # A fresh database: the keyring cannot be switched off once per-user data keys exist (ADR-0026). The runtime
+        # contract check expects the keyring file, so it runs in the steps above, not here.
+        env:
+          KEYNEST_KEYRING_ENABLED: "false"
+        run: |
+          compose() { docker compose -f deploy/docker-compose.yml "$@"; }
+          count() { compose exec -T postgres psql -U keynest -d keynest -tAc "$1"; }
+          state="$RUNNER_TEMP/seal-rollout.json"
+          pending="select count(*) from vault_items where seal_version is distinct from 2 or aad_version is distinct from 2"
+          compose down --volumes --remove-orphans
+          # 1. A fresh installation with the v2 writer: the full smoke (setup, CRUD, export and restore), then a new item
+          #    that must report a generation, which only a Seal v2 write on item AAD v2 does.
+          KEYNEST_VAULT_SEAL_FORMAT=v2 compose up -d --no-build
+          scripts/fixtures/wait-api-ready.sh
+          python3 scripts/compose-smoke.py --disposable
+          python3 scripts/compose-smoke.py --disposable --seal-rollout v2-writer
+          # 2. Back to the v1 writer (the default): new items are saved as Seal v1 on item AAD v1.
+          compose up -d --no-build manager-api
+          scripts/fixtures/wait-api-ready.sh
+          python3 scripts/compose-smoke.py --disposable --seal-rollout before --state "$state"
+          test "$(count 'select count(*) from vault_items where seal_version = 1 and aad_version = 1')" = 2
+          # 3. The v2 writer with the migration: every row moves to Seal v2 on item AAD v2.
+          KEYNEST_VAULT_SEAL_FORMAT=v2 KEYNEST_VAULT_SEAL_MIGRATION_ENABLED=true \
+            KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS=500 compose up -d --no-build manager-api
+          scripts/fixtures/wait-api-ready.sh
+          for _ in $(seq 1 60); do test "$(count "$pending")" = 0 && break; sleep 2; done
+          test "$(count "$pending")" = 0
+          python3 scripts/compose-smoke.py --disposable --seal-rollout after --state "$state"
+          # 4. Raised floors: startup accepts them with every row on v2, and the migrated items still open.
+          KEYNEST_VAULT_SEAL_FORMAT=v2 KEYNEST_VAULT_SEAL_FLOOR=v2 KEYNEST_VAULT_AAD_FLOOR=v2 \
+            compose up -d --no-build manager-api
+          scripts/fixtures/wait-api-ready.sh
+          test "$(compose exec -T manager-api printenv KEYNEST_VAULT_SEAL_FLOOR)" = v2
+          test "$(compose exec -T manager-api printenv KEYNEST_VAULT_AAD_FLOOR)" = v2
+          python3 scripts/compose-smoke.py --disposable --seal-rollout after --state "$state"
+          test "$(count "$pending")" = 0
+          rm -f "$state"
+
       - name: Report only sanitized startup failure categories
         if: failure()
         run: python3 scripts/check-container-runtime.py --diagnostics
