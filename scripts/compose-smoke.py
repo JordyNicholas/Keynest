@@ -4,7 +4,9 @@ from disposable_accounts import seed, PASSWORD as FIXTURE_PASSWORD
 
 import argparse
 import base64
+import hashlib
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -324,6 +326,60 @@ def keyring_restart(compose_file):
   print('PASS: an item sealed with a per-user data key opens after an API restart with the keyring volume')
 
 
+def digest(password):
+  return hashlib.sha256(password.encode('utf-8')).hexdigest()
+
+
+def seal_rollout(phase, state_path, compose_file):
+  """ADR-0024 (#449): items saved by the v1 writer still open after the v2 writer, the migration and raised floors.
+
+  The state file holds only the synthetic account address, item IDs and SHA-256 digests of the generated passwords.
+  """
+  wait_until_ready()
+  if phase == 'v2-writer':
+    email = 'compose-' + secrets.token_hex(12) + '@example.invalid'
+    seed(email, compose_file)
+    _, signed_in = expect('POST', API + '/auth/login', {'email': email, 'password': FIXTURE_PASSWORD})
+    _, item = expect('POST', API + '/vault/items', {'label': 'Seal v2 writer item', 'generate': True}, signed_in['token'])
+    _, secret = expect('POST', API + '/vault/items/' + item['id'] + '/reveal', token=signed_in['token'])
+    # Only a Seal v2 write is on item AAD v2, the only AAD that reports a generation (ADR-0025 §3).
+    check(secret.get('generation') == 1, 'the v2 writer must seal a new item on item AAD v2 at generation 1')
+    expect('DELETE', API + '/vault/items/' + item['id'], token=signed_in['token'])
+    expect('POST', API + '/auth/logout', token=signed_in['token'])
+    print('PASS: the v2 writer seals new items on Seal v2 with item AAD v2')
+    return
+  if phase == 'before':
+    email = 'compose-' + secrets.token_hex(12) + '@example.invalid'
+    seed(email, compose_file)
+    _, signed_in = expect('POST', API + '/auth/login', {'email': email, 'password': FIXTURE_PASSWORD})
+    saved = []
+    for label in ('Seal rollout item 1', 'Seal rollout item 2'):
+      _, item = expect('POST', API + '/vault/items', {'label': label, 'generate': True}, signed_in['token'])
+      _, secret = expect('POST', API + '/vault/items/' + item['id'] + '/reveal', token=signed_in['token'])
+      check(secret.get('generation') is None, 'a v1 write must not report an authenticated generation')
+      saved.append({'id': item['id'], 'sha256': digest(secret['password'])})
+    with open(os.open(state_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as state:
+      json.dump({'email': email, 'items': saved}, state)
+    expect('POST', API + '/auth/logout', token=signed_in['token'])
+    print('PASS: two items saved by the v1 writer open')
+    return
+  with open(state_path, encoding='utf-8') as state:
+    saved = json.load(state)
+  _, signed_in = expect('POST', API + '/auth/login', {'email': saved['email'], 'password': FIXTURE_PASSWORD})
+  token = signed_in['token']
+  for item in saved['items']:
+    _, secret = expect('POST', API + '/vault/items/' + item['id'] + '/reveal', token=token)
+    check(digest(secret['password']) == item['sha256'], 'a migrated item must open with the same secret')
+    # Only item AAD v2 reports a generation (ADR-0025 §3), and the migration's rewrite is the item's second one.
+    check(secret.get('generation') == 2, 'a migrated item must be on item AAD v2 at its next generation')
+  _, fresh = expect('POST', API + '/vault/items', {'label': 'Seal rollout new item', 'generate': True}, token)
+  _, secret = expect('POST', API + '/vault/items/' + fresh['id'] + '/reveal', token=token)
+  check(secret.get('generation') == 1, 'a new item must be sealed on item AAD v2 at generation 1')
+  expect('DELETE', API + '/vault/items/' + fresh['id'], token=token)
+  expect('POST', API + '/auth/logout', token=token)
+  print('PASS: items saved by the v1 writer open on Seal v2 with item AAD v2, and new items are written as v2')
+
+
 if __name__ == '__main__':
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument('--disposable', action='store_true', required=True,
@@ -332,9 +388,19 @@ if __name__ == '__main__':
   parser.add_argument('--compose-file', choices=('deploy/docker-compose.yml', 'deploy/docker-compose.hosted.yml'), default='deploy/docker-compose.yml')
   parser.add_argument('--keyring-restart', action='store_true',
     help='only check that an item still opens after the API container restarts (ADR-0026)')
+  parser.add_argument('--seal-rollout', choices=('v2-writer', 'before', 'after'),
+    help='only check that the v2 writer is on (v2-writer), save items with the v1 writer (before), or check them after'
+    ' the Seal v2 migration (after)')
+  parser.add_argument('--state', help='state file for --seal-rollout')
   args = parser.parse_args()
+  if args.seal_rollout in ('before', 'after') and not args.state:
+    parser.error('--seal-rollout before and after need --state')
+  if args.state and args.seal_rollout not in ('before', 'after'):
+    parser.error('--state is only for --seal-rollout before and after')
   try:
-    if args.keyring_restart:
+    if args.seal_rollout:
+      seal_rollout(args.seal_rollout, args.state, args.compose_file)
+    elif args.keyring_restart:
       keyring_restart(args.compose_file)
     else:
       run(args.cors_origin, args.compose_file)
