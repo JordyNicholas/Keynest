@@ -211,6 +211,66 @@ public class KeyringProperties {
     this.restoreFrom = restoreFrom;
   }
 
+  /**
+   * ADR-0026 §2: how the keyring file is protected at rest. {@code none} (the default) relies on the state directory's
+   * file permissions; {@code passphrase} encrypts the file under a key derived with Argon2id from the unlock secret in
+   * {@link #getUnlockFile()}.
+   */
+  private Unlock unlock = Unlock.NONE;
+
+  /**
+   * The file that holds the unlock secret ({@code KEYNEST_KEYRING_UNLOCK_FILE}). With {@code passphrase} and no file, a
+   * start with a terminal asks for the secret, and a start without one refuses.
+   */
+  private String unlockFile = "";
+
+  /**
+   * ADR-0026 §2: changes the unlock secret, or the mode. {@code request} writes a one-time code to
+   * {@code keyring/codes/unlock-change.code} and stops; the code rewrites the keyring file and stops. The target is
+   * {@code passphrase} with the secret in {@link #getNewUnlockFile()} when that is set, and {@code none} otherwise.
+   */
+  private String unlockChange = "";
+
+  /** The file that holds the new unlock secret for {@link #getUnlockChange()} ({@code KEYNEST_KEYRING_NEW_UNLOCK_FILE}). */
+  private String newUnlockFile = "";
+
+  public Unlock getUnlock() {
+    return unlock;
+  }
+
+  public void setUnlock(Unlock unlock) {
+    this.unlock = unlock;
+  }
+
+  public String getUnlockFile() {
+    return unlockFile;
+  }
+
+  public void setUnlockFile(String unlockFile) {
+    this.unlockFile = unlockFile;
+  }
+
+  public String getUnlockChange() {
+    return unlockChange;
+  }
+
+  public void setUnlockChange(String unlockChange) {
+    this.unlockChange = unlockChange;
+  }
+
+  public String getNewUnlockFile() {
+    return newUnlockFile;
+  }
+
+  public void setNewUnlockFile(String newUnlockFile) {
+    this.newUnlockFile = newUnlockFile;
+  }
+
+  /** The keyring file's unlock modes (ADR-0026 §2). */
+  public enum Unlock {
+    NONE, PASSPHRASE
+  }
+
   /** The legacy key floor values. */
   public enum LegacyFloor {
     ALLOW, REFUSE

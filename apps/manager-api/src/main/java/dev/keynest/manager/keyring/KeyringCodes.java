@@ -56,7 +56,12 @@ public final class KeyringCodes {
      */
     COMPROMISE("compromise"),
     /** Restores a keyring backup (ADR-0026 §5). Its key and MAC input differ: see {@link KeyringBackups}. */
-    RESTORE("restore");
+    RESTORE("restore"),
+    /**
+     * Changes the unlock secret or switches the keyring file's mode (ADR-0026 §2); the scope is the target mode,
+     * {@code none} or {@code passphrase}.
+     */
+    UNLOCK_CHANGE("unlock-change");
 
     private final String id;
 

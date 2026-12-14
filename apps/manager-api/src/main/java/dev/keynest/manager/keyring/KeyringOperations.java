@@ -127,6 +127,9 @@ final class KeyringOperations {
 
   private final StateDirectory directory;
   private final Path file;
+  private final KeyringFileCodec codec;
+  /** The installer passed in, or {@code null} for writing straight into the file with {@link #codec}. */
+  private final Installer explicitInstaller;
   private final Installer installer;
   private final KeyringCodeFiles codes;
   private final MasterKeySweep sweep;
@@ -177,22 +180,33 @@ final class KeyringOperations {
    */
   static KeyringOperations running(StateDirectory directory, Path file, KeyringHolder holder, MasterKeySweep sweep,
     SecureRandom random, Clock clock) {
+    return running(directory, file, KeyringFileCodec.plain(), holder, sweep, random, clock);
+  }
+
+  /** As above, writing the keyring file in {@code codec}'s mode (ADR-0026 §2, unlock at startup). */
+  static KeyringOperations running(StateDirectory directory, Path file, KeyringFileCodec codec, KeyringHolder holder,
+    MasterKeySweep sweep, SecureRandom random, Clock clock) {
     Objects.requireNonNull(holder, "holder");
+    Objects.requireNonNull(codec, "codec");
     return new KeyringOperations(directory, file,
-      next -> holder.install(next, keyring -> KeyringBootstrap.write(directory, file, keyring)), sweep, null, random,
-      clock);
+      next -> holder.install(next, keyring -> KeyringBootstrap.write(directory, file, keyring, codec)), sweep, null,
+      random, clock);
   }
 
   private KeyringOperations(StateDirectory directory, Path file, Installer installer, MasterKeySweep sweep,
     DataKeyRotation dataKeys, SecureRandom random, Clock clock) {
-    this(directory, file, installer, sweep, dataKeys, random, clock, AnchorSteps.OFF);
+    this(directory, file, installer, sweep, dataKeys, random, clock, AnchorSteps.OFF, KeyringFileCodec.plain());
   }
 
   private KeyringOperations(StateDirectory directory, Path file, Installer installer, MasterKeySweep sweep,
-    DataKeyRotation dataKeys, SecureRandom random, Clock clock, AnchorSteps anchors) {
+    DataKeyRotation dataKeys, SecureRandom random, Clock clock, AnchorSteps anchors, KeyringFileCodec codec) {
     this.directory = Objects.requireNonNull(directory, "directory");
     this.file = Objects.requireNonNull(file, "file");
-    this.installer = installer != null ? installer : next -> KeyringBootstrap.write(this.directory, this.file, next);
+    this.codec = Objects.requireNonNull(codec, "codec");
+    this.explicitInstaller = installer;
+    this.installer = installer != null
+      ? installer
+      : next -> KeyringBootstrap.write(this.directory, this.file, next, this.codec);
     this.codes = new KeyringCodeFiles(directory);
     this.sweep = Objects.requireNonNull(sweep, "sweep");
     this.dataKeys = dataKeys;
@@ -206,7 +220,15 @@ final class KeyringOperations {
    * under the active master key, and a key that a log still names is neither retired nor stripped of its bytes.
    */
   KeyringOperations withAnchor(AnchorSteps steps) {
-    return new KeyringOperations(directory, file, installer, sweep, dataKeys, random, clock, steps);
+    return new KeyringOperations(directory, file, explicitInstaller, sweep, dataKeys, random, clock, steps, codec);
+  }
+
+  /**
+   * These operations writing the keyring file at startup in {@code codec}'s mode (ADR-0026 §2, unlock at startup). The
+   * running API's operations take their codec in {@link #running}.
+   */
+  KeyringOperations withCodec(KeyringFileCodec codec) {
+    return new KeyringOperations(directory, file, explicitInstaller, sweep, dataKeys, random, clock, anchors, codec);
   }
 
   /**

@@ -133,12 +133,22 @@ final class KeyringBackups {
    * a matching code writes the merged keyring and returns.
    */
   void restore(String value, String from, String passphraseFile, KeyringBootstrap.Inputs inputs) {
+    restore(value, from, passphraseFile, inputs, KeyringFileCodec.plain());
+  }
+
+  /**
+   * As above, with the keyring file read and written in {@code codec}'s mode: with unlock at startup, the current file
+   * opens with the unlock secret and the merged keyring is written locked (ADR-0026 §5).
+   */
+  void restore(String value, String from, String passphraseFile, KeyringBootstrap.Inputs inputs,
+    KeyringFileCodec codec) {
     Objects.requireNonNull(inputs, "inputs");
+    Objects.requireNonNull(codec, "codec");
     String setting = value.strip();
     Path backupPath = absolute(from, "keynest.keyring.restore-from");
     byte[] backupBytes = readFile(backupPath, KeyringBackupFile.MAX_FILE_BYTES, "keynest.keyring.restore");
     Path keyringPath = directory.subdirectory(KeyringFile.DIRECTORY).resolve(KeyringFile.FILE_NAME);
-    byte[] currentBytes = directory.read(keyringPath, KeyringFile.MAX_FILE_BYTES);
+    byte[] currentBytes = directory.read(keyringPath, KeyringBackupFile.MAX_FILE_BYTES);
     KeyringFile backup = null;
     KeyringFile current = null;
     KeyringMerge.Result merge = null;
@@ -150,7 +160,7 @@ final class KeyringBackups {
         Arrays.fill(passphrase, '\0');
       }
       if (currentBytes != null)
-        current = decodeCurrent(currentBytes);
+        current = decodeCurrent(currentBytes, codec);
       merge = KeyringMerge.merge(current, backup, inputs.inventory().wrappingKeyIds(), random, clock.instant());
       int missing = missingKeys(merge.keyring(), inputs.inventory());
       OptionalInt unverifiableLogs = anchorLogsMissingKeys(merge.keyring());
@@ -196,7 +206,7 @@ final class KeyringBackups {
         throw new IllegalStateException("keynest.keyring.restore refused: the code does not match. The backup, the "
           + "keyring or the database changed since the code was issued, or the code was already used; remove the "
           + "setting, or start with keynest.keyring.restore=request for a new code");
-      KeyringBootstrap.write(directory, keyringPath, merge.keyring());
+      KeyringBootstrap.write(directory, keyringPath, merge.keyring(), codec);
       codes.remove(KeyringCodes.Action.RESTORE);
       LOG.warn(
         "Keyring restored from {}: the keyring file now holds {} master keys and a new epoch, so every earlier "
@@ -213,12 +223,18 @@ final class KeyringBackups {
     }
   }
 
-  private static KeyringFile decodeCurrent(byte[] bytes) {
+  private static KeyringFile decodeCurrent(byte[] bytes, KeyringFileCodec codec) {
     try {
-      return KeyringFile.decode(bytes);
-    } catch (KeyringFileException e) {
-      throw new IllegalStateException("keynest.keyring.restore refused: the current keyring file cannot be read ("
-        + e.getMessage() + "); move it out of the Keynest state directory to restore from the backup alone");
+      return codec.decode(bytes);
+    } catch (KeyringFileException | IllegalStateException e) {
+      // Fixed messages only: a codec refusal names the unlock setting, never the secret or key bytes.
+      // A wrong unlock secret looks like a damaged file: check the secret before discarding a keyring with newer keys.
+      String advice = KeyringBackupFile.UNLOCK_UNREADABLE.equals(e.getMessage())
+        ? "check KEYNEST_KEYRING_UNLOCK_FILE first; only if the secret is right, move the file out of the Keynest "
+          + "state directory to restore from the backup alone"
+        : "move it out of the Keynest state directory to restore from the backup alone";
+      throw new IllegalStateException(
+        "keynest.keyring.restore refused: the current keyring file cannot be read (" + e.getMessage() + "); " + advice);
     }
   }
 

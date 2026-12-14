@@ -63,18 +63,26 @@ final class KeyringBootstrap {
   private KeyringBootstrap() {
   }
 
+  /** Opens the keyring file in the default mode. */
   static Result open(StateDirectory directory, Inputs inputs, SecureRandom random, Clock clock) {
+    return open(directory, KeyringFileCodec.plain(), inputs, random, clock);
+  }
+
+  /** Opens the keyring file in {@code codec}'s mode, or creates it in that mode (ADR-0026 §2). */
+  static Result open(StateDirectory directory, KeyringFileCodec codec, Inputs inputs, SecureRandom random,
+    Clock clock) {
     Objects.requireNonNull(directory, "directory");
+    Objects.requireNonNull(codec, "codec");
     Objects.requireNonNull(inputs, "inputs");
     Path file = directory.subdirectory(KeyringFile.DIRECTORY).resolve(KeyringFile.FILE_NAME);
-    byte[] existing = directory.read(file, KeyringFile.MAX_FILE_BYTES);
+    byte[] existing = directory.read(file, KeyringBackupFile.MAX_FILE_BYTES);
     boolean created = existing == null;
     KeyringFile keyring;
     if (created) {
-      keyring = create(directory, file, inputs, random, clock);
+      keyring = create(directory, codec, file, inputs, random, clock);
     } else {
       try {
-        keyring = KeyringFile.decode(existing);
+        keyring = codec.decode(existing);
       } finally {
         Arrays.fill(existing, (byte) 0);
       }
@@ -101,8 +109,8 @@ final class KeyringBootstrap {
     checkWrappingKeys(keyring, inputs);
   }
 
-  private static KeyringFile create(StateDirectory directory, Path file, Inputs inputs, SecureRandom random,
-    Clock clock) {
+  private static KeyringFile create(StateDirectory directory, KeyringFileCodec codec, Path file, Inputs inputs,
+    SecureRandom random, Clock clock) {
     // ADR-0026 §2: items under per-user data keys can only be opened with this keyring's master keys. The environment
     // key cannot replace a lost keyring file, so its absence fails closed whatever else is configured.
     if (inputs.inventory().dataKeysInUse())
@@ -116,7 +124,7 @@ final class KeyringBootstrap {
       ? generateWithLegacyKey(inputs, random, clock)
       : KeyringFile.generate(random, clock.instant(), null);
     try {
-      write(directory, file, keyring);
+      write(directory, file, keyring, codec);
     } catch (RuntimeException e) {
       keyring.destroy();
       throw e;
@@ -124,12 +132,17 @@ final class KeyringBootstrap {
     return keyring;
   }
 
-  /** Replaces the keyring file atomically and checks that it reads back unchanged. */
+  /** Replaces the keyring file atomically in the default mode and checks that it reads back unchanged. */
   static void write(StateDirectory directory, Path file, KeyringFile keyring) {
-    byte[] encoded = keyring.encode();
+    write(directory, file, keyring, KeyringFileCodec.plain());
+  }
+
+  /** Replaces the keyring file atomically in {@code codec}'s mode and checks that it reads back unchanged. */
+  static void write(StateDirectory directory, Path file, KeyringFile keyring, KeyringFileCodec codec) {
+    byte[] encoded = codec.encode(keyring);
     try {
       directory.writeAtomically(file, encoded);
-      byte[] written = directory.read(file, KeyringFile.MAX_FILE_BYTES);
+      byte[] written = directory.read(file, KeyringBackupFile.MAX_FILE_BYTES);
       if (written == null || !Arrays.equals(written, encoded)) {
         if (written != null)
           Arrays.fill(written, (byte) 0);

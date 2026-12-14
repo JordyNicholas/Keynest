@@ -378,8 +378,8 @@ class VaultKeyValidatorTest {
     both.setRotate("request");
     both.setBackupConfirmed("request");
     assertThatThrownBy(() -> new VaultKeyValidator(vault, both, new MockEnvironment()).validate()).hasMessage(
-      "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, compromise, backup and restore cannot be set "
-        + "together; run one per start");
+      "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, compromise, backup, restore and unlock-change "
+        + "cannot be set together; run one per start");
 
     KeyringProperties alone = keyring();
     alone.setRotateUnbacked("ABCDEFGHIJKLMNOP");
@@ -455,9 +455,59 @@ class VaultKeyValidatorTest {
       if (!other.equals("restore"))
         together.setRestoreFrom("");
       assertThatThrownBy(() -> new VaultKeyValidator(vault, together, new MockEnvironment()).validate()).hasMessage(
-        "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, compromise, backup and restore cannot be set "
-          + "together; run one per start");
+        "keynest.keyring.rotate, backup-confirmed, rotate-data-keys, compromise, backup, restore and unlock-change "
+          + "cannot be set together; run one per start");
     }
+  }
+
+  @Test
+  void unlockSettingsNeedTheKeyringAndTheRightMode() {
+    VaultKeyProperties vault = properties("ab".repeat(32), false);
+    KeyringProperties off = keyringOff();
+    off.setUnlock(KeyringProperties.Unlock.PASSPHRASE);
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, off, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.unlock settings require keynest.keyring.enabled=true");
+
+    KeyringProperties locked = keyring();
+    assertThat(locked.getUnlock()).isEqualTo(KeyringProperties.Unlock.NONE);
+    locked.setUnlock(KeyringProperties.Unlock.PASSPHRASE);
+    assertThatCode(() -> new VaultKeyValidator(vault, locked, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+    locked.setUnlockFile("/run/secrets/unlock");
+    assertThatCode(() -> new VaultKeyValidator(vault, locked, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+
+    KeyringProperties fileOnly = keyring();
+    fileOnly.setUnlockFile("/run/secrets/unlock");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, fileOnly, new MockEnvironment()).validate())
+      .hasMessageStartingWith("KEYNEST_KEYRING_UNLOCK_FILE (keynest.keyring.unlock-file) requires");
+
+    KeyringProperties newFileOnly = keyring();
+    newFileOnly.setNewUnlockFile("/run/secrets/new-unlock");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, newFileOnly, new MockEnvironment()).validate())
+      .hasMessageStartingWith("KEYNEST_KEYRING_NEW_UNLOCK_FILE (keynest.keyring.new-unlock-file) requires");
+
+    // Locking needs the new secret; a change that stays in the default mode is refused before the start.
+    KeyringProperties lock = keyring();
+    lock.setUnlockChange("request");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, lock, new MockEnvironment()).validate())
+      .hasMessageStartingWith("keynest.keyring.unlock-change with keynest.keyring.unlock=none requires");
+    lock.setNewUnlockFile("/run/secrets/new-unlock");
+    assertThatCode(() -> new VaultKeyValidator(vault, lock, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+    lock.setUnlockChange("yes");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, lock, new MockEnvironment()).validate())
+      .hasMessage("keynest.keyring.unlock-change must be request or a code of 16 letters and digits");
+
+    // Unlocking needs no new file; the change runs alone.
+    KeyringProperties unlock = keyring();
+    unlock.setUnlock(KeyringProperties.Unlock.PASSPHRASE);
+    unlock.setUnlockChange("ABCDEFGHIJKLMNOP");
+    assertThatCode(() -> new VaultKeyValidator(vault, unlock, new MockEnvironment()).validate())
+      .doesNotThrowAnyException();
+    unlock.setRotate("request");
+    assertThatThrownBy(() -> new VaultKeyValidator(vault, unlock, new MockEnvironment()).validate())
+      .hasMessageContaining("cannot be set together");
   }
 
   @Test

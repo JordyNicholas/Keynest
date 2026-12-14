@@ -20,12 +20,14 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static dev.keynest.manager.keyring.SweepFixture.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** ADR-0026 §3, scheduled master key rotation in the running API, against a real state directory. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -72,6 +74,34 @@ class KeyringScheduledRotationTest {
     assertThat(occurrences(output.getAll(), SKIPPED)).as("every skipped run warns").isEqualTo(2);
     assertThat(occurrences(output.getAll(), "action=KEYRING_ROTATION_SCHEDULED outcome=REJECTED http_status=0"))
       .isEqualTo(2);
+  }
+
+  @Test
+  void inUnlockModeTheRotatedFileStaysLockedUnderTheSameSaltWithoutTheSecret() {
+    KeyringBackupFile format = new KeyringBackupFile(new dev.keynest.seal.KeynestSeal(), KeyringBackupFileTest.FAST,
+      KeyringBackupFile.UNLOCK);
+    char[] secret = "Synthetic unlock secret for rotation".toCharArray();
+    try (KeyringFileCodec codec = KeyringFileCodec.passphrase(format, secret, new SecureRandom())) {
+      KeyringFile keyring = SweepFixture.keyring(4, NOW.minusSeconds(60));
+      KeyringBootstrap.write(directory, file, keyring, codec);
+      byte[] before = directory.read(file, KeyringBackupFile.MAX_FILE_BYTES);
+      // The secret derived its key at the first write and is gone: the rotation must not need it again.
+      assertThat(new String(secret)).isEqualTo("\0".repeat(secret.length));
+      db.store(keyring.active());
+      KeyringHolder holder = new KeyringHolder(keyring);
+      var operations = KeyringOperations.running(directory, file, codec, holder, db.sweep(2), new SecureRandom(),
+        Clock.fixed(NOW, ZoneOffset.UTC));
+      var rotation = new KeyringScheduledRotation(holder, operations, jobs, new SecurityEventLogger(),
+        Duration.ofSeconds(10));
+
+      assertThat(rotation.run()).isEqualTo(KeyringScheduledRotation.Result.ROTATED);
+
+      byte[] after = directory.read(file, KeyringBackupFile.MAX_FILE_BYTES);
+      assertThat(KeyringBackupFile.mode(after)).isEqualTo(KeyringBackupFile.MODE_UNLOCK);
+      assertThat(Arrays.copyOfRange(after, 22, 38)).isEqualTo(Arrays.copyOfRange(before, 22, 38));
+      assertThat(codec.decode(after).encode()).isEqualTo(holder.current().encode());
+      assertThatThrownBy(() -> KeyringFileCodec.plain().decode(after)).hasMessage(KeyringFileCodec.LOCKED_FILE);
+    }
   }
 
   @Test
