@@ -87,7 +87,7 @@ Some state is already shared through PostgreSQL: sessions, browser CSRF state wi
 - **Who acted.** For a signed-in request, the row records the owner's account ID (D23 answer 2). A failed sign-in records none, because recording it would show which accounts exist. A row never records an email address, a client address, a path, a header, a label or a secret.
 - **The log stays authoritative for rollbacks.** A restored or rolled-back database loses the events written after its backup, including anchor mismatch events, so the log line remains the copy to keep for those.
 - **Never in the way of a request.** Events go through a bounded in-process queue and are written in batches after the response. When the queue is full or the database fails, the event is dropped and counted, and a warning is logged at most once a minute. The log line is still written, as today.
-- **Retention.** `keynest.security-events.retention` (default 90 days, question 3). A daily job with a lease deletes older rows. When an account is deleted, its events stay with the account ID removed.
+- **Retention.** `keynest.security-events.retention` (default 90 days, D23 answer 3). A daily job with a lease deletes older rows. When an account is deleted, its events stay with the account ID removed.
 - **Not claimed.** These rows are not proof that a change committed, and they are not a complete attack history: an event may be dropped, and an operator with database access can change them. They are the durable record that M3's agent leases need, not tamper-evident audit.
 - **Not in this ADR.** A screen where owners see their own events, and an administrator view, come later with the administrator features.
 
