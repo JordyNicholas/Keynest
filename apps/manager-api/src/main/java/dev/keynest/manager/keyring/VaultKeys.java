@@ -66,9 +66,14 @@ public final class VaultKeys implements AutoCloseable {
       return dataKey;
     }
 
+    /** Whether {@link #seal} writes Seal v2: when asked to, and always under a data key (ADR-0026 §4). */
+    public boolean writesSealV2(boolean sealV2) {
+      return sealV2 || dataKey;
+    }
+
     /** Seals {@code plaintext} as Seal v2 when asked to or when this is a data key, otherwise as Seal v1. */
     public byte[] seal(KeynestSeal seal, byte[] plaintext, byte[] aad, boolean sealV2) {
-      return sealV2 || dataKey
+      return writesSealV2(sealV2)
         ? seal.sealV2(plaintext, key, keyId, aad).toBytes()
         : seal.seal(plaintext, key, keyId, aad).toBytes();
     }

@@ -25,10 +25,28 @@ public interface VaultItemRepository extends JpaRepository<VaultItem, UUID> {
     """)
   Stream<VaultItem> streamLoginCandidates(UUID userId, String username, String url);
 
-  /** Rows the Seal v2 migration still has to visit (ADR-0024 §5): not recorded as v2, or not on item AAD v1. */
+  /**
+   * Rows the Seal v2 migration still has to visit (ADR-0024 §5, ADR-0025 §1): not recorded as v2, or not on item AAD
+   * v2.
+   */
   String SEAL_MIGRATION_PENDING = """
-    (item.sealVersion is null or item.sealVersion <> 2 or item.aadVersion is null or item.aadVersion <> 1)
+    (item.sealVersion is null or item.sealVersion <> 2 or item.aadVersion is null or item.aadVersion <> 2)
     """;
+
+  /**
+   * Rows the Seal floor refuses (ADR-0024 §5): not recorded as v2, or not on item AAD v1 or v2 (the legacy
+   * {@code policyId} AAD, or an unknown version). Rows on item AAD v1 pass, so raising the Seal floor does not wait for
+   * the item AAD v2 migration.
+   */
+  @Query("""
+    select count(item) from VaultItem item
+    where item.sealVersion is null or item.sealVersion <> 2 or item.aadVersion is null or item.aadVersion not in (1, 2)
+    """)
+  long countSealFloorPending();
+
+  /** Rows the item AAD floor refuses (ADR-0025 §1): any version other than item AAD v2. */
+  @Query("select count(item) from VaultItem item where item.aadVersion is null or item.aadVersion <> 2")
+  long countAadFloorPending();
 
   @Query("select item.id from VaultItem item where " + SEAL_MIGRATION_PENDING + " order by item.id")
   List<UUID> findSealMigrationCandidates(Limit limit);
@@ -42,7 +60,7 @@ public interface VaultItemRepository extends JpaRepository<VaultItem, UUID> {
 
   /**
    * ADR-0026 §4: with data key writes the migration also moves rows whose envelope names the legacy key (or has not
-   * been recorded yet) to the owner's data key. One target per row: Seal v2, item AAD v1, data key.
+   * been recorded yet) to the owner's data key. One target per row: Seal v2, item AAD v2, data key.
    */
   String DATA_KEY_MIGRATION_PENDING = "(" + SEAL_MIGRATION_PENDING
     + " or item.dataKeySealed is null or item.dataKeySealed = false)";

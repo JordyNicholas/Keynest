@@ -88,6 +88,16 @@ public class VaultKeyValidator {
     if (properties.getSealFloor() == VaultKeyProperties.SealWriteFormat.V2 && !v2Writer) {
       throw new IllegalStateException("keynest.vault.seal-floor=v2 requires keynest.vault.seal-format=v2");
     }
+    // ADR-0025 §1 and ADR-0026 §4: the AAD floor is raised after the Seal floor, because only Seal v2 writes use item
+    // AAD v2.
+    if (properties.getAadFloor() == null) {
+      throw new IllegalStateException("keynest.vault.aad-floor must be v1 or v2");
+    }
+    if (properties.getAadFloor() == VaultKeyProperties.AadFloor.V2
+      && properties.getSealFloor() != VaultKeyProperties.SealWriteFormat.V2) {
+      throw new IllegalStateException(
+        "keynest.vault.aad-floor=v2 requires keynest.vault.seal-floor=v2; raise the Seal floor first");
+    }
     var migration = properties.getSealMigration();
     if (migration.isEnabled() && !v2Writer) {
       throw new IllegalStateException("keynest.vault.seal-migration.enabled requires keynest.vault.seal-format=v2");

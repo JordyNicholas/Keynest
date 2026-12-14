@@ -68,7 +68,7 @@ class VaultAuthIntegrationTest {
     String id = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
 
     org.assertj.core.api.Assertions.assertThat(vaultItems.findById(UUID.fromString(id)).orElseThrow().getAadVersion())
-      .isEqualTo(1);
+      .isEqualTo(2);
 
     mockMvc.perform(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + token)).andExpect(status().isOk())
       .andExpect(jsonPath("$", hasSize(1)));

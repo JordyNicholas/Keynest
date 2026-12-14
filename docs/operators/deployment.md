@@ -39,7 +39,7 @@ Use a clean shell and an environment file stored privately on the Docker host. C
 
 Only for an environment that already has items under an environment key, or one that runs with `KEYNEST_KEYRING_ENABLED=false`: `KEYNEST_VAULT_KEY_HEX` (a distinct random 32-byte hex key per environment) and `KEYNEST_VAULT_KEY_ID` (a stable key ID).
 
-Optional: `KEYNEST_VAULT_SEAL_FORMAT` selects the Seal format for new vault writes, `v1` (default) or `v2`. `KEYNEST_VAULT_SEAL_MIGRATION_ENABLED` runs the migration to v2, and `KEYNEST_VAULT_SEAL_FLOOR` sets the lowest format the API accepts. Read [Seal format rollout](seal-format.md) before changing any of them.
+Optional: `KEYNEST_VAULT_SEAL_FORMAT` selects the Seal format for new vault writes, `v1` (default) or `v2`. `KEYNEST_VAULT_SEAL_MIGRATION_ENABLED` runs the migration to v2, `KEYNEST_VAULT_SEAL_FLOOR` sets the lowest format the API accepts, and `KEYNEST_VAULT_AAD_FLOOR` sets the lowest item AAD version it accepts. Read [Seal format rollout](seal-format.md) before changing any of them.
 
 From the repository root on the Docker host, use the Compose project and environment file for test. PowerShell example with a private file under the current user's profile.
 

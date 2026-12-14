@@ -11,6 +11,7 @@ import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.ValidationResult;
 import dev.keynest.seal.KeynestSeal;
 import dev.keynest.seal.SealFormat;
+import dev.keynest.seal.SealFormatException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +42,7 @@ public class VaultService {
   private final VaultKeys keys;
   private final boolean writeSealV2;
   private final Set<SealFormat> readable;
+  private final boolean aadFloorV2;
   private final UserAccountRepository users;
   private final VaultAnchor anchor;
 
@@ -60,6 +62,7 @@ public class VaultService {
     this.readable = vaultKeyProperties.getSealFloor() == VaultKeyProperties.SealWriteFormat.V2
       ? EnumSet.of(SealFormat.V2)
       : EnumSet.allOf(SealFormat.class);
+    this.aadFloorV2 = vaultKeyProperties.getAadFloor() == VaultKeyProperties.AadFloor.V2;
   }
 
   @Transactional(readOnly = true)
@@ -104,9 +107,12 @@ public class VaultService {
     rejectDuplicate(user.getId(), username, url, password);
 
     UUID itemId = UUID.randomUUID();
-    VaultItem item = new VaultItem(itemId, user.getId(), request.label().trim(), url, username,
-      sealPassword(password, user.getId(), itemId, policyId), policyId, VaultItemAad.VERSION_ITEM_V1, expiresAt, now,
+    // A new row starts at generation 1 (ADR-0025 §1), so it is sealed for generation 1.
+    Sealed sealed = sealPassword(password, user.getId(), itemId, policyId, 1);
+    VaultItem item = new VaultItem(itemId, user.getId(), request.label().trim(), url, username, sealed.envelope(),
+      policyId, sealed.aadVersion(), expiresAt, now,
       request.notifyBeforeDays() == null ? Integer.valueOf(14) : request.notifyBeforeDays(), now, now);
+    requireGeneration(item, sealed);
     items.save(item);
     return toView(item);
   }
@@ -129,9 +135,8 @@ public class VaultService {
       PasswordPolicy policy = currentPolicy(user, request.policyId());
       String policyId = policy.id();
       assertValid(policy, request.password(), item.getUsername());
-      item.setEnvelopeBytes(sealPassword(request.password(), item.getUserId(), item.getId(), policyId));
       item.setPolicyId(policyId);
-      item.setAadVersion(VaultItemAad.VERSION_ITEM_V1);
+      store(item, sealPassword(request.password(), item.getUserId(), item.getId(), policyId, nextGeneration(item)));
       item.setLastRotatedAt(Instant.now());
     }
     if (expiresAt != null) {
@@ -239,19 +244,60 @@ public class VaultService {
   }
 
   /**
-   * Package-local restore reuses this with the receiver's ID and item AAD. With per-user data keys this counts an
-   * encryption, so callers run it inside their write transaction, under the owner lock.
+   * A freshly sealed envelope, the item AAD version it was sealed under and the generation that AAD names (item AAD v2
+   * only). {@link #store} writes all three to a row together.
    */
-  byte[] sealPassword(String password, UUID userId, UUID itemId, String policyId) {
-    byte[] aad = VaultItemAad.itemV1(userId, itemId, policyId);
+  record Sealed(byte[] envelope, int aadVersion, long generation) {
+  }
+
+  /**
+   * Package-local restore reuses this with the receiver's ID and item AAD. With per-user data keys this counts an
+   * encryption, so callers run it inside their write transaction, under the owner lock. {@code generation} is the
+   * generation the row will have once it holds this envelope: 1 for a new row, {@link #nextGeneration} otherwise.
+   */
+  Sealed sealPassword(String password, UUID userId, UUID itemId, String policyId, long generation) {
     byte[] plaintext = password.getBytes(StandardCharsets.UTF_8);
     try (VaultKeys.WriteKey key = keys.forWrite(userId)) {
-      // ADR-0024 writer switch: v1 unless the operator selected v2; data keys always write v2 (ADR-0026 §4). The
-      // caller AAD is item AAD v1 either way.
-      return key.seal(seal, plaintext, aad, writeSealV2);
+      return sealWith(key, plaintext, userId, itemId, policyId, generation, writeSealV2);
     } finally {
       Arrays.fill(plaintext, (byte) 0);
     }
+  }
+
+  /**
+   * ADR-0024 writer switch: v1 unless the operator selected v2; data keys always write v2 (ADR-0026 §4). Seal v2 writes
+   * use item AAD v2, which binds the generation (ADR-0025 §1); Seal v1 writes keep item AAD v1, so an installation that
+   * stays on v1 keeps rows that an older build can read.
+   */
+  private Sealed sealWith(VaultKeys.WriteKey key, byte[] plaintext, UUID userId, UUID itemId, String policyId,
+    long generation, boolean sealV2) {
+    boolean v2 = key.writesSealV2(sealV2);
+    byte[] aad = v2
+      ? VaultItemAad.itemV2(userId, itemId, policyId, generation)
+      : VaultItemAad.itemV1(userId, itemId, policyId);
+    return new Sealed(key.seal(seal, plaintext, aad, sealV2),
+      v2 ? VaultItemAad.VERSION_ITEM_V2 : VaultItemAad.VERSION_ITEM_V1, generation);
+  }
+
+  /** The generation a row will have once it holds a new envelope (ADR-0025 §1). */
+  static long nextGeneration(VaultItem item) {
+    return Math.addExact(item.getGeneration(), 1);
+  }
+
+  /**
+   * Writes a sealed envelope and its AAD version to an existing row. Setting a new envelope raises the row's generation
+   * by one, which must be the generation the envelope was sealed for.
+   */
+  static void store(VaultItem item, Sealed sealed) {
+    item.setEnvelopeBytes(sealed.envelope());
+    item.setAadVersion(sealed.aadVersion());
+    requireGeneration(item, sealed);
+  }
+
+  /** Refuses a write whose envelope was sealed for another generation than the row has (ADR-0025 §1). */
+  static void requireGeneration(VaultItem item, Sealed sealed) {
+    if (item.getGeneration() != sealed.generation())
+      throw new IllegalStateException("vault item generation does not match its sealed generation");
   }
 
   // Package-local bulk export also calls this only after authorizing the complete selection.
@@ -265,9 +311,15 @@ public class VaultService {
   }
 
   private byte[] openPasswordBytes(VaultItem item) {
+    // ADR-0025 §1: with keynest.vault.aad-floor=v2, a row below item AAD v2 is refused before it is opened, whatever
+    // its envelope, so a database writer cannot put back an envelope from before the migration under aad_version 1.
+    if (aadFloorV2 && (item.getAadVersion() == null || item.getAadVersion() < VaultItemAad.VERSION_ITEM_V2))
+      throw new SealFormatException();
     byte[] aad = switch (item.getAadVersion() == null ? 0 : item.getAadVersion()) {
       case 0 -> item.getPolicyId().getBytes(StandardCharsets.UTF_8);
       case VaultItemAad.VERSION_ITEM_V1 -> VaultItemAad.itemV1(item.getUserId(), item.getId(), item.getPolicyId());
+      case VaultItemAad.VERSION_ITEM_V2 ->
+        VaultItemAad.itemV2(item.getUserId(), item.getId(), item.getPolicyId(), item.getGeneration());
       default -> throw new IllegalStateException("unsupported vault item AAD version: " + item.getAadVersion());
     };
     // Dual read (ADR-0024 §5): v1 and v2 rows open whichever format new writes use, down to the operator floor.
@@ -280,15 +332,18 @@ public class VaultService {
     }
   }
 
-  /** Whether the Seal v2 migration still has to rewrite this row: not v2, or not on item AAD v1. */
+  /**
+   * Whether the Seal v2 migration still has to rewrite this row: not v2, or not on item AAD v2 (ADR-0025 §1). A row on
+   * item AAD v2 is never rewritten to a lower version.
+   */
   static boolean needsSealMigration(VaultItem item) {
     byte[] envelope = item.getEnvelopeBytes();
     return envelope.length == 0 || envelope[0] != 2 || item.getAadVersion() == null
-      || item.getAadVersion() != VaultItemAad.VERSION_ITEM_V1;
+      || item.getAadVersion() != VaultItemAad.VERSION_ITEM_V2;
   }
 
   /**
-   * Whether the migration still has to rewrite this row: to Seal v2 with item AAD v1, and with data key writes also to
+   * Whether the migration still has to rewrite this row: to Seal v2 with item AAD v2, and with data key writes also to
    * the owner's data key (ADR-0026 §4).
    */
   boolean needsMigration(VaultItem item) {
@@ -301,10 +356,11 @@ public class VaultService {
   }
 
   /**
-   * ADR-0024 §5 migration step: opens with the row's recorded AAD (legacy {@code policyId} or item AAD v1) and seals the
-   * same plaintext as Seal v2 under item AAD v1. The caller sets {@code aad_version} in the same transaction.
+   * ADR-0024 §5 migration step: opens with the row's recorded AAD (legacy {@code policyId}, item AAD v1 or v2) and
+   * seals the same plaintext as Seal v2 under item AAD v2 for the row's next generation (ADR-0025 §1). The caller
+   * stores it with {@link #store} in the same transaction.
    */
-  byte[] resealForMigration(VaultItem item) {
+  Sealed resealForMigration(VaultItem item) {
     if (!writeSealV2)
       throw new IllegalStateException("the Seal v2 migration requires keynest.vault.seal-format=v2");
     return resealToWriteKey(item);
@@ -317,19 +373,19 @@ public class VaultService {
 
   /**
    * ADR-0026 §3 reseal after a data key rotation: opens the row with its recorded AAD and seals the same plaintext with
-   * the owner's active data key (created if the rotation left none), always as Seal v2 under item AAD v1, as data key
-   * writes always are. The caller sets {@code aad_version} in the same transaction.
+   * the owner's active data key (created if the rotation left none), always as Seal v2 under item AAD v2, as data key
+   * writes always are. The caller stores it with {@link #store} in the same transaction.
    */
-  byte[] resealToActiveDataKey(VaultItem item) {
+  Sealed resealToActiveDataKey(VaultItem item) {
     if (!keys.dataKeyWrites())
       throw new IllegalStateException("a data key reseal needs data key writes");
     return resealToWriteKey(item);
   }
 
-  private byte[] resealToWriteKey(VaultItem item) {
+  private Sealed resealToWriteKey(VaultItem item) {
     byte[] plaintext = openPasswordBytes(item);
     try (VaultKeys.WriteKey key = keys.forWrite(item.getUserId())) {
-      return key.seal(seal, plaintext, VaultItemAad.itemV1(item.getUserId(), item.getId(), item.getPolicyId()), true);
+      return sealWith(key, plaintext, item.getUserId(), item.getId(), item.getPolicyId(), nextGeneration(item), true);
     } finally {
       Arrays.fill(plaintext, (byte) 0);
     }

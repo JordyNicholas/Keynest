@@ -88,6 +88,7 @@ class PostgresPortableRestoreIntegrationTest {
       restoredId = row.getId();
       assertThat(row.getId()).isNotEqualTo(exported.id());
       assertThat(row.getUserId()).isNotEqualTo(sourceOwner);
+      // Keyring off with the default Seal v1 writer: item AAD v1 (item AAD v2 comes with Seal v2 writes, ADR-0025 §1).
       assertThat(row.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V1);
       assertThat(Arrays.equals(row.getEnvelopeBytes(), sourceEnvelope)).isFalse();
       assertThat(secret.equals(vault.reveal(owner, restoredId).password()))

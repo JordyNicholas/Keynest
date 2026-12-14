@@ -82,10 +82,13 @@ public class VaultSealMigration {
     lastReportedFailures = failedThisPass;
     if (remaining == 0 && dataKeys) {
       LOG.info("Keyring migration complete: {} rows migrated in the last pass, none pending. The operator may now "
-        + "raise keynest.vault.seal-floor=v2, then keynest.keyring.legacy-floor=refuse.", migratedThisPass);
+        + "raise keynest.vault.seal-floor=v2, then keynest.vault.aad-floor=v2, then keynest.keyring.legacy-floor=refuse.",
+        migratedThisPass);
     } else if (remaining == 0) {
-      LOG.info("Seal v2 migration complete: {} rows migrated in the last pass, none pending. "
-        + "The operator may now raise keynest.vault.seal-floor=v2.", migratedThisPass);
+      LOG.info(
+        "Seal v2 migration complete: {} rows migrated in the last pass, none pending. "
+          + "The operator may now raise keynest.vault.seal-floor=v2, then keynest.vault.aad-floor=v2.",
+        migratedThisPass);
     } else {
       LOG.warn("{} pass: {} rows migrated, {} rows could not be migrated, {} rows pending.",
         dataKeys ? "Keyring migration" : "Seal v2 migration", migratedThisPass, failedThisPass, remaining);

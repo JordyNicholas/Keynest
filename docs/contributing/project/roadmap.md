@@ -220,7 +220,7 @@ The integrated baseline `b8dc13974b0c9e3f7b1aa745acede65f59cdd76f` passed all se
   - an operator-held anchor in a dedicated Keynest state directory;
   - a browser check, on for every account.
 
-  The owner placed the anchor in M2 (D13). On December 12 the owner settled its last questions (D21): the anchor is built first and is off whenever the keyring is off; item AAD v2 and the browser check follow as a second slice.
+  The owner placed the anchor in M2 (D13). On December 12 the owner settled its last questions (D21): the anchor is built first and is off whenever the keyring is off; item AAD v2 and the browser check follow as a second slice. The anchor's first slice merged on December 13 and 14 (#505 to #511) and is on by default with the keyring. The second slice is built as two M-b PRs, each needing the owner's yes before it merges: item AAD v2 with the item AAD floor first, then the browser check.
 - **Be explicit about the trust model.** Until a separate zero-knowledge ADR is accepted, describe the Manager as server-managed, not zero knowledge.
 **Review additions (proposed December 2):**
 - **Unseal-at-boot option.** Evaluate an operator-supplied unlock secret at startup so that no usable Vault key sits in the environment or a database backup. Compare it with a KMS adapter on complexity, recovery and the existing retained-key backup/restore contract. This is a custody question for the keyring ADR, not an implementation approval.
