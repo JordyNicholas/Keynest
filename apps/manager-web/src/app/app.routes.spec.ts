@@ -76,8 +76,12 @@ describe('Manager entry routes', () => {
     const entry = host.querySelector<HTMLAnchorElement>('a[href="/?auth=signin"]')!;
     expect(entry.textContent?.trim()).toBe('Sign in');
     expect(host.querySelector('a[href="/?auth=signup"]')?.textContent).toContain('Start your vault');
+    const launch = spyOn(TestBed.inject(MatDialog), 'open').and.callThrough();
     await harness.navigateByUrl(entry.getAttribute('href')!);
     await harness.fixture.whenStable();
+    expect(launch).toHaveBeenCalledTimes(1);
+    const config = launch.calls.mostRecent().args[1] as { autoFocus: string; ariaLabelledBy: string; restoreFocus: boolean };
+    expect(config.autoFocus).toBe('first-heading');expect(config.ariaLabelledBy).toBe('auth-dialog-title');expect(config.restoreFocus).toBeTrue();
     const dialog = TestBed.inject(MatDialog).openDialogs[0];
     expect(dialog.componentInstance.mode()).toBe('signin');
     const closed = firstValueFrom(dialog.afterClosed());dialog.close();await closed;await harness.fixture.whenStable();
