@@ -40,4 +40,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open. Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
+[0027 Shared security state and running more than one API instance](decisions/ADR-0027-shared-security-state.md) was **proposed** on December 14, 2026 (#PRNUM, M2 Track A, review E3). It moves rate limits, sign-in budgets, restore plans, scheduled-job leases and a durable copy of security events into PostgreSQL, and says what running several instances means: supported with the keyring off, while an installation with the keyring on stays at one instance and refuses a second one at startup. Four questions are open for the owner.
+
+Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
