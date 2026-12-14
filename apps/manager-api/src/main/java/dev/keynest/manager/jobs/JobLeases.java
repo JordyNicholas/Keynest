@@ -17,6 +17,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * ADR-0027 §6: installation-wide scheduled jobs run on one API instance at a time. A run claims its job's row in
@@ -30,6 +31,7 @@ import org.springframework.stereotype.Component;
 @Component
 public final class JobLeases {
   static final Duration MIN_LEASE = Duration.ofMinutes(5);
+  private static final int QUERY_TIMEOUT_SECONDS = 5;
   private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]{0,63}");
   private static final Logger LOG = LoggerFactory.getLogger(JobLeases.class);
 
@@ -44,7 +46,9 @@ public final class JobLeases {
   }
 
   JobLeases(JdbcTemplate jdbc, UUID holder, Duration minLease) {
-    this.jdbc = Objects.requireNonNull(jdbc);
+    // Its own template with a query timeout: one hung statement must not hold every job's renewal.
+    this.jdbc = new JdbcTemplate(Objects.requireNonNull(jdbc.getDataSource(), "data source"));
+    this.jdbc.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
     this.holder = Objects.requireNonNull(holder);
     if (minLease.compareTo(Duration.ofSeconds(1)) < 0)
       throw new IllegalArgumentException("minimum lease must be at least one second");
@@ -69,6 +73,10 @@ public final class JobLeases {
       throw new IllegalArgumentException("invalid job name");
     Objects.requireNonNull(task);
     long leaseSeconds = leaseSeconds(interval);
+    // Lease statements must commit on their own: inside a caller's transaction PostgreSQL would freeze
+    // CURRENT_TIMESTAMP, a refused INSERT would abort that transaction, and other instances would not see the lease.
+    if (TransactionSynchronizationManager.isActualTransactionActive())
+      throw new IllegalStateException("job leases must not run inside a transaction");
     try {
       if (!claim(job, leaseSeconds))
         return false;
@@ -77,15 +85,52 @@ public final class JobLeases {
       LOG.warn("Job lease unavailable for {}; the next run will retry.", job);
       return false;
     }
-    long every = Math.max(1, leaseSeconds / 3);
-    ScheduledFuture<?> renewal = renewer.scheduleWithFixedDelay(() -> renew(job, leaseSeconds), every, every,
-      TimeUnit.SECONDS);
+    Run run = new Run(job, leaseSeconds);
+    ScheduledFuture<?> renewal = null;
     try {
+      long every = Math.max(1, leaseSeconds / 3);
+      renewal = renewer.scheduleWithFixedDelay(run::renew, every, every, TimeUnit.SECONDS);
       task.run();
       return true;
     } finally {
-      renewal.cancel(false);
+      run.finish();
+      if (renewal != null)
+        renewal.cancel(false);
       release(job);
+    }
+  }
+
+  /** One run's renewals. Once the run finishes, no renewal can reach the database, so a release stays released. */
+  private final class Run {
+    private final String job;
+    private final long leaseSeconds;
+    private boolean finished;
+    private boolean lossReported;
+
+    Run(String job, long leaseSeconds) {
+      this.job = job;
+      this.leaseSeconds = leaseSeconds;
+    }
+
+    synchronized void renew() {
+      if (finished)
+        return;
+      try {
+        int updated = jdbc.update("""
+          UPDATE job_leases SET lease_until = CURRENT_TIMESTAMP + (CAST(? AS BIGINT) * INTERVAL '1' SECOND)
+          WHERE job_name = ? AND holder = ? AND lease_until > CURRENT_TIMESTAMP
+          """, leaseSeconds, job, holder);
+        if (updated == 0 && !lossReported) {
+          lossReported = true;
+          LOG.warn("Job lease for {} ended during a run; another instance may run the job at the same time.", job);
+        }
+      } catch (DataAccessException unavailable) {
+        LOG.warn("Job lease renewal failed for {}; the lease ends on its own if this keeps failing.", job);
+      }
+    }
+
+    synchronized void finish() {
+      finished = true;
     }
   }
 
@@ -109,7 +154,7 @@ public final class JobLeases {
 
   boolean claim(String job, long leaseSeconds) {
     int updated = jdbc.update("""
-      UPDATE job_leases SET holder = ?, lease_until = CURRENT_TIMESTAMP + (CAST(? AS INTEGER) * INTERVAL '1' SECOND)
+      UPDATE job_leases SET holder = ?, lease_until = CURRENT_TIMESTAMP + (CAST(? AS BIGINT) * INTERVAL '1' SECOND)
       WHERE job_name = ? AND (lease_until <= CURRENT_TIMESTAMP OR holder = ?)
       """, holder, leaseSeconds, job, holder);
     if (updated == 1)
@@ -117,21 +162,10 @@ public final class JobLeases {
     try {
       return jdbc.update("""
         INSERT INTO job_leases (job_name, holder, lease_until)
-        VALUES (?, ?, CURRENT_TIMESTAMP + (CAST(? AS INTEGER) * INTERVAL '1' SECOND))
+        VALUES (?, ?, CURRENT_TIMESTAMP + (CAST(? AS BIGINT) * INTERVAL '1' SECOND))
         """, job, holder, leaseSeconds) == 1;
     } catch (DuplicateKeyException held) {
       return false;
-    }
-  }
-
-  private void renew(String job, long leaseSeconds) {
-    try {
-      jdbc.update("""
-        UPDATE job_leases SET lease_until = CURRENT_TIMESTAMP + (CAST(? AS INTEGER) * INTERVAL '1' SECOND)
-        WHERE job_name = ? AND holder = ?
-        """, leaseSeconds, job, holder);
-    } catch (DataAccessException unavailable) {
-      LOG.warn("Job lease renewal failed for {}; the lease ends on its own if this keeps failing.", job);
     }
   }
 

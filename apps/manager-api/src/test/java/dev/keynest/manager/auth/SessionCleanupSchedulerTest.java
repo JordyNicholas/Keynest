@@ -2,7 +2,6 @@ package dev.keynest.manager.auth;
 
 import dev.keynest.manager.jobs.JobLeases;
 import dev.keynest.manager.testing.DirectJobLeases;
-import dev.keynest.manager.testing.DirectJobLeases;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 

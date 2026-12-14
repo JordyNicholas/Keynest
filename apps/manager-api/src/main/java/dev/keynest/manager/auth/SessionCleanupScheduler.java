@@ -1,11 +1,11 @@
 package dev.keynest.manager.auth;
 
-import org.springframework.beans.factory.annotation.Value;
-import java.time.Duration;
 import dev.keynest.manager.jobs.JobLeases;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;

@@ -1,7 +1,7 @@
 package dev.keynest.manager.auth.verification;
 
-import java.time.Duration;
 import dev.keynest.manager.jobs.JobLeases;
+import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Configuration;

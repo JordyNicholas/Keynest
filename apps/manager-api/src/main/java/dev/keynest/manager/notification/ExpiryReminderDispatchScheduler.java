@@ -1,9 +1,9 @@
 package dev.keynest.manager.notification;
 
-import org.springframework.beans.factory.annotation.Value;
-import java.time.Duration;
 import dev.keynest.manager.jobs.JobLeases;
 import java.time.Clock;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;

@@ -1,8 +1,8 @@
 package dev.keynest.manager.vault;
 
-import java.time.Duration;
 import dev.keynest.manager.jobs.JobLeases;
 import dev.keynest.manager.keyring.KeyringJobLock;
+import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
