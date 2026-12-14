@@ -1,8 +1,8 @@
 # Keyring and the Keynest state directory (ADR-0026)
 
-[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, data key rotation, the scheduled master key rotation, the compromise procedure, the retention of retired keys, keyring backup and restore, the rotation drill, and the rollback anchor.
+[ADR-0026](../architecture/decisions/ADR-0026-keyring-and-rotation.md) moves the vault key out of the environment and into a keyring file, whose master keys wrap each user's own data key. This page covers the state directory, the keyring file, the import of the current environment key, per-user data keys, the migration of existing items to them, manual master key rotation, backup confirmation, data key rotation, the scheduled master key rotation, the compromise procedure, unlock at startup, the retention of retired keys, keyring backup and restore, the rotation drill, and the rollback anchor.
 
-**Status.** The keyring is **on by default**. A new installation needs no `KEYNEST_VAULT_KEY_HEX`: its first start creates the keyring, and every user's items are sealed with that user's own data key. An upgraded installation imports its environment key at the first start with this version (below). Switch the keyring off only on a host without a persistent disk ([below](#hosts-without-a-persistent-disk)), and switch it off **before** you upgrade such a host: once data keys exist, Keynest refuses to start without the keyring file. Data key rotation by one-time code, the scheduled master key rotation and the compromise procedure are part of the second slice (below); the unlock with a secret comes next.
+**Status.** The keyring is **on by default**. A new installation needs no `KEYNEST_VAULT_KEY_HEX`: its first start creates the keyring, and every user's items are sealed with that user's own data key. An upgraded installation imports its environment key at the first start with this version (below). Switch the keyring off only on a host without a persistent disk ([below](#hosts-without-a-persistent-disk)), and switch it off **before** you upgrade such a host: once data keys exist, Keynest refuses to start without the keyring file. Data key rotation by one-time code, the scheduled master key rotation, the compromise procedure and the opt-in [unlock at startup](#unlock-at-startup) are part of the second slice (below).
 
 | Setting (Docker environment variable) | Default | Effect |
 | --- | --- | --- |
@@ -25,6 +25,10 @@
 | `keynest.keyring.backup-passphrase-file` (`KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE`) | empty | The file holding the keyring backup passphrase, for a backup or a restore. |
 | `keynest.keyring.restore` (`KEYNEST_KEYRING_RESTORE`) | empty | `request`, then a one-time code: restores a keyring backup (below). |
 | `keynest.keyring.restore-from` (`KEYNEST_KEYRING_RESTORE_FROM`) | empty | The keyring backup file to restore. |
+| `keynest.keyring.unlock` (`KEYNEST_KEYRING_UNLOCK`) | `none` | `passphrase` locks the keyring file with an unlock secret ([below](#unlock-at-startup)). |
+| `keynest.keyring.unlock-file` (`KEYNEST_KEYRING_UNLOCK_FILE`) | empty | The file holding the unlock secret. Without it, a start from a terminal asks for the secret. |
+| `keynest.keyring.unlock-change` (`KEYNEST_KEYRING_UNLOCK_CHANGE`) | empty | `request`, then a one-time code: locks the file, changes the secret or unlocks it (below). |
+| `keynest.keyring.new-unlock-file` (`KEYNEST_KEYRING_NEW_UNLOCK_FILE`) | empty | The file holding the new unlock secret, for `unlock-change`. |
 | `keynest.vault.anchor.enabled` (`KEYNEST_VAULT_ANCHOR_ENABLED`) | empty (on with the keyring) | Records every vault write in the rollback anchor and checks every read ([below](#the-rollback-anchor)). `false` turns it off; `true` while the keyring is off refuses startup. |
 | `keynest.vault.anchor.reanchor` (`KEYNEST_VAULT_ANCHOR_REANCHOR`) | empty | For one start only: the one-time code that accepts the database as the anchor ([below](#the-rollback-anchor)). |
 | `keynest.vault.anchor.compaction.cron` (`KEYNEST_VAULT_ANCHOR_COMPACTION_CRON`) | `0 30 3 * * *` | When the anchor logs are compacted: a 6-field cron expression, seconds first, in server time; `-` turns it off ([below](#the-rollback-anchor)). |
@@ -71,7 +75,7 @@ The keyring lives in `keyring/keyring.v1` inside the state directory. It holds:
 
 The file is written in format version 2. Keynest still reads version 1 files, written before rotation existed, and rewrites them as version 2 at the next keyring change. An earlier Keynest version refuses a version 2 file, so going back to it needs the state directory backup taken before the upgrade.
 
-A SHA-256 checksum detects damage. A file with a bad checksum, an unknown format or broken keyring rules stops startup, and Keynest never regenerates it. In the default mode the file is protected by its permissions only. The opt-in unlock with a secret comes in a later step.
+A SHA-256 checksum detects damage. A file with a bad checksum, an unknown format or broken keyring rules stops startup, and Keynest never regenerates it. In the default mode the file is protected by its permissions only. With the opt-in [unlock at startup](#unlock-at-startup), it is also encrypted under a secret you keep elsewhere.
 
 **It is a secret.** Anyone who can read the keyring file can read the vault, like anyone who has `KEYNEST_VAULT_KEY_HEX` today. Keep the state directory on a persistent volume and back it up separately from the database: write a [keyring backup](#keyring-backups) after the keyring is created and after every rotation, keep it apart from database backups, and confirm it ([Confirming a backup](#confirming-a-backup)).
 
@@ -301,6 +305,48 @@ A restore brings back master keys after the keyring file was lost, or adds back 
 - A restore code stops matching when the backup file, the keyring file or the stored data keys change between the request and the restore. Request a new one.
 
 **Restoring a database backup** follows ADR-0026 part 5: lower the legacy floor if the backup has items under the legacy key, restore the database, and restore a keyring backup only if startup reports a missing master key. Every start re-wraps restored data keys under the active master key.
+
+## Unlock at startup
+
+By default the keyring file is protected only by its permissions, so anyone who can read the state directory, or a backup of it, can read the vault. Unlock at startup (`keynest.keyring.unlock=passphrase`) encrypts the file under a key derived from an **unlock secret** that you keep somewhere else. The file at rest, and every state directory backup taken in this mode, is then useless without the secret.
+
+**What it costs.** Every start needs the secret, and **losing the secret loses the vault**: no code, backup or support step can open the file without it. Keep a copy of the secret apart from the state directory and its backups, for example in your password manager or a sealed envelope. Keyring backups (`keynest.keyring.backup`) are separate: they use their own backup passphrase, so a keyring backup still opens if the unlock secret is lost.
+
+**The secret** follows the same rules as the backup passphrase (ADR-0012): UTF-8 text of at least 15 characters and at most 1,024 UTF-16 code units, not only whitespace. One line break at the end of the file is ignored. 64 hex characters from a random generator also work, for example `openssl rand -hex 32 > unlock-secret`. Keynest reads it once at startup, derives the key with Argon2id (64 MiB, 3 passes, 4 lanes; this takes a moment and needs that memory) and clears it from memory on a best-effort basis. Neither the secret nor its length is ever logged.
+
+**Where the secret comes from.** Set `KEYNEST_KEYRING_UNLOCK_FILE` to a file that holds it, such as a Docker or Kubernetes secret mounted read-only. **Do not keep that file on the same disk as the state directory or in its backups**, or the lock protects nothing. Without the setting, a start from an interactive terminal asks for the secret without echoing it; a start without a terminal (a container, a service) refuses with a message that names the setting.
+
+**A new installation** can start locked: set `keynest.keyring.unlock=passphrase` and the unlock file before its first start, and the keyring file is created in unlock mode.
+
+**Locking an existing keyring, changing the secret, unlocking** are one code action, `unlock-change` ([One-time codes](#one-time-codes)). Its target is unlock mode with the secret in `KEYNEST_KEYRING_NEW_UNLOCK_FILE` when that is set, and the default mode otherwise. Each start reads the keyring with the **current** settings:
+
+| You want to | Current settings | Add for both starts |
+| --- | --- | --- |
+| Lock a keyring in the default mode | (none) | `KEYNEST_KEYRING_UNLOCK_CHANGE`, `KEYNEST_KEYRING_NEW_UNLOCK_FILE` |
+| Change the secret | `KEYNEST_KEYRING_UNLOCK=passphrase`, `KEYNEST_KEYRING_UNLOCK_FILE` (old secret) | `KEYNEST_KEYRING_UNLOCK_CHANGE`, `KEYNEST_KEYRING_NEW_UNLOCK_FILE` (new secret) |
+| Go back to the default mode | `KEYNEST_KEYRING_UNLOCK=passphrase`, `KEYNEST_KEYRING_UNLOCK_FILE` | `KEYNEST_KEYRING_UNLOCK_CHANGE` |
+
+With Docker, after `docker compose stop manager-api`, the change looks like this (here, locking):
+
+```sh
+docker compose run --rm -e KEYNEST_KEYRING_UNLOCK_CHANGE=request -e KEYNEST_KEYRING_NEW_UNLOCK_FILE=/run/secrets/new-unlock manager-api
+docker compose run --rm --no-deps --entrypoint cat manager-api /var/lib/keynest/state/keyring/codes/unlock-change.code
+docker compose run --rm -e KEYNEST_KEYRING_UNLOCK_CHANGE=<code> -e KEYNEST_KEYRING_NEW_UNLOCK_FILE=/run/secrets/new-unlock manager-api
+```
+
+The start with the code rewrites the keyring file atomically in the target mode, with a new salt, checks that it opens with the new setting, and **stops** with a message that lists the settings for the next start. Then:
+
+1. remove `KEYNEST_KEYRING_UNLOCK_CHANGE` and `KEYNEST_KEYRING_NEW_UNLOCK_FILE`;
+2. set `KEYNEST_KEYRING_UNLOCK=passphrase` with `KEYNEST_KEYRING_UNLOCK_FILE` naming the new secret's file, or `KEYNEST_KEYRING_UNLOCK=none` without an unlock file after going back to the default mode;
+3. **back up the state directory again**, and confirm the backup ([Confirming a backup](#confirming-a-backup)).
+
+The change gives the keyring a new epoch, so every earlier code stops working. **Older state directory backups stay in the old mode**, under the old secret: keep the old secret as long as you keep those backups, or delete them. A keyring left in the old mode is refused with a message that names the setting to change; Keynest never converts a file on its own.
+
+**Refusals.** A wrong secret and a damaged file give the same message (`the unlock secret is wrong or the keyring file is damaged`), because GCM cannot tell them apart; try the secret again from your copy before you treat the file as damaged, and restore the state directory or a keyring backup only then. Key derivation parameters below the floor in a file are refused before any derivation.
+
+**Running in unlock mode.** A scheduled or manual rotation, the compromise procedure and a restore write the new file in unlock mode, with the key derived at startup, so they need no second copy of the secret. Code files in `keyring/codes/` and the rollback anchor's logs are not encrypted by the unlock secret; codes are short-lived and anchor logs hold no key material.
+
+**Hosts without a terminal or a secret store**, such as the Render test deployment, keep the default mode.
 
 ## Retired keys and retention
 
