@@ -38,8 +38,8 @@ External key services come later. One-time codes go to an owner-only file in the
 
 It also describes re-anchoring after a database-backup restore, with codes in an owner-only file. The anchor is on by default, per user, with scheduled compaction, covers item details, and is off whenever the keyring is off. It is built first; item AAD v2 and the browser check follow. The administrator level is designed later.
 
+[0027 Shared security state and running more than one API instance](decisions/ADR-0027-shared-security-state.md) was **accepted** on December 14, 2026 (#520, M2 Track A, review E3; owner decision D23). Nothing in it is implemented yet. It moves rate limits, sign-in budgets, restore plans, scheduled-job leases and a durable copy of security events into PostgreSQL, and says what running several instances means: supported with the keyring off, while an installation with the keyring on stays at one instance and refuses a second one at startup.
+
 ## Proposed decisions
 
-[0027 Shared security state and running more than one API instance](decisions/ADR-0027-shared-security-state.md) was **proposed** on December 14, 2026 (#520, M2 Track A, review E3). It moves rate limits, sign-in budgets, restore plans, scheduled-job leases and a durable copy of security events into PostgreSQL, and says what running several instances means: supported with the keyring off, while an installation with the keyring on stays at one instance and refuses a second one at startup. Four questions are open for the owner.
-
-Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
+None is open. Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.

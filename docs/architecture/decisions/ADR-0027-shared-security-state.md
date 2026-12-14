@@ -2,11 +2,15 @@
 
 ## Status
 
-**Proposed** — December 14, 2026 (America/Sao_Paulo), #520. Nothing in this ADR is implemented. Acceptance would fix the design below; it would not be evidence of implementation. Implementation would go through focused major PRs (M-b) in the build order of part 9, each carrying the evidence listed below, and each needs the owner's yes before it merges (D17).
+**Accepted** — December 14, 2026 (America/Sao_Paulo), #520, owner decision D23 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. Acceptance fixes the design below; it is not evidence of implementation. Implementation goes through focused major PRs (M-b) in the build order of part 9, each carrying the evidence listed below, and each needs the owner's yes before it merges (D17).
+
+**Owner decision, December 14, 2026 (D23).** Asked whether to accept this ADR with the maintainer's four suggestions, the owner answered: "Accept ADR-0027". So:
+1. Several instances are supported with the keyring off; with the keyring on, an installation stays at one instance and a second one refuses to start. Shared key custody is a later design.
+2. Durable security events record the owner's account ID for signed-in requests, never an email or client address, and nothing for failed sign-ins.
+3. Security events are kept 90 days by default, configurable.
+4. PostgreSQL is the only implementation; the in-memory limiter and plans are removed once replaced.
 
 This is the M2 Track A item "shared limiter and audit storage, with operation on more than one API instance" ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)). D20 moved it from M1 to M2 on December 11, 2026. It answers review finding E3 ([December 2 review](../../design/2026-12-02-source-product-market-review.md)), which recommends PostgreSQL first and moving the limiter and the audit together, and ADR-0025 part 5, which says the anchor needs a store that serializes writers across instances before several instances are supported.
-
-The four questions at the end are for the owner. The rest is the maintainer's proposal.
 
 ## Context
 
@@ -34,7 +38,7 @@ Some state is already shared through PostgreSQL: sessions, browser CSRF state wi
 
 - Shared security state moves to PostgreSQL. Every installation already has it, and V11 already keeps CSRF and quota state there.
 - It applies to every installation, one instance or several. A restart no longer resets sign-in budgets, rate limits or restore plans.
-- There is one implementation. The in-memory limiter and plans are removed once their replacements merge, so that tests and production run the same code (question 4).
+- There is one implementation. The in-memory limiter and plans are removed once their replacements merge, so that tests and production run the same code (D23 answer 4).
 - The new tables take time from the database (`clock_timestamp()`, which unlike `now()` moves on inside a transaction), so that instance clocks cannot disagree about windows. The existing shared tables (browser CSRF state, reminder claims) keep using the instance clock, so the operator page asks for synchronized clocks (NTP) on every instance.
 - Limiter writes use a small dedicated connection pool with a short statement timeout. A flood of unauthenticated requests then exhausts that pool, not the one that signed-in vault requests use.
 - When the database cannot be reached, or the limiter pool is busy, limited routes refuse with `503`, never letting requests through unlimited. Sign-in already needs the database.
@@ -80,7 +84,7 @@ Some state is already shared through PostgreSQL: sessions, browser CSRF state wi
 ### 7. Durable security events
 
 - Every security event is also written to a new `security_events` table, with the same fixed fields as the log line: schema version, event ID, time, action, outcome and HTTP status. The anchor events' extra fields are kept too, validated against a fixed list: `item_id` and `mismatch` for VAULT_ANCHOR_MISMATCH, and the counts of VAULT_ANCHOR_REANCHOR and VAULT_ANCHOR_COMPACTION. KEYRING_ROTATION_SCHEDULED has no extra field.
-- **Who acted.** For a signed-in request, the row records the owner's account ID (question 2). A failed sign-in records none, because recording it would show which accounts exist. A row never records an email address, a client address, a path, a header, a label or a secret.
+- **Who acted.** For a signed-in request, the row records the owner's account ID (D23 answer 2). A failed sign-in records none, because recording it would show which accounts exist. A row never records an email address, a client address, a path, a header, a label or a secret.
 - **The log stays authoritative for rollbacks.** A restored or rolled-back database loses the events written after its backup, including anchor mismatch events, so the log line remains the copy to keep for those.
 - **Never in the way of a request.** Events go through a bounded in-process queue and are written in batches after the response. When the queue is full or the database fails, the event is dropped and counted, and a warning is logged at most once a minute. The log line is still written, as today.
 - **Retention.** `keynest.security-events.retention` (default 90 days, question 3). A daily job with a lease deletes older rows. When an account is deleted, its events stay with the account ID removed.
@@ -90,7 +94,7 @@ Some state is already shared through PostgreSQL: sessions, browser CSRF state wi
 ### 8. What running more than one instance means
 
 - **Keyring off** (the environment vault key): several instances against one database are supported once parts 1 to 7 are built. Rolling updates are supported inside one schema version; the existing migration notes still say when every old writer must stop first.
-- **Keyring on** (the default): one instance per installation, as today (question 1).
+- **Keyring on** (the default): one instance per installation, as today (D23 answer 1).
   - A new installation claim turns the copied-directory hazard into a clear error. An instance with the keyring on holds a claim row in the database, renewed every 15 seconds and valid for 60. A second keyring-on instance refuses to start while a valid claim exists and says why. One-off starts with a code (`docker compose run …`) take the claim too.
   - **Fencing.** Each claim taken gets a new generation number. Every vault write and keyring job checks, in its own transaction, that its instance still holds the current generation. When a renewal fails or comes later than 30 seconds, the holder stops vault writes and keyring jobs and exits. A paused or cut-off instance therefore cannot keep writing after another has taken over.
   - A deploy that stops the old instance first (`Recreate`) waits up to 60 seconds for a killed instance's claim to end. A clean stop releases it at once.
@@ -128,7 +132,7 @@ One focused PR each, migrations from V18:
 - **Redis or Valkey.** Fast, with built-in expiry, but a new service for every self-hosted installation. It can be offered later as another store behind the same interfaces.
 - **Sticky sessions at the load balancer.** Keeps one owner on one instance, but budgets per identity are attacked from many clients, and plans would work only by luck.
 - **Dividing each limit by the number of instances.** Inaccurate with uneven traffic, and wrong as soon as the number changes.
-- **Keeping the in-memory limiter as an option.** Two implementations to test and keep in step. Rejected (question 4).
+- **Keeping the in-memory limiter as an option.** Two implementations to test and keep in step. Rejected (D23 answer 4).
 - **Security events to the log only.** The current state. It has no durable record, which M3 needs before agent leases.
 - **A shared state directory on a network file system.** ADR-0025 does not support it.
 
@@ -151,9 +155,4 @@ One focused PR each, migrations from V18:
 
 ## Questions
 
-For the owner, each with the maintainer's suggestion:
-
-1. **Several instances with the keyring on.** Should running several instances be supported only with the keyring off for now, with a second keyring-on instance refusing to start, and shared key custody left to a later design? *Suggestion: yes.* The keyring and anchor are what protect the vault best, and sharing them safely needs an external service.
-2. **Who acted.** Should durable security events record the owner's account ID for signed-in requests (never an email or client address, and nothing for failed sign-ins)? *Suggestion: yes.* Without it, an export, a password change or a vault change cannot be tied to the account it happened in.
-3. **Retention.** How long are security events kept? *Suggestion: 90 days, configurable.*
-4. **One implementation.** Should the in-memory limiter and plans be removed once PostgreSQL replaces them, with no setting to keep them? *Suggestion: yes.*
+**Settled.** The four questions in #520 (keyring-on instances, who acted, retention, one implementation) were answered on December 14 with the maintainer's suggestions (D23, Status). No question is open.
