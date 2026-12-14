@@ -1,5 +1,7 @@
 package dev.keynest.manager.vault;
 
+import java.time.Duration;
+import dev.keynest.manager.jobs.JobLeases;
 import dev.keynest.manager.keyring.KeyringJobLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,13 +23,17 @@ class VaultDataKeyResealScheduler {
   private static final Logger LOG = LoggerFactory.getLogger(VaultDataKeyResealScheduler.class);
   private final VaultDataKeyReseal reseal;
   private final KeyringJobLock jobs;
+  private final JobLeases leases;
+  private final Duration interval;
 
-  VaultDataKeyResealScheduler(VaultDataKeyReseal reseal, KeyringJobLock jobs,
+  VaultDataKeyResealScheduler(VaultDataKeyReseal reseal, KeyringJobLock jobs, JobLeases leases,
     @Value("${keynest.keyring.reseal.interval-millis:30000}") long intervalMillis) {
     if (intervalMillis < 1000 || intervalMillis > 3_600_000)
       throw new IllegalStateException("keynest.keyring.reseal.interval-millis must be 1000 to 3600000");
     this.reseal = reseal;
     this.jobs = jobs;
+    this.leases = leases;
+    this.interval = Duration.ofMillis(intervalMillis);
   }
 
   @Scheduled(initialDelayString = "${keynest.keyring.reseal.interval-millis:30000}", fixedDelayString = "${keynest.keyring.reseal.interval-millis:30000}")
@@ -36,7 +42,8 @@ class VaultDataKeyResealScheduler {
     if (!jobs.tryLock())
       return;
     try {
-      reseal.runBatch();
+      // ADR-0027 §6: one instance at a time; each user is resealed under their row lock either way.
+      leases.runExclusive("keyring-data-key-reseal", interval, reseal::runBatch);
     } catch (RuntimeException failure) {
       LOG.warn("Data key reseal batch unavailable; a later batch will retry.");
     } finally {

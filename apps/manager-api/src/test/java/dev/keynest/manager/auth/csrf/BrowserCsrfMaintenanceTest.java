@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth.csrf;
 
+import dev.keynest.manager.testing.DirectJobLeases;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -17,7 +18,7 @@ class BrowserCsrfMaintenanceTest {
   void runsOneBoundedBatchAndSurvivesFailures() {
     var state = mock(BrowserCsrfState.class);
     when(state.cleanBatch()).thenReturn(200).thenThrow(new IllegalStateException("synthetic"));
-    var maintenance = new BrowserCsrfMaintenance(state);
+    var maintenance = new BrowserCsrfMaintenance(state, DirectJobLeases.alwaysHeld(), "PT30S");
     maintenance.clean();
     maintenance.clean();
     verify(state, times(2)).cleanBatch();

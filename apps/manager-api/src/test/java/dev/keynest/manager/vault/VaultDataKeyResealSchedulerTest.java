@@ -1,5 +1,6 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.testing.DirectJobLeases;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -20,10 +21,12 @@ class VaultDataKeyResealSchedulerTest {
     var reseal = mock(VaultDataKeyReseal.class);
     var jobs = new KeyringJobLock();
     for (long bad : new long[]{999, 3_600_001})
-      assertThatThrownBy(() -> new VaultDataKeyResealScheduler(reseal, jobs, bad))
+      assertThatThrownBy(() -> new VaultDataKeyResealScheduler(reseal, jobs, DirectJobLeases.alwaysHeld(), bad))
         .hasMessage("keynest.keyring.reseal.interval-millis must be 1000 to 3600000");
-    assertThatCode(() -> new VaultDataKeyResealScheduler(reseal, jobs, 1000)).doesNotThrowAnyException();
-    assertThatCode(() -> new VaultDataKeyResealScheduler(reseal, jobs, 3_600_000)).doesNotThrowAnyException();
+    assertThatCode(() -> new VaultDataKeyResealScheduler(reseal, jobs, DirectJobLeases.alwaysHeld(), 1000))
+      .doesNotThrowAnyException();
+    assertThatCode(() -> new VaultDataKeyResealScheduler(reseal, jobs, DirectJobLeases.alwaysHeld(), 3_600_000))
+      .doesNotThrowAnyException();
   }
 
   @Test
@@ -31,7 +34,8 @@ class VaultDataKeyResealSchedulerTest {
     var reseal = mock(VaultDataKeyReseal.class);
     when(reseal.runBatch()).thenThrow(new IllegalStateException("synthetic database outage"));
     var jobs = new KeyringJobLock();
-    assertThatCode(() -> new VaultDataKeyResealScheduler(reseal, jobs, 30_000).tick()).doesNotThrowAnyException();
+    assertThatCode(() -> new VaultDataKeyResealScheduler(reseal, jobs, DirectJobLeases.alwaysHeld(), 30_000).tick())
+      .doesNotThrowAnyException();
     verify(reseal).runBatch();
     assertThat(jobs.tryLock()).as("the job lock is released").isTrue();
     jobs.unlock();
@@ -56,7 +60,7 @@ class VaultDataKeyResealSchedulerTest {
     });
     rotation.start();
     assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
-    var scheduler = new VaultDataKeyResealScheduler(reseal, jobs, 30_000);
+    var scheduler = new VaultDataKeyResealScheduler(reseal, jobs, DirectJobLeases.alwaysHeld(), 30_000);
     scheduler.tick();
     verify(reseal, never()).runBatch();
     release.countDown();

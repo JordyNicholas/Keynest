@@ -1,5 +1,8 @@
 package dev.keynest.manager.vault;
 
+import org.springframework.beans.factory.annotation.Value;
+import java.time.Duration;
+import dev.keynest.manager.jobs.JobLeases;
 import dev.keynest.manager.keyring.KeyringJobLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,10 +22,15 @@ class VaultSealMigrationScheduler {
   private static final Logger LOG = LoggerFactory.getLogger(VaultSealMigrationScheduler.class);
   private final VaultSealMigration migration;
   private final KeyringJobLock jobs;
+  private final JobLeases leases;
+  private final Duration interval;
 
-  VaultSealMigrationScheduler(VaultSealMigration migration, KeyringJobLock jobs) {
+  VaultSealMigrationScheduler(VaultSealMigration migration, KeyringJobLock jobs, JobLeases leases,
+    @Value("${keynest.vault.seal-migration.interval-millis:5000}") long intervalMillis) {
     this.migration = migration;
     this.jobs = jobs;
+    this.leases = leases;
+    this.interval = Duration.ofMillis(intervalMillis);
   }
 
   @Scheduled(initialDelayString = "${keynest.vault.seal-migration.interval-millis:5000}", fixedDelayString = "${keynest.vault.seal-migration.interval-millis:5000}")
@@ -31,7 +39,8 @@ class VaultSealMigrationScheduler {
     if (!jobs.tryLock())
       return;
     try {
-      migration.runBatch();
+      // ADR-0027 §6: one instance at a time; each row is migrated under its owner's row lock either way.
+      leases.runExclusive("vault-seal-migration", interval, migration::runBatch);
     } catch (RuntimeException failure) {
       LOG.warn("Vault migration batch unavailable; a later batch will retry.");
     } finally {
