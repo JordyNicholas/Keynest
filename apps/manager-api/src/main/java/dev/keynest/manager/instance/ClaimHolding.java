@@ -1,6 +1,7 @@
 package dev.keynest.manager.instance;
 
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -10,6 +11,8 @@ import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -41,9 +44,11 @@ final class ClaimHolding {
   private volatile JdbcTemplate jdbc;
   private volatile long lastRenewed;
   private volatile boolean lost;
+  /** Set by a clean stop; after it nothing is renewed and nothing counts as a loss. Guarded by {@code this}. */
+  private boolean released;
 
   private ClaimHolding(JdbcTemplate jdbc, UUID holder, Timing timing, LongSupplier nanos, Runnable onLoss,
-    boolean postgres, long generation) {
+    boolean postgres, long generation, long takenAt) {
     this.jdbc = jdbc;
     this.holder = holder;
     this.timing = timing;
@@ -51,7 +56,8 @@ final class ClaimHolding {
     this.onLoss = onLoss;
     this.postgres = postgres;
     this.generation = generation;
-    this.lastRenewed = nanos.getAsLong();
+    // The claim's validity counts from the database transaction's start, so the local count starts before it too.
+    this.lastRenewed = takenAt;
     this.renewer = Executors.newSingleThreadScheduledExecutor(task -> {
       Thread thread = new Thread(task, "keynest-installation-claim");
       thread.setDaemon(true);
@@ -73,14 +79,20 @@ final class ClaimHolding {
     long deadline = nanos.getAsLong() + timing.startupWait().toNanos();
     while (true) {
       Long taken;
+      long attempt = nanos.getAsLong();
       try {
         taken = transaction.execute(status -> tryTake(takeover, holder, timing));
-      } catch (DataAccessException busy) {
+      } catch (QueryTimeoutException | PessimisticLockingFailureException busy) {
         // A takeover waits for writes that still hold the old generation; a timeout here retries.
         taken = null;
+      } catch (DataAccessException unavailable) {
+        // Never put the exception in the message: it may carry statements or connection details.
+        throw new IllegalStateException("keyring refused: the installation claim could not be taken because the "
+          + "database refused it (" + unavailable.getClass().getSimpleName() + "). Check that the database is "
+          + "reachable and migrated to V19 or later (ADR-0027 §8).");
       }
       if (taken != null) {
-        ClaimHolding holding = new ClaimHolding(jdbc, holder, timing, nanos, onLoss, postgres, taken);
+        ClaimHolding holding = new ClaimHolding(jdbc, holder, timing, nanos, onLoss, postgres, taken, attempt);
         holding.start();
         LOG.info("Installation claim taken (generation {}): this is the only API instance with the keyring on "
           + "(ADR-0027 §8).", taken);
@@ -103,7 +115,7 @@ final class ClaimHolding {
     if (claimed != 1)
       return null;
     // Waits on PostgreSQL until every write that checked the old generation has committed or rolled back.
-    jdbc.update("UPDATE installation_fence SET generation = generation + 1 WHERE id = 1");
+    jdbc.update("UPDATE installation_fence SET generation = generation + 1, holder = ? WHERE id = 1", holder);
     Long generation = jdbc.queryForObject("SELECT generation FROM installation_fence WHERE id = 1", Long.class);
     jdbc.update("UPDATE installation_claim SET generation = ? WHERE id = 1", generation);
     return generation;
@@ -124,19 +136,21 @@ final class ClaimHolding {
   }
 
   void renew() {
-    if (lost)
+    if (lost || releasedNow())
       return;
     if (late()) {
       lose("the last renewal is more than " + timing.late().toSeconds() + " seconds old");
       return;
     }
+    // The renewed claim counts from the statement's start, so the local count does too.
+    long attempt = nanos.getAsLong();
     try {
       int renewed = jdbc.update("""
         UPDATE installation_claim SET claim_until = CURRENT_TIMESTAMP + (CAST(? AS BIGINT) * INTERVAL '1' SECOND)
         WHERE id = 1 AND holder = ? AND generation = ? AND claim_until > CURRENT_TIMESTAMP
         """, timing.valid().toSeconds(), holder, generation);
       if (renewed == 1)
-        lastRenewed = nanos.getAsLong();
+        lastRenewed = attempt;
       else
         lose("the claim ended or another instance took it");
     } catch (DataAccessException unavailable) {
@@ -151,25 +165,31 @@ final class ClaimHolding {
    */
   void verifyInTransaction(JdbcTemplate transactional) {
     requireCurrent();
-    Long current;
+    Boolean current;
     try {
       current = transactional.queryForObject(
-        "SELECT generation FROM installation_fence WHERE id = 1" + (postgres ? " FOR SHARE" : ""), Long.class);
+        "SELECT generation, holder FROM installation_fence WHERE id = 1" + (postgres ? " FOR SHARE" : ""),
+        (rs, row) -> fenceIsOurs(rs.getLong(1), rs.getObject(2, UUID.class)));
     } catch (DataAccessException unavailable) {
-      throw new InstallationClaimLost();
+      throw new InstallationClaimLost("vault write refused: the installation claim could not be checked");
     }
-    if (current == null || current != generation) {
+    if (!Boolean.TRUE.equals(current)) {
       lose("another instance took the claim");
       throw new InstallationClaimLost();
     }
+  }
+
+  private boolean fenceIsOurs(long fenceGeneration, UUID fenceHolder) {
+    return fenceGeneration == generation && holder.equals(fenceHolder);
   }
 
   /** Checked by a keyring job before it starts. */
   boolean holdsForJob() {
     try {
       requireCurrent();
-      Long current = jdbc.queryForObject("SELECT generation FROM installation_fence WHERE id = 1", Long.class);
-      if (current != null && current == generation)
+      Boolean current = jdbc.queryForObject("SELECT generation, holder FROM installation_fence WHERE id = 1",
+        (rs, row) -> fenceIsOurs(rs.getLong(1), rs.getObject(2, UUID.class)));
+      if (Boolean.TRUE.equals(current))
         return true;
       lose("another instance took the claim");
       return false;
@@ -184,6 +204,8 @@ final class ClaimHolding {
   private void requireCurrent() {
     if (lost)
       throw new InstallationClaimLost();
+    if (releasedNow())
+      throw new InstallationClaimLost("vault write refused: this instance is stopping and released the claim");
     if (late()) {
       lose("the last renewal is more than " + timing.late().toSeconds() + " seconds old");
       throw new InstallationClaimLost();
@@ -198,9 +220,14 @@ final class ClaimHolding {
     return nanos.getAsLong() - lastRenewed > timing.late().toNanos();
   }
 
+  private synchronized boolean releasedNow() {
+    return released;
+  }
+
   private void lose(String reason) {
     synchronized (this) {
-      if (lost)
+      // A clean stop is no loss: a renewal that ran into the release must not stop the process.
+      if (lost || released)
         return;
       lost = true;
     }
@@ -212,7 +239,20 @@ final class ClaimHolding {
 
   /** A clean stop: ends the claim at once, so the next instance need not wait. */
   void release() {
-    renewer.shutdownNow();
+    synchronized (this) {
+      if (released)
+        return;
+      released = true;
+    }
+    renewer.shutdown();
+    try {
+      // A renewal already running finishes first, so it never runs after the release below.
+      if (!renewer.awaitTermination(QUERY_TIMEOUT_SECONDS + 1L, TimeUnit.SECONDS))
+        renewer.shutdownNow();
+    } catch (InterruptedException interrupted) {
+      renewer.shutdownNow();
+      Thread.currentThread().interrupt();
+    }
     if (lost)
       return;
     try {
@@ -231,7 +271,7 @@ final class ClaimHolding {
 
   private static boolean isPostgres(JdbcTemplate jdbc) {
     String product = jdbc.execute((ConnectionCallback<String>) c -> c.getMetaData().getDatabaseProductName());
-    return product != null && product.toLowerCase(java.util.Locale.ROOT).contains("postgres");
+    return product != null && product.toLowerCase(Locale.ROOT).contains("postgres");
   }
 
   private static void sleep(Duration wait) {

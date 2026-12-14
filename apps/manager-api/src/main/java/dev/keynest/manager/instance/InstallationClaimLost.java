@@ -5,6 +5,10 @@ public final class InstallationClaimLost extends RuntimeException {
   private static final long serialVersionUID = 1L;
 
   InstallationClaimLost() {
-    super("vault write refused: this instance no longer holds the installation claim");
+    this("vault write refused: this instance no longer holds the installation claim");
+  }
+
+  InstallationClaimLost(String message) {
+    super(message);
   }
 }

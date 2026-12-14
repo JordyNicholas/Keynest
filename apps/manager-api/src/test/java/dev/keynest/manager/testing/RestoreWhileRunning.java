@@ -17,12 +17,13 @@ public final class RestoreWhileRunning {
   public static void restore(JdbcTemplate jdbc, Path backup) {
     List<Map<String, Object>> claim = jdbc
       .queryForList("SELECT holder, generation, claim_until FROM installation_claim");
-    Long fence = jdbc.queryForObject("SELECT generation FROM installation_fence", Long.class);
+    Map<String, Object> fence = jdbc.queryForMap("SELECT holder, generation FROM installation_fence");
     jdbc.execute("DROP ALL OBJECTS");
     jdbc.execute("RUNSCRIPT FROM '" + backup + "'");
     Map<String, Object> row = claim.getFirst();
     jdbc.update("UPDATE installation_claim SET holder = ?, generation = ?, claim_until = ?", row.get("HOLDER"),
       row.get("GENERATION"), row.get("CLAIM_UNTIL"));
-    jdbc.update("UPDATE installation_fence SET generation = ?", fence);
+    jdbc.update("UPDATE installation_fence SET holder = ?, generation = ?", fence.get("HOLDER"),
+      fence.get("GENERATION"));
   }
 }

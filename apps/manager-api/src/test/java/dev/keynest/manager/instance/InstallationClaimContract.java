@@ -242,7 +242,7 @@ abstract class InstallationClaimContract {
   }
 
   @Test
-  void keyringJobsDoNotStartOnAnInstanceThatLostTheClaim() {
+  void keyringJobsDoNotStartOnAnInstanceThatLostTheClaim() throws Exception {
     ClaimHolding old = take();
     InstallationClaim claim = new InstallationClaim(jdbc, old);
     @SuppressWarnings("unchecked")
@@ -257,8 +257,8 @@ abstract class InstallationClaimContract {
 
     assertThat(jobs.tryLock()).isFalse();
     assertThat(jobs.tryLock(Duration.ofMillis(10))).isFalse();
-    // The lock itself was given back.
-    assertThat(new KeyringJobLock().tryLock()).isTrue();
+    // The lock itself was given back: another thread finds it free, as shutdown does.
+    assertThat(CompletableFuture.supplyAsync(() -> jobs.awaitIdle(Duration.ZERO)).get(5, TimeUnit.SECONDS)).isTrue();
   }
 
   @Test
@@ -267,7 +267,9 @@ abstract class InstallationClaimContract {
     off.setEnabled(false);
     long before = fence();
 
-    InstallationClaim claim = new InstallationClaim(off, jdbc);
+    @SuppressWarnings("unchecked")
+    ObjectProvider<ClaimLossAction> noAction = mock(ObjectProvider.class);
+    InstallationClaim claim = new InstallationClaim(off, jdbc, noAction);
 
     assertThat(claim.active()).isFalse();
     assertThat(claim.holdsForJob()).isTrue();
@@ -276,5 +278,69 @@ abstract class InstallationClaimContract {
       assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
     });
     assertThat(fence()).isEqualTo(before);
+  }
+
+  @Test
+  void aKeyringJobStopsCommittingBetweenBatchesOnceTheClaimIsTaken() {
+    ClaimHolding old = take();
+    InstallationClaim claim = new InstallationClaim(jdbc, old);
+    TransactionTemplate fenced = InstallationClaim.fenced(claim, transaction.getTransactionManager());
+    UUID marker = UUID.randomUUID();
+
+    fenced.executeWithoutResult(status -> jdbc.update("UPDATE installation_claim SET holder = holder"));
+    expire();
+    ClaimHolding next = take();
+
+    assertThatThrownBy(
+      () -> fenced.executeWithoutResult(status -> jdbc.update("UPDATE installation_fence SET holder = ?", marker)))
+      .isInstanceOf(InstallationClaimLost.class);
+    assertThat(jdbc.queryForObject("SELECT holder FROM installation_fence", UUID.class)).isNotEqualTo(marker);
+    assertThat(losses).hasValue(1);
+    assertThat(next.holdsForJob()).isTrue();
+  }
+
+  @Test
+  void aGenerationThatARestoreBroughtBackIsNotTakenForThisInstances() {
+    ClaimHolding old = take();
+    InstallationClaim claim = new InstallationClaim(jdbc, old);
+    // A restore from a backup taken before the old instance's claim puts the fence back one generation.
+    jdbc.update("UPDATE installation_fence SET generation = generation - 1, holder = NULL");
+    expire();
+    ClaimHolding next = take();
+    assertThat(next.generation()).isEqualTo(old.generation());
+
+    assertThat(old.holdsForJob()).isFalse();
+    assertThatThrownBy(() -> transaction.executeWithoutResult(status -> claim.enlistWrite()))
+      .isInstanceOf(InstallationClaimLost.class);
+    assertThat(next.holdsForJob()).isTrue();
+  }
+
+  @Test
+  void aRenewalThatRunsIntoACleanStopIsNoLoss() {
+    ClaimHolding held = take();
+    held.release();
+
+    held.renew();
+
+    assertThat(losses).hasValue(0);
+    assertThat(held.lost()).isFalse();
+    assertThatThrownBy(() -> held.verifyInTransaction(jdbc)).isInstanceOf(InstallationClaimLost.class)
+      .hasMessageContaining("released the claim");
+    assertThat(take().generation()).isEqualTo(held.generation() + 1);
+  }
+
+  @Test
+  void aStartRefusesAtOnceWhenTheDatabaseFails() {
+    jdbc.execute("ALTER TABLE installation_claim RENAME TO installation_claim_moved");
+    try {
+      long started = System.nanoTime();
+      ClaimHolding.Timing slow = new ClaimHolding.Timing(Duration.ofSeconds(3), Duration.ofMillis(500),
+        Duration.ofSeconds(2), Duration.ofSeconds(30), Duration.ofMillis(100));
+      assertThatThrownBy(() -> take(slow, System::nanoTime)).isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("the database refused it");
+      assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(10));
+    } finally {
+      jdbc.execute("ALTER TABLE installation_claim_moved RENAME TO installation_claim");
+    }
   }
 }

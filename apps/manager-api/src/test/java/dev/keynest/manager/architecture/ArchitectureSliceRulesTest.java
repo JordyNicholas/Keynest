@@ -91,6 +91,21 @@ class ArchitectureSliceRulesTest {
     return config.should().dependOnClassesThat(outside).because(reason).allowEmptyShould(false);
   }
 
+  /** ADR-0027: job leases and the installation claim sit below every feature, next to config. */
+  static ArchRule leafBesideConfig(String root, String leaf) {
+    String reason = "shared instance coordination may depend only on config and code outside the app";
+    DescribedPredicate<JavaClass> outside = resideInAPackage(root + "..").and(not(resideInAPackage(root + ".config..")))
+      .and(not(resideInAPackage(root + "." + leaf + ".."))).as("other application packages");
+    return noClasses().that().resideInAPackage(root + "." + leaf + "..").should().dependOnClassesThat(outside)
+      .because(reason).allowEmptyShould(false);
+  }
+
+  @Test
+  void instanceCoordinationDependsOnlyOnConfig() {
+    leafBesideConfig(MANAGER, "instance").check(PRODUCTION);
+    leafBesideConfig(MANAGER, "jobs").check(PRODUCTION);
+  }
+
   @Test
   void productionImportCoversFeaturesAndExcludesFixtures() {
     assertThat(PRODUCTION.containPackage(MANAGER + ".auth")).isTrue();
