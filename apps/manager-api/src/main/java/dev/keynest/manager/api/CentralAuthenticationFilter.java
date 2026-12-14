@@ -124,6 +124,8 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
       response.getWriter().write("{\"code\":\"EXPORT_SESSION_REQUIRED\"}");
     else if (path.startsWith(ApiPaths.VAULT_RESTORES + "/"))
       response.getWriter().write("{\"code\":\"RESTORE_SESSION_REQUIRED\"}");
+    else if (path.equals(ApiPaths.VAULT_BATCH_DELETE))
+      response.getWriter().write("{\"code\":\"DELETE_SESSION_REQUIRED\"}");
     else
       response.getWriter().write("{\"error\":\"authentication_required\"}");
   }

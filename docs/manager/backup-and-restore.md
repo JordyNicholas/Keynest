@@ -4,7 +4,7 @@ Export creates a passphrase-protected `.keynest` file that a compatible Keynest 
 
 ## Export
 
-1. In **Vault**, select any items you want to export using the labelled checkbox on each card badge. Selection persists across pages, search, and filters, and supports up to 500 items. While items are selected, a bar at the top of the Vault stays in view as you scroll: it shows the count, **Export selected** opens Export with **Selected items** chosen, and **Clear selection** resets it.
+1. In **Vault**, select any items you want to export using the labelled checkbox on each card badge. Selection persists across pages, search, and filters, and supports up to 500 items. While items are selected, a bar at the top of the Vault stays in view as you scroll: it shows the count, **Export selected** opens Export with **Selected items** chosen, **Delete selected** [deletes them](vault.md#add-edit-rotate-or-delete) after a confirmation, and **Clear selection** resets it.
 2. Open **Export**, choose **All items** or **Selected items**, then select **Review export**. All items means your whole Vault, including items hidden by filters. If the Vault exceeds 500 items, export selected subsets.
 3. Enter your current account password and a separate export passphrase twice. Use 15 or more Unicode code points, up to 1,024 UTF-16 units.
 4. Select **Verify and download encrypted file**. Confirm your browser saved `keynest-vault.keynest`.
