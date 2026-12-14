@@ -120,9 +120,8 @@ class VaultSealRolloutRehearsalTest {
       var raised = start("keynest.vault.seal-format=v2", "keynest.vault.seal-floor=v2", "keynest.vault.aad-floor=v2")) {
       assertRevealsAsV2(raised, email, ids);
       // Restore the pre-floor database backup while this instance is still up, then stop it.
-      var jdbc = new JdbcTemplate(raised.getBean(DataSource.class));
-      jdbc.execute("DROP ALL OBJECTS");
-      jdbc.execute("RUNSCRIPT FROM '" + backup + "'");
+      dev.keynest.manager.testing.RestoreWhileRunning.restore(new JdbcTemplate(raised.getBean(DataSource.class)),
+        backup);
     }
 
     // 3. The restored database holds v1 rows: the raised floors refuse to start.

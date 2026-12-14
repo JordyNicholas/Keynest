@@ -26,7 +26,7 @@ This upgrade changes the physical session column from `token` to `token_digest` 
    WHERE u.id IS NULL;
    ```
 
-6. Start exactly one upgraded API instance. Flyway baselines the non-empty schema at V1 and applies all subsequent migrations. The current schema ends at V18; V8 introduced eligibility while retaining existing-owner access; the merged activation journey requires configured mail for new onboarding. See [account activation](account-activation.md) before upgrading. Do not start the rest of the fleet until this instance is healthy.
+6. Start exactly one upgraded API instance. Flyway baselines the non-empty schema at V1 and applies all subsequent migrations. The current schema ends at V19; V8 introduced eligibility while retaining existing-owner access; the merged activation journey requires configured mail for new onboarding. See [account activation](account-activation.md) before upgrading. Do not start the rest of the fleet until this instance is healthy.
 7. Verify migration history and column state:
 
    ```sql
@@ -40,7 +40,7 @@ This upgrade changes the physical session column from `token` to `token_digest` 
      AND column_name IN ('token', 'token_digest', 'transport_kind');
    ```
 
-   Expected: successful V1 baseline and V2 through V18 migration records; `token_digest` and `transport_kind` exist and `token` does not. All pre-V10 sessions have transport `BEARER`.
+   Expected: successful V1 baseline and V2 through V19 migration records; `token_digest` and `transport_kind` exist and `token` does not. All pre-V10 sessions have transport `BEARER`.
 8. Verify that direct signup returns the documented fixed HTTP 410 and an existing owner can sign in, list, create and reveal with non-production test data. Fresh installs onboard through the explicit email activation journey only when mail is configured; do not revive direct signup as a workaround. Restore normal instance capacity only after the matching API/Web transition checks pass.
 
 If any preflight result is non-zero or migration fails, keep writers stopped and investigate. Do not delete orphaned or encrypted rows merely to make the migration pass.
@@ -68,6 +68,8 @@ V16 adds the nullable `vault_items.data_key_sealed`, which records whether each 
 V17 adds `vault_items.generation`, which starts at 1 and rises whenever an item gets a new envelope, for the [rollback anchor](keyring.md#the-rollback-anchor) (ADR-0025). Existing rows get 1. A build without V17 ignores the column and does not raise it, so after rolling back to such a build and forward again, the anchor refuses every item changed in between until it is confirmed with a code.
 
 V18 adds the `job_leases` table, one row per installation-wide scheduled job, so that only one API instance runs each job at a time (ADR-0027 §6). It starts empty and holds no user data; a binary older than V18 ignores it and runs every job itself, as before.
+
+V19 adds `installation_claim` and `installation_fence`, one row each, for the [installation claim](keyring.md#the-state-directory) that keeps a second keyring-on instance from starting (ADR-0027 §8). The claim starts unheld. A binary older than V19 ignores both, so do not run old and new binaries against one database with the keyring on.
 
 **Keyring and database backups.** With the keyring on, the default since ADR-0026's first slice, the database holds per-user data keys wrapped under master keys that only the keyring file in the state directory has. A database backup alone therefore cannot open those items: keep a [keyring backup](keyring.md#keyring-backups) from after the latest rotation, stored apart from database backups, and restore a database backup as [the keyring page](keyring.md#restoring-a-keyring-backup) describes. With the [rollback anchor](keyring.md#the-rollback-anchor) on, the default with the keyring, the start after a database restore refuses with a one-time code: follow [Restoring a database backup](keyring.md#restoring-a-database-backup) there. The [rotation drill](keyring.md#the-rotation-drill) rehearses both.
 

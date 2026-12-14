@@ -6,6 +6,7 @@ import jakarta.persistence.PostRemove;
 import jakarta.persistence.PostUpdate;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreRemove;
+import dev.keynest.manager.instance.InstallationClaim;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -28,20 +29,25 @@ import org.springframework.stereotype.Component;
 public class VaultItemAnchorListener {
 
   private final ObjectProvider<VaultAnchor> anchor;
+  private final ObjectProvider<InstallationClaim> claim;
 
-  public VaultItemAnchorListener(ObjectProvider<VaultAnchor> anchor) {
+  public VaultItemAnchorListener(ObjectProvider<VaultAnchor> anchor, ObjectProvider<InstallationClaim> claim) {
     this.anchor = anchor;
+    this.claim = claim;
   }
 
   /** Enlists a read-write transaction, then checks the loaded item against its owner's anchor (ADR-0025). */
   @PostLoad
   void loaded(VaultItem item) {
+    // ADR-0027 §8: a read-write transaction that may change items checks the installation claim before its commit.
+    claim.ifAvailable(InstallationClaim::enlistWrite);
     anchor.ifAvailable(found -> found.loaded(item));
   }
 
   @PrePersist
   @PreRemove
   void enlist(VaultItem item) {
+    claim.ifAvailable(InstallationClaim::enlistWrite);
     anchor.ifAvailable(VaultAnchor::enlist);
   }
 

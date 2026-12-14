@@ -1,5 +1,6 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.instance.InstallationClaimLost;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.auth.UserAccount;
@@ -50,6 +51,13 @@ public class VaultController {
   ResponseEntity<Map<String, String>> duplicateItem() {
     return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
       .body(Map.of("code", "VAULT_ITEM_DUPLICATE"));
+  }
+
+  /** ADR-0027 §8: this instance lost the installation claim, so the write was refused before its commit. */
+  @ExceptionHandler(InstallationClaimLost.class)
+  ResponseEntity<Map<String, String>> claimLost() {
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore())
+      .body(Map.of("code", "INSTANCE_CLAIM_LOST"));
   }
 
   /**

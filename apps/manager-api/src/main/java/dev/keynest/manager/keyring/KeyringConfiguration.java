@@ -2,6 +2,7 @@ package dev.keynest.manager.keyring;
 
 import dev.keynest.manager.anchor.AnchorResigning;
 import dev.keynest.manager.config.KeyringProperties;
+import dev.keynest.manager.instance.InstallationClaim;
 import dev.keynest.manager.config.StateDirectoryProperties;
 import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.config.VaultKeyValidator;
@@ -41,7 +42,9 @@ class KeyringConfiguration {
   @Bean(destroyMethod = "close")
   KeyringRuntime keyringRuntime(KeyringProperties keyringProperties, StateDirectoryProperties stateProperties,
     VaultKeyProperties vaultProperties, VaultKeyValidator validated, Environment environment, JdbcTemplate jdbc,
-    KeynestSeal seal, PlatformTransactionManager transactionManager) {
+    KeynestSeal seal, PlatformTransactionManager transactionManager, ObjectProvider<InstallationClaim> claim) {
+    // ADR-0027 §8: with the keyring on, take the installation claim before the keyring opens.
+    claim.getIfAvailable();
     VaultEnvelopeInventory inventory = VaultEnvelopeInventory.read(jdbc);
     if (!keyringProperties.isEnabled()) {
       // ADR-0026 §2: items under per-user data keys open only with the keyring's master keys.
