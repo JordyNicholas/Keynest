@@ -59,7 +59,7 @@ class PostgresMigrationIntegrationTest {
 
   @Test
   void freshPostgresSchemaMigratesAndSupportsCoreVaultFlow() throws Exception {
-    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("20");
+    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("21");
     assertThat(jdbcTemplate.queryForObject("""
       SELECT COUNT(*) FROM flyway_schema_history
       WHERE success = TRUE AND version IS NOT NULL

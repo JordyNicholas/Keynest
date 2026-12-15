@@ -71,6 +71,10 @@ V18 adds the `job_leases` table, one row per installation-wide scheduled job, so
 
 V19 adds `installation_claim` and `installation_fence`, one row each, for the [installation claim](keyring.md#the-state-directory) that keeps a second keyring-on instance from starting (ADR-0027 §8). The claim starts unheld. A binary older than V19 ignores both, so do not run old and new binaries against one database with the keyring on.
 
+V20 adds `rate_limit_windows`, the client/route rate limit windows shared by every instance (ADR-0027 §2). It starts empty and holds only keyed digests, hit counts and window ends; a binary older than V20 ignores it and keeps its windows in memory, as before.
+
+V21 adds `login_budgets` and `login_known_clients`, the sign-in budgets and known-network markers shared by every instance (ADR-0027 §3, [account throttling](../security/controls/login-throttling.md)). Both start empty: the in-memory counts and markers of the running version are not carried over, so after the upgrade every network is unknown until its next successful sign-in. They hold only keyed digests, counts and times. A binary older than V21 ignores both and keeps its budgets in memory.
+
 **Keyring and database backups.** With the keyring on, the default since ADR-0026's first slice, the database holds per-user data keys wrapped under master keys that only the keyring file in the state directory has. A database backup alone therefore cannot open those items: keep a [keyring backup](keyring.md#keyring-backups) from after the latest rotation, stored apart from database backups, and restore a database backup as [the keyring page](keyring.md#restoring-a-keyring-backup) describes. With the [rollback anchor](keyring.md#the-rollback-anchor) on, the default with the keyring, the start after a database restore refuses with a one-time code: follow [Restoring a database backup](keyring.md#restoring-a-database-backup) there. The [rotation drill](keyring.md#the-rotation-drill) rehearses both.
 
 ## Rollback

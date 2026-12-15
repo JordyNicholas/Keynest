@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth;
 
+import dev.keynest.manager.limits.LoginLimiterHarness;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -161,7 +162,7 @@ class BrowserSignInServiceTest {
       return true;
     });
     var passwords = new PasswordHashingService(hasher, 1);
-    var auth = new AuthService(users, sessions, passwords, new LoginAttemptLimiter(new LoginThrottleProperties()),
+    var auth = new AuthService(users, sessions, passwords, LoginLimiterHarness.limiter(new LoginThrottleProperties()),
       mock(jakarta.persistence.EntityManager.class));
     var issuance = mock(BrowserSessionTransactions.class);
     var browser = new BrowserSignInService(auth, issuance);
@@ -211,7 +212,7 @@ class BrowserSignInServiceTest {
       when(users.findForPolicyUpdate(owner.getId())).thenReturn(Optional.of(owner));
       var settings = new LoginThrottleProperties();
       settings.setFailureLimit(limit);
-      auth = new AuthService(users, sessions, passwords, new LoginAttemptLimiter(settings),
+      auth = new AuthService(users, sessions, passwords, LoginLimiterHarness.limiter(settings),
         mock(jakarta.persistence.EntityManager.class));
       browser = new BrowserSignInService(auth, transactions);
     }

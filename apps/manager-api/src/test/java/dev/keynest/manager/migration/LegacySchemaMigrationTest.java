@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LegacySchemaMigrationTest {
 
   @Test
-  void baselinesLegacySchemaAndPreservesRowsThroughV20() throws Exception {
+  void baselinesLegacySchemaAndPreservesRowsThroughV21() throws Exception {
     String url = "jdbc:h2:mem:legacy-" + UUID.randomUUID()
       + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
     UUID userId = UUID.randomUUID();
@@ -33,9 +33,9 @@ class LegacySchemaMigrationTest {
     Flyway flyway = Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration")
       .baselineOnMigrate(true).baselineVersion("1").validateMigrationNaming(true).load();
 
-    // V1 is a baseline record; only V2 through V20 execute.
-    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(19);
-    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("20");
+    // V1 is a baseline record; only V2 through V21 execute.
+    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(20);
+    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("21");
 
     try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
       assertThat(singleString(connection, "SELECT token_digest FROM auth_sessions WHERE id = '" + sessionId + "'"))
@@ -45,7 +45,7 @@ class LegacySchemaMigrationTest {
       assertThat(singleLong(connection, """
         SELECT COUNT(*) FROM flyway_schema_history
         WHERE success = TRUE AND version IS NOT NULL
-        """)).isEqualTo(20);
+        """)).isEqualTo(21);
       // V14: existing rows keep their envelope; their Seal format is recorded later by the application.
       assertThat(
         singleLong(connection, "SELECT COUNT(*) FROM vault_items WHERE seal_version IS NULL AND id = '" + itemId + "'"))
@@ -65,6 +65,9 @@ class LegacySchemaMigrationTest {
       assertThat(singleLong(connection, "SELECT generation FROM installation_fence")).isZero();
       // V20: rate limit windows start empty; each key makes its row at its first request.
       assertThat(singleLong(connection, "SELECT COUNT(*) FROM rate_limit_windows")).isZero();
+      // V21: sign-in budgets and known clients start empty; existing in-memory counts are not carried over.
+      assertThat(singleLong(connection, "SELECT COUNT(*) FROM login_budgets")).isZero();
+      assertThat(singleLong(connection, "SELECT COUNT(*) FROM login_known_clients")).isZero();
 
       try (Statement statement = connection.createStatement()) {
         statement.executeUpdate("DELETE FROM users WHERE id = '" + userId + "'");

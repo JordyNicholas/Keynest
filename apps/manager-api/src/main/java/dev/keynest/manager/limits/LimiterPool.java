@@ -3,13 +3,18 @@ package dev.keynest.manager.limits;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.annotation.PreDestroy;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.function.Function;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.stereotype.Component;
 
 /**
@@ -31,6 +36,8 @@ public final class LimiterPool {
   static final int QUERY_TIMEOUT_SECONDS = 2;
   static final int SOCKET_TIMEOUT_SECONDS = 5;
   static final int CONNECT_TIMEOUT_SECONDS = 2;
+
+  private static final ThreadLocal<boolean[]> ROLLBACK = new ThreadLocal<>();
 
   private final HikariConfig base;
   private final boolean postgres;
@@ -59,6 +66,77 @@ public final class LimiterPool {
     if (current == null || closed)
       current = start();
     return current;
+  }
+
+  /**
+   * Runs {@code work} in one transaction on one of this pool's connections, with the same statement timeout, and
+   * commits it unless {@code work} throws or calls {@link #rollbackCurrent()}. The transaction is this pool's own: it
+   * never joins or suspends a transaction of the application's pool.
+   */
+  <T> T inTransaction(Function<JdbcTemplate, T> work) {
+    Objects.requireNonNull(work, "work");
+    jdbc();
+    HikariDataSource source = pool;
+    Connection connection;
+    try {
+      connection = source.getConnection();
+    } catch (SQLException unavailable) {
+      throw new CannotGetJdbcConnectionException("limiter pool: no connection", unavailable);
+    }
+    boolean[] previous = ROLLBACK.get();
+    boolean[] rollback = {false};
+    ROLLBACK.set(rollback);
+    // Set once the transaction has ended with a commit or a rollback that the driver confirmed. Until then the
+    // connection is evicted instead of returned, because turning autocommit back on would commit what is open.
+    boolean ended = false;
+    try {
+      connection.setAutoCommit(false);
+      JdbcTemplate template = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+      template.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+      T result;
+      try {
+        result = work.apply(template);
+      } catch (RuntimeException | Error failure) {
+        connection.rollback();
+        ended = true;
+        throw failure;
+      }
+      if (rollback[0])
+        connection.rollback();
+      else
+        connection.commit();
+      ended = true;
+      return result;
+    } catch (SQLException failed) {
+      throw new UncategorizedSQLException("limiter transaction", null, failed);
+    } finally {
+      if (previous == null)
+        ROLLBACK.remove();
+      else
+        ROLLBACK.set(previous);
+      release(source, connection, ended);
+    }
+  }
+
+  private static void release(HikariDataSource source, Connection connection, boolean ended) {
+    if (ended) {
+      try {
+        connection.setAutoCommit(true);
+        connection.close();
+        return;
+      } catch (SQLException unusable) {
+        // Evicted below.
+      }
+    }
+    source.evictConnection(connection);
+  }
+
+  /** Marks the transaction that {@link #inTransaction} is running on this thread to roll back instead of commit. */
+  static void rollbackCurrent() {
+    boolean[] rollback = ROLLBACK.get();
+    if (rollback == null)
+      throw new IllegalStateException("no limiter transaction on this thread");
+    rollback[0] = true;
   }
 
   /** Whether the database is PostgreSQL, from the JDBC URL; otherwise it is H2 in PostgreSQL mode. */
