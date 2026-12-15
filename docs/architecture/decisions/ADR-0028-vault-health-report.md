@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed** — December 15, 2026 (America/Sao_Paulo). Roadmap Phase 7B item C2, M2 Track C ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)); review finding P2/P4 ([December 2 review](../../design/2026-12-02-source-product-market-review.md)); ideas IDEA-001 (rules check) and IDEA-007 (policy drift) in the [idea catalog](../../design/ideas/CATALOG.md). Acceptance needs the owner's decision on the four questions at the end. Implementation is a new feature (M-a) that touches decryption (M-b review), so each build PR needs the owner's yes before it merges (D17).
+**Proposed** — December 15, 2026 (America/Sao_Paulo), #533. Roadmap Phase 7B item C2, M2 Track C ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)); review finding P2/P4 ([December 2 review](../../design/2026-12-02-source-product-market-review.md)); ideas IDEA-001 (rules check) and IDEA-007 (policy drift) in the [idea catalog](../../design/ideas/CATALOG.md). Acceptance needs the owner's decision on the four questions at the end. Implementation is a new feature (M-a) that touches decryption (M-b review), so each build PR needs the owner's yes before it merges (D17).
 
 ## Context
 
