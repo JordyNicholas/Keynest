@@ -9,7 +9,7 @@ import { passwordLifecycle } from './csp-password-lifecycle.mjs';
 import { waitHitTestable } from './hit-test.mjs';
 
 /** Real-time, isolated automation; never return DOM, response bodies or credentials. */
-export async function authenticatedBrowser(url, profile, reducedMotion, apiBase = '/api/v1') {
+export async function authenticatedBrowser(url, profile, reducedMotion, apiBase = '/api/v1', outcomes = {}) {
   let browser;
   let stage = 'LAUNCH';
   try {
@@ -22,6 +22,13 @@ export async function authenticatedBrowser(url, profile, reducedMotion, apiBase 
     page.setDefaultTimeout(15000);
     await page.setViewport({ width: 1280, height: 900 });
     await page.setBypassCSP(false);
+    // Status codes only, for the first item's reveal (CI diagnostics): never URLs, bodies or headers.
+    const revealStatuses = [];
+    page.on('response', response => {
+      if (/\/vault\/items\/[^/]+\/reveal$/.test(new URL(response.url()).pathname) && revealStatuses.length < 8) {
+        revealStatuses.push(response.status());
+      }
+    });
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' }]);
     await page.evaluateOnNewDocument(() => {
       window.__fixtureViolations = [];
@@ -74,8 +81,18 @@ export async function authenticatedBrowser(url, profile, reducedMotion, apiBase 
     stage = 'SAVE';await page.locator('form button[type="submit"]').click();
     await page.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
     await page.locator('.vault-card mat-expansion-panel-header').click();
-    stage = 'REVEAL';await waitHitTestable(page, '.reveal-action');await page.locator('.reveal-action').click();
-    await page.waitForFunction(secret => document.querySelector('output.secret')?.textContent === secret, {}, secret);
+    stage = 'REVEAL';await waitHitTestable(page, '.reveal-action');
+    const revealsBefore = revealStatuses.length;
+    outcomes.firstReveal = 'not sent';
+    await page.locator('.reveal-action').click();
+    stage = 'REVEAL_SHOW';
+    try {
+      await page.waitForFunction(secret => document.querySelector('output.secret')?.textContent === secret, {}, secret);
+    } finally {
+      outcomes.firstReveal = revealStatuses.length > revealsBefore ? revealStatuses.slice(revealsBefore)
+        : await page.evaluate(() => document.querySelector('.vault-card mat-expansion-panel')?.classList.contains('mat-expanded')
+          ? 'not sent, panel open' : 'not sent, panel closed').catch(() => 'not sent');
+    }
     stage = 'CONCEAL';await page.locator('.reveal-action').click();await page.waitForSelector('output.secret', { hidden: true });
     await vaultLifecycle(page, browser, profile, password, value => { stage = value; });
     await ownerVerificationLifecycle(page, url, email, password, value => { stage = value; });
