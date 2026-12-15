@@ -79,6 +79,7 @@ The inventory is generated here for readability from the committed entries; the 
 | `dev.keynest.manager.api.RateLimitFilter` | `CT_CONSTRUCTOR_THROW`: `constructor` | 1 | `startup-validation` |
 | `dev.keynest.manager.api.RateLimitFilter` | `EI_EXPOSE_REP2`: `constructor (properties)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.api.VaultExportRequest` | `REC_CATCH_EXCEPTION`: `read` | 1 | `sanitized-failure-boundary` |
+| `dev.keynest.manager.api.VaultRestoreController` | `EI_EXPOSE_REP2`: `constructor (plans)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.AuthenticatedSessionResolver` | `EI_EXPOSE_REP2`: `constructor (source)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.AuthService` | `EI_EXPOSE_REP2`: `constructor (em)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.AuthService` | `EI_EXPOSE_REP2`: `constructor (sessions)` | 1 | `managed-dependency` |
@@ -168,3 +169,7 @@ The two `AccountVerificationTransactions` constructor findings retain the Spring
 ## Compromise procedure source review (ADR-0026 §3)
 
 `KeyringProperties` gains the `compromise` setting, a plain string with the same getter and setter as the other code actions, and keeps its findings. `VaultKeyValidator` counts it as one more code action, checks that it is `request` or a code, and keeps its two constructor findings. The two changed source digests were refreshed after reviewing these changes. The keyring classes that changed (`MasterKey`, `KeyringFile`, `KeyringOperations`, `KeyringCodes`, `KeyringConfiguration`) have no reviewed findings and report none. No detector, severity, threshold or wildcard exclusion is changed.
+
+## Shared restore plans source review (ADR-0027 §4)
+
+`VaultRestorePlans` now keeps plans in the database instead of process memory, so it holds a `JdbcTemplate` and a `TransactionTemplate`. Because of that, the analyzer now reports `VaultRestoreController` keeping the container-owned plans service in its private final constructor field. That service is never returned, serialized or chosen by an HTTP caller, so its one exact `EI_EXPOSE_REP2` finding uses `managed-dependency`. The `VaultRestorePlans$Ticket` findings are unchanged and their source digest was refreshed after review. `RestorePlanMaintenance` reports no findings. No detector, severity, threshold or wildcard exclusion is changed.

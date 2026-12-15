@@ -16,11 +16,11 @@ import dev.keynest.manager.security.PasswordHashingService;
 import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.auth.SessionTransport;
 import dev.keynest.manager.auth.UserAccount;
-import dev.keynest.manager.vault.VaultRestorePlans;
+import dev.keynest.manager.vault.RestorePlansFixture;
 import dev.keynest.manager.vault.VaultRestoreService;
-import java.time.Clock;
 import java.util.Base64;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -35,11 +35,9 @@ class VaultRestoreBrowserFailureTest {
   private final UUID owner = UUID.randomUUID();
   private final OwnerSessionProof proof = mock(OwnerSessionProof.class);
   private final VaultRestoreService restore = mock(VaultRestoreService.class);
-  private final VaultRestorePlans plans = new VaultRestorePlans(Clock.systemUTC());
-  private final MockMvc mvc = MockMvcBuilders
-    .standaloneSetup(
-      new VaultRestoreController(mock(AuthService.class), mock(PasswordHashingService.class), restore, plans, proof))
-    .build();
+  private final RestorePlansFixture plans = RestorePlansFixture.h2();
+  private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new VaultRestoreController(mock(AuthService.class),
+    mock(PasswordHashingService.class), restore, plans.plans(), proof)).build();
 
   private MockHttpServletRequestBuilder browser(MockHttpServletRequestBuilder request) {
     var account = mock(UserAccount.class);
@@ -109,5 +107,10 @@ class VaultRestoreBrowserFailureTest {
     assertThat(guardRan).isTrue();
     assertThat(response.getStatus()).isEqualTo(401);
     assertThat(response.getContentAsString()).isEqualTo("{\"code\":\"RESTORE_SESSION_REQUIRED\"}");
+  }
+
+  @AfterEach
+  void closePlans() {
+    plans.close();
   }
 }
