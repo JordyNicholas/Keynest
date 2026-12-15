@@ -215,6 +215,7 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
     }
     if (!csrf.verify(request, response, credential))
       return;
+    signedIn(request, live.orElseThrow());
     identity(response, live.orElseThrow(), null);
   }
 
@@ -227,6 +228,7 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
     }
     if (!csrf.verify(request, response, credential))
       return;
+    signedIn(request, live.orElseThrow());
     readEmpty(request);
     accounts.logoutBrowser(live.orElseThrow());
     BrowserCookieWriter.expire(response);
@@ -247,6 +249,7 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
     }
     if (!csrf.verify(request, response, credential))
       return;
+    signedIn(request, live.orElseThrow());
     try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.REVOKE)) {
       // Consumes and clears the password on every exit.
       revocations.revokeAuthenticated(live.orElseThrow(), input.value("currentPassword"));
@@ -273,6 +276,7 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
     }
     if (!csrf.verify(request, response, credential))
       return;
+    signedIn(request, live.orElseThrow());
     AuthenticatedSession issued;
     try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.PASSWORD)) {
       var grant = passwords.changeBrowser(live.orElseThrow(), input.value("currentPassword"),
@@ -319,6 +323,14 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
     try (var ignored = BrowserHttpInput.read(request, BrowserHttpInput.Shape.EMPTY)) {
       // Strictly an empty JSON object; anything else was refused by the reader.
     }
+  }
+
+  /**
+   * ADR-0027 §7: once the cookie session and CSRF check pass, this request is signed in, so its security event names
+   * the session's owner. Central authentication never sees these paths.
+   */
+  private static void signedIn(HttpServletRequest request, AuthenticatedSession session) {
+    request.setAttribute(SecurityEventFilter.ACTOR, session.ownerId());
   }
 
   /** A session cookie that no longer resolves: refuse and expire the dead cookie tuple; no authority existed. */

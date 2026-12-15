@@ -109,6 +109,10 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
     UserAccount owner, SessionTransport transport, AuthenticatedSession session) throws ServletException, IOException {
     request.setAttribute(CHECKED, Boolean.TRUE);
     RequestOwner.set(request, owner, transport, session);
+    // ADR-0027 §7: the security event of this signed-in request records its owner. Unlike the owner, this ID outlives
+    // the chain so the outer event filter can read it; that filter removes it.
+    if (owner != null)
+      request.setAttribute(SecurityEventFilter.ACTOR, owner.getId());
     try {
       chain.doFilter(request, response);
     } finally {

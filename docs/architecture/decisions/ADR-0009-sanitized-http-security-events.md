@@ -4,6 +4,10 @@
 
 Accepted in maintainer-approved PR #93 on November 11, 2026.
 
+Superseded in part by [ADR-0027](ADR-0027-shared-security-state.md) §7: the same fixed fields are now also kept in the
+`security_events` table, with the signed-in account ID, for 90 days by default. The log line stays as decided here and
+never names the account. See [Security events](../../security/events.md).
+
 ## Context
 
 Manager has authentication, session and vault controls but no application security-event stream. Logging request objects would expose credentials and metadata. A durable, actor-attributed audit store needs separate retention, transaction, integrity and access decisions; adding a generic payload-bearing audit API now would enlarge the leakage surface.

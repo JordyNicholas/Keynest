@@ -5,6 +5,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import dev.keynest.manager.security.SecurityEventLogger;
+import dev.keynest.manager.security.SecurityEventLogger.Action;
+import java.util.UUID;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,7 +22,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 class SecurityEventFilterTest {
 
@@ -104,11 +109,44 @@ class SecurityEventFilterTest {
   @Test
   void loggerFailureDoesNotChangeApplicationResult() throws Exception {
     var broken = mock(SecurityEventLogger.class);
-    doThrow(new IllegalStateException("sink-secret-sentinel")).when(broken).record(any(), anyInt());
+    doThrow(new IllegalStateException("sink-secret-sentinel")).when(broken).record(any(), anyInt(), any());
     var response = new MockHttpServletResponse();
     new SecurityEventFilter(broken).doFilter(new MockHttpServletRequest("POST", ApiPaths.AUTH_LOGIN), response,
       (req, res) -> ((jakarta.servlet.http.HttpServletResponse) res).setStatus(401));
     assertThat(response.getStatus()).isEqualTo(401);
     assertThat(capture.list).isEmpty();
+  }
+
+  @Test
+  void signedInRequestRecordsTheOwnerResolvedInsideTheChainAndNoOneElse() throws Exception {
+    var events = mock(SecurityEventLogger.class);
+    var outer = new SecurityEventFilter(events);
+    UUID owner = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    var signedIn = new MockHttpServletRequest("GET", ApiPaths.VAULT_ITEMS);
+    outer.doFilter(signedIn, new MockHttpServletResponse(),
+      (req, res) -> req.setAttribute(SecurityEventFilter.ACTOR, owner));
+    verify(events).record(Action.VAULT_LIST, 200, owner);
+    assertThat(signedIn.getAttribute(SecurityEventFilter.ACTOR)).isNull();
+
+    // A failed sign-in never reaches central authentication's owner, so its event names no account.
+    outer.doFilter(new MockHttpServletRequest("POST", ApiPaths.AUTH_LOGIN), new MockHttpServletResponse(),
+      (req, res) -> ((jakarta.servlet.http.HttpServletResponse) res).setStatus(401));
+    verify(events).record(eq(Action.AUTH_LOGIN), eq(401), isNull());
+
+    // Whatever an earlier dispatch left on the request is cleared before the chain runs.
+    var stale = new MockHttpServletRequest("POST", ApiPaths.AUTH_REGISTER);
+    stale.setAttribute(SecurityEventFilter.ACTOR, owner);
+    outer.doFilter(stale, new MockHttpServletResponse(), (req, res) -> {
+    });
+    verify(events).record(eq(Action.AUTH_REGISTER), eq(200), isNull());
+  }
+
+  @Test
+  void theAccountIdNeverReachesTheLogLine() throws Exception {
+    UUID owner = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    filter.doFilter(new MockHttpServletRequest("GET", ApiPaths.VAULT_ITEMS), new MockHttpServletResponse(),
+      (req, res) -> req.setAttribute(SecurityEventFilter.ACTOR, owner));
+    assertThat(capture.list).hasSize(1);
+    assertThat(capture.list.getFirst().getFormattedMessage()).doesNotContain(owner.toString());
   }
 }
