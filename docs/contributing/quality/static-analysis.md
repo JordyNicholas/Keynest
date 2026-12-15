@@ -107,6 +107,7 @@ The inventory is generated here for readability from the committed entries; the 
 | `dev.keynest.manager.policy.AccountPasswordPolicyService$Rules` | `EI_EXPOSE_REP`: `bannedSubstrings (bannedSubstrings)` | 1 | `request-policy-transport` |
 | `dev.keynest.manager.policy.AccountPasswordPolicyService$Rules` | `EI_EXPOSE_REP2`: `constructor (bannedRegexes)` | 1 | `request-policy-transport` |
 | `dev.keynest.manager.policy.AccountPasswordPolicyService$Rules` | `EI_EXPOSE_REP2`: `constructor (bannedSubstrings)` | 1 | `request-policy-transport` |
+| `dev.keynest.manager.security.SecurityEventLogger` | `EI_EXPOSE_REP2`: `constructor (store)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.tools.ToolsController` | `CT_CONSTRUCTOR_THROW`: `constructor` | 1 | `startup-validation` |
 | `dev.keynest.manager.tools.ToolsController` | `EI_EXPOSE_REP2`: `constructor (demoProperties)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.vault.VaultController` | `EI_EXPOSE_REP2`: `constructor (vaultService)` | 1 | `managed-dependency` |
@@ -173,3 +174,7 @@ The two `AccountVerificationTransactions` constructor findings retain the Spring
 ## Shared restore plans source review (ADR-0027 §4)
 
 `VaultRestorePlans` now keeps plans in the database instead of process memory, so it holds a `JdbcTemplate` and a `TransactionTemplate`. Because of that, the analyzer now reports `VaultRestoreController` keeping the container-owned plans service in its private final constructor field. That service is never returned, serialized or chosen by an HTTP caller, so its one exact `EI_EXPOSE_REP2` finding uses `managed-dependency`. The `VaultRestorePlans$Ticket` findings are unchanged and their source digest was refreshed after review. `RestorePlanMaintenance` reports no findings. No detector, severity, threshold or wildcard exclusion is changed.
+
+## Durable security events source review (ADR-0027 §7)
+
+`SecurityEventLogger` now also hands each event to the new `SecurityEventStore`, so the analyzer reports the logger keeping the container-owned store in its private final constructor field. The store is never returned, serialized or chosen by an HTTP caller, so its one exact `EI_EXPOSE_REP2` finding is reviewed as `managed-dependency`. `SecurityEventStore` and `SecurityEventRetention` are `final`, so neither reports `CT_CONSTRUCTOR_THROW`. `SecurityEvent` returns its counts through an explicit accessor that wraps the already unmodifiable map, so no `EI_EXPOSE_REP` finding is reviewed for it. No detector, severity, threshold, rationale or wildcard exclusion is changed.

@@ -2,21 +2,38 @@ package dev.keynest.manager.security;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
- * Fixed-field HTTP outcomes, the outcome of a scheduled keyring job, rollback anchor mismatches, re-anchors and compactions; this is not a durable
- * or actor-attributed audit log.
+ * Fixed-field HTTP outcomes, the outcome of a scheduled keyring job, rollback anchor mismatches, re-anchors and
+ * compactions. Each event is a log line and, through {@link SecurityEventStore}, a row with the same event ID and time
+ * (ADR-0027 §7). The log line is always written and stays the complete copy; the row may be dropped. This is not
+ * tamper-evident audit.
  */
 @Component
 public class SecurityEventLogger {
 
   private static final Logger LOG = LoggerFactory.getLogger(SecurityEventLogger.class);
+  private final SecurityEventStore store;
+
+  /** Log lines only, with no rows: for tests that do not need the database. */
+  public SecurityEventLogger() {
+    this(null);
+  }
+
+  @Autowired
+  public SecurityEventLogger(SecurityEventStore store) {
+    this.store = store;
+  }
 
   public enum Action {
     REGISTRATION_REQUEST, REGISTRATION_ACTIVATE, OWNER_VERIFICATION_REQUEST, OWNER_VERIFICATION_CONFIRM, AUTH_REGISTER, AUTH_BOOTSTRAP, AUTH_LOGIN, AUTH_LOGOUT, AUTH_LOGOUT_ALL, AUTH_PASSWORD_CHANGE, AUTH_ME, VAULT_LIST, VAULT_READ, VAULT_CREATE, VAULT_UPDATE, VAULT_DELETE, VAULT_REVEAL, VAULT_EXPORT_PREVIEW, VAULT_EXPORT_DOWNLOAD, VAULT_RESTORE_PREVIEW, VAULT_RESTORE_APPLY, VAULT_BATCH_DELETE, AI_POLICY_EXPLAIN, BROWSER_BOOTSTRAP, BROWSER_LOGIN, BROWSER_LOGOUT, BROWSER_CLEAR, BROWSER_LOGOUT_ALL, BROWSER_PASSWORD,
@@ -35,11 +52,22 @@ public class SecurityEventLogger {
   }
 
   public void record(Action action, int status) {
+    record(action, status, null);
+  }
+
+  /**
+   * An HTTP request's outcome. {@code accountId} is the owner central authentication resolved for a signed-in request,
+   * or {@code null}; it goes to the row only, never to the log line, which keeps its fixed fields.
+   */
+  public void record(Action action, int status, UUID accountId) {
     Outcome outcome = status >= 500
       ? Outcome.ERROR
       : status >= 400 ? Outcome.REJECTED : status >= 200 && status < 300 ? Outcome.SUCCESS : Outcome.OTHER;
-    LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}",
-      UUID.randomUUID(), Instant.now(), action, outcome, status);
+    UUID eventId = UUID.randomUUID();
+    Instant occurredAt = now();
+    LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}", eventId,
+      occurredAt, action, outcome, status);
+    store(() -> SecurityEvent.request(eventId, occurredAt, action, outcome, status, accountId));
   }
 
   /**
@@ -47,8 +75,11 @@ public class SecurityEventLogger {
    * request. Nothing about keys, users or data is logged.
    */
   public void recordJob(Action action, Outcome outcome) {
-    LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0",
-      UUID.randomUUID(), Instant.now(), action, outcome);
+    UUID eventId = UUID.randomUUID();
+    Instant occurredAt = now();
+    LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0", eventId,
+      occurredAt, action, outcome);
+    store(() -> SecurityEvent.job(eventId, occurredAt, action, outcome, null, null, Map.of()));
   }
 
   /**
@@ -56,10 +87,12 @@ public class SecurityEventLogger {
    * newer, changed, unknown, missing), never content, owner or digests.
    */
   public void recordAnchorMismatch(UUID itemId, String kind) {
-    LOG.warn(
-      "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0 item_id={} "
-        + "mismatch={}",
-      UUID.randomUUID(), Instant.now(), Action.VAULT_ANCHOR_MISMATCH, Outcome.REJECTED, itemId, kind);
+    UUID eventId = UUID.randomUUID();
+    Instant occurredAt = now();
+    LOG.warn("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0 item_id={} "
+      + "mismatch={}", eventId, occurredAt, Action.VAULT_ANCHOR_MISMATCH, Outcome.REJECTED, itemId, kind);
+    store(() -> SecurityEvent.job(eventId, occurredAt, Action.VAULT_ANCHOR_MISMATCH, Outcome.REJECTED, itemId, kind,
+      Map.of()));
   }
 
   /**
@@ -68,11 +101,18 @@ public class SecurityEventLogger {
    * {@code REJECTED} when a keyring job kept running and nothing was compacted. Never IDs, paths or content.
    */
   public void recordAnchorCompaction(Outcome outcome, int compacted, int belowThreshold, int busy, int failed) {
+    UUID eventId = UUID.randomUUID();
+    Instant occurredAt = now();
     LOG.info(
       "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0 compacted={} "
         + "below_threshold={} busy={} failed={}",
-      UUID.randomUUID(), Instant.now(), Action.VAULT_ANCHOR_COMPACTION, outcome, compacted, belowThreshold, busy,
-      failed);
+      eventId, occurredAt, Action.VAULT_ANCHOR_COMPACTION, outcome, compacted, belowThreshold, busy, failed);
+    Map<String, Long> counts = new LinkedHashMap<>();
+    counts.put("compacted", (long) compacted);
+    counts.put("below_threshold", (long) belowThreshold);
+    counts.put("busy", (long) busy);
+    counts.put("failed", (long) failed);
+    store(() -> SecurityEvent.job(eventId, occurredAt, Action.VAULT_ANCHOR_COMPACTION, outcome, null, null, counts));
   }
 
   /**
@@ -82,13 +122,46 @@ public class SecurityEventLogger {
    */
   public void recordAnchorReanchor(int users, long items, Map<? extends Enum<?>, Long> kinds, int noLog,
     int unverifiable) {
-    StringBuilder counts = new StringBuilder();
-    kinds.forEach(
-      (kind, count) -> counts.append(' ').append(kind.name().toLowerCase(Locale.ROOT)).append('=').append(count));
+    StringBuilder text = new StringBuilder();
+    Map<String, Long> counts = new LinkedHashMap<>();
+    counts.put("users", (long) users);
+    counts.put("items", items);
+    counts.put("users_without_log", (long) noLog);
+    counts.put("unverifiable_logs", (long) unverifiable);
+    kinds.forEach((kind, count) -> {
+      String name = kind.name().toLowerCase(Locale.ROOT);
+      text.append(' ').append(name).append('=').append(count);
+      counts.put(name, count);
+    });
+    UUID eventId = UUID.randomUUID();
+    Instant occurredAt = now();
     LOG.warn(
       "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0 users={} items={}"
         + " users_without_log={} unverifiable_logs={}{}",
-      UUID.randomUUID(), Instant.now(), Action.VAULT_ANCHOR_REANCHOR, Outcome.SUCCESS, users, items, noLog,
-      unverifiable, counts);
+      eventId, occurredAt, Action.VAULT_ANCHOR_REANCHOR, Outcome.SUCCESS, users, items, noLog, unverifiable, text);
+    store(
+      () -> SecurityEvent.job(eventId, occurredAt, Action.VAULT_ANCHOR_REANCHOR, Outcome.SUCCESS, null, null, counts));
+  }
+
+  /** The event time, to the microsecond, so the log line and the database row show the same instant. */
+  private static Instant now() {
+    return Instant.now().truncatedTo(ChronoUnit.MICROS);
+  }
+
+  /**
+   * Queues the row after its log line is written. A row that fails the fixed-field checks is dropped and counted like
+   * one the queue had no room for; the log line already holds the event, and the caller is never interrupted.
+   */
+  private void store(Supplier<SecurityEvent> event) {
+    if (store == null)
+      return;
+    SecurityEvent row;
+    try {
+      row = event.get();
+    } catch (RuntimeException invalid) {
+      store.dropInvalid();
+      return;
+    }
+    store.offer(row);
   }
 }

@@ -74,6 +74,8 @@ services:
       KEYNEST_VAULT_SEAL_MIGRATION_ENABLED: ${KEYNEST_VAULT_SEAL_MIGRATION_ENABLED:-false}
       KEYNEST_VAULT_SEAL_MIGRATION_BATCH_SIZE: ${KEYNEST_VAULT_SEAL_MIGRATION_BATCH_SIZE:-100}
       KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS: ${KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS:-5000}
+      # Security events kept in the database (docs/security/events.md); the log keeps every event.
+      KEYNEST_SECURITY_EVENTS_RETENTION: ${KEYNEST_SECURITY_EVENTS_RETENTION:-90d}
       # Keyring (ADR-0026, docs/operators/keyring.md): on by default, in the keynest_state volume. Set false only on a
       # host without a persistent disk.
       KEYNEST_KEYRING_ENABLED: ${KEYNEST_KEYRING_ENABLED:-true}

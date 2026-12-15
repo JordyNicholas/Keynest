@@ -13,9 +13,14 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Wrap the limiter so rejected requests also produce a payload-free outcome. */
+/**
+ * Wrap the limiter so rejected requests also produce a payload-free outcome. A signed-in request's event also names
+ * the owner account that central authentication resolved (ADR-0027 §7); any other request, a failed sign-in included,
+ * names none.
+ */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class SecurityEventFilter extends OncePerRequestFilter {
@@ -23,6 +28,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
   private static final String UUID_PATH = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
   private static final Pattern ITEM = Pattern.compile(ApiPaths.VAULT_ITEMS + "/" + UUID_PATH);
   private static final Pattern REVEAL = Pattern.compile(ApiPaths.VAULT_ITEMS + "/" + UUID_PATH + "/reveal");
+  /** The owner account ID central authentication resolved for this request; set only by that filter. */
+  static final String ACTOR = SecurityEventFilter.class.getName() + ".actor";
   private final SecurityEventLogger events;
 
   public SecurityEventFilter(SecurityEventLogger events) {
@@ -32,6 +39,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
     throws ServletException, IOException {
+    // Request attributes are server-side state; clearing first means only this request's authentication can set it.
+    request.removeAttribute(ACTOR);
     Action action = action(request.getMethod(), request.getRequestURI());
     if (action == null) {
       chain.doFilter(request, response);
@@ -45,9 +54,12 @@ public class SecurityEventFilter extends OncePerRequestFilter {
       // Current controllers are synchronous. Future async routes need completion-aware handling.
       if (!request.isAsyncStarted()) {
         try {
-          events.record(action, completed ? response.getStatus() : 500);
+          UUID actor = request.getAttribute(ACTOR) instanceof UUID owner ? owner : null;
+          events.record(action, completed ? response.getStatus() : 500, actor);
         } catch (RuntimeException ignored) {
           // Observability failure must not change authorization or mask the application result.
+        } finally {
+          request.removeAttribute(ACTOR);
         }
       }
     }

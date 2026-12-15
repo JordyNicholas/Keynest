@@ -1,0 +1,97 @@
+package dev.keynest.manager.security;
+
+import dev.keynest.manager.security.SecurityEventLogger.Action;
+import dev.keynest.manager.security.SecurityEventLogger.Outcome;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * ADR-0027 §7: one security event as its row stores it, with the log line's fixed fields. The extra fields are checked
+ * against a fixed list here, so a row can hold only an item ID and a mismatch kind for an anchor mismatch, and only
+ * the named counts for a re-anchor or a compaction. Background jobs have no HTTP status and no account.
+ *
+ * @param accountId the owner account central authentication resolved for this request, or {@code null}
+ * @param counts    the named counts, in the log line's order; empty for every other action
+ */
+public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
+  UUID accountId, UUID itemId, String mismatch, Map<String, Long> counts) {
+
+  /** The only kinds of anchor mismatch (ADR-0025), as the log line names them. */
+  static final Set<String> MISMATCHES = Set.of("older", "newer", "changed", "unknown", "missing");
+  private static final List<String> COMPACTION = List.of("compacted", "below_threshold", "busy", "failed");
+  private static final List<String> REANCHOR = List.of("users", "items", "users_without_log", "unverifiable_logs",
+    "older", "newer", "changed", "unknown", "missing");
+  private static final Set<Action> JOBS = Set.of(Action.KEYRING_ROTATION_SCHEDULED, Action.VAULT_ANCHOR_MISMATCH,
+    Action.VAULT_ANCHOR_REANCHOR, Action.VAULT_ANCHOR_COMPACTION);
+
+  public SecurityEvent {
+    Objects.requireNonNull(eventId, "event ID");
+    Objects.requireNonNull(occurredAt, "time");
+    Objects.requireNonNull(action, "action");
+    Objects.requireNonNull(outcome, "outcome");
+    boolean job = JOBS.contains(action);
+    if (job ? httpStatus != 0 : httpStatus < 100 || httpStatus > 599)
+      throw new IllegalArgumentException("HTTP status does not fit the action");
+    if (job && accountId != null)
+      throw new IllegalArgumentException("background jobs have no account");
+    boolean anchorMismatch = action == Action.VAULT_ANCHOR_MISMATCH;
+    if (anchorMismatch != (itemId != null) || anchorMismatch != (mismatch != null))
+      throw new IllegalArgumentException("only an anchor mismatch has an item ID and a kind");
+    if (mismatch != null && !MISMATCHES.contains(mismatch))
+      throw new IllegalArgumentException("unknown mismatch kind");
+    counts = checkedCounts(action, counts == null ? Map.of() : counts);
+  }
+
+  /** An HTTP request's event, with the account that made it if it was signed in. */
+  static SecurityEvent request(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
+    UUID accountId) {
+    return new SecurityEvent(eventId, occurredAt, action, outcome, httpStatus, accountId, null, null, Map.of());
+  }
+
+  /** A background job's event: no HTTP status, no account. */
+  static SecurityEvent job(UUID eventId, Instant occurredAt, Action action, Outcome outcome, UUID itemId,
+    String mismatch, Map<String, Long> counts) {
+    return new SecurityEvent(eventId, occurredAt, action, outcome, 0, null, itemId, mismatch, counts);
+  }
+
+  private static Map<String, Long> checkedCounts(Action action, Map<String, Long> counts) {
+    List<String> allowed = switch (action) {
+      case VAULT_ANCHOR_COMPACTION -> COMPACTION;
+      case VAULT_ANCHOR_REANCHOR -> REANCHOR;
+      default -> List.of();
+    };
+    if (!allowed.containsAll(counts.keySet()))
+      throw new IllegalArgumentException("unknown count for " + action);
+    Map<String, Long> ordered = new LinkedHashMap<>();
+    for (String name : allowed) {
+      Long value = counts.get(name);
+      if (value == null)
+        continue;
+      if (value < 0)
+        throw new IllegalArgumentException("a count is never negative");
+      ordered.put(name, value);
+    }
+    return Collections.unmodifiableMap(ordered);
+  }
+
+  /** The named counts in the log line's order. The map cannot be changed. */
+  @Override
+  public Map<String, Long> counts() {
+    return Collections.unmodifiableMap(counts);
+  }
+
+  /** The counts as the row stores them: {@code name=value} pairs separated by spaces, in a fixed order. */
+  String countsText() {
+    if (counts.isEmpty())
+      return null;
+    StringBuilder text = new StringBuilder();
+    counts.forEach((name, value) -> text.append(text.isEmpty() ? "" : " ").append(name).append('=').append(value));
+    return text.toString();
+  }
+}

@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LegacySchemaMigrationTest {
 
   @Test
-  void baselinesLegacySchemaAndPreservesRowsThroughV22() throws Exception {
+  void baselinesLegacySchemaAndPreservesRowsThroughV23() throws Exception {
     String url = "jdbc:h2:mem:legacy-" + UUID.randomUUID()
       + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
     UUID userId = UUID.randomUUID();
@@ -33,9 +33,9 @@ class LegacySchemaMigrationTest {
     Flyway flyway = Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration")
       .baselineOnMigrate(true).baselineVersion("1").validateMigrationNaming(true).load();
 
-    // V1 is a baseline record; only V2 through V22 execute.
-    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(21);
-    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("22");
+    // V1 is a baseline record; only V2 through V23 execute.
+    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(22);
+    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("23");
 
     try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
       assertThat(singleString(connection, "SELECT token_digest FROM auth_sessions WHERE id = '" + sessionId + "'"))
@@ -45,7 +45,7 @@ class LegacySchemaMigrationTest {
       assertThat(singleLong(connection, """
         SELECT COUNT(*) FROM flyway_schema_history
         WHERE success = TRUE AND version IS NOT NULL
-        """)).isEqualTo(22);
+        """)).isEqualTo(23);
       // V14: existing rows keep their envelope; their Seal format is recorded later by the application.
       assertThat(
         singleLong(connection, "SELECT COUNT(*) FROM vault_items WHERE seal_version IS NULL AND id = '" + itemId + "'"))
@@ -71,6 +71,8 @@ class LegacySchemaMigrationTest {
       // V22: no restore plan is open; plans made before the upgrade were in memory and are gone.
       assertThat(singleLong(connection, "SELECT COUNT(*) FROM restore_plans")).isZero();
       assertThat(singleLong(connection, "SELECT COUNT(*) FROM restore_plan_guard")).isOne();
+      // V23: security events start empty; events before the upgrade are in the log only.
+      assertThat(singleLong(connection, "SELECT COUNT(*) FROM security_events")).isZero();
 
       try (Statement statement = connection.createStatement()) {
         statement.executeUpdate("DELETE FROM users WHERE id = '" + userId + "'");

@@ -120,6 +120,22 @@ abstract class BrowserLifecycleHttpContract {
       .as("bearer session survives").isEqualTo(200);
   }
 
+  /** ADR-0027 §7: cookie requests name their owner once the session and CSRF check pass; the sign-in names nobody. */
+  @Test
+  void browserSessionEventsNameTheOwnerOnlyOnceSignedIn() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var session = signIn(owner.email(), PASSWORD);
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+      .getStatus()).isEqualTo(200);
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).content("{}")).getStatus()).isEqualTo(204);
+    context.getBean(dev.keynest.manager.security.SecurityEventStore.class).flush();
+    var jdbc = new org.springframework.jdbc.core.JdbcTemplate(data);
+    assertThat(jdbc.queryForList("SELECT action FROM security_events WHERE account_id = ? ORDER BY occurred_at",
+      String.class, owner.userId())).containsExactly("VAULT_LIST", "BROWSER_LOGOUT");
+  }
+
   @Test
   void staleSessionAtLoginIsRefusedAndExpired() throws Exception {
     var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);

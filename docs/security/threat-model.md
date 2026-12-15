@@ -158,7 +158,7 @@ Never record:
 
 Permitted security events use an allowlist: stable event name, UTC timestamp, outcome/reason code, route template, deployment instance, and opaque actor/resource identifiers only when necessary. Do not use record/object `toString()` on sensitive request, entity, envelope, or configuration types. Correlation IDs must be random and must not reuse credentials or user data.
 
-Production operators must keep HTTP body/header capture and framework request-detail logging disabled, omit query strings and sensitive headers from proxy access logs, restrict actuator exposure, protect diagnostics with separate access controls, disable or tightly control heap dumps, define retention, and test redaction in the actual telemetry stack. A future audit implementation requires its own schema and tests; this review does not claim a durable audit log.
+Production operators must keep HTTP body/header capture and framework request-detail logging disabled, omit query strings and sensitive headers from proxy access logs, restrict actuator exposure, protect diagnostics with separate access controls, disable or tightly control heap dumps, define retention, and test redaction in the actual telemetry stack. Since V23 security events are also kept in the `security_events` table with the owner account ID of signed-in requests ([security events](events.md#events-kept-in-the-database-adr-0027-part-7)); restrict database access like log access. Those rows may be dropped and can be changed by anyone with database access, so they are not a tamper-evident audit log.
 
 ## Verification before public release
 
