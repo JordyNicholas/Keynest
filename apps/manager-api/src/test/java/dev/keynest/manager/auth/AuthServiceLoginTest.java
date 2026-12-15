@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth;
 
+import dev.keynest.manager.limits.LoginLimiterHarness;
 import dev.keynest.manager.security.PasswordHashingService;
 import dev.keynest.manager.config.LoginThrottleProperties;
 import dev.keynest.seal.PasswordHasher;
@@ -28,7 +29,7 @@ class AuthServiceLoginTest {
     when(passwords.hash(any(), anyString())).thenReturn("dummy-hash");
     when(users.findByEmailIgnoreCase(known.getEmail())).thenReturn(Optional.of(known));
     when(users.findForPolicyUpdate(known.getId())).thenReturn(Optional.of(known));
-    return new AuthService(users, sessions, passwords, new LoginAttemptLimiter(new LoginThrottleProperties()),
+    return new AuthService(users, sessions, passwords, LoginLimiterHarness.limiter(new LoginThrottleProperties()),
       mock(jakarta.persistence.EntityManager.class));
   }
 
@@ -123,8 +124,8 @@ class AuthServiceLoginTest {
     PasswordHasher hasher = mock(PasswordHasher.class);
     when(hasher.hashPassword(any(char[].class))).thenReturn("dummy-hash");
     PasswordHashingService shared = new PasswordHashingService(hasher, 1);
-    AuthService auth = new AuthService(users, sessions, shared, new LoginAttemptLimiter(new LoginThrottleProperties()),
-      mock(jakarta.persistence.EntityManager.class));
+    AuthService auth = new AuthService(users, sessions, shared,
+      LoginLimiterHarness.limiter(new LoginThrottleProperties()), mock(jakarta.persistence.EntityManager.class));
     when(users.findByEmailIgnoreCase(known.getEmail())).thenReturn(Optional.of(known));
     when(users.findForPolicyUpdate(known.getId())).thenReturn(Optional.of(known));
     CountDownLatch occupied = new CountDownLatch(1), release = new CountDownLatch(1);
@@ -159,8 +160,8 @@ class AuthServiceLoginTest {
       real.hash(dev.keynest.manager.security.PasswordHashingService.Work.startup(), password), Instant.now());
     when(users.findByEmailIgnoreCase(account.getEmail())).thenReturn(Optional.of(account));
     when(users.findForPolicyUpdate(account.getId())).thenReturn(Optional.of(account));
-    AuthService auth = new AuthService(users, sessions, real, new LoginAttemptLimiter(new LoginThrottleProperties()),
-      mock(jakarta.persistence.EntityManager.class));
+    AuthService auth = new AuthService(users, sessions, real,
+      LoginLimiterHarness.limiter(new LoginThrottleProperties()), mock(jakarta.persistence.EntityManager.class));
     refused(() -> auth.login(account.getEmail(), "wrong synthetic credential"), HttpStatus.UNAUTHORIZED);
     refused(() -> auth.login("missing@example.invalid", "wrong synthetic credential"), HttpStatus.UNAUTHORIZED);
     // Even knowing the public non-account work input must not authenticate.

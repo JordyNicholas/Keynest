@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth;
 
+import dev.keynest.manager.limits.LoginLimiterHarness;
 import dev.keynest.manager.config.LoginThrottleProperties;
 import dev.keynest.manager.security.PasswordHashingService;
 import java.time.Instant;
@@ -21,7 +22,7 @@ class LoginThrottleFailureTest {
     var settings = new LoginThrottleProperties();
     settings.setFailureLimit(failures);
     when(passwords.hash(any(), anyString())).thenReturn("dummy-hash");
-    return new AuthService(users, sessions, passwords, new LoginAttemptLimiter(settings),
+    return new AuthService(users, sessions, passwords, LoginLimiterHarness.limiter(settings),
       mock(jakarta.persistence.EntityManager.class));
   }
 

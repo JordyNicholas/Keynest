@@ -1,6 +1,7 @@
 package dev.keynest.manager.auth;
 
 import dev.keynest.manager.config.LoginThrottleProperties;
+import dev.keynest.manager.limits.LoginLimiterHarness;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -9,20 +10,36 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import static org.assertj.core.api.Assertions.*;
 
 class LoginAttemptLimiterTest {
-  private final AtomicLong now = new AtomicLong();
+  private final List<LoginLimiterHarness> harnesses = new ArrayList<>();
+
+  @AfterEach
+  void closePools() {
+    harnesses.forEach(LoginLimiterHarness::close);
+  }
 
   private LoginAttemptLimiter limiter(int failures, int entries) {
     var settings = new LoginThrottleProperties();
     settings.setFailureLimit(failures);
     settings.setMaxEntries(entries);
-    return new LoginAttemptLimiter(settings, now::get);
+    return limiter(settings);
+  }
+
+  private LoginAttemptLimiter limiter(LoginThrottleProperties settings) {
+    var harness = new LoginLimiterHarness(settings);
+    harnesses.add(harness);
+    return harness.limiter();
+  }
+
+  /** Moves the stored times of every limiter in this test back, as if {@code seconds} had passed. */
+  private void advance(long seconds) {
+    harnesses.forEach(harness -> harness.advance(seconds));
   }
 
   @Test
@@ -31,9 +48,9 @@ class LoginAttemptLimiterTest {
     fail(limiter, "target");
     fail(limiter, "target");
     assertThat(rejected(limiter, "target").getHeaders().getFirst("Retry-After")).isEqualTo("30");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(29));
+    advance(29);
     assertThat(rejected(limiter, "target").getHeaders().getFirst("Retry-After")).isEqualTo("1");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(1));
+    advance(1);
     try (var attempt = limiter.begin("target")) {
       attempt.succeeded();
     }
@@ -47,7 +64,7 @@ class LoginAttemptLimiterTest {
   void observationWindowExpiresAndSuccessKeepsTheIdentityCountForUnknownClients() {
     var limiter = limiter(2, 10);
     fail(limiter, "target");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(60));
+    advance(60);
     fail(limiter, "target");
     try (var attempt = limiter.begin("target")) {
       attempt.succeeded();
@@ -55,7 +72,7 @@ class LoginAttemptLimiterTest {
     // Success cleared the pair but not the identity count (#395), so one more failure starts the cooldown.
     fail(limiter, "target");
     rejected(limiter, "target");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(30));
+    advance(30);
     try (var attempt = limiter.begin("target")) {
       attempt.succeeded();
     }
@@ -72,24 +89,28 @@ class LoginAttemptLimiterTest {
     fail(limiter, "target");
     rejected(limiter, "target");
     rejected(limiter, "other");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(30));
+    advance(30);
     try (var attempt = limiter.begin("other")) {
       attempt.succeeded();
     }
   }
 
   @Test
-  void activeEntriesCannotExpireOrBeEvictedAndCompletionIsIdempotent() {
+  void anAttemptInFlightKeepsItsPairAndALateFailureIsStillCountedAndCompletionIsIdempotent() {
     var limiter = limiter(1, 1);
     var active = limiter.begin("target");
-    now.addAndGet(TimeUnit.HOURS.toNanos(2));
+    advance(7200);
     rejected(limiter, "target");
-    rejected(limiter, "other");
+    // Across instances the long-past window of an attempt in flight is a finished row, so a full table reclaims it.
+    try (var other = limiter.begin("other")) {
+      other.succeeded();
+    }
+    // The late failure is counted again, in a new window, so it is never lost.
     active.failed();
     active.succeeded();
     active.close();
     rejected(limiter, "target");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(30));
+    advance(30);
     try (var attempt = limiter.begin("target")) {
       attempt.succeeded();
     }
@@ -104,7 +125,7 @@ class LoginAttemptLimiterTest {
     var limiter = limiter(2, 1);
     fail(limiter, "target");
     assertThat(rejected(limiter, "other").getHeaders().getFirst("Cache-Control")).isEqualTo("no-store");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(60));
+    advance(60);
     try (var attempt = limiter.begin("other")) {
       attempt.succeeded();
     }
@@ -118,11 +139,11 @@ class LoginAttemptLimiterTest {
     var settings = new LoginThrottleProperties();
     settings.setFailureLimit(1);
     settings.setWindowSeconds(1);
-    var limiter = new LoginAttemptLimiter(settings, now::get);
+    var limiter = limiter(settings);
     fail(limiter, "target");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(2));
+    advance(2);
     rejected(limiter, "target");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(28));
+    advance(28);
     try (var attempt = limiter.begin("target")) {
       attempt.succeeded();
     }
@@ -136,6 +157,7 @@ class LoginAttemptLimiterTest {
     var start = new CountDownLatch(1);
     var denied = new CountDownLatch(15);
     var release = new CountDownLatch(1);
+    var entered = new CountDownLatch(1);
     try (var pool = Executors.newFixedThreadPool(16)) {
       var tasks = new ArrayList<Future<?>>();
       for (int i = 0; i < 16; i++)
@@ -144,6 +166,7 @@ class LoginAttemptLimiterTest {
           assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
           try (var attempt = limiter.begin("target")) {
             admitted.incrementAndGet();
+            entered.countDown();
             assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
             attempt.failed();
           } catch (ResponseStatusException failure) {
@@ -156,6 +179,8 @@ class LoginAttemptLimiterTest {
         assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
         start.countDown();
         assertThat(denied.await(5, TimeUnit.SECONDS)).isTrue();
+        // The one admitted attempt reaches the database after the in-process reservation refused the others.
+        assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
         assertThat(admitted.get()).isEqualTo(1);
       } finally {
         start.countDown();
@@ -170,20 +195,31 @@ class LoginAttemptLimiterTest {
   }
 
   @Test
-  void monotonicWrapAndBackwardTestClockDoNotPrematurelyExpireEntries() {
-    var limiter = limiter(1, 2);
-    now.set(Long.MAX_VALUE - TimeUnit.SECONDS.toNanos(1));
-    fail(limiter, "target");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(2));
-    rejected(limiter, "target");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(28));
-    try (var attempt = limiter.begin("target")) {
-      attempt.succeeded();
-    }
-    now.set(TimeUnit.SECONDS.toNanos(100));
-    fail(limiter, "target");
-    now.set(TimeUnit.SECONDS.toNanos(99));
-    rejected(limiter, "target");
+  void anUnreachableDatabaseRefusesSignInWith503() {
+    var settings = new LoginThrottleProperties();
+    var limiter = LoginLimiterHarness.unavailable(settings);
+    assertThatThrownBy(() -> limiter.begin("target", "198.51.100.1"))
+      .isInstanceOfSatisfying(ResponseStatusException.class, failure -> {
+        assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(failure.getReason()).isEqualTo("Sign-in is temporarily unavailable. Try again later.");
+        assertThat(failure.getHeaders().getFirst("Retry-After")).isEqualTo("1");
+        assertThat(failure.getHeaders().getFirst("Cache-Control")).isEqualTo("no-store");
+      });
+    // The refusal released its in-flight reservation, so the next attempt is refused by the database again, not 429.
+    assertThatThrownBy(() -> limiter.begin("target", "198.51.100.1")).isInstanceOfSatisfying(
+      ResponseStatusException.class,
+      failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+  }
+
+  @Test
+  void aDatabaseLostDuringAnAttemptNeitherThrowsOnCompletionNorHoldsThePermit() {
+    var harness = new LoginLimiterHarness(new LoginThrottleProperties());
+    var attempt = harness.limiter().begin("target", "198.51.100.1");
+    harness.close();
+    attempt.failed();
+    assertThatThrownBy(() -> harness.limiter().begin("target", "198.51.100.1")).isInstanceOfSatisfying(
+      ResponseStatusException.class,
+      failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
   }
 
   @Test
@@ -194,7 +230,8 @@ class LoginAttemptLimiterTest {
     for (var change : invalid) {
       var settings = new LoginThrottleProperties();
       change.accept(settings);
-      assertThatThrownBy(() -> new LoginAttemptLimiter(settings)).isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> new LoginAttemptLimiter(settings, null, null))
+        .isInstanceOf(IllegalArgumentException.class);
     }
     var limiter = limiter(1, 1);
     for (String identifier : new String[]{null, " ", "x".repeat(321)}) {
@@ -229,7 +266,7 @@ class LoginAttemptLimiterTest {
     rejected(limiter, "target", "203.0.113.9");
     fail(limiter, "target", "192.0.2.10");
     rejected(limiter, "target", "192.0.2.10");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(30));
+    advance(30);
     succeed(limiter, "target", "192.0.2.10");
   }
 
@@ -248,13 +285,13 @@ class LoginAttemptLimiterTest {
     var settings = new LoginThrottleProperties();
     settings.setFailureLimit(1);
     settings.setKnownClientTtlSeconds(100);
-    var limiter = new LoginAttemptLimiter(settings, now::get);
+    var limiter = limiter(settings);
     for (int i = 0; i <= LoginAttemptLimiter.MAX_MARKERS_PER_IDENTITY; i++)
       succeed(limiter, "target", "192.0.2." + i);
     fail(limiter, "target", "198.51.100.1");
     rejected(limiter, "target", "192.0.2.0");
     succeed(limiter, "target", "192.0.2.1");
-    now.addAndGet(TimeUnit.SECONDS.toNanos(100));
+    advance(100);
     fail(limiter, "target", "198.51.100.2");
     rejected(limiter, "target", "192.0.2.1");
   }
@@ -269,7 +306,7 @@ class LoginAttemptLimiterTest {
     var settings = new LoginThrottleProperties();
     settings.setFailureLimit(1);
     settings.setKnownClientTtlSeconds(0);
-    var disabled = new LoginAttemptLimiter(settings, now::get);
+    var disabled = limiter(settings);
     succeed(disabled, "target", "192.0.2.10");
     fail(disabled, "target", "198.51.100.1");
     rejected(disabled, "target", "192.0.2.10");
@@ -323,7 +360,7 @@ class LoginAttemptLimiterTest {
     fail(limiter, "target", "198.51.100.1");
     rejected(limiter, "target", "198.51.100.2");
     try (var known = limiter.begin("target", "192.0.2.10")) {
-      now.addAndGet(TimeUnit.SECONDS.toNanos(30));
+      advance(30);
       fail(limiter, "target", "198.51.100.2");
       rejected(limiter, "target", "198.51.100.3");
       known.succeeded();
@@ -335,7 +372,7 @@ class LoginAttemptLimiterTest {
     var settings = new LoginThrottleProperties();
     settings.setFailureLimit(1);
     settings.setMaxKnownClients(LoginAttemptLimiter.MAX_MARKERS_PER_IDENTITY);
-    var limiter = new LoginAttemptLimiter(settings, now::get);
+    var limiter = limiter(settings);
     for (int i = 0; i < LoginAttemptLimiter.MAX_MARKERS_PER_IDENTITY; i++)
       succeed(limiter, "target", "192.0.2." + i);
     succeed(limiter, "target", "192.0.2.100");
@@ -358,7 +395,7 @@ class LoginAttemptLimiterTest {
     var settings = new LoginThrottleProperties();
     settings.setFailureLimit(1);
     settings.setMaxKnownClients(1);
-    var limiter = new LoginAttemptLimiter(settings, now::get);
+    var limiter = limiter(settings);
     succeed(limiter, "first", "192.0.2.10");
     succeed(limiter, "second", "192.0.2.11");
     fail(limiter, "second", "198.51.100.1");
@@ -374,7 +411,8 @@ class LoginAttemptLimiterTest {
     for (var change : invalid) {
       var settings = new LoginThrottleProperties();
       change.accept(settings);
-      assertThatThrownBy(() -> new LoginAttemptLimiter(settings)).isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> new LoginAttemptLimiter(settings, null, null))
+        .isInstanceOf(IllegalArgumentException.class);
     }
   }
 

@@ -199,44 +199,6 @@
   },
   {
     "module": "apps/manager-api",
-    "class": "dev.keynest.manager.auth.LoginAttemptLimiter",
-    "source_sha256": "64a81ae5b72ac412b729dbb921f46b8a785f66f4b1e7ed767b39191d79e3567a",
-    "findings": [
-      {
-        "type": "CT_CONSTRUCTOR_THROW",
-        "priority": 2,
-        "method": "<init>",
-        "field": "",
-        "count": 2,
-        "reason": "startup-validation"
-      },
-      {
-        "type": "DMI_RANDOM_USED_ONLY_ONCE",
-        "priority": 1,
-        "method": "<init>",
-        "field": "",
-        "count": 1,
-        "reason": "one-time-csprng-process-key"
-      }
-    ]
-  },
-  {
-    "module": "apps/manager-api",
-    "class": "dev.keynest.manager.auth.LoginAttemptLimiter$Attempt",
-    "source_sha256": "64a81ae5b72ac412b729dbb921f46b8a785f66f4b1e7ed767b39191d79e3567a",
-    "findings": [
-      {
-        "type": "USO_UNSAFE_OBJECT_SYNCHRONIZATION",
-        "priority": 2,
-        "method": "complete",
-        "field": "this$0",
-        "count": 1,
-        "reason": "shared-admission-monitor"
-      }
-    ]
-  },
-  {
-    "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.PasswordChangeService",
     "source_sha256": "a9446d0644214c60ee9624894e3fcce1089a5b488bfc4cd19c7f26309312b074",
     "findings": [
