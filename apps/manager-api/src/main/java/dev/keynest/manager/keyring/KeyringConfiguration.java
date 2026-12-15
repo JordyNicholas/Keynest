@@ -168,6 +168,12 @@ class KeyringConfiguration {
     return value == null || value.isBlank();
   }
 
+  /** The key of the shared limits' keyed digests (ADR-0027 §3), derived from the keyring or the environment key. */
+  @Bean(destroyMethod = "close")
+  LimitsKey limitsKey(KeyringRuntime runtime) {
+    return LimitsKey.of(runtime);
+  }
+
   /** The key chooser the vault seals and opens items with. */
   @Bean(destroyMethod = "close")
   VaultKeys vaultKeys(KeyringRuntime runtime, KeyringProperties keyringProperties, KeynestSeal seal,
