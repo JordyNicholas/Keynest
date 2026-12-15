@@ -56,6 +56,7 @@ abstract class TwoInstanceContract {
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final String CLAIM_TAKEN = "Installation claim taken";
   private static final String STARTED = "Started ManagerApiApplication";
+  private static final String MIGRATED = "Successfully validated";
   private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
   private ConfigurableApplicationContext first;
   private ConfigurableApplicationContext second;
@@ -161,10 +162,17 @@ abstract class TwoInstanceContract {
     String email = "two-instances-events-" + UUID.randomUUID() + "@example.invalid";
     assertThat(login(first, email, "wrong synthetic password", "198.51.100.81").statusCode()).isEqualTo(401);
     assertThat(login(second, email, "wrong synthetic password", "198.51.100.82").statusCode()).isEqualTo(401);
-    flush();
-    Integer after = jdbc.queryForObject("SELECT COUNT(*) FROM security_events WHERE action = 'AUTH_LOGIN'",
-      Integer.class);
-    assertThat(after - before).isEqualTo(2);
+    // Each event is offered after the response is written, so poll until both have reached the store.
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    int added;
+    do {
+      flush();
+      added = jdbc.queryForObject("SELECT COUNT(*) FROM security_events WHERE action = 'AUTH_LOGIN'", Integer.class)
+        - before;
+      if (added < 2)
+        Thread.sleep(100);
+    } while (added < 2 && System.nanoTime() < deadline);
+    assertThat(added).isEqualTo(2);
   }
 
   @Test
@@ -177,17 +185,29 @@ abstract class TwoInstanceContract {
     try {
       // The copied-directory hazard: the same keyring file, a second process, one database.
       Path secondState = ownerOnly(temp.resolve("second-state"));
-      try (Stream<Path> files = Files.list(firstState)) {
-        for (Path path : files.toList())
-          if (Files.isRegularFile(path))
-            Files.copy(path, secondState.resolve(path.getFileName()), StandardCopyOption.COPY_ATTRIBUTES);
+      try (Stream<Path> files = Files.walk(firstState)) {
+        for (Path path : files.toList()) {
+          Path copy = secondState.resolve(firstState.relativize(path).toString());
+          if (Files.isDirectory(path)) {
+            Files.createDirectories(copy);
+            Files.setPosixFilePermissions(copy, Files.getPosixFilePermissions(path));
+          } else
+            Files.copy(path, copy, StandardCopyOption.COPY_ATTRIBUTES);
+        }
       }
+      assertThat(secondState.resolve("keyring").resolve("keyring.v1")).as("the keyring file is copied").exists();
       Path log = temp.resolve("second-instance.log");
       List<String> args = new ArrayList<>(database);
       args.addAll(common());
       args.addAll(keyringOn(secondState));
       successor = launch(args, log);
-      Thread.sleep(10_000);
+      // The claim is taken after Flyway, so wait until the second process has migrated, then give it several
+      // claim retries before checking that it is still waiting.
+      long migrated = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+      while (!Files.readString(log).contains(MIGRATED) && successor.isAlive() && System.nanoTime() < migrated)
+        Thread.sleep(250);
+      assertThat(Files.readString(log)).as("the second process reaches the claim").contains(MIGRATED);
+      Thread.sleep(8_000);
       assertThat(successor.isAlive()).as("the second process waits for the claim").isTrue();
       assertThat(Files.readString(log)).doesNotContain(CLAIM_TAKEN, STARTED);
       holder.close();

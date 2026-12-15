@@ -35,7 +35,7 @@ These live in the database, so they hold across instances and survive a restart:
 These limit CPU and memory on one host. With several instances the total is the number of instances times each limit:
 
 - Argon2 password-work slots, including the slot kept for signed-in owners and the two-slot limit per owner.
-- The one-at-a-time limit on sign-in attempts for one identity and network, which stops parallel guessing within a process.
+- The in-flight sign-in limits: one attempt at a time per identity and network, and two per identity, which stop parallel guessing within a process.
 - AI admission, and the export, backup and restore slots.
 
 Each of these guards is also covered by a database lock where it keeps one owner's data consistent ([availability controls](../security/controls/availability.md#one-at-a-time-guards-with-more-than-one-instance-adr-0027-5)), so a higher total changes capacity, not correctness. Keep a rate limit at the edge (load balancer or CDN) as the outer bound.
@@ -44,6 +44,7 @@ Each of these guards is also covered by a database lock where it keeps one owner
 
 - **First-owner setup.** Each instance prints its own setup token, so run one instance until the first owner exists.
 - **Switching browser sessions on or off.** Stop every instance first ([browser sessions](browser-sessions.md#switch-and-rollback-single-instance)).
+- **Cookie browser sessions are not verified with more than one instance** (threat model T02). They are expected to work, because sessions live in the database, but until that is checked, run one instance or keep the Web on bearer sessions (`KEYNEST_SESSION_TRANSPORT=bearer`) if you need the browser-session evidence to hold.
 - **Keyring commands.** These need the keyring on, so the installation already runs one instance ([keyring](keyring.md)).
 
 ## When the database is unavailable
