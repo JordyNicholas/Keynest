@@ -32,7 +32,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.api.RateLimitFilter",
-    "source_sha256": "95460a13eda0932f87044761d4d308f59074fc8f06d7e084a322828286d8c774",
+    "source_sha256": "967da955f5b60382f08a818f6bc5ebfeaa797574b820bc5082e37308ef0ce6cb",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",
@@ -47,6 +47,14 @@
         "priority": 2,
         "method": "<init>",
         "field": "properties",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "windows",
         "count": 1,
         "reason": "managed-dependency"
       }

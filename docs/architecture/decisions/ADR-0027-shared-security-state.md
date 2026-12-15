@@ -39,7 +39,7 @@ Some state is already shared through PostgreSQL: sessions, browser CSRF state wi
 - Shared security state moves to PostgreSQL. Every installation already has it, and V11 already keeps CSRF and quota state there.
 - It applies to every installation, one instance or several. A restart no longer resets sign-in budgets, rate limits or restore plans.
 - There is one implementation. The in-memory limiter and plans are removed once their replacements merge, so that tests and production run the same code (D23 answer 4).
-- The new tables take time from the database (`clock_timestamp()`, which unlike `now()` moves on inside a transaction), so that instance clocks cannot disagree about windows. The existing shared tables (browser CSRF state, reminder claims) keep using the instance clock, so the operator page asks for synchronized clocks (NTP) on every instance.
+- The new tables take time from the database (`clock_timestamp()`, which unlike `now()` moves on inside a transaction), so that instance clocks cannot disagree about windows. The limiter's statements commit on their own, so they use `CURRENT_TIMESTAMP`, which is statement time there, as the leases of part 6 do. The existing shared tables (browser CSRF state, reminder claims) keep using the instance clock, so the operator page asks for synchronized clocks (NTP) on every instance.
 - Limiter writes use a small dedicated connection pool with a short statement timeout. A flood of unauthenticated requests then exhausts that pool, not the one that signed-in vault requests use.
 - When the database cannot be reached, or the limiter pool is busy, limited routes refuse with `503`, never letting requests through unlimited. Sign-in already needs the database.
 
@@ -49,7 +49,7 @@ Some state is already shared through PostgreSQL: sessions, browser CSRF state wi
 - **One change:** today the key is the raw resolved address. It becomes the client bucket that sign-in already uses (`ClientBucket`), which groups an IPv6 address by its /64, so one IPv6 client cannot spread its requests over many addresses.
 - A limited request counts itself with one insert-or-update and reads the new count in the same statement, so two instances cannot both see room for the last request. As today, a window starts at a key's first request and a new one starts once it has expired.
 - The limit and the window length stay as today (`keynest.rate-limit.*`).
-- The table stays bounded: `keynest.rate-limit.max-entries` becomes a limit per installation. A row count, refreshed every 10 seconds by the cleanup job, decides whether the table is full. When it is, expired windows are removed first; if it is still full, a new key is refused with `429`, as today. No unexpired window is evicted. Because the count is refreshed, not exact, the table can pass the bound by the new keys that arrive in one 10-second interval.
+- The table stays bounded: `keynest.rate-limit.max-entries` becomes a limit per installation. A row count, refreshed every 10 seconds on each instance, decides whether the table is full. When it is, expired windows are removed first; if it is still full, a new key is refused with `429`, as today. No unexpired window is evicted. Because the count is refreshed, not exact, the table can pass the bound by the new keys that arrive in one 10-second interval.
 - A cleanup job (part 6) removes expired windows.
 
 ### 3. Sign-in budgets and known clients (T01)
