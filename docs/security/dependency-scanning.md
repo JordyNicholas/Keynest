@@ -47,6 +47,8 @@ Acceptances apply only to this gate. `scripts/source_release.py` still refuses a
 
 **Karma's glob 7 (December 11, 2026, #439; removed December 14, 2026, #478):** GHSA-c6wh-w8c3-cv3g in `glob` 7.2.3 was accepted until January 15, 2027, because Karma required glob 7 and no patched 7.x release exists. The Web unit tests now run on Vitest (#478), Karma and `rimraf` 3 are gone, and the lockfile holds no `glob` 7, so the acceptance has been removed.
 
+**semver 7 ReDoS (December 15, 2026):** GHSA-rfgr-cjwv-66j6 (CVE-2026-137201, medium) was published on December 15 for `semver` before 7.8.6: very long crafted range strings make range parsing slow. Every lockfile instance of `semver` 7 is development-only (the Angular CLI and build tools, which parse ranges from package manifests). A `semver@^7.0.0` override now moves it to the fixed 7.8.6, so no acceptance is needed. `semver` 6.3.2 under Babel is already the fixed 6.x release.
+
 ## Primary references
 
 Main `7ecb8f645bf2a78ac2301a8302c62374aa72788c` passes application CI but has a real affected-version scan failure under #381. The [December 2 remediation record](dependency-remediation-2026-12-02.md) separates #382's compatible proxy/minifier/WebSocket fixes and tar 7.x point patch from the incompatible tar major migration. Keep the full development graph in every scan. The remaining tar 7.x findings are accepted with an expiry under [Accepted findings](#accepted-findings) (#397); that acceptance and a partial patch are neither a fix nor a release approval.

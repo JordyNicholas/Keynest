@@ -2,6 +2,8 @@
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /src
 COPY pom.xml .
+# Maven Central rate-limit retries (429/503), the same as on CI runners.
+COPY .mvn ./.mvn
 COPY libs ./libs
 COPY apps/manager-api ./apps/manager-api
 RUN mvn -pl apps/manager-api -am -DskipTests package
