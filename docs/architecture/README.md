@@ -22,7 +22,7 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 
 [0024 Seal v2 envelope](decisions/ADR-0024-seal-v2-envelope.md) was **accepted** on December 5, 2026 by the maintainer under the owner's delegation (D12, #432, refs #415): an authenticated header (key ID, suite, extensions), a suite registry with reserved post-quantum and hybrid key-wrapping suites, dual read, a migration that also strengthens legacy item AAD, and an operator-held format floor. Implemented and merged December 6–7 (#444, #446, #448, #451, #452), with the owner's smoke run and evidence follow-ups open in #449. The v2 writer, the migration and the floor are operator settings that default off.
 
-[0026 Keyring, per-user data keys and rotation](decisions/ADR-0026-keyring-and-rotation.md) was **accepted** on December 11, 2026 (#456; owner decisions D14 and D18). Acceptance also covers the Keynest state directory rules it uses from ADR-0025 part 2. Its first slice is implemented (#488 to #494, D19), and the keyring is on by default; the second slice (scheduled rotation, unlock at startup, the compromise procedure, data key rotation by code) is still to come. It covers:
+[0026 Keyring, per-user data keys and rotation](decisions/ADR-0026-keyring-and-rotation.md) was **accepted** on December 11, 2026 (#456; owner decisions D14 and D18). Acceptance also covers the Keynest state directory rules it uses from ADR-0025 part 2. Its first slice is implemented (#488 to #494, D19), and the keyring is on by default; the second slice (data key rotation by code, scheduled rotation, the compromise procedure and unlock at startup) is implemented too (#500, #503, #504, #513). It covers:
 - a master key in an automatic key file in the Keynest state directory, with optional unlock at startup;
 - per-user data keys wrapped by the master key;
 - manual and six-monthly scheduled rotation, with retired keys retained for restores;
@@ -31,14 +31,14 @@ An ADR records an accepted decision and its context. Use the [design index](../d
 
 External key services come later. One-time codes go to an owner-only file in the state directory, never the API log.
 
-[0025 Vault rollback detection](decisions/ADR-0025-vault-rollback-detection.md) was **accepted** on December 13, 2026 (#453; owner decisions D13, D21 and D22). Nothing in it is implemented yet. It covers same-format rollback, the T05 residual risk left after ADR-0024, with three parts:
+[0025 Vault rollback detection](decisions/ADR-0025-vault-rollback-detection.md) was **accepted** on December 13, 2026 (#453; owner decisions D13, D21 and D22). It is implemented: the anchor (#505 to #511, on by default with the keyring), item AAD v2 with its floor (#515) and the browser check (#516). It covers same-format rollback, the T05 residual risk left after ADR-0024, with three parts:
 - a per-item generation bound in a new item AAD v2;
 - an operator-held, HMAC-authenticated anchor in a dedicated Keynest state directory, checked on every read and at startup;
 - a browser check, on for every account.
 
 It also describes re-anchoring after a database-backup restore, with codes in an owner-only file. The anchor is on by default, per user, with scheduled compaction, covers item details, and is off whenever the keyring is off. It is built first; item AAD v2 and the browser check follow. The administrator level is designed later.
 
-[0027 Shared security state and running more than one API instance](decisions/ADR-0027-shared-security-state.md) was **accepted** on December 14, 2026 (#520, M2 Track A, review E3; owner decision D23) and is being built in the order of its part 9: job leases, the installation claim, shared rate limits, sign-in budgets and restore plans are merged, and the one-at-a-time guards are checked and documented as resource caps; durable security events are merged; the last step, the operator page, the T13 row and the two-instance test, is built and waits for the owner's yes. It moves rate limits, sign-in budgets, restore plans, scheduled-job leases and a durable copy of security events into PostgreSQL, and says what running several instances means: supported with the keyring off, while an installation with the keyring on stays at one instance and refuses a second one at startup.
+[0027 Shared security state and running more than one API instance](decisions/ADR-0027-shared-security-state.md) was **accepted** on December 14, 2026 (#520, M2 Track A, review E3; owner decision D23) and is implemented: every step of its part 9 merged between December 14 and 15 (#521 to #530), ending with the operator page, the T13 row and the two-instance test (#530). It moves rate limits, sign-in budgets, restore plans, scheduled-job leases and a durable copy of security events into PostgreSQL, and says what running several instances means: supported with the keyring off, while an installation with the keyring on stays at one instance and refuses a second one at startup.
 
 ## Proposed decisions
 
