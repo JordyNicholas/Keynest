@@ -91,7 +91,7 @@ Expect a 2xx response and `Access-Control-Allow-Origin` equal to the preview ori
 
 Keynest ignores `X-Forwarded-For` by default and rate-limits the direct peer. For a hosted API behind a reverse proxy, set `KEYNEST_RATE_LIMIT_TRUSTED_PROXIES` only to IP/CIDR ranges the hosting provider documents as the direct proxy network. Keynest validates those ranges at startup and walks multi-hop chains from right to left. Do not configure all-address ranges such as `0.0.0.0/0` or `::/0`: that would allow direct callers to select their own limiter identity.
 
-The built-in limiter is intentionally portable and per API process. Multiple replicas do not share counters; use a provider edge limiter or an external distributed adapter when globally consistent limits are required. No proxy setting is needed for direct local or Compose access.
+The built-in limiter keeps its windows in the database, so instances on one database share them ([running more than one instance](multi-instance.md)). Keep a provider edge limiter as the outer bound. No proxy setting is needed for direct local or Compose access.
 
 ### Local smoke test (#18)
 

@@ -119,6 +119,8 @@ One focused PR each, migrations from V18:
 6. Durable security events (part 7).
 7. The operator page "Running more than one instance", the threat-model rows T01, T09, T13 and T19, and the two-instance test in CI.
 
+Implementation note (step 7, December 15): the operator page is [running more than one instance](../../operators/multi-instance.md). T01, T09 and T19 were updated with their steps; T13 now says the slots are per instance and that more instances change capacity, not correctness. `TwoInstanceContract` starts two whole API servers on one database and reaches them over HTTP, on H2 locally and on PostgreSQL in CI, and covers evidence 1 except the late-renewal and old-generation cases, which `InstallationClaimContract` shows on the claim itself. The claim is held per process, so the keyring case starts its second instance as a separate JVM. Evidence 2 to 7 are covered by each step's own contracts (rate windows, sign-in budgets, restore plans, job leases, security events, migrations).
+
 ## Consequences
 
 - Sign-in budgets, rate limits and restore plans survive a restart, on one instance too.
