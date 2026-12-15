@@ -20,7 +20,7 @@ Shipped application defaults are four shared password-work slots (one reserved f
 
 Both Compose files explicitly forward the three password-work and six login settings. The hosted file also forwards `KEYNEST_RATE_LIMIT_TRUSTED_PROXIES`; the local file does not. Arbitrary host environment variables are not automatically passed into containers: inspect the actual Compose environment when applying other overrides. Keep client limiting enabled. Disabling it does not disable identifier admission or the shared hashing budget, and does reopen client-level abuse paths.
 
-Client/route windows, login-identifier budgets and known clients, and reviewed restore plans are shared through the database by every instance and survive a restart. Password-work slots and the per-process in-flight sign-in limits are still per process: restarts discard them, and adding replicas increases aggregate admitted work/attempts. Sticky routing does not turn those controls into a shared budget. More than one API instance stays unsupported until the rest of ADR-0027 lands.
+Client/route windows, login-identifier budgets and known clients, and reviewed restore plans are shared through the database by every instance and survive a restart. Password-work slots and the per-process in-flight sign-in limits are still per process: restarts discard them, and adding replicas increases aggregate admitted work/attempts. Sticky routing does not turn those controls into a shared budget. More than one API instance is supported with the keyring off ([running more than one instance](../../operators/multi-instance.md)).
 
 Before exposing an installation:
 
