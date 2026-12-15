@@ -81,6 +81,8 @@ Recorded December 2, 2026 (#387). Classify every PR before opening it, write `Me
 
 **Required checks.** The `main` ruleset requires a pull request but no specific status checks. Until the owner adds required checks to the ruleset, "required CI checks" means every check that runs on the PR's final head commit, except the dependency gate when the rule below applies. A check that fails for a recorded flaky cause (#328) may be re-run once, with the run link recorded on #328.
 
+**Maven Central rate limits.** Every Maven build in the repository, on CI runners and inside the API image build, reads `.mvn/maven.config`, which has Maven retry a download that Maven Central answers with HTTP 429 or 503 up to eight times, waiting at least 15 seconds between tries. A check that still fails on a 429 after those tries is an outside-service failure as below.
+
 **Outside-service failures.** A required check that fails only because an outside service refused or dropped a request may be re-run once on the same head commit. Examples are Maven Central or another package registry answering HTTP 429 or 5xx, and a connection reset during a download. All of these must hold:
 - **The outside service is the cause.** The log shows the step stopped while resolving or downloading what it needed, before its test or gate produced a verdict. It names the outside service, the refused artifact or plugin, and the status code or connection error. No other error appears.
   - A generic closing line, such as a script's "unavailable" message, does not count as evidence on its own. The refusal of an artifact that step needed must appear above it.
