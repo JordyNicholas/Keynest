@@ -75,7 +75,7 @@ export async function verifyCspBuild(destination, { authenticated = false, reduc
     if (authenticated) {
       const { authenticatedBrowser } = await import('./authenticated-csp-browser.mjs');
       marker = await authenticatedBrowser(`http://${splitOrigin ? 'localhost' : '127.0.0.1'}:${port}/`, profile, reducedMotion,
-        splitOrigin ? destination : '/api/v1');
+        splitOrigin ? destination : '/api/v1', authOutcomes);
     } else {
       let stdout;
       try { ({ stdout } = await promisify(execFile)(process.env.CHROME_BIN || 'google-chrome', [
