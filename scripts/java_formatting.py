@@ -9,8 +9,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NS = {'m': 'http://maven.apache.org/POM/4.0.0'}
-# Long enough for Maven Central rate-limit retries (.mvn/maven.config): up to eight tries, backing off to 120 seconds.
-MAVEN_TIMEOUT_SECONDS = 600
+# Long enough for Maven Central rate-limit retries (.mvn/maven.config): up to eight tries waiting 15 s more each time
+# (about nine minutes for one artifact). verify_java_formatting.py's outer limit must stay longer than this.
+MAVEN_TIMEOUT_SECONDS = 840
 
 
 def execute(goal, root=ROOT):

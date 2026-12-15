@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run(command, cwd):
   return subprocess.run(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                        text=True, timeout=600)  # Maven Central rate-limit retries, as in java_formatting.py
+                        text=True, timeout=900)  # longer than java_formatting.py's Maven limit, so its own FAIL and child exit come first
 
 
 def maven(worktree, goal):
