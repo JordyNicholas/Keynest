@@ -9,6 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NS = {'m': 'http://maven.apache.org/POM/4.0.0'}
+# Long enough for Maven Central rate-limit retries (.mvn/maven.config): up to eight tries, backing off to 120 seconds.
+MAVEN_TIMEOUT_SECONDS = 600
 
 
 def execute(goal, root=ROOT):
@@ -28,7 +30,7 @@ def execute(goal, root=ROOT):
     print('FAIL: Maven executable is unavailable.', file=sys.stderr)
     return 1
   return subprocess.run([executable, '-B', '-N', '-Pformatting', f'spotless:{goal}'],
-                        cwd=root, timeout=120).returncode
+                        cwd=root, timeout=MAVEN_TIMEOUT_SECONDS).returncode
 
 
 if __name__ == '__main__':
