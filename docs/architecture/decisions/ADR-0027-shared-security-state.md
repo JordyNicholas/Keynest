@@ -67,6 +67,7 @@ Some state is already shared through PostgreSQL: sessions, browser CSRF state wi
 - The plan itself (binding digests, file snapshot digest, counts and reviewed decisions) is sealed with AES-256-GCM under a key derived with HKDF-SHA-256 from the ticket (label `keynest restore plan v1`). The row ID and the expiry are bound into the associated data. A database reader sees only ciphertext and cannot change a plan or its expiry; the server opens a plan only when a request presents the ticket.
 - Applying a plan deletes its row and returns it in one statement whose condition includes the owner and the binding digest, so a ticket works once across all instances. As today, a request with another binding leaves the plan in place.
 - The limit of 64 open plans and the 5-minute expiry stay, per installation.
+- Implementation note (step 4): H2 has no `DELETE ... RETURNING`, so applying reads the row and then deletes it with the same condition. Rows never change after they are written, so only the request whose delete removes the row gets the plan, which keeps the single-use guarantee across instances. Issuers and the cleanup job take a one-row guard first, so the count of open plans is exact.
 
 ### 5. One-at-a-time guards and Argon2 admission (T13)
 

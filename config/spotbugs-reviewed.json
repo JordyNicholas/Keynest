@@ -574,8 +574,23 @@
   },
   {
     "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.VaultRestoreController",
+    "source_sha256": "b7369a728a1bef129688f5fc1531ee456c48906ea59b32a81800733e2349dc3a",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "plans",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultRestorePlans$Ticket",
-    "source_sha256": "c90083927317334423f5a7bf1c90aa1e5216b31fd8304da2e95a94cf01d290a7",
+    "source_sha256": "429d66f859cb0653d138e23bf2d9892892b0fad6ce481ac92a70020a451d8119",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",

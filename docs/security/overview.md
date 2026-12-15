@@ -18,7 +18,7 @@ The public checker gives locally checked policy feedback, not password-strength 
 
 Account passwords are verified using Argon2id; the database stores their hashes. Session tokens are opaque bearers, with only their digests stored server-side. The browser retains its bearer in tab-scoped `sessionStorage`, so same-origin JavaScript/XSS or a compromised device can steal it. Keep the web application, API host and dependencies trusted; HTTPS, origin/proxy configuration and browser response headers are deployment responsibilities. Server-managed encryption does not protect a vault from its compromised operator/process.
 
-The application enforces owner/session access and deterministic policy checks. Rate/admission limits and short-lived restore state are process-local: restarts and replicas affect their behavior, and occupying bounded capacity can deny other users. Native restore review/apply must reach the appropriate process and may require a new review after restart/expiry. These controls do not guarantee service availability or provide distributed enforcement.
+The application enforces owner/session access and deterministic policy checks. Rate limits, sign-in budgets and short-lived restore plans are shared by every instance through the database (ADR-0027); other admission limits are process-local, so restarts and replicas affect their behavior, and occupying bounded capacity can deny other users. Native restore review and apply may reach different instances, and a new review is required after expiry. These controls do not guarantee service availability or provide distributed enforcement.
 
 ## Before using real data
 
