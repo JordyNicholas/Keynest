@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LegacySchemaMigrationTest {
 
   @Test
-  void baselinesLegacySchemaAndPreservesRowsThroughV18() throws Exception {
+  void baselinesLegacySchemaAndPreservesRowsThroughV19() throws Exception {
     String url = "jdbc:h2:mem:legacy-" + UUID.randomUUID()
       + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
     UUID userId = UUID.randomUUID();
@@ -33,9 +33,9 @@ class LegacySchemaMigrationTest {
     Flyway flyway = Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration")
       .baselineOnMigrate(true).baselineVersion("1").validateMigrationNaming(true).load();
 
-    // V1 is a baseline record; only V2 through V18 execute.
-    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(17);
-    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("18");
+    // V1 is a baseline record; only V2 through V19 execute.
+    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(18);
+    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("19");
 
     try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
       assertThat(singleString(connection, "SELECT token_digest FROM auth_sessions WHERE id = '" + sessionId + "'"))
@@ -45,7 +45,7 @@ class LegacySchemaMigrationTest {
       assertThat(singleLong(connection, """
         SELECT COUNT(*) FROM flyway_schema_history
         WHERE success = TRUE AND version IS NOT NULL
-        """)).isEqualTo(18);
+        """)).isEqualTo(19);
       // V14: existing rows keep their envelope; their Seal format is recorded later by the application.
       assertThat(
         singleLong(connection, "SELECT COUNT(*) FROM vault_items WHERE seal_version IS NULL AND id = '" + itemId + "'"))
@@ -59,6 +59,10 @@ class LegacySchemaMigrationTest {
         .isEqualTo(1);
       // V18: job leases start empty; each job makes its row at its first claim.
       assertThat(singleLong(connection, "SELECT COUNT(*) FROM job_leases")).isZero();
+      // V19: the installation claim starts unheld and expired, at fence generation 0.
+      assertThat(singleLong(connection, "SELECT COUNT(*) FROM installation_claim WHERE holder IS NULL "
+        + "AND generation = 0 AND claim_until < CURRENT_TIMESTAMP")).isOne();
+      assertThat(singleLong(connection, "SELECT generation FROM installation_fence")).isZero();
 
       try (Statement statement = connection.createStatement()) {
         statement.executeUpdate("DELETE FROM users WHERE id = '" + userId + "'");

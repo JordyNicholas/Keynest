@@ -2,6 +2,7 @@ package dev.keynest.manager.keyring;
 
 import dev.keynest.manager.anchor.AnchorResigning;
 import dev.keynest.manager.config.KeyringProperties;
+import dev.keynest.manager.instance.InstallationClaim;
 import dev.keynest.manager.config.StateDirectoryProperties;
 import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.config.VaultKeyValidator;
@@ -41,7 +42,9 @@ class KeyringConfiguration {
   @Bean(destroyMethod = "close")
   KeyringRuntime keyringRuntime(KeyringProperties keyringProperties, StateDirectoryProperties stateProperties,
     VaultKeyProperties vaultProperties, VaultKeyValidator validated, Environment environment, JdbcTemplate jdbc,
-    KeynestSeal seal, PlatformTransactionManager transactionManager) {
+    KeynestSeal seal, PlatformTransactionManager transactionManager, ObjectProvider<InstallationClaim> claim) {
+    // ADR-0027 §8: with the keyring on, take the installation claim before the keyring opens.
+    InstallationClaim held = claim.getIfAvailable();
     VaultEnvelopeInventory inventory = VaultEnvelopeInventory.read(jdbc);
     if (!keyringProperties.isEnabled()) {
       // ADR-0026 §2: items under per-user data keys open only with the keyring's master keys.
@@ -92,7 +95,8 @@ class KeyringConfiguration {
       else
         LOG.info("Keyring loaded from {}.", opened.file());
       // ADR-0026 §3: stale codes, re-wrapping, retirement and retention, then at most one operator action.
-      TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+      // ADR-0027 §8: the startup sweep and retirement commit only while the fence is this instance's.
+      TransactionTemplate transactions = InstallationClaim.fenced(held, transactionManager);
       var operations = new KeyringOperations(directory, opened.file(),
         new MasterKeySweep(jdbc, transactions, new DataKeyWrapping(seal)),
         KeyringOperations.DataKeyRotation.of(new UserDataKeyStore(jdbc), transactions), new SecureRandom(),
@@ -186,12 +190,14 @@ class KeyringConfiguration {
   @ConditionalOnProperty(prefix = "keynest.keyring", name = "enabled", havingValue = "true", matchIfMissing = true)
   KeyringScheduledRotation keyringScheduledRotation(KeyringRuntime runtime, KeyringJobLock jobs,
     SecurityEventLogger events, JdbcTemplate jdbc, KeynestSeal seal, PlatformTransactionManager transactionManager,
-    VaultKeyProperties vaultProperties, ObjectProvider<AnchorResigning> anchor) {
+    VaultKeyProperties vaultProperties, ObjectProvider<AnchorResigning> anchor,
+    ObjectProvider<InstallationClaim> claim) {
     KeyringHolder holder = runtime.holder()
       .orElseThrow(() -> new IllegalStateException("scheduled rotation needs the keyring"));
     var operations = KeyringOperations
       .running(runtime.stateDirectory().orElseThrow(), runtime.keyringFile().orElseThrow(), runtime.codec(), holder,
-        new MasterKeySweep(jdbc, new TransactionTemplate(transactionManager), new DataKeyWrapping(seal)),
+        new MasterKeySweep(jdbc, InstallationClaim.fenced(claim.getIfAvailable(), transactionManager),
+          new DataKeyWrapping(seal)),
         new SecureRandom(), Clock.systemUTC())
       // ADR-0026 §3 steps 3 and 4: the running anchor re-signs the logs it holds once the rotated keyring is in use.
       .withAnchor(vaultProperties.getAnchor().requested() ? AnchorSteps.running(anchor::getObject) : AnchorSteps.OFF);

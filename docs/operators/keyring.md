@@ -62,6 +62,10 @@ sudo install -d -o 10001 -g 10001 -m 0700 /srv/keynest/state
 - stop the old instance before starting the new one when you deploy (`Recreate`, not a rolling update);
 - do not put the state directory on NFS or another shared network file system.
 
+**One keyring-on instance per database.** The state directory lock cannot see a copy of the directory on another host. So with the keyring on, the API also holds the installation claim, a row in the database (Flyway V19, ADR-0027 §8). It renews the claim every 15 seconds for 60, and releases it when it stops cleanly. A second keyring-on API against the same database waits up to 65 seconds for the claim to end, then refuses to start with a message that names the claim. This includes one-off starts such as `docker compose run`, so stop the service first, as the sections below already say. After a crash the next start waits at most 60 seconds.
+
+Each claim taken raises a fence number, stored with the claim holder, that every vault write and every keyring job transaction checks before it commits; keyring jobs also check it before they start. If a renewal fails (for example the database cannot be reached) or comes more than 30 seconds late (for example the process was paused), the instance refuses vault writes (`503 INSTANCE_CLAIM_LOST`) and keyring jobs, logs `Installation claim lost`, and exits with status 70, so your orchestrator restarts it. On PostgreSQL a takeover waits for any write that checked the old number, so an instance that lost the claim never commits a write after another took over. With the keyring off nothing is claimed. On the in-memory H2 database a takeover does not wait for running writes; H2 is for development only. Restoring the database from a backup taken while an instance was running brings back that instance's claim, so the next start may wait up to 60 seconds for it to end.
+
 **How files are written.** Every file is replaced atomically: Keynest writes a temporary file, syncs it, renames it over the old one and syncs the directory. Files have mode `0600`, subdirectories `0700`. Nothing in the directory is ever logged.
 
 ## The keyring file

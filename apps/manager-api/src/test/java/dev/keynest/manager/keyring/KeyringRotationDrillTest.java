@@ -388,9 +388,7 @@ class KeyringRotationDrillTest {
   }
 
   private static void restoreDatabase(ConfigurableApplicationContext running, Path backup) {
-    JdbcTemplate jdbc = running.getBean(JdbcTemplate.class);
-    jdbc.execute("DROP ALL OBJECTS");
-    jdbc.execute("RUNSCRIPT FROM '" + backup + "'");
+    dev.keynest.manager.testing.RestoreWhileRunning.restore(running.getBean(JdbcTemplate.class), backup);
   }
 
   private void assertNothingSecretLogged(CapturedOutput output, Drilled drill) throws IOException {

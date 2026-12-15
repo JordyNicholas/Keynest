@@ -94,8 +94,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     login.flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'session-csrf', expiresAt: '2026-12-10T00:00:00Z' });
     expect(await result).toEqual({ outcome: 'signed-in' });
     expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(heard).toEqual(['signed-in']);
+    await vi.waitFor(() => expect(heard).toEqual(['signed-in']), { timeout: 2000 });
     expect(JSON.stringify(heard)).not.toContain('csrf');
     other.close();
   });
@@ -231,8 +230,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       expect(await done).toBe('signed-out');
       expect(auth.signedIn(), `answer ${answer}`).toBe(false);
     }
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(heard).toEqual(['signed-out', 'signed-out']);
+    await vi.waitFor(() => expect(heard).toEqual(['signed-out', 'signed-out']), { timeout: 2000 });
     other.close();
   });
 

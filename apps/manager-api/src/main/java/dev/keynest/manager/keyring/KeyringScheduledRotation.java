@@ -99,9 +99,7 @@ final class KeyringScheduledRotation implements AutoCloseable {
    */
   @Override
   public void close() {
-    if (jobs.tryLock(SHUTDOWN_WAIT))
-      jobs.unlock();
-    else
+    if (!jobs.awaitIdle(SHUTDOWN_WAIT))
       LOG.warn("Shutting down while a keyring job is still running; the next start finishes any re-wrap.");
   }
 }
