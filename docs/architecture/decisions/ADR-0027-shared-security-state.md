@@ -73,6 +73,7 @@ Some state is already shared through PostgreSQL: sessions, browser CSRF state wi
 
 - **Resource caps stay per process.** Argon2 slots, AI admission, and the export, backup and restore slots limit CPU and memory on one host. With several instances their total is the number of instances times the cap. The operator page says so, and edge rate limiting stays the recommended outer bound ([availability controls](../../security/controls/availability.md)).
 - **Correctness moves to the database.** Where a guard also keeps one owner's data consistent (password change, account verification, session revocation and restore), the implementation takes a row lock on that owner's account row in the same transaction. Each guard is checked: if the database already serializes it, it is documented as a resource cap only.
+- Implementation note (step 5, December 15): the audit found that password change, session revocation, account verification and restore already lock the owner row and re-check their state in the transaction that writes, with tests that race two independent guards on one database. Every guard is therefore documented as a resource cap only, in [availability controls](../../security/controls/availability.md#one-at-a-time-guards-with-more-than-one-instance-adr-0027-5); no code changed.
 
 ### 6. Scheduled jobs
 
