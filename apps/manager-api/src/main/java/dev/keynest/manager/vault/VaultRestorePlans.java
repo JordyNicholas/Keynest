@@ -41,8 +41,9 @@ import static dev.keynest.manager.vault.VaultRestoreFailure.Code.*;
  * Single-use restore plans shared by every API instance (ADR-0027 §4). Each plan is stored under the SHA-256 of its
  * ticket and sealed with AES-256-GCM under a key derived from the ticket, so the database holds no file, plaintext
  * credential, raw session or readable plan, and a plan opens only when a request presents its ticket. Using a plan
- * deletes its row with a condition on the owner and the binding, so a ticket works once across all instances, and a
- * request with another binding leaves the plan in place. At most {@value #MAX_PLANS} plans are open per installation,
+ * reads its row, then deletes it with a condition on the owner and the binding. Rows never change, so only the
+ * request whose delete removes the row gets the plan: a ticket works once across all instances, and a request with
+ * another binding leaves the plan in place. At most {@value #MAX_PLANS} plans are open per installation,
  * each for five minutes of database time. When the database cannot answer, the request fails with
  * {@code RESTORE_FAILED} (503).
  */
@@ -82,7 +83,9 @@ public class VaultRestorePlans {
         Long open = jdbc.queryForObject("SELECT COUNT(*) FROM restore_plans", Long.class);
         if (open == null || open >= MAX_PLANS)
           throw new VaultRestoreFailure(RESTORE_BUSY);
-        // PostgreSQL keeps microseconds, so the sealed expiry matches the stored one exactly.
+        // PostgreSQL keeps microseconds, so the sealed expiry matches the stored one exactly. CURRENT_TIMESTAMP is
+        // the transaction's start, before the guard wait, so under contention a plan lives up to the 10-second
+        // transaction timeout less than five minutes, never more.
         Instant expiry = now().plusSeconds(LIFETIME_SECONDS).truncatedTo(ChronoUnit.MICROS);
         Plan plan = new Plan(binding, preview.snapshot(), preview.itemCount(), expiry, preview.decisions());
         byte[] sealed = seal(secret, ticketHash, binding.owner(), bindingDigest, expiry, plan);
@@ -128,9 +131,15 @@ public class VaultRestorePlans {
     }
   }
 
-  /** Removes plans whose five minutes have passed and returns how many. */
+  /**
+   * Removes plans whose five minutes have passed and returns how many. It takes the guard row like issuers do, so it
+   * never deletes the same rows as an issuer in another order.
+   */
   public int removeExpired() {
-    return database(() -> jdbc.update("DELETE FROM restore_plans WHERE expires_at <= CURRENT_TIMESTAMP"));
+    return database(() -> transactions.execute(status -> {
+      jdbc.queryForObject("SELECT id FROM restore_plan_guard WHERE id = 1 FOR UPDATE", Integer.class);
+      return jdbc.update("DELETE FROM restore_plans WHERE expires_at <= CURRENT_TIMESTAMP");
+    }));
   }
 
   public static Binding binding(String authorization, UserAccount owner) {
@@ -230,7 +239,10 @@ public class VaultRestorePlans {
       .put(bindingDigest).putLong(micros).array();
   }
 
-  /** HKDF-SHA-256 (RFC 5869) of the ticket, with an empty salt and the label as info; one 32-byte block. */
+  /**
+   * HKDF-SHA-256 (RFC 5869) of the ticket, with an empty salt and the label as info; one 32-byte block. The returned
+   * array is cleared after use; copies held inside SecretKeySpec, Cipher and Mac cannot be cleared through the JCA.
+   */
   static byte[] key(byte[] secret) {
     byte[] pseudoRandomKey = hmac(new byte[32], secret);
     byte[] info = LABEL.getBytes(StandardCharsets.US_ASCII);

@@ -61,8 +61,10 @@ abstract class RestorePlansContract {
     assertThat(plan.snapshot()).isEqualTo(SNAPSHOT_SENTINEL);
     assertThat(plan.binding()).isEqualTo(owner);
     assertThat(plan.expiresAt()).isEqualTo(ticket.expiresAt());
-    assertThatThrownBy(() -> first.plans().consume(ticket.planId(), owner)).isInstanceOf(VaultRestoreFailure.class);
-    assertThatThrownBy(() -> second.plans().consume(ticket.planId(), owner)).isInstanceOf(VaultRestoreFailure.class);
+    assertThatThrownBy(() -> first.plans().consume(ticket.planId(), owner)).isInstanceOf(VaultRestoreFailure.class)
+      .extracting(RestorePlansContract::code).isEqualTo(VaultRestoreFailure.Code.RESTORE_PLAN_INVALID);
+    assertThatThrownBy(() -> second.plans().consume(ticket.planId(), owner)).isInstanceOf(VaultRestoreFailure.class)
+      .extracting(RestorePlansContract::code).isEqualTo(VaultRestoreFailure.Code.RESTORE_PLAN_INVALID);
   }
 
   @Test
@@ -90,7 +92,8 @@ abstract class RestorePlansContract {
     var sameOwnerOtherSession = new VaultRestorePlans.Binding(owner.owner(), "other-session", owner.credential());
     var sameOwnerOtherCredential = new VaultRestorePlans.Binding(owner.owner(), owner.session(), "other-credential");
     for (var other : List.of(binding(), sameOwnerOtherSession, sameOwnerOtherCredential))
-      assertThatThrownBy(() -> second.plans().consume(ticket.planId(), other)).isInstanceOf(VaultRestoreFailure.class);
+      assertThatThrownBy(() -> second.plans().consume(ticket.planId(), other)).isInstanceOf(VaultRestoreFailure.class)
+        .extracting(RestorePlansContract::code).isEqualTo(VaultRestoreFailure.Code.RESTORE_PLAN_INVALID);
     assertThat(second.plans().consume(ticket.planId(), owner).itemCount()).isEqualTo(2);
   }
 
@@ -100,15 +103,27 @@ abstract class RestorePlansContract {
     first.plans().issue(owner, preview());
     for (String token : java.util.Arrays.asList(null, "", "short", "A".repeat(42) + "!", "A".repeat(44),
       "A".repeat(43)))
-      assertThatThrownBy(() -> second.plans().consume(token, owner)).isInstanceOf(VaultRestoreFailure.class);
+      assertThatThrownBy(() -> second.plans().consume(token, owner)).isInstanceOf(VaultRestoreFailure.class)
+        .extracting(RestorePlansContract::code).isEqualTo(VaultRestoreFailure.Code.RESTORE_PLAN_INVALID);
   }
 
   @Test
   void plansExpireAfterFiveMinutesOfDatabaseTime() {
     var owner = binding();
+    var databaseNow = first.jdbc().queryForObject("SELECT CURRENT_TIMESTAMP", java.time.OffsetDateTime.class)
+      .toInstant();
     var ticket = first.plans().issue(owner, preview());
-    first.advance(VaultRestorePlans.LIFETIME_SECONDS);
-    assertThatThrownBy(() -> second.plans().consume(ticket.planId(), owner)).isInstanceOf(VaultRestoreFailure.class);
+    assertThat(ticket.expiresAt()).isBetween(databaseNow.plusSeconds(VaultRestorePlans.LIFETIME_SECONDS - 1),
+      databaseNow.plusSeconds(VaultRestorePlans.LIFETIME_SECONDS + 5));
+    var stored = first.jdbc().queryForObject("SELECT expires_at FROM restore_plans", java.time.OffsetDateTime.class);
+    assertThat(stored.toInstant()).isEqualTo(ticket.expiresAt());
+    // Ten seconds before its end the plan is not expired: cleanup keeps it.
+    first.advance(VaultRestorePlans.LIFETIME_SECONDS - 10);
+    assertThat(second.plans().removeExpired()).isZero();
+    assertThat(rows()).isEqualTo(1);
+    first.advance(10);
+    assertThatThrownBy(() -> second.plans().consume(ticket.planId(), owner)).isInstanceOf(VaultRestoreFailure.class)
+      .extracting(RestorePlansContract::code).isEqualTo(VaultRestoreFailure.Code.RESTORE_PLAN_INVALID);
     assertThat(second.plans().removeExpired()).isEqualTo(1);
     assertThat(rows()).isZero();
   }
@@ -134,8 +149,9 @@ abstract class RestorePlansContract {
     for (int i = 0; i < VaultRestorePlans.MAX_PLANS; i++)
       (i % 2 == 0 ? first : second).plans().issue(owner, preview());
     assertThatThrownBy(() -> first.plans().issue(owner, preview())).isInstanceOf(VaultRestoreFailure.class)
-      .extracting(failure -> ((VaultRestoreFailure) failure).code()).isEqualTo(VaultRestoreFailure.Code.RESTORE_BUSY);
-    assertThatThrownBy(() -> second.plans().issue(binding(), preview())).isInstanceOf(VaultRestoreFailure.class);
+      .extracting(RestorePlansContract::code).isEqualTo(VaultRestoreFailure.Code.RESTORE_BUSY);
+    assertThatThrownBy(() -> second.plans().issue(binding(), preview())).isInstanceOf(VaultRestoreFailure.class)
+      .extracting(RestorePlansContract::code).isEqualTo(VaultRestoreFailure.Code.RESTORE_BUSY);
     assertThat(rows()).isEqualTo(VaultRestorePlans.MAX_PLANS);
     first.advance(VaultRestorePlans.LIFETIME_SECONDS);
     assertThatCode(() -> second.plans().issue(owner, preview())).doesNotThrowAnyException();
@@ -156,6 +172,8 @@ abstract class RestorePlansContract {
           instance.plans().issue(owner, preview());
           return true;
         } catch (VaultRestoreFailure busy) {
+          if (busy.code() != VaultRestoreFailure.Code.RESTORE_BUSY)
+            throw busy;
           return false;
         }
       });
@@ -190,6 +208,8 @@ abstract class RestorePlansContract {
             instance.plans().consume(ticket.planId(), owner);
             return true;
           } catch (VaultRestoreFailure denied) {
+            if (denied.code() != VaultRestoreFailure.Code.RESTORE_PLAN_INVALID)
+              throw denied;
             return false;
           }
         });
@@ -213,11 +233,13 @@ abstract class RestorePlansContract {
   void plansSurviveARestart() {
     var owner = binding();
     var ticket = first.plans().issue(owner, preview());
+    // Every instance stops; the database keeps the plan.
+    var restarted = second.another();
     second.close();
-    second = first.another();
-    try (var restarted = first.another()) {
-      assertThat(restarted.plans().consume(ticket.planId(), owner).itemCount()).isEqualTo(2);
-    }
+    first.close();
+    first = restarted;
+    second = restarted.another();
+    assertThat(second.plans().consume(ticket.planId(), owner).itemCount()).isEqualTo(2);
   }
 
   @Test
@@ -239,7 +261,8 @@ abstract class RestorePlansContract {
     var other = first.plans().issue(binding(), preview());
     first.jdbc().update("DELETE FROM restore_plans WHERE owner_id <> ?", owner.owner());
     first.jdbc().update("UPDATE restore_plans SET ticket_hash = ?", sha256(other.planId()));
-    assertThatThrownBy(() -> second.plans().consume(other.planId(), owner)).isInstanceOf(VaultRestoreFailure.class);
+    assertThatThrownBy(() -> second.plans().consume(other.planId(), owner)).isInstanceOf(VaultRestoreFailure.class)
+      .extracting(RestorePlansContract::code).isEqualTo(VaultRestoreFailure.Code.RESTORE_PLAN_INVALID);
   }
 
   @Test
@@ -247,20 +270,22 @@ abstract class RestorePlansContract {
     var owner = binding();
     var later = first.plans().issue(owner, preview());
     first.jdbc().update("UPDATE restore_plans SET expires_at = expires_at + INTERVAL '1' MINUTE");
-    assertThatThrownBy(() -> second.plans().consume(later.planId(), owner)).isInstanceOf(VaultRestoreFailure.class);
+    assertThatThrownBy(() -> second.plans().consume(later.planId(), owner)).isInstanceOf(VaultRestoreFailure.class)
+      .extracting(RestorePlansContract::code).isEqualTo(VaultRestoreFailure.Code.RESTORE_PLAN_INVALID);
 
     var victim = binding();
     var attacker = binding();
     var moved = first.plans().issue(victim, preview());
     first.jdbc().update("UPDATE restore_plans SET owner_id = ?, binding_digest = ? WHERE ticket_hash = ?",
       attacker.owner(), VaultRestorePlans.bindingDigest(attacker), sha256(moved.planId()));
-    assertThatThrownBy(() -> second.plans().consume(moved.planId(), attacker)).isInstanceOf(VaultRestoreFailure.class);
+    assertThatThrownBy(() -> second.plans().consume(moved.planId(), attacker)).isInstanceOf(VaultRestoreFailure.class)
+      .extracting(RestorePlansContract::code).isEqualTo(VaultRestoreFailure.Code.RESTORE_PLAN_INVALID);
 
     var sealedSwap = first.plans().issue(owner, preview());
     first.jdbc().update("UPDATE restore_plans SET sealed = ? WHERE ticket_hash = ?", new byte[]{1, 2, 3},
       sha256(sealedSwap.planId()));
-    assertThatThrownBy(() -> second.plans().consume(sealedSwap.planId(), owner))
-      .isInstanceOf(VaultRestoreFailure.class);
+    assertThatThrownBy(() -> second.plans().consume(sealedSwap.planId(), owner)).isInstanceOf(VaultRestoreFailure.class)
+      .extracting(RestorePlansContract::code).isEqualTo(VaultRestoreFailure.Code.RESTORE_PLAN_INVALID);
   }
 
   @Test
@@ -270,8 +295,7 @@ abstract class RestorePlansContract {
     second.close();
     for (Runnable call : List.<Runnable>of(() -> second.plans().issue(owner, preview()),
       () -> second.plans().consume(ticket.planId(), owner), () -> second.plans().removeExpired()))
-      assertThatThrownBy(call::run).isInstanceOf(VaultRestoreFailure.class)
-        .extracting(failure -> ((VaultRestoreFailure) failure).code())
+      assertThatThrownBy(call::run).isInstanceOf(VaultRestoreFailure.class).extracting(RestorePlansContract::code)
         .isEqualTo(VaultRestoreFailure.Code.RESTORE_FAILED);
     second = first.another();
     assertThat(second.plans().consume(ticket.planId(), owner).itemCount()).isEqualTo(2);
@@ -284,6 +308,10 @@ abstract class RestorePlansContract {
     assertThat(ticket.toString()).doesNotContain(ticket.planId());
     var plan = second.plans().consume(ticket.planId(), owner);
     assertThat(plan.toString()).doesNotContain(SNAPSHOT_SENTINEL, SESSION_SENTINEL);
+  }
+
+  private static VaultRestoreFailure.Code code(Throwable failure) {
+    return ((VaultRestoreFailure) failure).code();
   }
 
   private long rows() {
