@@ -18,7 +18,8 @@ permissions:
 jobs:
   java:
     name: Maven (Java ${{ matrix.java }})
-    timeout-minutes: 15
+    # Room for Maven Central rate-limit retries (.mvn/maven.config) on top of a normal 11-13 minute run.
+    timeout-minutes: 25
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -303,7 +304,8 @@ jobs:
   hosted-compose:
     name: Hosted Compose smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Room for Maven Central rate-limit retries inside the API image build.
+    timeout-minutes: 30
     env:
       COMPOSE_PROJECT_NAME: keynest-hosted-ci-${{ github.run_id }}-${{ github.run_attempt }}
       KEYNEST_API_IMAGE: keynest-manager-api:ci

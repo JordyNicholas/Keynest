@@ -9,6 +9,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NS = {'m': 'http://maven.apache.org/POM/4.0.0'}
+# Long enough for Maven Central rate-limit retries (.mvn/maven.config): up to eight tries waiting 15 s more each time
+# (about nine minutes for one artifact). verify_java_formatting.py's outer limit must stay longer than this.
+MAVEN_TIMEOUT_SECONDS = 840
 
 
 def execute(goal, root=ROOT):
@@ -28,7 +31,7 @@ def execute(goal, root=ROOT):
     print('FAIL: Maven executable is unavailable.', file=sys.stderr)
     return 1
   return subprocess.run([executable, '-B', '-N', '-Pformatting', f'spotless:{goal}'],
-                        cwd=root, timeout=120).returncode
+                        cwd=root, timeout=MAVEN_TIMEOUT_SECONDS).returncode
 
 
 if __name__ == '__main__':
