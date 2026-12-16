@@ -11,12 +11,14 @@ Paths below use the `/api/v1` base. Start the API using [local setup](../operato
 | POST | `/auth/registrations/request`, `/auth/registrations/activate` | Email-only intent and explicit [verified activation](account-verification.md); no session on activation |
 | POST | `/account/email-verification/request`, `/account/email-verification/confirm` | Fresh-password request and same-session owner confirmation |
 | POST | `/auth/login` | Verify the account password and issue a session. The body is a JSON object with only `email` and `password` strings, at most 400 KiB (`413 REQUEST_TOO_LARGE`); anything else is `400 LOGIN_INVALID_REQUEST`. Absent, null or wrong credentials keep the generic `401` |
+| POST | `/auth/login/second-factor` | The code step of a sign-in with [two-step sign-in](../operators/second-factor.md) on: `/auth/login` then answers a correct password with `{"secondFactorRequired":true,"challenge":…,"expiresAt":…}` and no session, and this route takes `{"challenge","code"}` or `{"challenge","recoveryCode"}` and issues the session. Any refusal is a generic `401` ([ADR-0029](../architecture/decisions/ADR-0029-manager-second-factor.md) §3) |
 | POST | `/auth/me` | Check session/identity; unreleased `main` adds owner-only `emailVerified` |
 | POST | `/auth/logout` | End the current session |
 | POST | `/auth/logout-all` | Verify the current password and revoke all account sessions on unreleased `main` |
 | POST | `/auth/password` | Change the account password and replace its sessions on unreleased `main` |
-| POST, GET | `/browser/bootstrap`, `/browser/login`, `/browser/session`, `/browser/logout` | Opt-in same-origin [browser cookie sessions](../operators/browser-sessions.md); off by default and absent unless enabled (#413) |
+| POST, GET | `/browser/bootstrap`, `/browser/login`, `/browser/login/second-factor`, `/browser/session`, `/browser/logout` | Opt-in same-origin [browser cookie sessions](../operators/browser-sessions.md); off by default and absent unless enabled (#413) |
 | GET, PUT | `/account/password-policy` | Read or update [account password rules](account-password-policy.md) |
+| GET, POST | `/account/second-factor`, `/account/second-factor/setup`, `/account/second-factor/confirm`, `/account/second-factor/recovery-codes`, `/account/second-factor/disable` | Status of two-step sign-in, then turning it on (password, then a code from the new key), new recovery codes (password and a code) and turning it off (password and a code or recovery code), as [ADR-0029](../architecture/decisions/ADR-0029-manager-second-factor.md) §2 describes. Every answer is no-store, and the key and recovery codes are returned only once |
 
 See the [session transport decision](../architecture/decisions/ADR-0007-session-token-storage-and-browser-transport.md) and the separate contracts for [owner-wide sign-out](../architecture/decisions/ADR-0017-owner-wide-session-revocation.md) and [password change](../architecture/decisions/ADR-0018-account-password-change.md).
 

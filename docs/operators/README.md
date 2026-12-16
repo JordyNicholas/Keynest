@@ -12,6 +12,7 @@
 | Configure the keyring and the Keynest state directory (on by default; off only on hosts without a persistent disk) | [Keyring and state directory](keyring.md) |
 | Run more than one API instance on one database (keyring off) | [Running more than one instance](multi-instance.md) |
 | Configure probes and investigate saturation or session issues | [Runtime operations](runtime.md) |
+| Configure two-step sign-in, keep the clock right, or remove it for an owner who lost the authenticator and every recovery code | [Two-step sign-in](second-factor.md) |
 | Rehearse expiry reminders with the console adapter | [Expiry reminders](expiry-reminders.md) |
 | Read or configure sanitized security event logging | [Security events](../security/events.md) |
 

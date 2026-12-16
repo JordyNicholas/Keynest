@@ -27,6 +27,30 @@ Desktop navigation uses the sidebar. On phones, scroll the top navigation horizo
 
 Owner-wide sign-out and password change are available on unreleased `main`. Vault item passwords are managed independently in [Vault](vault.md).
 
+## Two-step sign-in
+
+Two-step sign-in is optional. With it on, your password alone no longer signs in: Keynest also asks for a 6-digit code from an authenticator app on your phone (any app that supports time-based codes, for example Google Authenticator, Microsoft Authenticator, 1Password or Aegis). Someone who learns your password still can't sign in without your phone. It doesn't protect a device that is already signed in, and it can't stop a fake site that tricks you into typing a code.
+
+**Turn it on** in Account settings, under **Two-step sign-in**:
+
+1. Choose **Turn on two-step sign-in** and enter your account password.
+2. In your authenticator app, add an account by scanning the QR code, or type the key shown under it. Keep the key private: anyone with it can make your codes.
+3. Enter the code the app shows and choose **Confirm code**.
+4. Save the ten recovery codes: **Copy** or **Download** them and keep them somewhere safe, away from your phone, such as a password manager or a printed copy. Each code signs you in once if you lose your phone. They are shown only now. Tick **I saved my recovery codes somewhere safe**, then **Done**.
+
+Turning it on signs out your other devices and browsers; this one stays signed in. If the section says that turning it on is switched off on this Keynest server, ask its operator.
+
+**Signing in** then has two steps. After your password, enter the code your authenticator app shows for Keynest. Or choose **Use a recovery code** and enter one of your saved codes; each works once. After five wrong codes, after five minutes, or if you reload the page, Keynest asks for your password again (on servers that use browser sessions, signing in from another tab meanwhile does the same). Wrong codes count toward the sign-in limit like wrong passwords. If correct codes keep being refused, check that your phone's time is set automatically.
+
+**After setup**, the section shows how many recovery codes you have left and warns when three or fewer are left.
+
+- **New recovery codes** asks for your password and a code from the app, then shows ten new codes. The old ones stop working.
+- **Turn off** asks for your password and a code from the app or a recovery code. Your password alone then signs you in, and your current sessions stay signed in.
+- **New phone:** while you can still sign in, turn two-step sign-in off and on again with the new phone. If the old phone is gone, sign in with a recovery code first.
+- **Lost both the phone and every recovery code:** you can't turn it off yourself. The operator of your Keynest server can remove it after confirming who you are ([operator steps](../operators/second-factor.md)). Your account, password and Vault are kept, and you then sign in with your password and set it up again.
+
+Scripts that sign in to the Manager API with your password stop working while two-step sign-in is on.
+
 ## What the overview means
 
 | Element | What it shows |

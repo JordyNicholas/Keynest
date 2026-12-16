@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — December 16, 2026 (America/Sao_Paulo), #537, owner decision D25 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day (#45). Roadmap Phase 7B item C5, promoted into M2 by maintainer decision D3; review finding P4 ([December 2 review](../../design/2026-12-02-source-product-market-review.md)). Acceptance fixes the design below; it is not evidence of implementation. Implementation is a new feature (M-a) that changes authentication (M-b), so each build PR gets the full review and needs the owner's yes before it merges (D17).
+**Accepted** — December 16, 2026 (America/Sao_Paulo), #537, owner decision D25 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day (#45). Roadmap Phase 7B item C5, promoted into M2 by maintainer decision D3; review finding P4 ([December 2 review](../../design/2026-12-02-source-product-market-review.md)). Acceptance fixes the design below; it is not evidence of implementation. Implementation is a new feature (M-a) that changes authentication (M-b), so each build PR gets the full review and needs the owner's yes before it merges (D17). **Built December 16:** API #538, browser sign-in and Web #539, docs and the operator recovery scripts in build step 3 ([operator page](../../operators/second-factor.md)).
 
 **Owner decision, December 16, 2026 (D25).** Asked whether to accept this ADR with the maintainer's four suggestions, the owner answered: "Accept ADR-0029". So:
 1. The second factor is **optional for each account**: the owner turns it on in Account. No installation setting forces it in this slice.
@@ -77,7 +77,7 @@ A new migration adds three tables. None of them holds a usable secret in the cle
 ### 5. Recovery when everything is lost
 
 - With a recovery code, sign-in works as with an authenticator code (section 3), and the Account page then offers to set up a new authenticator.
-- If the owner has lost both, the operator runs one documented statement in a transaction that deletes the owner's rows in the three tables and every session of the owner. The account, its password and its Vault are kept. The operator guide gives the statement for PostgreSQL and H2 and says to confirm the person's identity out of band first.
+- If the owner has lost both, the operator runs one documented statement in a transaction that deletes the owner's rows in the three tables and every session of the owner. The account, its password and its Vault are kept. The operator guide gives the statement for PostgreSQL and H2 and says to confirm the person's identity out of band first. Build step 3 ships both as reviewed scripts under `apps/manager-api/src/main/resources/recovery/`; the PostgreSQL one takes the owner row lock and refuses an address that is not one account, or an account without a second factor, before deleting anything.
 - No special code or file protects this step, because anyone who can write the database can already remove the rows. The second factor protects against a stolen or guessed password, not against a database writer; the threat model says so.
 - There is no email reset of the second factor (see Context).
 
