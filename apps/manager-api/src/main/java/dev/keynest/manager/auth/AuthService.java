@@ -4,7 +4,6 @@ import dev.keynest.manager.auth.secondfactor.SecondFactorService;
 import dev.keynest.manager.security.PasswordHashingService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,19 +26,11 @@ public class AuthService {
   private final PasswordHashingService passwords;
   private final String missingAccountHash;
   private final LoginAttemptLimiter loginAttempts;
-  /** Absent only in unit harnesses that construct the service without the second factor. */
   private final SecondFactorService secondFactors;
 
-  /** Without the second factor: unit harnesses only. */
-  public AuthService(UserAccountRepository users, AuthSessionRepository sessions, PasswordHashingService passwords,
-    LoginAttemptLimiter loginAttempts, EntityManager em) {
-    this(users, sessions, passwords, loginAttempts, em, null);
-  }
-
-  @Autowired
   public AuthService(UserAccountRepository users, AuthSessionRepository sessions, PasswordHashingService passwords,
     LoginAttemptLimiter loginAttempts, EntityManager em, SecondFactorService secondFactors) {
-    this.secondFactors = secondFactors;
+    this.secondFactors = java.util.Objects.requireNonNull(secondFactors, "secondFactors");
     this.users = users;
     this.sessions = sessions;
     this.passwords = passwords;
@@ -81,7 +72,7 @@ public class AuthService {
       em.refresh(current, LockModeType.PESSIMISTIC_WRITE);
       if (!verifiedHash.equals(current.getPasswordHash()) || !current.isActivationEligible())
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
-      if (secondFactors != null && secondFactors.requiredFor(ownerId)) {
+      if (secondFactors.requiredFor(ownerId)) {
         var challenge = secondFactors.issueChallenge(ownerId, SessionTransport.BEARER, current.getPasswordHash());
         return (SignInResult) new SecondFactorRequired(challenge.challenge(), challenge.expiresAt());
       }

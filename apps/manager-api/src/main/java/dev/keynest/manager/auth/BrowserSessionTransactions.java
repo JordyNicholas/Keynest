@@ -2,7 +2,6 @@ package dev.keynest.manager.auth;
 
 import dev.keynest.manager.auth.csrf.BrowserCsrfState;
 import dev.keynest.manager.auth.secondfactor.SecondFactorService;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,20 +31,12 @@ public final class BrowserSessionTransactions {
   private final Clock clock;
   private final TransactionTemplate transactions;
   private final OwnerSessionProof proof;
-  /** Absent only in unit harnesses that construct this without the second factor. */
   private final SecondFactorService secondFactors;
 
-  /** Without the second factor: unit harnesses only. */
-  public BrowserSessionTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
-    BrowserCsrfState csrf, Clock clock, PlatformTransactionManager manager, OwnerSessionProof proof) {
-    this(users, sessions, em, csrf, clock, manager, proof, null);
-  }
-
-  @Autowired
   public BrowserSessionTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
     BrowserCsrfState csrf, Clock clock, PlatformTransactionManager manager, OwnerSessionProof proof,
     SecondFactorService secondFactors) {
-    this.secondFactors = secondFactors;
+    this.secondFactors = java.util.Objects.requireNonNull(secondFactors, "secondFactors");
     this.users = users;
     this.sessions = sessions;
     this.em = em;
@@ -73,7 +64,7 @@ public final class BrowserSessionTransactions {
         return Optional.empty();
       // ADR-0029 build step 1: browser sign-in cannot finish with a code yet, so an account with a second factor gets
       // no cookie from the password alone. Checked before the bootstrap is consumed, so nothing changes.
-      if (secondFactors != null && secondFactors.requiredFor(ownerId)) {
+      if (secondFactors.requiredFor(ownerId)) {
         secondFactorRequired.set(true);
         return Optional.empty();
       }
@@ -114,6 +105,7 @@ public final class BrowserSessionTransactions {
         return Optional.empty();
       owner.replacePasswordHash(newHash);
       sessions.deleteForOwner(acting.ownerId());
+      sessions.deleteSecondFactorChallenges(acting.ownerId());
       em.flush();
       return Optional.of(create(acting.ownerId(), generateNonce, pending));
     });

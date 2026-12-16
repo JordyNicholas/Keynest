@@ -41,7 +41,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * changed, expired and used-up challenges, used recovery codes). The clock is the test's, so codes are exact.
  */
 @SpringBootTest(properties = {"keynest.rate-limit.enabled=false", "keynest.second-factor.setup-enabled=true",
-  "keynest.login-throttle.failure-limit=100", "keynest.browser-session.enabled=true",
+  "keynest.login-throttle.failure-limit=7", "keynest.browser-session.enabled=true",
   "keynest.browser-session.origin=https://keynest.example"})
 @AutoConfigureMockMvc
 abstract class SecondFactorHttpContract {
@@ -261,6 +261,74 @@ abstract class SecondFactorHttpContract {
   }
 
   @Test
+  void wrongCodesSpendTheSameSignInBudgetAsWrongPasswords() throws Exception {
+    // The budget allows 7 failures here: five wrong codes on one challenge, then two more on the next, and the eighth
+    // guess is refused before the code is even checked. No wrong password was sent.
+    Owner owner = enabledOwner();
+    CLOCK.advance(30);
+    String right = code(owner.secret());
+    String wrong = right.equals("000000") ? "111111" : "000000";
+    String first = challenge(owner);
+    for (int i = 0; i < 5; i++)
+      assertThat(secondStep(first, "code", wrong).getStatus()).isEqualTo(401);
+    String second = challenge(owner);
+    assertThat(secondStep(second, "code", wrong).getStatus()).isEqualTo(401);
+    assertThat(secondStep(second, "code", wrong).getStatus()).isEqualTo(401);
+    var limited = secondStep(second, "code", wrong);
+    assertThat(limited.getStatus()).isEqualTo(429);
+    assertThat(body(limited).path("code").asText()).isEqualTo("RATE_LIMITED");
+    // The right code is refused too while the budget is spent, and the challenge keeps its remaining attempts.
+    assertThat(secondStep(second, "code", right).getStatus()).isEqualTo(429);
+    assertThat(jdbc.queryForObject("SELECT attempts_left FROM second_factor_challenges WHERE owner_id = ?",
+      Integer.class, owner.id())).isEqualTo(3);
+    // So is the password step for the same account.
+    assertThat(login(owner.email(), PASSWORD).getStatus()).isEqualTo(429);
+  }
+
+  @Test
+  void oneRecoveryCodeUsedTwiceAtOnceSignsInOnce() throws Exception {
+    Owner owner = enabledOwner();
+    String recovery = owner.recovery().get(5);
+    List<String> challenges = List.of(challenge(owner), challenge(owner));
+    var start = new java.util.concurrent.CountDownLatch(1);
+    var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+    try {
+      List<java.util.concurrent.Future<Integer>> results = new ArrayList<>();
+      for (String challenge : challenges)
+        results.add(pool.submit(() -> {
+          start.await();
+          return secondStep(challenge, "recoveryCode", recovery).getStatus();
+        }));
+      start.countDown();
+      List<Integer> statuses = new ArrayList<>();
+      for (var result : results)
+        statuses.add(result.get(30, java.util.concurrent.TimeUnit.SECONDS));
+      // One signs in. The other is refused: as a used code (401), or by the sign-in limiter, which holds one attempt per
+      // account and client at a time (429).
+      assertThat(statuses).containsOnlyOnce(200);
+      assertThat(statuses).filteredOn(status -> status != 200).singleElement().isIn(401, 429);
+    } finally {
+      pool.shutdownNow();
+    }
+    assertThat(
+      jdbc.queryForObject("SELECT COUNT(*) FROM account_recovery_codes WHERE owner_id = ? AND used_at IS NOT NULL",
+        Integer.class, owner.id()))
+      .isOne();
+  }
+
+  @Test
+  void aPasswordChangeOrSignOutEverywhereEndsOpenChallenges() throws Exception {
+    Owner owner = enabledOwner();
+    challenge(owner);
+    assertThat(challenges(owner.id())).isOne();
+    assertThat(
+      send(post(ApiPaths.AUTH_LOGOUT_ALL).contentType("application/json").header("Authorization", bearer(owner.token()))
+        .content("{\"accountPassword\":\"" + PASSWORD + "\"}")).getStatus())
+      .isEqualTo(200);
+    assertThat(challenges(owner.id())).isZero();
+  }
+
+  @Test
   void newRecoveryCodesNeedThePasswordAndACodeAndReplaceTheOldOnes() throws Exception {
     Owner owner = enabledOwner();
     CLOCK.advance(30);
@@ -354,6 +422,20 @@ abstract class SecondFactorHttpContract {
     var confirm = send(browserPost(ApiPaths.ACCOUNT_SECOND_FACTOR_CONFIRM, browser, codeBody(code(secret))));
     assertThat(confirm.getStatus()).isEqualTo(200);
     assertThat(recoveryCodes(body(confirm))).hasSize(10);
+    // Recovery codes and turning it off need the CSRF header on a cookie session too.
+    assertThat(
+      send(post(ApiPaths.ACCOUNT_SECOND_FACTOR_RECOVERY_CODES).contentType("application/json").header("Origin", ORIGIN)
+        .header("Cookie", browser.cookie()).content("{\"password\":\"" + PASSWORD + "\",\"code\":\"123456\"}"))
+        .getStatus())
+      .isEqualTo(403);
+    assertThat(
+      send(post(ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE).contentType("application/json").header("Origin", ORIGIN)
+        .header("Cookie", browser.cookie()).content("{\"password\":\"" + PASSWORD + "\",\"code\":\"123456\"}"))
+        .getStatus())
+      .isEqualTo(403);
+    assertThat(
+      jdbc.queryForObject("SELECT state FROM account_second_factor WHERE owner_id = ?", String.class, owner.id()))
+      .isEqualTo("active");
     // The acting browser session stays; the bearer session made with the password alone is signed out.
     assertThat(send(get(ApiPaths.ACCOUNT_SECOND_FACTOR).header("Cookie", browser.cookie())
       .header(BrowserCsrfComponents.HEADER, browser.csrf())).getStatus()).isEqualTo(200);

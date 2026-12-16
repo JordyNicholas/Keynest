@@ -33,6 +33,7 @@ public class PasswordChangeTransactions {
       throw denied();
     current.replacePasswordHash(newHash);
     sessions.deleteForOwner(owner);
+    sessions.deleteSecondFactorChallenges(owner);
     var replacement = AuthSessionIssuer.issue(current, sessions);
     em.flush();
     return replacement;

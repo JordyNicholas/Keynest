@@ -30,7 +30,8 @@ class AuthServiceLoginTest {
     when(users.findByEmailIgnoreCase(known.getEmail())).thenReturn(Optional.of(known));
     when(users.findForPolicyUpdate(known.getId())).thenReturn(Optional.of(known));
     return new AuthService(users, sessions, passwords, LoginLimiterHarness.limiter(new LoginThrottleProperties()),
-      mock(jakarta.persistence.EntityManager.class));
+      mock(jakarta.persistence.EntityManager.class),
+      org.mockito.Mockito.mock(dev.keynest.manager.auth.secondfactor.SecondFactorService.class));
   }
 
   @Test
@@ -125,7 +126,8 @@ class AuthServiceLoginTest {
     when(hasher.hashPassword(any(char[].class))).thenReturn("dummy-hash");
     PasswordHashingService shared = new PasswordHashingService(hasher, 1);
     AuthService auth = new AuthService(users, sessions, shared,
-      LoginLimiterHarness.limiter(new LoginThrottleProperties()), mock(jakarta.persistence.EntityManager.class));
+      LoginLimiterHarness.limiter(new LoginThrottleProperties()), mock(jakarta.persistence.EntityManager.class),
+      org.mockito.Mockito.mock(dev.keynest.manager.auth.secondfactor.SecondFactorService.class));
     when(users.findByEmailIgnoreCase(known.getEmail())).thenReturn(Optional.of(known));
     when(users.findForPolicyUpdate(known.getId())).thenReturn(Optional.of(known));
     CountDownLatch occupied = new CountDownLatch(1), release = new CountDownLatch(1);
@@ -161,7 +163,8 @@ class AuthServiceLoginTest {
     when(users.findByEmailIgnoreCase(account.getEmail())).thenReturn(Optional.of(account));
     when(users.findForPolicyUpdate(account.getId())).thenReturn(Optional.of(account));
     AuthService auth = new AuthService(users, sessions, real,
-      LoginLimiterHarness.limiter(new LoginThrottleProperties()), mock(jakarta.persistence.EntityManager.class));
+      LoginLimiterHarness.limiter(new LoginThrottleProperties()), mock(jakarta.persistence.EntityManager.class),
+      org.mockito.Mockito.mock(dev.keynest.manager.auth.secondfactor.SecondFactorService.class));
     refused(() -> auth.login(account.getEmail(), "wrong synthetic credential"), HttpStatus.UNAUTHORIZED);
     refused(() -> auth.login("missing@example.invalid", "wrong synthetic credential"), HttpStatus.UNAUTHORIZED);
     // Even knowing the public non-account work input must not authenticate.

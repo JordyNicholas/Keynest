@@ -534,7 +534,8 @@ abstract class BrowserSessionTransactionsContract {
   private BrowserSessionTransactions issuer(BrowserCsrfState csrf, PlatformTransactionManager tx,
     AuthSessionRepository storage) {
     return new BrowserSessionTransactions(users, storage, em, csrf, clock, tx,
-      org.mockito.Mockito.mock(dev.keynest.manager.auth.OwnerSessionProof.class));
+      org.mockito.Mockito.mock(dev.keynest.manager.auth.OwnerSessionProof.class),
+      org.mockito.Mockito.mock(dev.keynest.manager.auth.secondfactor.SecondFactorService.class));
   }
   private BrowserCsrfState state(int capacity) {
     return new BrowserCsrfState(source, manager, clock,

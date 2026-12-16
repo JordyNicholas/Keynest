@@ -54,17 +54,25 @@ public class SecondFactorSignIn {
     UUID ownerId = secondFactors.challengeOwner(digest).orElseThrow(SecondFactorSignIn::refused);
     String email = users.findById(ownerId).map(UserAccount::getEmail).orElseThrow(SecondFactorSignIn::refused);
     try (var attempt = loginAttempts.begin(email.trim().toLowerCase(Locale.ROOT), client)) {
-      Step step = transaction.execute(status -> {
-        UserAccount owner = users.findForPolicyUpdate(ownerId).orElse(null);
-        if (owner == null)
-          return new Step(Verdict.REFUSED, null);
-        em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
-        if (!owner.isActivationEligible())
-          return new Step(Verdict.REFUSED, null);
-        Verdict verdict = secondFactors.verifyChallenge(digest, owner, SessionTransport.BEARER, code, recoveryCode);
-        boolean accepted = verdict == Verdict.ACCEPTED || verdict == Verdict.ACCEPTED_RECOVERY;
-        return new Step(verdict, accepted ? AuthSessionIssuer.issue(owner, sessions) : null);
-      });
+      Step step;
+      try {
+        step = transaction.execute(status -> {
+          UserAccount owner = users.findForPolicyUpdate(ownerId).orElse(null);
+          if (owner == null)
+            return new Step(Verdict.REFUSED, null);
+          em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
+          if (!owner.isActivationEligible())
+            return new Step(Verdict.REFUSED, null);
+          Verdict verdict = secondFactors.verifyChallenge(digest, owner, SessionTransport.BEARER, code, recoveryCode);
+          boolean accepted = verdict == Verdict.ACCEPTED || verdict == Verdict.ACCEPTED_RECOVERY;
+          return new Step(verdict, accepted ? AuthSessionIssuer.issue(owner, sessions) : null);
+        });
+      } catch (ResponseStatusException refusal) {
+        throw refusal;
+      } catch (RuntimeException failure) {
+        // A secret that does not open or a database failure: the same 503 as the account routes, the attempt aborted.
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "second factor unavailable");
+      }
       switch (step.verdict()) {
         case ACCEPTED, ACCEPTED_RECOVERY -> {
           attempt.succeeded();
