@@ -37,6 +37,17 @@ public class AccountPasswordPolicyService {
     return decode(current);
   }
 
+  /**
+   * The owner's effective rules for a read-only check, such as the Vault health report (ADR-0028). It takes no
+   * policy mutation lock, so it can run inside a read-only transaction on PostgreSQL.
+   */
+  @Transactional(readOnly = true)
+  public PasswordPolicy effectiveForRead(UUID ownerId) {
+    UserAccount current = users.findById(ownerId)
+      .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid session"));
+    return decode(current);
+  }
+
   /** Metadata inspection does not acquire the policy mutation lock. */
   @Transactional(readOnly = true)
   public View inspect(UserAccount user) {

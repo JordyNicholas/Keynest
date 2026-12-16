@@ -322,7 +322,8 @@ public class VaultService {
     }
   }
 
-  private byte[] openPasswordBytes(VaultItem item) {
+  // Package-local: the health check (ADR-0028) opens each item through this same read path and zeroes the buffer.
+  byte[] openPasswordBytes(VaultItem item) {
     // ADR-0025 §1: with keynest.vault.aad-floor=v2, a row below item AAD v2 is refused before it is opened, whatever
     // its envelope, so a database writer cannot put back an envelope from before the migration under aad_version 1.
     if (aadFloorV2 && (item.getAadVersion() == null || item.getAadVersion() < VaultItemAad.VERSION_ITEM_V2))
