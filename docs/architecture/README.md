@@ -46,4 +46,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open. Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
+[0030 Policy interoperability: site password rules, change-password links and a length-and-blocklist preset](decisions/ADR-0030-policy-interoperability.md) is **proposed** (December 16, 2026; roadmap C3, M2 Track C). It adds a version 2 policy schema with character sets and runs, reading and writing the Password Rules language, a pinned copy of the shared site rules and change-password pages used for Vault items, and a NIST-style length-and-blocklist preset. Four questions wait for the owner.
+
+Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
