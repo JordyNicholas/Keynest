@@ -29,8 +29,8 @@ class PostgresSecondFactorRecoveryTest {
 
   @BeforeEach
   void migrate() throws Exception {
-    var migrations = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-      .cleanDisabled(false).load();
+    var migrations = Flyway.configure()
+      .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).cleanDisabled(false).load();
     migrations.clean();
     migrations.migrate();
     postgres.copyFileToContainer(

@@ -41,7 +41,7 @@ PGSERVICE=keynest-recovery psql --set=ON_ERROR_STOP=1 --set=owner_email='owner@e
   --file=apps/manager-api/src/main/resources/recovery/remove-second-factor.sql
 ```
 
-It deletes that owner's open challenges, recovery codes and second factor, then every session of that owner (bearer and browser; the browser CSRF bindings follow). It refuses, and changes nothing, when:
+It deletes that owner's open challenges, recovery codes and second factor, then every session of that owner (bearer and browser; the browser CSRF bindings follow, and so does any email confirmation that owner had started, as with any sign-out). It refuses, and changes nothing, when:
 
 - `owner_email` is missing;
 - the address (compared without case) is not exactly one account;

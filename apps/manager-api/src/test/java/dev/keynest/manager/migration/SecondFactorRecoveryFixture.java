@@ -57,7 +57,7 @@ final class SecondFactorRecoveryFixture {
         sql.executeUpdate();
       }
     }
-    for (String transport : new String[] { "BEARER", "BROWSER_COOKIE" }) {
+    for (String transport : new String[]{"BEARER", "BROWSER_COOKIE"}) {
       String digest = SessionTokenDigest.digest(UUID.randomUUID().toString());
       try (var sql = db.prepareStatement("INSERT INTO auth_sessions (id,user_id,token_digest,created_at,expires_at,"
         + "transport_kind) VALUES (?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '1' HOUR,?)")) {
@@ -69,8 +69,9 @@ final class SecondFactorRecoveryFixture {
       }
       if (transport.equals("BROWSER_COOKIE")) {
         try (var sql = db.prepareStatement("INSERT INTO browser_csrf_sessions (session_digest,csrf_value,created_at,"
-          + "expires_at) VALUES (?,'synthetic-csrf',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '1' HOUR)")) {
+          + "expires_at) VALUES (?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '1' HOUR)")) {
           sql.setString(1, digest);
+          sql.setString(2, csrfMarker(owner));
           sql.executeUpdate();
         }
       }
@@ -80,20 +81,24 @@ final class SecondFactorRecoveryFixture {
 
   /** Rows that belong to the owner: second factor, recovery codes, challenges, sessions, browser CSRF bindings. */
   static int[] rows(Connection db, UUID owner) throws SQLException {
-    return new int[] { count(db, "SELECT COUNT(*) FROM account_second_factor WHERE owner_id = ?", owner),
+    return new int[]{count(db, "SELECT COUNT(*) FROM account_second_factor WHERE owner_id = ?", owner),
       count(db, "SELECT COUNT(*) FROM account_recovery_codes WHERE owner_id = ?", owner),
       count(db, "SELECT COUNT(*) FROM second_factor_challenges WHERE owner_id = ?", owner),
       count(db, "SELECT COUNT(*) FROM auth_sessions WHERE user_id = ?", owner),
-      count(db, "SELECT COUNT(*) FROM browser_csrf_sessions b JOIN auth_sessions s ON s.token_digest = b.session_digest "
-        + "WHERE s.user_id = ?", owner) };
+      count(db, "SELECT COUNT(*) FROM browser_csrf_sessions WHERE csrf_value = ?", csrfMarker(owner))};
+  }
+
+  /** Marks the owner's CSRF binding without a join through auth_sessions, so the count shows whether the cascade ran. */
+  private static String csrfMarker(UUID owner) {
+    return "synthetic-csrf-" + owner;
   }
 
   static int[] seeded() {
-    return new int[] { 1, 3, 1, 2, 1 };
+    return new int[]{1, 3, 1, 2, 1};
   }
 
   static int[] removed() {
-    return new int[] { 0, 0, 0, 0, 0 };
+    return new int[]{0, 0, 0, 0, 0};
   }
 
   static int users(Connection db) throws SQLException {
@@ -103,7 +108,7 @@ final class SecondFactorRecoveryFixture {
     }
   }
 
-  private static int count(Connection db, String query, UUID owner) throws SQLException {
+  private static int count(Connection db, String query, Object owner) throws SQLException {
     try (var sql = db.prepareStatement(query)) {
       sql.setObject(1, owner);
       try (var row = sql.executeQuery()) {

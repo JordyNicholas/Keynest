@@ -56,7 +56,7 @@ class H2SecondFactorRecoveryTest {
     }
     try (var sql = db.createStatement(); var row = sql.executeQuery(CHECK)) {
       row.next();
-      return new int[] { row.getInt(1), row.getInt(2) };
+      return new int[]{row.getInt(1), row.getInt(2)};
     }
   }
 }
