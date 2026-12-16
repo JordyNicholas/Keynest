@@ -403,6 +403,25 @@ async function main() {
     await a.waitForFunction(value => document.querySelector('output.secret')?.textContent === value, {}, secret);
     await clickOn(a, '.reveal-action');await a.waitForSelector('output.secret', { hidden: true });
 
+    // ADR-0028: the Overview's Password health check over the cookie, with the CSRF header and never a bearer.
+    stage = 'HEALTH';
+    await clickOn(a, 'nav a[href="/overview"]');
+    await settled(a, 'button.health-check');
+    const healthResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/vault/health'
+      && response.request().method() === 'POST');
+    await clickOn(a, 'button.health-check');
+    const health = await healthResponse;
+    assert.equal(health.status(), 200, `health check answered ${health.status()}`);
+    assert.equal(health.headers()['cache-control'], 'no-store');
+    const healthHeaders = health.request().headers();
+    assert.ok(healthHeaders['x-keynest-csrf'] && !healthHeaders.authorization, 'the check uses the CSRF header, not a bearer');
+    const healthReport = JSON.parse(await health.text());
+    assert.ok(healthReport.checkedCount >= 1 && healthReport.unchecked.length === 0, 'the seeded item is checked');
+    noSecretIn(await health.text(), 'no password in the health report');
+    await a.waitForFunction(() => document.querySelector('kn-password-health [role="status"]')?.textContent.includes('Checked'));
+    await clickOn(a, 'nav a[href="/vault"]');
+    await a.waitForFunction(() => !document.querySelector('kn-password-health'));
+
     // #413 slice 6: add, edit and delete a Vault item through the cookie Web, checked with the bearer.
     stage = 'VAULT_CREATE';
     const typed = synthPassword('Aa7!');

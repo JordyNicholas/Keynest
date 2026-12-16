@@ -19,6 +19,7 @@ import { GeneratePasswordPageComponent } from '../pages/tools/generate-password.
 import { HomePageComponent } from '../pages/home/home.component';
 import { OverviewPageComponent } from '../pages/overview/overview.component';
 import { emptyOverview } from '../pages/overview/overview-test-data';
+import { PasswordHealthComponent } from '../pages/overview/password-health.component';
 
 const sample: VaultItem = { id: '00000000-0000-0000-0000-000000000001', label: 'Example account', username: 'demo-user', url: 'https://example.test/login', policyId: 'keynest.default.v1' };
 
@@ -177,6 +178,19 @@ describe('Browser-cookie builds', () => {
     removal.flush({ status: 'deleted' });
     http.expectOne('/api/v1/vault/items/search').flush({ asOf: '2026-12-03T12:00:00Z', items: [], totalMatches: 0, page: 0, size: 10,
       totalPages: 0, counts: { total: 0, expired: 0, soon: 0, upcoming: 0, later: 0, unset: 0 } });
+    fixture.destroy();
+  });
+
+  it('checks password health with the CSRF header and never a bearer (ADR-0028)', () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    const fixture = TestBed.createComponent(PasswordHealthComponent);fixture.detectChanges();
+    fixture.componentInstance.check();
+    const health = TestBed.inject(HttpTestingController).expectOne(request => request.method === 'POST' && request.url === '/api/v1/vault/health');
+    expect(health.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(health.request.headers.has('Authorization')).toBe(false);
+    health.flush({ asOf: '2026-12-16T08:00:00Z', policyId: 'keynest.default.v1', checkedCount: 0, attentionCount: 0, failsCurrentRules: [],
+      reused: [], expired: [], expiresSoon: [], notChangedInOverAYear: [], unchecked: [] });
+    expect(fixture.componentInstance.report()?.checkedCount).toBe(0);
     fixture.destroy();
   });
 

@@ -11,10 +11,11 @@ import { httpErrorMessage } from '../http-error-message';
 import { expiryStatus, ITEM_UNAVAILABLE, missingItemsMessage, VaultOverview } from '../vault/vault-metadata';
 import { OverviewMetricsComponent } from './overview-metrics.component';
 import { ExpiryDistributionComponent } from './expiry-distribution.component';
+import { PasswordHealthComponent } from './password-health.component';
 
 @Component({
   selector: 'kn-overview-page',
-  imports: [DatePipe, MatButtonModule, RouterLink, OverviewMetricsComponent, ExpiryDistributionComponent],
+  imports: [DatePipe, MatButtonModule, RouterLink, OverviewMetricsComponent, ExpiryDistributionComponent, PasswordHealthComponent],
   templateUrl: './overview.component.html',
   styleUrls: ['./overview.component.css', '../vault/expiry-status.css'],
 })

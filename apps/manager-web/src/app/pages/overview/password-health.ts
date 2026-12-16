@@ -1,0 +1,20 @@
+/** ADR-0028: the Vault health report as the API returns it. Item IDs, labels, codes and dates only; never a password. */
+export type HealthItemRef = { id: string; label: string };
+export type HealthRuleFailure = HealthItemRef & { savedUnderPolicyId: string | null; violations: string[] };
+export type HealthDateFinding = HealthItemRef & { at: string };
+export type HealthUnchecked = { id: string; label: string | null; reason: 'VAULT_ITEM_UNAVAILABLE' | 'VAULT_ITEM_UNREADABLE' | string };
+export type VaultHealthReport = {
+  asOf: string; policyId: string; checkedCount: number; attentionCount: number;
+  failsCurrentRules: HealthRuleFailure[]; reused: { items: HealthItemRef[] }[];
+  expired: HealthDateFinding[]; expiresSoon: HealthDateFinding[]; notChangedInOverAYear: HealthDateFinding[];
+  unchecked: HealthUnchecked[];
+};
+
+/** Local messages only; the server's body is never shown. */
+export function healthErrorMessage(status: number, code: unknown): string {
+  if (status === 429 && code === 'VAULT_HEALTH_BUSY')
+    return 'A password check is already running. Wait a few seconds and try again.';
+  if (status === 503 && code === 'VAULT_ANCHOR_UNAVAILABLE')
+    return 'Keynest could not confirm your vault against its records, so it did not check your passwords. Try again shortly, or ask whoever runs Keynest to check the vault.';
+  return '';
+}
