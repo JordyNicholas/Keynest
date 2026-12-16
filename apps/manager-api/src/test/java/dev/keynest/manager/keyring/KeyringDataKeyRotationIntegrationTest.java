@@ -2,7 +2,11 @@ package dev.keynest.manager.keyring;
 
 import dev.keynest.manager.ManagerApiApplication;
 import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.auth.SessionTransport;
 import dev.keynest.manager.auth.UserAccount;
+import dev.keynest.manager.auth.secondfactor.SecondFactorKeys;
+import dev.keynest.manager.auth.secondfactor.SecondFactorService;
+import dev.keynest.manager.auth.secondfactor.TotpCodes;
 import dev.keynest.manager.testing.TestAccounts;
 import dev.keynest.manager.vault.VaultDataKeyReseal;
 import dev.keynest.manager.vault.VaultItemRepository;
@@ -17,11 +21,14 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -217,6 +224,56 @@ class KeyringDataKeyRotationIntegrationTest {
       .rootCause()
       .hasMessage("keynest.keyring.rotate-data-keys refused: user " + nobody + " has no active data key to rotate");
     assertThat(codeFile(state, "rotate-data-keys")).doesNotExist();
+  }
+
+  @Test
+  void aSecondFactorSecretMovesToTheNewDataKeyAndKeepsWorking() throws Exception {
+    Path state = ownerOnlyDirectory("state");
+    String database = "data-key-rotation-second-factor-" + UUID.randomUUID();
+    String secret;
+    UUID ownerId;
+    try (ConfigurableApplicationContext first = start(database, state)) {
+      String token = register(first, "second-factor");
+      ownerId = owner(first, token).getId();
+      create(first, token, "an item", "dK4#secondFactorRotationA$9");
+      SecondFactorService secondFactors = first.getBean(SecondFactorService.class);
+      secret = secondFactors.setup(ownerId, () -> {
+      }).secret();
+      secondFactors.confirm(ownerId, TotpCodes.at(secret, Instant.now()), "no session kept", () -> {
+      });
+      // The secret is sealed under the owner's data key, and the inventory counts it there.
+      assertThat(first.getBean(SecondFactorKeys.class).dataKeyIdOf(ownerId)).contains(activeKeys(first).get(ownerId));
+    }
+
+    assertThatThrownBy(
+      () -> start(database, state, "--keynest.keyring.rotate-data-keys=request", "--keynest.keyring.scope=" + ownerId))
+      .rootCause().hasMessageContaining("rotate-data-keys");
+    String code = code(state, "rotate-data-keys");
+    try (ConfigurableApplicationContext rotated = start(database, state, "--keynest.keyring.rotate-data-keys=" + code,
+      "--keynest.keyring.scope=" + ownerId)) {
+      String retiring = rotated.getBean(SecondFactorKeys.class).dataKeyIdOf(ownerId).orElseThrow();
+      runResealPass(rotated.getBean(VaultDataKeyReseal.class));
+      String active = activeKeys(rotated).get(ownerId);
+      assertThat(active).isNotEqualTo(retiring);
+      assertThat(rotated.getBean(SecondFactorKeys.class).dataKeyIdOf(ownerId)).contains(active);
+      runResealPass(rotated.getBean(VaultDataKeyReseal.class));
+      // The retiring key is gone once neither an item nor the second-factor secret names it.
+      assertThat(rotated.getBean(JdbcTemplate.class).queryForObject(
+        "SELECT COUNT(*) FROM user_data_keys WHERE user_id = ? AND data_key_id = ?", Integer.class, ownerId, retiring))
+        .isZero();
+      // The resealed secret still checks the owner's codes.
+      SecondFactorService secondFactors = rotated.getBean(SecondFactorService.class);
+      // Turning the second factor on signed out the registration session, so read the account directly.
+      UserAccount account = rotated.getBean(dev.keynest.manager.auth.UserAccountRepository.class).findById(ownerId)
+        .orElseThrow();
+      String hash = account.getPasswordHash();
+      var verdict = new TransactionTemplate(rotated.getBean(PlatformTransactionManager.class)).execute(status -> {
+        var challenge = secondFactors.issueChallenge(ownerId, SessionTransport.BEARER, hash);
+        return secondFactors.verifyChallenge(SecondFactorService.challengeDigest(challenge.challenge()).orElseThrow(),
+          account, SessionTransport.BEARER, TotpCodes.at(secret, Instant.now().plusSeconds(30)), null);
+      });
+      assertThat(verdict).isEqualTo(SecondFactorService.Verdict.ACCEPTED);
+    }
   }
 
   private static void runResealPass(VaultDataKeyReseal reseal) {

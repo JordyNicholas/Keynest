@@ -28,4 +28,13 @@ $recovery$;
 DELETE FROM verification_challenges;
 -- Revoke every restored session across namespaces, including initiating legacy-verification sessions.
 DELETE FROM auth_sessions;
+-- V24 second-factor sign-in challenges are optional for older databases. Restored second-factor secrets and recovery
+-- codes are account state and stay as restored, like passwords.
+DO $second_factor$
+BEGIN
+  IF to_regclass('second_factor_challenges') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM second_factor_challenges';
+  END IF;
+END;
+$second_factor$;
 COMMIT;

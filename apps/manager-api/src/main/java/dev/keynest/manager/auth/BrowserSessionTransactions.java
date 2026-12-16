@@ -1,6 +1,11 @@
 package dev.keynest.manager.auth;
 
 import dev.keynest.manager.auth.csrf.BrowserCsrfState;
+import dev.keynest.manager.auth.secondfactor.SecondFactorService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Clock;
@@ -27,9 +32,20 @@ public final class BrowserSessionTransactions {
   private final Clock clock;
   private final TransactionTemplate transactions;
   private final OwnerSessionProof proof;
+  /** Absent only in unit harnesses that construct this without the second factor. */
+  private final SecondFactorService secondFactors;
 
+  /** Without the second factor: unit harnesses only. */
   public BrowserSessionTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
     BrowserCsrfState csrf, Clock clock, PlatformTransactionManager manager, OwnerSessionProof proof) {
+    this(users, sessions, em, csrf, clock, manager, proof, null);
+  }
+
+  @Autowired
+  public BrowserSessionTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
+    BrowserCsrfState csrf, Clock clock, PlatformTransactionManager manager, OwnerSessionProof proof,
+    SecondFactorService secondFactors) {
+    this.secondFactors = secondFactors;
     this.users = users;
     this.sessions = sessions;
     this.em = em;
@@ -47,17 +63,38 @@ public final class BrowserSessionTransactions {
     if (ownerId == null || verifiedHash == null || verifiedHash.isEmpty() || verifiedHash.length() > 255
       || bootstrapDigest == null || !bootstrapDigest.matches("[0-9a-f]{64}") || generateNonce == null)
       throw new IllegalArgumentException("Invalid browser issuance input");
-    return committed(pending -> {
+    var secondFactorRequired = new AtomicBoolean();
+    var issued = committed(pending -> {
       var owner = users.findForPolicyUpdate(ownerId).orElse(null);
       if (owner == null)
         return Optional.empty();
       em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
       if (!owner.isActivationEligible() || !verifiedHash.equals(owner.getPasswordHash()))
         return Optional.empty();
+      // ADR-0029 build step 1: browser sign-in cannot finish with a code yet, so an account with a second factor gets
+      // no cookie from the password alone. Checked before the bootstrap is consumed, so nothing changes.
+      if (secondFactors != null && secondFactors.requiredFor(ownerId)) {
+        secondFactorRequired.set(true);
+        return Optional.empty();
+      }
       if (!csrf.consumeBootstrap(ownerId, bootstrapDigest))
         return Optional.empty();
       return Optional.of(create(ownerId, generateNonce, pending));
     });
+    if (secondFactorRequired.get())
+      throw new SecondFactorRequired();
+    return issued;
+  }
+
+  /**
+   * The password was right, but the account needs a second factor that browser sign-in cannot take yet. The sign-in
+   * attempt ends without a verdict: it neither counts as a failure nor clears earlier ones.
+   */
+  public static final class SecondFactorRequired extends ResponseStatusException {
+    private static final long serialVersionUID = 1L;
+    private SecondFactorRequired() {
+      super(HttpStatus.FORBIDDEN, "second factor required");
+    }
   }
 
   /** Trusted current-password proof and precomputed replacement hash; never converts bearer authority. */

@@ -1,5 +1,7 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.auth.secondfactor.SecondFactorKeys;
+
 import dev.keynest.manager.auth.UserAccountRepository;
 import dev.keynest.manager.keyring.VaultKeys;
 import java.util.HashSet;
@@ -26,8 +28,11 @@ public class VaultSealMigrator {
   private final UserAccountRepository users;
   private final VaultService vault;
   private final VaultKeys keys;
+  private final SecondFactorKeys secondFactors;
 
-  public VaultSealMigrator(VaultItemRepository items, UserAccountRepository users, VaultService vault, VaultKeys keys) {
+  public VaultSealMigrator(VaultItemRepository items, UserAccountRepository users, VaultService vault, VaultKeys keys,
+    SecondFactorKeys secondFactors) {
+    this.secondFactors = secondFactors;
     this.items = items;
     this.users = users;
     this.vault = vault;
@@ -101,6 +106,8 @@ public class VaultSealMigrator {
     Set<String> named = new HashSet<>();
     for (VaultItemRepository.EnvelopeRow row : items.findEnvelopesByUserId(userId))
       VaultKeys.dataKeyIdOf(row.getEnvelopeBytes()).ifPresent(named::add);
+    // The owner's second-factor secret (ADR-0029) is sealed with the same data keys.
+    secondFactors.dataKeyIdOf(userId).ifPresent(named::add);
     int deleted = 0;
     Set<String> unused = new HashSet<>();
     for (String dataKeyId : retiring) {

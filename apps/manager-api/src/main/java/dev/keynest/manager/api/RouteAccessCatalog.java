@@ -84,7 +84,18 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.VAULT_RESTORE_APPLY, VaultRestoreController.class, "apply", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_BATCH_DELETE, VaultBatchDeleteController.class, "delete", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_HEALTH, VaultHealthController.class, "check", Access.AUTHENTICATED),
-    new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED));
+    new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED),
+    // ADR-0029: the code step proves itself with its challenge; the account routes need a signed-in owner.
+    new Route("POST", ApiPaths.AUTH_LOGIN_SECOND_FACTOR, SecondFactorController.class, "signIn", Access.PUBLIC),
+    new Route("GET", ApiPaths.ACCOUNT_SECOND_FACTOR, SecondFactorController.class, "status", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_SECOND_FACTOR_SETUP, SecondFactorController.class, "setup",
+      Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_SECOND_FACTOR_CONFIRM, SecondFactorController.class, "confirm",
+      Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_SECOND_FACTOR_RECOVERY_CODES, SecondFactorController.class, "recoveryCodes",
+      Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE, SecondFactorController.class, "disable",
+      Access.AUTHENTICATED));
   private static final Map<Route, org.springframework.web.util.pattern.PathPattern> PATTERNS = ROUTES.stream()
     .collect(Collectors.toUnmodifiableMap(Function.identity(),
       route -> PathPatternParser.defaultInstance.parse(route.pattern())));
@@ -114,7 +125,11 @@ public class RouteAccessCatalog {
     // Account password policy and AI explanations (slice 8a): plain owner routes, same per-use checks.
     "GET " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "PUT " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "POST " + ApiPaths.AI_EXPLAIN,
     // Owner email verification (slice 8b) uses the typed browser path bound to the initiating session.
-    "POST " + ApiPaths.OWNER_VERIFICATION_REQUEST, "POST " + ApiPaths.OWNER_VERIFICATION_CONFIRM);
+    "POST " + ApiPaths.OWNER_VERIFICATION_REQUEST, "POST " + ApiPaths.OWNER_VERIFICATION_CONFIRM,
+    // The second factor (ADR-0029): password re-checks and an in-transaction check of this exact session.
+    "GET " + ApiPaths.ACCOUNT_SECOND_FACTOR, "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_SETUP,
+    "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_CONFIRM, "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_RECOVERY_CODES,
+    "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE);
 
   /**
    * Filter-side check before routing: eligible only when every catalog route this request could match is eligible, so

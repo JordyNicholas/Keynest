@@ -68,7 +68,7 @@ class KeyringConfiguration {
       // ADR-0026 §4: the legacy floor refuses startup while any stored item still uses the legacy key.
       if (legacyRefused && inventory.legacyEnvelopes() > 0)
         throw new IllegalStateException("keynest.keyring.legacy-floor=refuse refused: " + inventory.legacyEnvelopes()
-          + " vault items still use the legacy key; finish the migration with keynest.keyring.migration.enabled=true "
+          + " vault items or second-factor secrets still use the legacy key; finish the migration with keynest.keyring.migration.enabled=true "
           + "first");
       // With the floor raised the environment key is not read, so it can be removed (ADR-0026 §4).
       String environmentKey = legacyRefused ? "" : vaultProperties.getKeyHex();

@@ -1,5 +1,7 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.auth.secondfactor.SecondFactorKeys;
+
 import dev.keynest.manager.config.VaultKeyProperties;
 import java.util.List;
 import java.util.UUID;
@@ -20,6 +22,7 @@ public class VaultSealMigration {
   private final VaultItemRepository items;
   private final VaultSealMigrator migrator;
   private final VaultService vault;
+  private final SecondFactorKeys secondFactors;
   private final int batchSize;
   private UUID cursor;
   private long migratedThisPass;
@@ -31,7 +34,8 @@ public class VaultSealMigration {
   }
 
   public VaultSealMigration(VaultItemRepository items, VaultSealMigrator migrator, VaultService vault,
-    VaultKeyProperties properties) {
+    VaultKeyProperties properties, SecondFactorKeys secondFactors) {
+    this.secondFactors = secondFactors;
     this.items = items;
     this.migrator = migrator;
     this.vault = vault;
@@ -62,12 +66,20 @@ public class VaultSealMigration {
       }
       cursor = id;
     }
+    boolean passComplete = ids.size() < batchSize;
+    if (passComplete && dataKeys) {
+      // Second-factor secrets (ADR-0029) move to data keys once the items' pass has reached its end.
+      var secrets = secondFactors.migrateToDataKeys(batchSize);
+      migrated += secrets.moved();
+      failed += secrets.failed();
+    }
     migratedThisPass += migrated;
     failedThisPass += failed;
-    boolean passComplete = ids.size() < batchSize;
     long remaining = -1;
     if (passComplete) {
-      remaining = dataKeys ? items.countDataKeyMigrationPending() : items.countSealMigrationPending();
+      remaining = dataKeys
+        ? items.countDataKeyMigrationPending() + secondFactors.pendingDataKeyMigration()
+        : items.countSealMigrationPending();
       report(remaining, dataKeys);
       cursor = null;
       migratedThisPass = 0;
