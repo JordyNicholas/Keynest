@@ -15,6 +15,7 @@
     } @else {
       <kn-overview-metrics [overview]="data" />
       <div class="overview-grid">
+        <kn-password-health />
         <section class="overview-panel attention-panel" aria-labelledby="attention-heading">
           <div class="panel-heading"><h2 id="attention-heading">Needs your attention</h2><a mat-button routerLink="/vault" [queryParams]="{ expiry: 'attention' }">View this group</a></div>
           <p class="panel-description">Expired or less than 14 days left. Change a password at its website before saving its replacement here.</p>

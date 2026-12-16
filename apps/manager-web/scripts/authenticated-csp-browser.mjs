@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import { vaultLifecycle } from './csp-vault-lifecycle.mjs';
+import { healthLifecycle } from './csp-health-lifecycle.mjs';
 import { sessionLifecycle } from './csp-session-lifecycle.mjs';
 import { signupLifecycle, ownerVerificationLifecycle } from './csp-verification-lifecycle.mjs';
 import { passwordLifecycle } from './csp-password-lifecycle.mjs';
@@ -95,6 +96,7 @@ export async function authenticatedBrowser(url, profile, reducedMotion, apiBase 
     }
     stage = 'CONCEAL';await page.locator('.reveal-action').click();await page.waitForSelector('output.secret', { hidden: true });
     await vaultLifecycle(page, browser, profile, password, value => { stage = value; });
+    await healthLifecycle(page, value => { stage = value; });
     await ownerVerificationLifecycle(page, url, email, password, value => { stage = value; });
     const newPassword = 'Updated synthetic account password!42';
     await passwordLifecycle(page, email, password, newPassword, apiBase, value => { stage = value; });
