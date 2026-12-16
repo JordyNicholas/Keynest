@@ -42,6 +42,8 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0028 Vault health report](decisions/ADR-0028-vault-health-report.md) was **accepted** on December 16, 2026 (#533, roadmap C2, M2 Track C; owner decision D24). It adds an on-demand check that opens the owner's items in memory and reports passwords that fail the account's current rules, passwords shared between items, expired or soon-expiring items and, as information only, passwords unchanged for over a year. It stores nothing: reuse is found per request under a throwaway key. Implementation follows its build order: API, then Web, then docs.
 
+[0029 Manager second factor: authenticator codes and recovery codes](decisions/ADR-0029-manager-second-factor.md) was **accepted** on December 16, 2026 (#537, #45, roadmap C5, M2 Track A; owner decision D25). It adds optional authenticator codes (TOTP) to Manager sign-in for bearer and browser sessions, with ten single-use recovery codes and an operator removal path by one documented database statement. Turning it off and making new recovery codes need the password and a code; other sensitive actions keep the password only. It is built in three steps: API, browser sign-in and Web, docs.
+
 ## Proposed decisions
 
 None is open. Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
