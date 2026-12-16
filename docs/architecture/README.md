@@ -40,8 +40,8 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0027 Shared security state and running more than one API instance](decisions/ADR-0027-shared-security-state.md) was **accepted** on December 14, 2026 (#520, M2 Track A, review E3; owner decision D23) and is implemented: every step of its part 9 merged between December 14 and 15 (#521 to #530), ending with the operator page, the T13 row and the two-instance test (#530). It moves rate limits, sign-in budgets, restore plans, scheduled-job leases and a durable copy of security events into PostgreSQL, and says what running several instances means: supported with the keyring off, while an installation with the keyring on stays at one instance and refuses a second one at startup.
 
+[0028 Vault health report](decisions/ADR-0028-vault-health-report.md) was **accepted** on December 16, 2026 (#533, roadmap C2, M2 Track C; owner decision D24). It adds an on-demand check that opens the owner's items in memory and reports passwords that fail the account's current rules, passwords shared between items, expired or soon-expiring items and, as information only, passwords unchanged for over a year. It stores nothing: reuse is found per request under a throwaway key. Implementation follows its build order: API, then Web, then docs.
+
 ## Proposed decisions
 
-Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
-
-[0028 Vault health report](decisions/ADR-0028-vault-health-report.md) was **proposed** on December 15, 2026 (#533, roadmap C2, M2 Track C). It adds an on-demand check that opens the owner's items in memory and reports passwords that fail the account's current rules, passwords shared between items, expired or soon-expiring items and, as information only, passwords unchanged for over a year. It stores nothing: reuse is found per request under a throwaway key. It waits for the owner's decision on its four questions.
+None is open. Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
