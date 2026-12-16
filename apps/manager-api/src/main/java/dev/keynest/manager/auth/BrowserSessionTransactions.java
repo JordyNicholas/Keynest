@@ -29,6 +29,8 @@ public final class BrowserSessionTransactions {
   private final TransactionTemplate transactions;
   private final OwnerSessionProof proof;
   private final SecondFactorService secondFactors;
+  /** The bootstrap's lifetime (BrowserLifecycleFilter), and that of a second-factor challenge (ADR-0029 §3). */
+  static final int BOOTSTRAP_SECONDS = 300;
 
   public BrowserSessionTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
     BrowserCsrfState csrf, Clock clock, PlatformTransactionManager manager, OwnerSessionProof proof,
@@ -62,6 +64,10 @@ public final class BrowserSessionTransactions {
       // ADR-0029: with the second factor on, the password alone issues no cookie. A browser challenge is issued
       // instead and the bootstrap stays, so the code step can finish this sign-in with the same CSRF binding.
       if (secondFactors.requiredFor(ownerId)) {
+        // The bootstrap is renewed for the challenge's whole lifetime first: one issued earlier (by discovery or a
+        // wrong password) would otherwise end the code step before the challenge does.
+        if (!csrf.extendBootstrap(ownerId, bootstrapDigest, clock.instant().plusSeconds(BOOTSTRAP_SECONDS)))
+          return Optional.empty();
         challenge.set(secondFactors.issueChallenge(ownerId, SessionTransport.BROWSER_COOKIE, verifiedHash));
         return Optional.empty();
       }
@@ -89,6 +95,11 @@ public final class BrowserSessionTransactions {
 
     public SecondFactorService.IssuedChallenge challenge() {
       return challenge;
+    }
+
+    /** How long the renewed bootstrap cookie lives: the same five minutes as the challenge. */
+    public int bootstrapSeconds() {
+      return BOOTSTRAP_SECONDS;
     }
   }
 

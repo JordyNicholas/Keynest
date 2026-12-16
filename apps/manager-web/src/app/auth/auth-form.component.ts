@@ -223,7 +223,9 @@ export class AuthFormComponent {
         error: (failure: unknown) => {
           if (attempt !== this.attempt || this.auth.token() !== this.requestToken) return;
           const status = failure instanceof HttpErrorResponse ? failure.status : 0;
-          this.afterCodeRefused(status, status === 401 || status === 429 || status === 503 || status === 0);
+          // No answer: the code may have been accepted and the challenge used up, so a retry could only fail.
+          if (status === 0) { this.startOver('Manager did not answer, so this sign-in step ended. Sign in again with your password.');return; }
+          this.afterCodeRefused(status, status === 401 || status === 429 || status === 503);
         },
       });
   }
@@ -250,7 +252,6 @@ export class AuthFormComponent {
     this.error.set(status === 401
       ? (this.useRecoveryCode() ? 'That recovery code was not accepted. Check it and try again, or use your authenticator app.'
         : 'That code was not accepted. Enter the current code from your authenticator app.')
-      : status === 0 ? 'Could not connect to Manager. Check your connection and try the code again.'
       : signInError(status));
   }
 

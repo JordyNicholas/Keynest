@@ -1,4 +1,4 @@
-import { groupedSecret, isSecondFactorAnswer, normalizedCode, normalizedRecoveryCode, qrPath, secondFactorStep } from './second-factor';
+import { groupedSecret, isSecondFactorAnswer, normalizedCode, normalizedRecoveryCode, secondFactorStep } from './second-factor';
 
 describe('Two-step sign-in helpers (ADR-0029)', () => {
   it('accepts six digits with spaces and nothing else', () => {
@@ -22,16 +22,6 @@ describe('Two-step sign-in helpers (ADR-0029)', () => {
   it('keeps the server expiry and falls back to five minutes', () => {
     expect(secondFactorStep({ challenge: 'c', expiresAt: '2026-12-16T00:05:00Z' }).expiresAt).toBe(Date.parse('2026-12-16T00:05:00Z'));
     expect(secondFactorStep({ challenge: 'c', expiresAt: 'later' }, 1000).expiresAt).toBe(1000 + 300_000);
-  });
-
-  it('draws a QR code as one path with a quiet zone, deterministically', () => {
-    const uri = 'otpauth://totp/Keynest:owner%40example.invalid?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Keynest';
-    const first = qrPath(uri);
-    expect(first.size).toBeGreaterThanOrEqual(21 + 8);
-    expect(first.path).toMatch(/^(M\d+ \d+h1v1h-1z)+$/);
-    expect(first.path).toContain('M4 4h1v1h-1z');
-    expect(qrPath(uri)).toEqual(first);
-    expect(qrPath(`${uri}x`).path).not.toBe(first.path);
   });
 
   it('groups a Base32 key in fours', () => {

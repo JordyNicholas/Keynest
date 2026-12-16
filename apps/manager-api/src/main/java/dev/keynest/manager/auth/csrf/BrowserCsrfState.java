@@ -129,6 +129,29 @@ public class BrowserCsrfState {
     });
   }
 
+  /**
+   * Joins the password step of a sign-in with a second factor (ADR-0029 §3): keeps a live bootstrap until at least
+   * {@code until}, so the code step gets the challenge's whole lifetime however early the bootstrap was issued. Never
+   * shortens it, and never extends it more than five minutes ahead. False when the bootstrap is gone.
+   */
+  public boolean extendBootstrap(UUID owner, String digest, Instant until) {
+    validateDigest(digest);
+    Instant asked = now();
+    if (owner == null || until == null || !until.isAfter(asked) || until.isAfter(asked.plusSeconds(300)))
+      throw invalid();
+    requireOwnerTransaction();
+    return transaction(() -> {
+      if (!lockOwner(owner))
+        return false;
+      return gated(now -> {
+        return update("""
+          UPDATE browser_csrf_bootstraps SET expires_at = CASE WHEN expires_at < ? THEN ? ELSE expires_at END
+          WHERE binding_digest = ? AND expires_at > ?
+          """, utc(until), utc(until), digest, utc(now)) == 1;
+      });
+    });
+  }
+
   /** Joins issuance atomically; capacity/conflict/failure aborts its transaction. Input is always cleared. */
   public void bindSession(UUID owner, String digest, char[] expected) {
     try {

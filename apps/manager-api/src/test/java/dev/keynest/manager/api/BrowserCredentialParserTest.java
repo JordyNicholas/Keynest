@@ -44,6 +44,25 @@ class BrowserCredentialParserTest {
   }
 
   @Test
+  void onlyTheExpectedBootstrapGivesItsValueBackForRenewal() {
+    String value = credential(), other = credential();
+    var expected = BrowserCredentialParser.parse(List.of(), List.of(bootstrap(value))).orElseThrow();
+    assertThat(new String(
+      BrowserCredentialParser.bootstrapValue(List.of("theme=dark; " + bootstrap(value)), expected).orElseThrow()))
+      .isEqualTo(value);
+    assertThat(BrowserCredentialParser.bootstrapValue(List.of(bootstrap(other)), expected)).isEmpty();
+    assertThat(BrowserCredentialParser.bootstrapValue(List.of(), expected)).isEmpty();
+    var session = BrowserCredentialParser
+      .parse(List.of(), List.of(BrowserCredentialParser.SESSION_COOKIE + "=" + value)).orElseThrow();
+    assertThat(
+      BrowserCredentialParser.bootstrapValue(List.of(BrowserCredentialParser.SESSION_COOKIE + "=" + value), session))
+      .isEmpty();
+    assertThatThrownBy(
+      () -> BrowserCredentialParser.bootstrapValue(List.of(bootstrap(value) + "; " + bootstrap(value)), expected))
+      .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void duplicateAuthorizationFieldsAndFoldedAuthorizationAreRejected() {
     String value = credential();
     reject(List.of("Bearer " + value, "Bearer " + value), List.of());

@@ -1,5 +1,3 @@
-import qrcode from 'qrcode-generator';
-
 /** A wrong code may be tried this many times on one challenge before the owner has to sign in again (ADR-0029 §3). */
 export const SECOND_FACTOR_ATTEMPTS = 5;
 
@@ -34,23 +32,6 @@ export function normalizedCode(value: string): string | null {
 export function normalizedRecoveryCode(value: string): string | null {
   const compact = value.replace(/[\s-]+/g, '');
   return /^[A-Za-z0-9]{16}$/.test(compact) ? value.trim() : null;
-}
-
-/**
- * The QR code of an `otpauth://` URI as one SVG path, drawn in the page (no image request, no HTML injection). The
- * path uses one unit per module inside a four-module quiet zone; `size` is the viewBox width and height.
- */
-export function qrPath(uri: string): { size: number; path: string } {
-  const code = qrcode(0, 'M');
-  code.addData(uri, 'Byte');
-  code.make();
-  const count = code.getModuleCount();
-  const quiet = 4;
-  const parts: string[] = [];
-  for (let row = 0; row < count; row++)
-    for (let col = 0; col < count; col++)
-      if (code.isDark(row, col)) parts.push(`M${col + quiet} ${row + quiet}h1v1h-1z`);
-  return { size: count + 2 * quiet, path: parts.join('') };
 }
 
 /** Groups a Base32 secret in fours so it can be typed into an authenticator app by hand. */

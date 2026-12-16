@@ -245,6 +245,34 @@ abstract class BrowserCsrfStateContract {
   }
 
   @Test
+  void aSecondFactorPasswordStepKeepsTheBootstrapForTheWholeChallengeAndNeverShortensIt() {
+    UUID owner = owner();
+    String id = digest(), expected = nonce();
+    admit(id, expected, "client-a");
+    clock.advance(240);
+    var until = clock.instant().plusSeconds(300);
+    assertThat(illegal(() -> state.extendBootstrap(owner, id, until))).isTrue();
+    assertThat(illegal(() -> new TransactionTemplate(manager)
+      .execute(status -> state.extendBootstrap(owner, id, clock.instant().plusSeconds(301))))).isTrue();
+    assertThat(illegal(
+      () -> new TransactionTemplate(manager).execute(status -> state.extendBootstrap(owner, id, clock.instant()))))
+      .isTrue();
+    assertThat(new TransactionTemplate(manager).<Boolean>execute(status -> state.extendBootstrap(owner, id, until)))
+      .isTrue();
+    // A shorter extension keeps the longer expiry.
+    assertThat(new TransactionTemplate(manager)
+      .<Boolean>execute(status -> state.extendBootstrap(owner, id, clock.instant().plusSeconds(10)))).isTrue();
+    clock.advance(120);
+    assertThat(matches(state.loadBootstrap(id), expected)).isTrue();
+    clock.advance(181);
+    assertThat(state.loadBootstrap(id).isEmpty()).isTrue();
+    assertThat(new TransactionTemplate(manager)
+      .<Boolean>execute(status -> state.extendBootstrap(owner, id, clock.instant().plusSeconds(60)))).isFalse();
+    assertThat(new TransactionTemplate(manager)
+      .<Boolean>execute(status -> state.extendBootstrap(owner, digest(), clock.instant().plusSeconds(60)))).isFalse();
+  }
+
+  @Test
   void competingOwnerTransactionsCannotConsumeOneBootstrapTwice() throws Exception {
     UUID owner = owner();
     String id = digest();

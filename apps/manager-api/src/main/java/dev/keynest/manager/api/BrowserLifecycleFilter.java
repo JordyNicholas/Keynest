@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import dev.keynest.manager.auth.BrowserSessionGrant;
 import dev.keynest.manager.auth.BrowserSessionTransactions;
 import java.util.LinkedHashMap;
@@ -199,6 +200,9 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
         // gets the committed challenge and keeps its bootstrap for the code step.
         if (!response.isCommitted()) {
           response.resetBuffer();
+          // The bootstrap row was renewed with the challenge; renew the cookie's Max-Age to match.
+          BrowserCredentialParser.bootstrapValue(Collections.list(request.getHeaders("Cookie")), credential)
+            .ifPresent(value -> BrowserCookieWriter.bootstrap(response, value, required.bootstrapSeconds()));
           var body = new LinkedHashMap<String, Object>();
           body.put("secondFactorRequired", true);
           body.put("challenge", required.challenge().challenge());

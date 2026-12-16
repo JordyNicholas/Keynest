@@ -550,12 +550,36 @@ abstract class SecondFactorHttpContract {
   }
 
   @Test
+  void aBootstrapIssuedEarlierStillLastsTheWholeCodeStep() throws Exception {
+    Owner owner = enabledOwner();
+    var boot = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}"));
+    String bootCookie = BrowserCredentialParser.BOOTSTRAP_COOKIE + "="
+      + cookie(boot, BrowserCredentialParser.BOOTSTRAP_COOKIE);
+    String csrf = body(boot).path("csrf").asText();
+    // Four minutes later (discovery, then a slow sign-in) the password step renews the bootstrap and its cookie.
+    CLOCK.advance(4 * 60);
+    var answer = send(
+      control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", bootCookie).header(BrowserCsrfComponents.HEADER, csrf)
+        .content(JSON.createObjectNode().put("email", owner.email()).put("password", PASSWORD).toString()));
+    assertThat(answer.getStatus()).isEqualTo(200);
+    assertThat(answer.getHeaders("Set-Cookie")).anySatisfy(header -> assertThat(header).startsWith(bootCookie + ";")
+      .contains("Max-Age=300").contains("HttpOnly").contains("Secure"));
+    assertThat(cookie(answer, BrowserCredentialParser.SESSION_COOKIE)).isNull();
+    var start = new BrowserStart(bootCookie, csrf, body(answer).path("challenge").asText(), answer);
+    // Past the bootstrap's original five minutes, inside the challenge's.
+    CLOCK.advance(2 * 60);
+    var signedIn = send(browserCode(start, "code", code(owner.secret())));
+    assertThat(signedIn.getStatus()).isEqualTo(200);
+    assertThat(cookie(signedIn, BrowserCredentialParser.SESSION_COOKIE)).isNotNull();
+  }
+
+  @Test
   void anExpiredOrStaleBrowserChallengeIsRefused() throws Exception {
     Owner owner = enabledOwner();
     BrowserStart expired = browserPassword(owner.email());
     CLOCK.advance(5 * 60 + 1);
-    // The bootstrap is older than the challenge and also lasts five minutes, so it is refused first; the Web starts
-    // the sign-in again.
+    // The password step renewed the bootstrap for the challenge's five minutes, so both are gone now; the bootstrap is
+    // checked first, and the Web starts the sign-in again.
     var late = send(browserCode(expired, "code", code(owner.secret())));
     assertThat(late.getStatus()).isEqualTo(403);
     assertThat(cookie(late, BrowserCredentialParser.SESSION_COOKIE)).isNull();

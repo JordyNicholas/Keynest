@@ -6,7 +6,8 @@ import { Observable, Subscription, timeout } from 'rxjs';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { BrowserSessionService } from '../../auth/browser-session.service';
-import { groupedSecret, normalizedCode, normalizedRecoveryCode, qrPath } from '../../auth/second-factor';
+import { groupedSecret, normalizedCode, normalizedRecoveryCode } from '../../auth/second-factor';
+import { qrPath } from './qr-path';
 import { InlineErrorComponent } from '../inline-error.component';
 
 interface Status { enabled: boolean; enabledAt: string | null; recoveryCodesLeft: number; setupAvailable: boolean }

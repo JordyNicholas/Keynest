@@ -28,14 +28,17 @@ describe('Browser-cookie builds', () => {
   let signIn: Mock;
   let supported = true;
   let signOut: Mock;
+  let completeSignIn: Mock;
+  let cancelCodeStep: Mock;
 
   beforeEach(() => {
     sessionStorage.clear();localStorage.clear();supported = true;
     signIn = vi.fn();
     signOut = vi.fn().mockResolvedValue('signed-out');
+    completeSignIn = vi.fn();cancelCodeStep = vi.fn();
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
-      { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut } }] });
+      { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut, completeSignIn, cancelCodeStep } }] });
   });
   afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
@@ -45,6 +48,38 @@ describe('Browser-cookie builds', () => {
       fixture.componentRef.setInput('mode', mode);fixture.detectChanges();
       return { fixture, form: fixture.componentInstance, host: fixture.nativeElement as HTMLElement };
     }
+
+    it('asks for the code after the password and handles each code-step outcome (ADR-0029)', async () => {
+      const settle = async () => { for (let i = 0; i < 3; i++) await Promise.resolve(); };
+      const { form: entry, fixture } = form();
+      const done = vi.fn();entry.authenticated.subscribe(done);
+      const password = async () => {
+        signIn.mockResolvedValueOnce({ outcome: 'code-needed', expiresAt: Date.now() + 5 * 60_000 });
+        entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');
+        entry.submit();await settle();fixture.detectChanges();
+        expect(entry.step()).toBe('code');expect(entry.password()).toBe('');
+      };
+      await password();
+      expect((fixture.nativeElement as HTMLElement).querySelector('#auth-code')).not.toBeNull();
+      completeSignIn.mockResolvedValueOnce({ outcome: 'retry', status: 401 });
+      entry.code.set('123 456');entry.submit();await settle();
+      expect(completeSignIn).toHaveBeenLastCalledWith({ code: '123456' });
+      expect(entry.step()).toBe('code');expect(entry.error()).toContain('not accepted');expect(entry.code()).toBe('');
+      completeSignIn.mockResolvedValueOnce({ outcome: 'unknown' });
+      entry.code.set('123456');entry.submit();await settle();
+      expect(entry.step()).toBe('password');expect(entry.error()).toContain('unknown');
+      expect(cancelCodeStep).toHaveBeenCalled();
+      await password();
+      completeSignIn.mockResolvedValueOnce({ outcome: 'restart', status: 403 });
+      entry.toggleRecoveryCode();entry.code.set('abcd-efgh-jkmn-pqrs');entry.submit();await settle();
+      expect(completeSignIn).toHaveBeenLastCalledWith({ recoveryCode: 'abcd-efgh-jkmn-pqrs' });
+      expect(entry.step()).toBe('password');expect(entry.error()).toContain('step ended');
+      await password();
+      completeSignIn.mockResolvedValueOnce({ outcome: 'signed-in' });
+      entry.code.set('654321');entry.submit();await settle();
+      expect(done).toHaveBeenCalledTimes(1);expect(entry.step()).toBe('password');
+      TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/login/second-factor');
+    });
 
     it('signs in through the browser session, never the bearer route, and clears the password field', async () => {
       signIn.mockResolvedValue({ outcome: 'signed-in' });
