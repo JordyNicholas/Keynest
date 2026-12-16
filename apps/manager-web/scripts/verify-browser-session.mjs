@@ -745,6 +745,9 @@ async function main() {
     // (one wrong code first) and with a recovery code. The key and the codes are remembered, so every later
     // storage, body and log check also proves they never leak.
     stage = 'TWO_STEP_SETUP';
+    // The Chrome and Firefox runs share one database, so every row check is scoped to this run's own account.
+    assert.match(email, /^csp-[0-9a-f-]+@example\.invalid$/, 'fixture email is safe to quote');
+    const owned = `owner_id = (SELECT id FROM users WHERE email = '${email}')`;
     await a.bringToFront();
     await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
@@ -793,7 +796,7 @@ async function main() {
     const halfway = await cookies();
     assert.ok(!halfway.some(entry => entry.name === SESSION), 'no session before the code');
     assert.ok(halfway.some(entry => entry.name === BOOTSTRAP), 'bootstrap kept for the code step');
-    assert.equal(sql('SELECT COUNT(*) FROM second_factor_challenges;'), '1', 'one open challenge');
+    assert.equal(sql(`SELECT COUNT(*) FROM second_factor_challenges WHERE ${owned};`), '1', 'one open challenge');
 
     stage = 'TWO_STEP_WRONG_CODE';
     const now = totpStep();
@@ -819,7 +822,7 @@ async function main() {
     const signedIn = await cookies();
     assert.equal(signedIn.filter(entry => entry.name === SESSION).length, 1, 'one session cookie after the code');
     assert.ok(!signedIn.some(entry => entry.name === BOOTSTRAP), 'bootstrap consumed by the code step');
-    assert.equal(sql('SELECT COUNT(*) FROM second_factor_challenges;'), '0', 'challenge used up');
+    assert.equal(sql(`SELECT COUNT(*) FROM second_factor_challenges WHERE ${owned};`), '0', 'challenge used up');
     for (const entry of signedIn) remember(entry.value);
     await clickOn(a, '.session-controls button');
     await a.waitForSelector('#home-heading', { visible: true });
@@ -837,7 +840,8 @@ async function main() {
     assert.equal((await recoveryResponse).status(), 200, 'a recovery code signs in');
     await a.waitForSelector('.shell.authenticated', { visible: true });
     for (const entry of await cookies()) remember(entry.value);
-    assert.equal(sql('SELECT COUNT(*) FROM account_recovery_codes WHERE used_at IS NOT NULL;'), '1', 'the recovery code is spent');
+    assert.equal(sql(`SELECT COUNT(*) FROM account_recovery_codes WHERE used_at IS NOT NULL AND ${owned};`), '1',
+      'the recovery code is spent');
     await clickOn(a, '.session-controls button');
     await a.waitForSelector('#home-heading', { visible: true });
 
