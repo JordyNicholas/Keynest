@@ -65,6 +65,8 @@ const proxiedBodies = [];
 let shortSeen = false;
 /** Counts only, read when a stage fails: they say where a browser differs without printing any page content. */
 let diagnose = async () => '';
+/** Fixed-word counts from a stage that watches the other tab, added to the failure line (numbers and words only). */
+let trail = '';
 let counts = '';
 
 function fail(category, detail) {
@@ -348,7 +350,7 @@ async function main() {
       const count = value => (Number.isInteger(value) ? value : -1);
       return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${count(dialogs)}, `
         + `auth query ${authQuery === true}, ${visibility === 'visible' ? 'visible' : 'hidden'}, `
-        + `invalid forms ${count(invalid)}, busy ${count(busy)}, shown errors ${count(errors)}`;
+        + `invalid forms ${count(invalid)}, busy ${count(busy)}, shown errors ${count(errors)}${trail ? ', ' + trail : ''}`;
     };
     const requests = [];
     a.on('request', request => {
@@ -721,6 +723,21 @@ async function main() {
     await b.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
 
     stage = 'OWNER_LOGOUT_ALL';
+    // #328: when tab B misses the sign-out, say which step it missed: the cross-tab notice, its reconcile request,
+    // or the navigation after it. Only counts, status numbers and fixed words are kept.
+    await b.evaluate(channel => {
+      const seen = { signedOut: 0, signedIn: 0 };
+      Object.defineProperty(window, '__knFixtureNotices', { value: seen });
+      new BroadcastChannel(channel).onmessage = ({ data }) => {
+        if (data === 'signed-out') seen.signedOut++;
+        else if (data === 'signed-in') seen.signedIn++;
+      };
+    }, 'keynest.browser-session');
+    const otherTabBootstraps = [];
+    const watchOtherTab = response => {
+      if (new URL(response.url()).pathname === '/api/v1/browser/bootstrap') otherTabBootstraps.push(response.status());
+    };
+    b.on('response', watchOtherTab);
     const newBearer = JSON.parse((await call('POST', '/api/v1/auth/login', { body: JSON.stringify({ email, password: replacement }),
       headers: { 'Content-Type': 'application/json' } })).text).token;
     remember(newBearer);
@@ -735,7 +752,18 @@ async function main() {
     assert.equal((await revokeResponse).status(), 204, 'cookie logout-all');
     await a.waitForSelector('#home-heading', { visible: true });
     await b.bringToFront();
-    await b.waitForSelector('#home-heading', { visible: true });
+    try {
+      await b.waitForSelector('#home-heading', { visible: true });
+    } catch (missed) {
+      const [notices, signedIn] = await b.evaluate(() => [window.__knFixtureNotices ?? { signedOut: -1, signedIn: -1 },
+        document.querySelector('.shell.authenticated') !== null]).catch(() => [{ signedOut: -1, signedIn: -1 }, false]);
+      const statuses = otherTabBootstraps.filter(Number.isInteger).slice(0, 4).join(' ') || 'none';
+      trail = `tab B notices signed out ${Number(notices.signedOut)} signed in ${Number(notices.signedIn)}, `
+        + `bootstraps ${otherTabBootstraps.length} status ${statuses}, still signed in ${signedIn === true}`;
+      throw missed;
+    } finally {
+      b.off('response', watchOtherTab);
+    }
     await a.bringToFront();
     assert.ok(!(await cookies()).some(entry => entry.name === SESSION), 'session cookie expired');
     const afterAll = await call('POST', '/api/v1/auth/me', { headers: { Authorization: 'Bearer ' + newBearer } });
@@ -892,5 +920,5 @@ try {
   const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(first)
     ? first : '';
   fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER',
-    fixed || (typeof counts === 'string' && /^[A-Za-z0-9 ,]{1,220}$/.test(counts) ? counts : ''));
+    fixed || (typeof counts === 'string' && /^[A-Za-z0-9 ,]{1,320}$/.test(counts) ? counts : ''));
 }
