@@ -1,9 +1,14 @@
 package dev.keynest.policy.schema;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.JsonNode;
 import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.PolicyOperation;
+import dev.keynest.policy.charset.CharacterClass;
+import dev.keynest.policy.charset.CharacterRules;
+import dev.keynest.policy.charset.CharacterSet;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
@@ -83,7 +88,48 @@ public final class PasswordPolicyDocument {
       .forbidWhitespace(rules.forbidWhitespace).forbidUsernameSubstring(rules.forbidUsernameSubstring)
       .maxAgeDays(rules.maxAgeDays)
       .bannedSubstrings(rules.bannedSubstrings == null ? List.of() : rules.bannedSubstrings)
-      .bannedRegexes(rules.bannedRegexes == null ? List.of() : rules.bannedRegexes).build();
+      .bannedRegexes(rules.bannedRegexes == null ? List.of() : rules.bannedRegexes)
+      .characterRules(characterRules(rules.characterSets)).maxConsecutive(rules.maxConsecutive).build();
+  }
+
+  /** Most custom sets in one document, across the allowed set and the required groups. */
+  public static final int MAX_CUSTOM_SETS = 8;
+
+  private static CharacterRules characterRules(CharacterSets sets) {
+    if (sets == null) {
+      return null;
+    }
+    if (sets.allowed == null) {
+      throw new IllegalArgumentException("characterSets.allowed is required");
+    }
+    int[] customSets = {0};
+    CharacterSet allowed = characterSet(sets.allowed, customSets);
+    List<CharacterSet> required = new ArrayList<>();
+    if (sets.required != null) {
+      for (List<JsonNode> group : sets.required) {
+        required.add(characterSet(group, customSets));
+      }
+    }
+    if (customSets[0] > MAX_CUSTOM_SETS) {
+      throw new IllegalArgumentException("at most " + MAX_CUSTOM_SETS + " custom character sets");
+    }
+    return new CharacterRules(allowed, required);
+  }
+
+  private static CharacterSet characterSet(List<JsonNode> members, int[] customSets) {
+    List<CharacterClass> classes = new ArrayList<>();
+    StringBuilder custom = new StringBuilder();
+    for (JsonNode member : members) {
+      if (member.isTextual()) {
+        classes.add(CharacterClass.fromWire(member.asText()));
+      } else {
+        String characters = member.path("custom").asText("");
+        characters.chars().filter(c -> custom.indexOf(String.valueOf((char) c)) < 0)
+          .forEach(c -> custom.append((char) c));
+        customSets[0]++;
+      }
+    }
+    return CharacterSet.of(classes, custom.toString());
   }
 
   @JsonIgnoreProperties(ignoreUnknown = false)
@@ -101,5 +147,22 @@ public final class PasswordPolicyDocument {
     public Integer maxAgeDays;
     public List<String> bannedSubstrings;
     public List<String> bannedRegexes;
+    public CharacterSets characterSets;
+    public Integer maxConsecutive;
+  }
+
+  /** Version 2 {@code rules.characterSets}: class names (strings) and {@code {"custom": "..."}} members. */
+  @JsonIgnoreProperties(ignoreUnknown = false)
+  public static final class CharacterSets {
+    private List<JsonNode> allowed;
+    private List<List<JsonNode>> required;
+
+    public void setAllowed(List<JsonNode> allowed) {
+      this.allowed = allowed == null ? null : List.copyOf(allowed);
+    }
+
+    public void setRequired(List<List<JsonNode>> required) {
+      this.required = required == null ? null : required.stream().map(List::copyOf).toList();
+    }
   }
 }

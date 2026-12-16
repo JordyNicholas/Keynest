@@ -12,6 +12,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PolicyExplainerTest {
 
   @Test
+  void describesTheCharactersAPasswordMayReallyUse() {
+    PasswordPolicy policy = PasswordPolicy.builder().minLength(8).maxLength(20).requireUpper(false).requireLower(false)
+      .requireDigit(false).requireSymbol(false).minCategories(0).excludeAmbiguous(false).forbidWhitespace(true)
+      .characterRules(new dev.keynest.policy.charset.CharacterRules(
+        dev.keynest.policy.charset.CharacterSet.asciiPrintable(), List.of()))
+      .build();
+    String allowed = PolicyExplainer.explain(policy).rules().stream()
+      .filter(r -> r.code().equals("password.char_not_allowed")).findFirst().orElseThrow().message();
+    // Whitespace is forbidden, so the description is not "any printable ASCII character" and names no space.
+    assertFalse(allowed.contains("any printable ASCII"), allowed);
+    assertFalse(allowed.contains("space"), allowed);
+  }
+
+  @Test
   void explainDefaultPolicyIncludesLengthAndDenylist() {
     PasswordPolicy policy = PasswordPolicy.defaultPolicy();
     PolicyExplanation explanation = PolicyExplainer.explain(policy);

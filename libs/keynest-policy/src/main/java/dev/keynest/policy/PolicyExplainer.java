@@ -1,5 +1,8 @@
 package dev.keynest.policy;
 
+import dev.keynest.policy.charset.CharacterClass;
+import dev.keynest.policy.charset.CharacterSet;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -36,6 +39,19 @@ public final class PolicyExplainer {
       rules.add(rule("password.min_categories",
         "Must use at least " + policy.minCategories() + " character categories (upper, lower, digit, symbol)."));
     }
+    if (policy.characterRules() != null) {
+      // Describe what a password may really use: the allowed set after ambiguous characters and whitespace are removed.
+      CharacterSet usable = CharacterSet.of(List.of(), policy.effectiveAllowedCharacters());
+      rules.add(rule("password.char_not_allowed", "May use only these characters: " + describe(usable) + "."));
+      for (CharacterSet group : policy.characterRules().required()) {
+        rules.add(
+          rule("password.require_set", "Must include at least one of: " + describe(usable.intersect(group)) + "."));
+      }
+    }
+    if (policy.maxConsecutive() != null) {
+      rules.add(rule("password.max_consecutive", "Must not repeat one character more than " + policy.maxConsecutive()
+        + (policy.maxConsecutive() == 1 ? " time" : " times") + " in a row."));
+    }
     if (policy.excludeAmbiguous()) {
       rules.add(
         rule("password.ambiguous_chars", "Must not use ambiguous characters (" + PasswordValidator.AMBIGUOUS + ")."));
@@ -61,6 +77,28 @@ public final class PolicyExplainer {
     }
 
     return new PolicyExplanation(policy.id(), rules);
+  }
+
+  /** Plain words for a character set, for example "uppercase letters, digits, or any of -_.". */
+  static String describe(CharacterSet set) {
+    List<String> parts = new ArrayList<>();
+    if (set.classes().size() == CharacterClass.values().length) {
+      return "any printable ASCII character";
+    }
+    for (CharacterClass characterClass : CharacterClass.values()) {
+      if (set.classes().contains(characterClass)) {
+        parts.add(switch (characterClass) {
+          case UPPER -> "uppercase letters";
+          case LOWER -> "lowercase letters";
+          case DIGIT -> "digits";
+          case SPECIAL -> "symbols and space";
+        });
+      }
+    }
+    if (!set.customCharacters().isEmpty()) {
+      parts.add((parts.isEmpty() ? "" : "or any of ") + set.customCharacters());
+    }
+    return String.join(", ", parts);
   }
 
   private static PolicyExplanation.ExplainedRule rule(String code, String message) {

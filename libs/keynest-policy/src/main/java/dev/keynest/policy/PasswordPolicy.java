@@ -1,5 +1,9 @@
 package dev.keynest.policy;
 
+import dev.keynest.policy.charset.CharacterRules;
+import dev.keynest.policy.charset.CharacterSet;
+import dev.keynest.policy.charset.RequirementPlan;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -13,6 +17,10 @@ import java.util.regex.PatternSyntaxException;
 public final class PasswordPolicy {
 
   public static final String DEFAULT_POLICY_ID = "keynest.default.v1";
+
+  /** Bounds of {@link #maxConsecutive()}. */
+  public static final int MIN_MAX_CONSECUTIVE = 1;
+  public static final int MAX_MAX_CONSECUTIVE = 16;
 
   private final String id;
   private final int minLength;
@@ -29,8 +37,12 @@ public final class PasswordPolicy {
   private final List<String> bannedSubstrings;
   private final List<String> bannedRegexes;
   private final List<Pattern> bannedPatterns;
+  private final CharacterRules characterRules;
+  private final Integer maxConsecutive;
+  private final String effectiveAllowedCharacters;
+  private final RequirementPlan requirementPlan;
 
-  private PasswordPolicy(Builder builder) {
+  private PasswordPolicy(Builder builder, String effectiveAllowedCharacters, RequirementPlan requirementPlan) {
     this.id = builder.id;
     this.minLength = builder.minLength;
     this.maxLength = builder.maxLength;
@@ -46,6 +58,10 @@ public final class PasswordPolicy {
     this.bannedSubstrings = List.copyOf(builder.bannedSubstrings);
     this.bannedRegexes = List.copyOf(builder.bannedRegexes);
     this.bannedPatterns = List.copyOf(builder.bannedPatterns);
+    this.characterRules = builder.characterRules;
+    this.maxConsecutive = builder.maxConsecutive;
+    this.effectiveAllowedCharacters = effectiveAllowedCharacters;
+    this.requirementPlan = requirementPlan;
   }
 
   /**
@@ -120,6 +136,55 @@ public final class PasswordPolicy {
     return bannedPatterns;
   }
 
+  /**
+   * Version 2 character rules, or {@code null} when the policy uses only the version 1 category flags.
+   */
+  public CharacterRules characterRules() {
+    return characterRules;
+  }
+
+  /** Longest run of one identical character, or {@code null} when not limited by this field. */
+  public Integer maxConsecutive() {
+    return maxConsecutive;
+  }
+
+  /**
+   * With {@link #characterRules()}, the characters a password may use once ambiguous characters and whitespace are
+   * removed as the flags say; {@code null} for a version 1 policy.
+   */
+  public String effectiveAllowedCharacters() {
+    return effectiveAllowedCharacters;
+  }
+
+  /**
+   * With {@link #characterRules()}, what a password must contain, used to place required characters; {@code null} for a
+   * version 1 policy.
+   */
+  public RequirementPlan requirementPlan() {
+    return requirementPlan;
+  }
+
+  /**
+   * The shortest length the generator can reach for this policy: the minimum length, raised to fit every required
+   * character of a version 2 policy.
+   */
+  public int shortestGeneratedLength() {
+    if (requirementPlan == null) {
+      return minLength;
+    }
+    return Math.min(maxLength, Math.max(minLength, requirementPlan.minimumCharacters()));
+  }
+
+  /**
+   * The longest length a password can have under this policy's run limit: unlimited unless only one character is allowed.
+   */
+  public int longestReachableLength() {
+    if (maxConsecutive != null && effectiveAllowedCharacters != null && effectiveAllowedCharacters.length() == 1) {
+      return Math.min(maxLength, maxConsecutive);
+    }
+    return maxLength;
+  }
+
   public static final class Builder {
     private String id = DEFAULT_POLICY_ID;
     private int minLength = 16;
@@ -136,6 +201,8 @@ public final class PasswordPolicy {
     private List<String> bannedSubstrings = List.of();
     private List<String> bannedRegexes = List.of();
     private List<Pattern> bannedPatterns = List.of();
+    private CharacterRules characterRules;
+    private Integer maxConsecutive;
 
     public Builder id(String id) {
       this.id = Objects.requireNonNull(id, "id");
@@ -226,6 +293,18 @@ public final class PasswordPolicy {
       return this;
     }
 
+    /** Version 2 character rules; {@code null} keeps the version 1 behaviour. */
+    public Builder characterRules(CharacterRules characterRules) {
+      this.characterRules = characterRules;
+      return this;
+    }
+
+    /** Longest allowed run of one identical character (1 to 16), or {@code null}. */
+    public Builder maxConsecutive(Integer maxConsecutive) {
+      this.maxConsecutive = maxConsecutive;
+      return this;
+    }
+
     public PasswordPolicy build() {
       if (minLength < 1) {
         throw new IllegalArgumentException("minLength must be >= 1");
@@ -239,7 +318,67 @@ public final class PasswordPolicy {
       if (maxAgeDays != null && maxAgeDays < 1) {
         throw new IllegalArgumentException("maxAgeDays must be >= 1 when set");
       }
-      return new PasswordPolicy(this);
+      if (maxConsecutive != null && (maxConsecutive < MIN_MAX_CONSECUTIVE || maxConsecutive > MAX_MAX_CONSECUTIVE)) {
+        throw new IllegalArgumentException(
+          "maxConsecutive must be between " + MIN_MAX_CONSECUTIVE + " and " + MAX_MAX_CONSECUTIVE);
+      }
+      if (characterRules == null) {
+        return new PasswordPolicy(this, null, null);
+      }
+      String allowed = checkedAllowedCharacters();
+      RequirementPlan plan = RequirementPlan.of(allowed,
+        new boolean[]{requireUpper, requireLower, requireDigit, requireSymbol}, characterRules.required(),
+        minCategories);
+      if (plan.minimumCharacters() > maxLength) {
+        throw new IllegalArgumentException("the required characters do not fit within maxLength");
+      }
+      return new PasswordPolicy(this, allowed, plan);
+    }
+
+    /**
+     * Allowed characters after the flags remove ambiguous characters and whitespace, refusing rules that no password
+     * could meet.
+     */
+    private String checkedAllowedCharacters() {
+      StringBuilder usable = new StringBuilder();
+      for (char c : characterRules.allowed().characters().toCharArray()) {
+        if (excludeAmbiguous && PasswordValidator.AMBIGUOUS.indexOf(c) >= 0) {
+          continue;
+        }
+        if (forbidWhitespace && Character.isWhitespace(c)) {
+          continue;
+        }
+        usable.append(c);
+      }
+      String allowed = usable.toString();
+      if (allowed.isEmpty()) {
+        throw new IllegalArgumentException("the allowed characters leave nothing to use");
+      }
+      for (CharacterSet group : characterRules.required()) {
+        if (allowed.chars().noneMatch(group::contains)) {
+          throw new IllegalArgumentException("a required character group has no allowed character");
+        }
+      }
+      int categories = 0;
+      boolean[] present = {allowed.chars().anyMatch(Character::isUpperCase),
+        allowed.chars().anyMatch(Character::isLowerCase), allowed.chars().anyMatch(Character::isDigit),
+        allowed.chars().anyMatch(c -> !Character.isLetterOrDigit(c) && !Character.isWhitespace(c))};
+      boolean[] requiredFlags = {requireUpper, requireLower, requireDigit, requireSymbol};
+      for (int i = 0; i < present.length; i++) {
+        if (requiredFlags[i] && !present[i]) {
+          throw new IllegalArgumentException("a required character type has no allowed character");
+        }
+        if (present[i]) {
+          categories++;
+        }
+      }
+      if (minCategories > categories) {
+        throw new IllegalArgumentException("minCategories exceeds the character types the allowed characters hold");
+      }
+      if (maxConsecutive != null && allowed.length() == 1 && maxLength > maxConsecutive && minLength > maxConsecutive) {
+        throw new IllegalArgumentException("one allowed character cannot meet maxConsecutive at this length");
+      }
+      return allowed;
     }
   }
 }
