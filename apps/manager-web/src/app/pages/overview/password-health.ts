@@ -1,8 +1,8 @@
 /** ADR-0028: the Vault health report as the API returns it. Item IDs, labels, codes and dates only; never a password. */
-export type HealthItemRef = { id: string; label: string | null };
+export type HealthItemRef = { id: string; label: string };
 export type HealthRuleFailure = HealthItemRef & { savedUnderPolicyId: string | null; violations: string[] };
 export type HealthDateFinding = HealthItemRef & { at: string };
-export type HealthUnchecked = HealthItemRef & { reason: 'VAULT_ITEM_UNAVAILABLE' | 'VAULT_ITEM_UNREADABLE' | string };
+export type HealthUnchecked = { id: string; label: string | null; reason: 'VAULT_ITEM_UNAVAILABLE' | 'VAULT_ITEM_UNREADABLE' | string };
 export type VaultHealthReport = {
   asOf: string; policyId: string; checkedCount: number; attentionCount: number;
   failsCurrentRules: HealthRuleFailure[]; reused: { items: HealthItemRef[] }[];

@@ -56,6 +56,8 @@ describe('Password health card (ADR-0028)', () => {
     expect(links('soon')).toEqual(['/vault/rotate/00000000-0000-0000-0000-000000000004']);
     expect(links('age')).toEqual(['/vault/rotate/00000000-0000-0000-0000-000000000005']);
     expect(host.querySelector('[data-finding="rules"]')?.textContent).toContain('Use a longer password. Add a symbol.');
+    expect(host.querySelector('[data-finding="rules"]')?.textContent).toContain('Saved under an earlier custom account policy.');
+    expect(host.querySelector('[data-finding="rules"] a')?.textContent?.replace(/\s+/g, ' ')).toContain('Weak mail');
     expect(host.textContent).toContain('These 2 items share one password.');
     expect(host.textContent).toContain('For your information only');
     // Unchecked items are named without a link; an anchor difference keeps its label withheld.
@@ -83,11 +85,24 @@ describe('Password health card (ADR-0028)', () => {
     expect(fixture.componentInstance.report()).toBeNull();
   });
 
-  it('ignores an answer that arrives after the session changed', () => {
+  it('cancels the check when the session changes', () => {
     const request = check();
     auth.setSession('another-token', 'other@example.test');fixture.detectChanges();
     expect(request.cancelled).toBe(true);
     expect(fixture.componentInstance.report()).toBeNull();expect(fixture.componentInstance.checking()).toBe(false);
+  });
+
+  it('discards an answer that arrives after the session changed, before the page noticed', () => {
+    const request = check();
+    auth.setSession('another-token', 'other@example.test');
+    request.flush(sampleReport());
+    expect(fixture.componentInstance.report()).toBeNull();
+  });
+
+  it('names the current policy only when an item was saved under another one', () => {
+    const report = sampleReport();report.failsCurrentRules[0].savedUnderPolicyId = report.policyId;
+    check().flush(report);fixture.detectChanges();
+    expect(host.querySelector('[data-finding="rules"]')?.textContent).not.toContain('Saved under');
   });
 
   it('drops the result when the page goes away', () => {

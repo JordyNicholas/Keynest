@@ -67,6 +67,14 @@ export class PasswordHealthComponent implements OnDestroy {
     return passwordViolationMessages(codes).join(' ') || 'It does not meet your current password rules.';
   }
 
+  /** IDEA-007: the policy in force when the item was saved, beside the verdict, only where it differs from today's. */
+  savedUnder(savedUnderPolicyId: string | null, currentPolicyId: string): string {
+    if (!savedUnderPolicyId || savedUnderPolicyId === currentPolicyId) return '';
+    if (savedUnderPolicyId === 'keynest.default.v1') return 'Saved under the Keynest built-in policy.';
+    if (savedUnderPolicyId.startsWith('keynest.account.')) return 'Saved under an earlier custom account policy.';
+    return 'Saved under an earlier policy.';
+  }
+
   uncheckedText(item: HealthUnchecked): string {
     return item.reason === 'VAULT_ITEM_UNAVAILABLE' ? this.itemUnavailable
       : 'Keynest could not open this item to check it. Ask whoever runs Keynest to check the vault.';

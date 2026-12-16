@@ -1,6 +1,6 @@
 # Vault health report API
 
-Added by [ADR-0028](../architecture/decisions/ADR-0028-vault-health-report.md) (roadmap C2, owner decision D24). It tells an owner which saved passwords fail the account's password rules in force now, which are saved on more than one item, and which are expired or expire soon. Manager Web does not call it yet.
+Added by [ADR-0028](../architecture/decisions/ADR-0028-vault-health-report.md) (roadmap C2, owner decision D24). It tells an owner which saved passwords fail the account's password rules in force now, which are saved on more than one item, and which are expired or expire soon. Manager Web calls it from the Overview's **Password health** card.
 
 ## Request
 
