@@ -430,6 +430,26 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     other.close();
   });
 
+  it('clears the tab when another tab signed out and the bootstrap is refused or gets no answer', async () => {
+    configure();
+    const other = new BroadcastChannel(BROWSER_SESSION_CHANNEL);
+    for (const status of [429, 503, 0]) {
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+      other.postMessage('signed-out');
+      const request = await next(BOOTSTRAP);
+      if (status === 0) request.error(new ProgressEvent('error'));
+      else request.flush({ error: 'limited' }, { status, statusText: 'Refused' });
+      await vi.waitFor(() => expect(auth.signedIn()).toBe(false), { timeout: 2000 });
+    }
+    // After a sign-in notice, a refused bootstrap keeps the tab: nothing says this browser's session ended.
+    auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+    other.postMessage('signed-in');
+    (await next(BOOTSTRAP)).flush({ error: 'limited' }, { status: 429, statusText: 'Too Many Requests' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(auth.signedIn()).toBe(true);
+    other.close();
+  });
+
   it('clears cookies with the browser header only and reports the status, without signing out', async () => {
     configure();
     auth.setBrowserSession('owner@example.invalid', 'session-csrf');
