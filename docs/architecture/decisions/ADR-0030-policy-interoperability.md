@@ -2,9 +2,13 @@
 
 ## Status
 
-**Proposed** — December 16, 2026 (America/Sao_Paulo). Roadmap Phase 7B item C3, M2 Track C ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)); ideas IDEA-013 (policy packs) and IDEA-022 (length-and-blocklist preset) in the [idea catalog](../../design/ideas/CATALOG.md); positioning D8 (policy intelligence). It amends [ADR-0004](ADR-0004-password-policy-schema.md) (policy schema) and [ADR-0011](ADR-0011-account-password-policy.md) (account policy). A proposed ADR authorizes no implementation. Implementation is a new feature (M-a) that changes how passwords are generated and checked (M-b review), so each build PR needs the owner's yes before it merges (D17).
+**Accepted** — December 16, 2026 (America/Sao_Paulo), #541, owner decision D26 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. Roadmap Phase 7B item C3, M2 Track C ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)); ideas IDEA-013 (policy packs) and IDEA-022 (length-and-blocklist preset) in the [idea catalog](../../design/ideas/CATALOG.md); positioning D8 (policy intelligence). It amends [ADR-0004](ADR-0004-password-policy-schema.md) (policy schema) and [ADR-0011](ADR-0011-account-password-policy.md) (account policy). Acceptance fixes the design below; it is not evidence of implementation. Implementation is a new feature (M-a) that changes how passwords are generated and checked (M-b review), so each build PR needs the owner's yes before it merges (D17).
 
-Questions for the owner are in §9.
+**Owner decision, December 16, 2026 (D26).** Asked whether to accept this ADR with the maintainer's four suggestions in §9, the owner answered: "Accept ADR-0030". So:
+1. Where a site's published rules and the account rules disagree, the site's rules apply to that item, on by default, with the difference shown and an Account switch to turn site rules off.
+2. Keynest ships a pinned copy of the site list, updated only by reviewed PRs, with no network calls.
+3. The length-and-blocklist preset uses the owner's blocked strings first; an optional operator file of common passwords follows in the second build step.
+4. The change-password link falls back to `/.well-known/change-password` when the site list has no entry.
 
 ## Context
 
@@ -106,7 +110,7 @@ All routes work with bearer and browser sessions (CSRF-checked for writes).
 
 Each code PR goes through the review agent, an M-b decision comment, green CI and the owner's yes.
 
-### 9. Questions for the owner, with the maintainer's suggestions
+### 9. Questions for the owner, with the maintainer's suggestions (answered: all four accepted, D26)
 
 1. **When a site's published rules and the account rules disagree, which applies to that item?** Suggestion: the site's rules, **on by default**, with the difference shown on the form and a switch in Account settings to turn site rules off. Without this, the owner cannot save a real password for about a quarter of the listed sites. Pasted rules for a site not in the copy come in the third step.
 2. **Ship the site list inside Keynest, or have the operator download it?** Suggestion: ship a pinned copy (MIT, about 140 KB in total), updated by a reviewed PR, with no network calls from Keynest. This keeps a self-hosted installation offline-capable and stops a changed upstream file from weakening rules without review.

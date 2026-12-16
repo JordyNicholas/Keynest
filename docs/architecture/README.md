@@ -44,8 +44,10 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0029 Manager second factor: authenticator codes and recovery codes](decisions/ADR-0029-manager-second-factor.md) was **accepted** on December 16, 2026 (#537, #45, roadmap C5, M2 Track A; owner decision D25). It adds optional authenticator codes (TOTP) to Manager sign-in for bearer and browser sessions, with ten single-use recovery codes and an operator removal path by one documented database statement. Turning it off and making new recovery codes need the password and a code; other sensitive actions keep the password only. It is built in three steps: API, browser sign-in and Web, docs.
 
+[0030 Policy interoperability: site password rules, change-password links and a length-and-blocklist preset](decisions/ADR-0030-policy-interoperability.md) was **accepted** on December 16, 2026 (#541, roadmap C3, M2 Track C; owner decision D26). It adds a version 2 policy schema with character sets and runs, reading and writing the Password Rules language, a pinned copy of the shared site rules and change-password pages used for Vault items, and a NIST-style length-and-blocklist preset.
+
 ## Proposed decisions
 
-[0030 Policy interoperability: site password rules, change-password links and a length-and-blocklist preset](decisions/ADR-0030-policy-interoperability.md) is **proposed** (December 16, 2026; roadmap C3, M2 Track C). It adds a version 2 policy schema with character sets and runs, reading and writing the Password Rules language, a pinned copy of the shared site rules and change-password pages used for Vault items, and a NIST-style length-and-blocklist preset. Four questions wait for the owner.
+None is open.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
