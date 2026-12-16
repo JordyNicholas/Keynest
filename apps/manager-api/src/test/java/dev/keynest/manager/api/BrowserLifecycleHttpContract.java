@@ -552,6 +552,48 @@ abstract class BrowserLifecycleHttpContract {
   }
 
   @Test
+  void vaultHealthUsesTheBrowserSessionWithCsrfAndReportsOnlyTheOwnersItems() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    String bearer = "Bearer " + owner.token();
+    var stranger = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    String mine = body(send(json(post(ApiPaths.VAULT_ITEMS), "{\"label\":\"Health mine\",\"generate\":true}")
+      .header("Authorization", bearer))).path("id").asText();
+    String theirs = body(send(json(post(ApiPaths.VAULT_ITEMS), "{\"label\":\"Health theirs\",\"generate\":true}")
+      .header("Authorization", "Bearer " + stranger.token()))).path("id").asText();
+    var session = signIn(owner.email(), PASSWORD);
+    var foreign = signIn(stranger.email(), PASSWORD);
+
+    // CSRF and Origin on every use, as every browser POST.
+    for (String csrf : new String[]{null, foreign.csrf(), "synthetic-not-a-presentation"})
+      assertThat(read(() -> post(ApiPaths.VAULT_HEALTH), session, csrf).getStatus()).as("health csrf=" + csrf)
+        .isEqualTo(403);
+    for (String origin : new String[]{null, "null", "https://attacker.example"}) {
+      var attempt = post(ApiPaths.VAULT_HEALTH).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER,
+        session.csrf());
+      if (origin != null)
+        attempt.header("Origin", origin);
+      assertThat(send(attempt).getStatus()).as("health Origin " + origin).isEqualTo(403);
+    }
+
+    var report = read(() -> post(ApiPaths.VAULT_HEALTH), session, session.csrf());
+    assertThat(report.getStatus()).isEqualTo(200);
+    assertThat(report.getHeaders("Set-Cookie")).isEmpty();
+    secretFree(report, PASSWORD);
+    assertThat(body(report).path("checkedCount").asInt()).isEqualTo(1);
+    assertThat(report.getContentAsString()).doesNotContain(theirs);
+    var theirReport = read(() -> post(ApiPaths.VAULT_HEALTH), foreign, foreign.csrf());
+    assertThat(theirReport.getStatus()).isEqualTo(200);
+    assertThat(theirReport.getContentAsString()).doesNotContain(mine);
+
+    // After sign-out the session cookie gets no report.
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).content("{}")).getStatus()).isEqualTo(204);
+    var after = read(() -> post(ApiPaths.VAULT_HEALTH), session, session.csrf());
+    assertThat(after.getStatus()).isEqualTo(401);
+    assertThat(after.getHeader("Cache-Control")).isEqualTo("no-store");
+  }
+
+  @Test
   void policyToolsUseTheBrowserOwnerOnlyWhenCsrfIsSent() throws Exception {
     var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
     String custom = """

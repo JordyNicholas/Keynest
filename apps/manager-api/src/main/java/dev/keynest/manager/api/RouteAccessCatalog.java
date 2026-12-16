@@ -7,6 +7,7 @@ import dev.keynest.manager.auth.BootstrapController;
 import dev.keynest.manager.policy.AccountPasswordPolicyController;
 import dev.keynest.manager.tools.ToolsController;
 import dev.keynest.manager.vault.VaultController;
+import dev.keynest.manager.vault.VaultHealthController;
 import dev.keynest.manager.vault.VaultQueryController;
 import java.util.List;
 import java.util.Set;
@@ -82,6 +83,7 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.VAULT_RESTORE_PREVIEW, VaultRestoreController.class, "preview", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_RESTORE_APPLY, VaultRestoreController.class, "apply", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_BATCH_DELETE, VaultBatchDeleteController.class, "delete", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.VAULT_HEALTH, VaultHealthController.class, "check", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED));
   private static final Map<Route, org.springframework.web.util.pattern.PathPattern> PATTERNS = ROUTES.stream()
     .collect(Collectors.toUnmodifiableMap(Function.identity(),
@@ -107,6 +109,8 @@ public class RouteAccessCatalog {
     "POST " + ApiPaths.VAULT_RESTORE_PREVIEW, "POST " + ApiPaths.VAULT_RESTORE_APPLY,
     // Batch delete (#468) re-checks the account password and this exact session inside the deleting transaction.
     "POST " + ApiPaths.VAULT_BATCH_DELETE,
+    // The Vault health report (ADR-0028) opens items in memory and returns no secret; same per-use checks.
+    "POST " + ApiPaths.VAULT_HEALTH,
     // Account password policy and AI explanations (slice 8a): plain owner routes, same per-use checks.
     "GET " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "PUT " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "POST " + ApiPaths.AI_EXPLAIN,
     // Owner email verification (slice 8b) uses the typed browser path bound to the initiating session.
