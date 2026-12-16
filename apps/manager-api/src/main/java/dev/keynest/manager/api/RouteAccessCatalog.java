@@ -95,7 +95,7 @@ public class RouteAccessCatalog {
 
   /**
    * Routes whose owner may be proven by a CSRF-checked browser cookie when browser sessions are enabled: Vault reads and
-   * reveal (#413 slice 3), Vault item writes and the optional-owner policy tools (slice 6), export and restore (slice 7), the account password policy and AI explanations (slice 8a), and owner email verification (slice 8b). Every other authenticated route keeps bearer-only authority,
+   * reveal (#413 slice 3), Vault item writes and the optional-owner policy tools (slice 6), export and restore (slice 7), the account password policy and AI explanations (slice 8a), owner email verification (slice 8b), and the Vault health report (ADR-0028). Every other authenticated route keeps bearer-only authority,
    * so a lone cookie there is no credential (401).
    */
   private static final Set<String> COOKIE_AUTHORITY = Set.of("GET " + ApiPaths.VAULT_ITEMS,

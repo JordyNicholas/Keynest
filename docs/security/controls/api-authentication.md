@@ -14,7 +14,7 @@ The filter marks successful authentication only for its current dispatch, withou
 
 ## Explicit current surfaces
 
-The catalog declares 36 method/path/handler decisions: twelve public, three optional-bearer and twenty-one authenticated.
+The catalog declares 37 method/path/handler decisions: twelve public, three optional-bearer and twenty-two authenticated.
 
 | Treatment | Surfaces |
 | --- | --- |

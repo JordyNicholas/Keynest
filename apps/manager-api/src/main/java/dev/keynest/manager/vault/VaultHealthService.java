@@ -68,7 +68,7 @@ public class VaultHealthService {
     Instant asOf = clock.instant();
     Instant soon = asOf.plus(SOON_DAYS, ChronoUnit.DAYS);
     Instant stale = asOf.minus(AGE_DAYS, ChronoUnit.DAYS);
-    PasswordPolicy policy = policies.effective(owner);
+    PasswordPolicy policy = policies.effectiveForRead(owner.getId());
     // One snapshot of the owner's rows, checked against the anchor without throwing (as the Vault list does).
     Map<UUID, VaultAnchor.Mismatch> mismatched = new HashMap<>();
     List<VaultItem> found = anchor.listing(mismatched, () -> items.findByUserIdOrderByUpdatedAtDesc(owner.getId()));
@@ -80,33 +80,41 @@ public class VaultHealthService {
     int checked = 0;
     byte[] key = new byte[32];
     RANDOM.nextBytes(key);
+    Mac mac;
     try {
-      Mac mac = Mac.getInstance(HMAC);
+      mac = Mac.getInstance(HMAC);
       mac.init(new SecretKeySpec(key, HMAC));
+    } catch (GeneralSecurityException unavailable) {
+      Arrays.fill(key, (byte) 0);
+      throw new IllegalStateException("health check unavailable");
+    }
+    try {
       for (VaultItem item : found) {
         if (mismatched.containsKey(item.getId())) {
           unchecked.add(new Unchecked(item.getId(), null, UncheckedReason.VAULT_ITEM_UNAVAILABLE));
           continue;
         }
-        byte[] tag;
+        byte[] plaintext;
         try {
-          byte[] plaintext = vault.openPasswordBytes(item);
-          try {
-            ValidationResult result = PasswordValidator.validate(new String(plaintext, StandardCharsets.UTF_8), policy,
-              item.getUsername());
-            if (!result.valid())
-              failing.add(new RuleFailure(item.getId(), item.getLabel(), item.getPolicyId(), result.violations()));
-            tag = mac.doFinal(plaintext);
-          } finally {
-            Arrays.fill(plaintext, (byte) 0);
-          }
-        } catch (VaultItemUnavailable differs) {
-          unchecked.add(new Unchecked(item.getId(), null, UncheckedReason.VAULT_ITEM_UNAVAILABLE));
-          continue;
+          plaintext = vault.openPasswordBytes(item);
         } catch (DataKeyWrapFailure | IllegalArgumentException | IllegalStateException refused) {
-          // SealFormatException and SealAuthenticationException are IllegalArgumentExceptions; no detail is kept.
+          // Only the read path's own refusals land here: an AAD or Seal floor, a key it cannot use, or an envelope
+          // that fails (SealFormatException and SealAuthenticationException are IllegalArgumentExceptions). The Seal
+          // reports a missing crypto provider the same way, so such a fault also shows as unreadable. No detail is
+          // kept. Anchor differences never reach here: the listing above collected them.
           unchecked.add(new Unchecked(item.getId(), item.getLabel(), UncheckedReason.VAULT_ITEM_UNREADABLE));
           continue;
+        }
+        byte[] tag;
+        try {
+          // A fault in the rules check or the tag is a server fault and fails the request.
+          ValidationResult result = PasswordValidator.validate(new String(plaintext, StandardCharsets.UTF_8), policy,
+            item.getUsername());
+          if (!result.valid())
+            failing.add(new RuleFailure(item.getId(), item.getLabel(), item.getPolicyId(), result.violations()));
+          tag = mac.doFinal(plaintext);
+        } finally {
+          Arrays.fill(plaintext, (byte) 0);
         }
         checked++;
         byTag.computeIfAbsent(ByteBuffer.wrap(tag), ignored -> new ArrayList<>())
@@ -120,10 +128,9 @@ public class VaultHealthService {
         if (lastChanged != null && lastChanged.isBefore(stale))
           unchanged.add(new DateFinding(item.getId(), item.getLabel(), lastChanged));
       }
-    } catch (GeneralSecurityException unavailable) {
-      throw new IllegalStateException("health check unavailable");
     } finally {
       Arrays.fill(key, (byte) 0);
+      forget(mac);
     }
     for (UUID missing : anchor.missing(owner.getId(), found.stream().map(VaultItem::getId).toList()))
       unchecked.add(new Unchecked(missing, null, UncheckedReason.VAULT_ITEM_UNAVAILABLE));
@@ -132,6 +139,8 @@ public class VaultHealthService {
     for (List<ItemRef> group : byTag.values())
       if (group.size() > 1)
         reused.add(new ReuseGroup(group));
+    for (ByteBuffer tag : byTag.keySet())
+      Arrays.fill(tag.array(), (byte) 0);
     byTag.clear();
 
     List<UUID> attention = new ArrayList<>();
@@ -142,6 +151,15 @@ public class VaultHealthService {
     int needsAttention = (int) attention.stream().distinct().count();
     return new Report(asOf, policy.id(), checked, needsAttention, failing, reused, expired, expiresSoon, unchanged,
       unchecked);
+  }
+
+  /** Re-keys the MAC with zeros, so its internal state no longer holds the request key. */
+  private static void forget(Mac mac) {
+    try {
+      mac.init(new SecretKeySpec(new byte[32], HMAC));
+    } catch (GeneralSecurityException ignored) {
+      // Nothing more to clear; the key array itself is already zeroed.
+    }
   }
 
   /**
