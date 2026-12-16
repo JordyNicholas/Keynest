@@ -2,9 +2,6 @@ package dev.keynest.manager.auth;
 
 import dev.keynest.manager.auth.csrf.BrowserCsrfState;
 import dev.keynest.manager.auth.secondfactor.SecondFactorService;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Clock;
@@ -54,7 +51,7 @@ public final class BrowserSessionTransactions {
     if (ownerId == null || verifiedHash == null || verifiedHash.isEmpty() || verifiedHash.length() > 255
       || bootstrapDigest == null || !bootstrapDigest.matches("[0-9a-f]{64}") || generateNonce == null)
       throw new IllegalArgumentException("Invalid browser issuance input");
-    var secondFactorRequired = new AtomicBoolean();
+    var challenge = new AtomicReference<SecondFactorService.IssuedChallenge>();
     var issued = committed(pending -> {
       var owner = users.findForPolicyUpdate(ownerId).orElse(null);
       if (owner == null)
@@ -62,29 +59,83 @@ public final class BrowserSessionTransactions {
       em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
       if (!owner.isActivationEligible() || !verifiedHash.equals(owner.getPasswordHash()))
         return Optional.empty();
-      // ADR-0029 build step 1: browser sign-in cannot finish with a code yet, so an account with a second factor gets
-      // no cookie from the password alone. Checked before the bootstrap is consumed, so nothing changes.
+      // ADR-0029: with the second factor on, the password alone issues no cookie. A browser challenge is issued
+      // instead and the bootstrap stays, so the code step can finish this sign-in with the same CSRF binding.
       if (secondFactors.requiredFor(ownerId)) {
-        secondFactorRequired.set(true);
+        challenge.set(secondFactors.issueChallenge(ownerId, SessionTransport.BROWSER_COOKIE, verifiedHash));
         return Optional.empty();
       }
       if (!csrf.consumeBootstrap(ownerId, bootstrapDigest))
         return Optional.empty();
       return Optional.of(create(ownerId, generateNonce, pending));
     });
-    if (secondFactorRequired.get())
-      throw new SecondFactorRequired();
+    if (challenge.get() != null)
+      throw new SecondFactorRequired(challenge.get());
     return issued;
   }
 
   /**
-   * The password was right, but the account needs a second factor that browser sign-in cannot take yet. The sign-in
-   * attempt ends without a verdict: it neither counts as a failure nor clears earlier ones.
+   * The password was right and the account needs its second factor (ADR-0029): the browser gets the committed
+   * challenge, not a session. The sign-in attempt ends without a verdict: it neither counts as a failure nor clears
+   * earlier ones. The challenge is never part of the message or {@link #toString()}.
    */
-  public static final class SecondFactorRequired extends ResponseStatusException {
+  public static final class SecondFactorRequired extends RuntimeException {
     private static final long serialVersionUID = 1L;
-    private SecondFactorRequired() {
-      super(HttpStatus.FORBIDDEN, "second factor required");
+    private final transient SecondFactorService.IssuedChallenge challenge;
+    private SecondFactorRequired(SecondFactorService.IssuedChallenge challenge) {
+      super("second factor required", null, false, false);
+      this.challenge = challenge;
+    }
+
+    public SecondFactorService.IssuedChallenge challenge() {
+      return challenge;
+    }
+  }
+
+  /** The outcome of a browser code step: the verdict, and the session when the code was right. */
+  public record CodeStep(SecondFactorService.Verdict verdict, Optional<BrowserSessionGrant> grant) {
+    @Override
+    public String toString() {
+      return "BrowserCodeStep[" + verdict + "]";
+    }
+  }
+
+  /**
+   * The browser code step (ADR-0029 §3): under the owner lock, re-checks eligibility, verifies the challenge for the
+   * browser transport, and only when the code is right consumes the sign-in bootstrap and issues the cookie session in
+   * the same transaction. A wrong code commits its spent attempt and leaves the bootstrap for the next try.
+   */
+  public CodeStep completeSecondFactor(UUID ownerId, byte[] challengeDigest, String code, String recoveryCode,
+    String bootstrapDigest, Supplier<char[]> generateNonce) {
+    if (ownerId == null || challengeDigest == null || (code == null) == (recoveryCode == null)
+      || bootstrapDigest == null || !bootstrapDigest.matches("[0-9a-f]{64}") || generateNonce == null)
+      throw new IllegalArgumentException("Invalid browser code step input");
+    var verdict = new AtomicReference<>(SecondFactorService.Verdict.REFUSED);
+    var issued = committed(pending -> {
+      var owner = users.findForPolicyUpdate(ownerId).orElse(null);
+      if (owner == null)
+        return Optional.empty();
+      em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
+      if (!owner.isActivationEligible())
+        return Optional.empty();
+      var result = secondFactors.verifyChallenge(challengeDigest, owner, SessionTransport.BROWSER_COOKIE, code,
+        recoveryCode);
+      verdict.set(result);
+      if (result != SecondFactorService.Verdict.ACCEPTED && result != SecondFactorService.Verdict.ACCEPTED_RECOVERY)
+        return Optional.empty();
+      // The bootstrap went away since the code step was admitted: roll the spent challenge back, refuse generically.
+      if (!csrf.consumeBootstrap(ownerId, bootstrapDigest))
+        throw new BootstrapSpent();
+      return Optional.of(create(ownerId, generateNonce, pending));
+    });
+    return new CodeStep(verdict.get(), issued);
+  }
+
+  /** Rolls back an accepted code step whose bootstrap is gone; answered as the generic refusal, not unavailable. */
+  public static final class BootstrapSpent extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+    private BootstrapSpent() {
+      super("browser sign-in bootstrap gone", null, false, false);
     }
   }
 
@@ -140,6 +191,10 @@ public final class BrowserSessionTransactions {
       Optional<BrowserSessionGrant> result = transactions.execute(status -> {
         try {
           return operation.apply(pending);
+        } catch (BootstrapSpent spent) {
+          if (pending.get() != null)
+            pending.get().close();
+          throw spent;
         } catch (RuntimeException failure) {
           // Suppress all SQL/callback causes before framework rollback diagnostics.
           if (pending.get() != null)
@@ -154,6 +209,8 @@ public final class BrowserSessionTransactions {
       grant.session(); // Refuse expiry during a slow/uncertain commit, without claiming the DB rolled back.
       delivered = true;
       return Optional.of(grant);
+    } catch (BootstrapSpent spent) {
+      throw spent;
     } catch (RuntimeException failure) {
       throw new Unavailable();
     } finally {

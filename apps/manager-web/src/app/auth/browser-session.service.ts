@@ -4,6 +4,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 import { API_BASE_URL } from '../injectionTokens';
 import { ApiStarting, apiStarting } from './api-wake';
 import { AuthService, BROWSER_CSRF_HEADER } from './auth.service';
+import { SecondFactorProof, SecondFactorStep, isSecondFactorAnswer, secondFactorStep } from './second-factor';
 
 /** Fixed cross-tab notices; they carry no identity, CSRF value or credential. */
 export const BROWSER_SESSION_CHANNEL = 'keynest.browser-session';
@@ -35,7 +36,14 @@ export const BROWSER_SESSION_UNSUPPORTED =
  */
 export type BrowserSignIn = { outcome: 'signed-in' } | { outcome: 'refused'; status: number }
   | { outcome: 'unknown' } | { outcome: 'unsupported' } | { outcome: 'starting'; starting: ApiStarting }
-  | { outcome: 'off' };
+  | { outcome: 'off' } | { outcome: 'code-needed'; expiresAt: number };
+
+/**
+ * Result of the code step (ADR-0029 §3). `retry`: the code was refused and the same step can take another one.
+ * `restart`: the step is over (expired, used up, or this browser's sign-in was replaced) and the owner signs in again.
+ */
+export type BrowserCodeStep = { outcome: 'signed-in' } | { outcome: 'retry'; status: number }
+  | { outcome: 'restart'; status: number } | { outcome: 'unknown' } | { outcome: 'unsupported' };
 
 /**
  * The bootstrap was refused without a `browser_*` code. Every refusal from the browser lifecycle routes carries one, so
@@ -79,6 +87,8 @@ export class BrowserSessionService implements OnDestroy {
   readonly enabled = this.auth.browserCookie;
   private discovery?: Promise<boolean>;
   private refresh?: Promise<void>;
+  /** The open code step: its challenge and the bootstrap CSRF value it must be sent with. Memory only. */
+  private codeStep?: SecondFactorStep & { csrf: string };
   private readonly channel = this.enabled && typeof BroadcastChannel === 'function'
     ? new BroadcastChannel(BROWSER_SESSION_CHANNEL) : undefined;
 
@@ -132,6 +142,12 @@ export class BrowserSessionService implements OnDestroy {
       try {
         const body = await firstValueFrom(this.http.post<Presentation>(`${this.api}/browser/login`, { email, password },
           { headers: this.control(csrf) }).pipe(timeout(20000)));
+        if (isSecondFactorAnswer(body)) {
+          // The password was right; the bootstrap stays and the session waits for the code step.
+          this.codeStep = { ...secondFactorStep(body), csrf };
+          return { outcome: 'code-needed', expiresAt: this.codeStep.expiresAt };
+        }
+        this.codeStep = undefined;
         this.auth.setBrowserSession(body.email ?? email, body.csrf, body.emailVerified);
         this.announce('signed-in');
         return { outcome: 'signed-in' };
@@ -139,6 +155,47 @@ export class BrowserSessionService implements OnDestroy {
         // The bootstrap just answered, so a host page now may come after the login was passed on: never resend it.
         if (apiStarting(failure)) { this.auth.clearSession();return { outcome: 'starting', starting: 'maybe-reached' }; }
         return this.failed(failure);
+      }
+    });
+  }
+
+  /** Whether a code step is open in this tab. */
+  hasCodeStep(): boolean {
+    return this.codeStep !== undefined && this.codeStep.expiresAt > Date.now();
+  }
+
+  /** Drop the open code step; nothing is sent. The bootstrap expires on its own or with the next sign-in. */
+  cancelCodeStep(): void {
+    this.codeStep = undefined;
+  }
+
+  /**
+   * The code step (`POST /browser/login/second-factor`), sent with the bootstrap CSRF value of the password step. A 401
+   * keeps the step for another code; anything else that the server answered ends it. No answer is never repeated.
+   */
+  completeSignIn(proof: SecondFactorProof): Promise<BrowserCodeStep> {
+    if (!this.enabled || !this.supported()) return Promise.resolve({ outcome: 'unsupported' });
+    return this.locked(async (): Promise<BrowserCodeStep> => {
+      const step = this.codeStep;
+      if (!step || step.expiresAt <= Date.now()) { this.codeStep = undefined;return { outcome: 'restart', status: 410 }; }
+      try {
+        const body = await firstValueFrom(this.http.post<Presentation>(`${this.api}/browser/login/second-factor`,
+          { challenge: step.challenge, ...proof }, { headers: this.control(step.csrf) }).pipe(timeout(20000)));
+        // The server set the session cookie, so this tab adopts it even if the step was cancelled meanwhile.
+        this.codeStep = undefined;
+        this.auth.setBrowserSession(body.email ?? '', body.csrf, body.emailVerified);
+        this.announce('signed-in');
+        return { outcome: 'signed-in' };
+      } catch (failure) {
+        const status = (failure as { status?: unknown } | null)?.status;
+        if (typeof status !== 'number' || status <= 0 || apiStarting(failure)) {
+          // The server may have signed this browser in; discovery reconciles explicitly.
+          this.codeStep = undefined;this.auth.clearSession();
+          return { outcome: 'unknown' };
+        }
+        if (status === 401 || status === 429 || status === 503) return { outcome: 'retry', status };
+        this.codeStep = undefined;
+        return { outcome: 'restart', status };
       }
     });
   }

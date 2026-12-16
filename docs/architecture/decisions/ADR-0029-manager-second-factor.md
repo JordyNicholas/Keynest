@@ -88,7 +88,7 @@ Fixed actions for ADR-0009 and the `security_events` table (ADR-0027 §7), with 
 ### 7. Manager Web
 
 - **Account** gets a **Two-step sign-in** section: turn on (password, then the QR code with the Base32 text beside it, then a code to confirm, then the ten recovery codes with Copy and Download and a box the owner ticks to say they saved them), status with codes left, new recovery codes, and turn off.
-- The QR code is drawn in the browser from the `otpauth://` URI by one pinned, maintained library, chosen in the Web build PR with its own dependency review. The URI and the codes live only in the page's memory and are cleared when the step closes, like a revealed password.
+- The QR code is drawn in the browser from the `otpauth://` URI by one pinned, maintained library, chosen in the Web build PR with its own dependency review. Build step 2 chose `qrcode-generator` 2.0.4 (MIT, no dependencies, ESM with types, maintained since 2014), pinned exactly; it was read from its published package before use (no `eval`, network or DOM access), and Keynest draws its modules as one SVG path without `innerHTML`. The URI and the codes live only in the page's memory and are cleared when the step closes, like a revealed password.
 - The sign-in dialog gets a second step for the code, with **Use a recovery code** as the other way in. It keeps the challenge only in memory; a reload starts again from the password.
 
 ### 8. Threat model

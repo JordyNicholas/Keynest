@@ -18,6 +18,11 @@
     <button mat-stroked-button id="open-sign-out-devices" type="button" [disabled]="loggingOut()" (click)="signOutDevices()">Sign out all devices</button></div>
   </section>
 
+  <section class="panel" id="two-step-sign-in" aria-labelledby="two-step-heading">
+    <h2 id="two-step-heading">Two-step sign-in</h2>
+    <kn-two-step-sign-in />
+  </section>
+
   <section class="panel" aria-labelledby="password-policy-heading">
     <h2 id="password-policy-heading">Password policy</h2>
     <details #policySetup (toggle)="policyOpen.set(policySetup.open)">

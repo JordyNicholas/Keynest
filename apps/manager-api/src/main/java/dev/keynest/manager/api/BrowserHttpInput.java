@@ -18,12 +18,24 @@ import org.springframework.web.server.ResponseStatusException;
 final class BrowserHttpInput implements AutoCloseable {
   enum Shape {
     EMPTY(Set.of(), 256), LOGIN(Set.of("email", "password"), 400 * 1024), REVOKE(Set.of("currentPassword"),
-      400 * 1024), PASSWORD(Set.of("currentPassword", "newPassword"), 400 * 1024);
+      400 * 1024), PASSWORD(Set.of("currentPassword", "newPassword"), 400 * 1024),
+    /** The sign-in code step (ADR-0029): the challenge with exactly one of a code and a recovery code. */
+    SECOND_FACTOR(Set.of("challenge", "code", "recoveryCode"), 1024, Set.of("challenge", "code"),
+      Set.of("challenge", "recoveryCode"));
     final Set<String> fields;
     final int maxBytes;
+    private final Set<Set<String>> accepted;
     Shape(Set<String> fields, int maxBytes) {
+      this(fields, maxBytes, fields);
+    }
+    @SafeVarargs
+    Shape(Set<String> fields, int maxBytes, Set<String>... accepted) {
       this.fields = fields;
       this.maxBytes = maxBytes;
+      this.accepted = Set.of(accepted);
+    }
+    boolean accepts(Set<String> present) {
+      return accepted.contains(present);
     }
   }
   private static final JsonFactory JSON = JsonFactory.builder().streamReadConstraints(StreamReadConstraints.builder()
@@ -80,7 +92,7 @@ final class BrowserHttpInput implements AutoCloseable {
               throw invalid(400);
           }
         }
-        if (!values.keySet().equals(shape.fields) || parser.nextToken() != null)
+        if (!shape.accepts(values.keySet()) || parser.nextToken() != null)
           throw invalid(400);
       }
       transferred = true;
@@ -102,6 +114,13 @@ final class BrowserHttpInput implements AutoCloseable {
     if (closed || !values.containsKey(name))
       throw new IllegalStateException("Browser request value unavailable");
     return values.get(name);
+  }
+  /** The named value as a string, or {@code null} when the accepted body left it out. */
+  String optional(String name) {
+    if (closed)
+      throw new IllegalStateException("Browser request value unavailable");
+    char[] value = values.get(name);
+    return value == null ? null : new String(value);
   }
   BrowserSignInComponents.Credentials credentials() {
     return new BrowserSignInComponents.Credentials(new String(value("email")), new String(value("password")));

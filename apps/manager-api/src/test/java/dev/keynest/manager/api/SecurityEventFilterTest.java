@@ -60,7 +60,8 @@ class SecurityEventFilterTest {
     "PUT,/api/v1/vault/items/11111111-1111-1111-1111-111111111111,VAULT_UPDATE",
     "DELETE,/api/v1/vault/items/11111111-1111-1111-1111-111111111111,VAULT_DELETE",
     "POST,/api/v1/vault/items/11111111-1111-1111-1111-111111111111/reveal,VAULT_REVEAL",
-    "POST,/api/v1/browser/logout-all,BROWSER_LOGOUT_ALL", "POST,/api/v1/browser/password,BROWSER_PASSWORD"})
+    "POST,/api/v1/browser/logout-all,BROWSER_LOGOUT_ALL", "POST,/api/v1/browser/password,BROWSER_PASSWORD",
+    "POST,/api/v1/browser/login/second-factor,AUTH_SECOND_FACTOR"})
   void mapsOnlyFixedActionsAndOmitsRequestData(String method, String path, String action) throws Exception {
     var request = new MockHttpServletRequest(method, path);
     request.addHeader("Authorization", "Bearer header-secret-sentinel");

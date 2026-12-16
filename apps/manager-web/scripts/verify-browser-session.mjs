@@ -6,13 +6,14 @@
  * scripts/fixtures/compose.browser-session.yml (origin set, flag left at its auto default). A real headless
  * browser (Chrome by default; Firefox with KEYNEST_FIXTURE_BROWSER=firefox and FIREFOX_BIN, D20) then checks cookie
  * attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out, delayed-response ordering,
- * the clear route and bounded maintenance. `--rollback` checks the clear-only mode instead.
+ * the clear route, two-step sign-in (setup on the Account page, a code and a recovery code at sign-in, ADR-0029) and
+ * bounded maintenance. `--rollback` checks the clear-only mode instead.
  *
  * Output is a fixed stage name only: never cookies, CSRF values, response bodies, DOM or credentials.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer, request as httpsRequest } from 'node:https';
@@ -141,6 +142,24 @@ function call(method, path, { headers = {}, body, tls = false } = {}) {
     if (body !== undefined) send.end(body); else send.end();
   });
 }
+
+/** RFC 6238 code for a base32 key (SHA-1, 6 digits, 30 s), as an authenticator app would show it (ADR-0029). */
+function totp(key, step) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const char of key.replace(/[\s=]/g, '').toUpperCase()) {
+    const value = alphabet.indexOf(char);
+    assert.ok(value >= 0, 'authenticator key is base32');
+    bits += value.toString(2).padStart(5, '0');
+  }
+  const secret = Buffer.from(bits.match(/.{8}/g).map(byte => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const mac = createHmac('sha1', secret).update(counter).digest();
+  const offset = mac[mac.length - 1] & 0x0f;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+const totpStep = () => Math.floor(Date.now() / 30000);
 
 function sql(statement) {
   return execFileSync('docker', [...COMPOSE, 'exec', '-T', 'postgres', 'sh', '-c',
@@ -721,6 +740,106 @@ async function main() {
     assert.ok(!(await cookies()).some(entry => entry.name === SESSION), 'session cookie expired');
     const afterAll = await call('POST', '/api/v1/auth/me', { headers: { Authorization: 'Bearer ' + newBearer } });
     assert.equal(afterAll.status, 401, 'logout-all revokes bearer sessions');
+
+    // ADR-0029 step 2: turn on two-step sign-in from the Account page over cookies, then sign in with a code
+    // (one wrong code first) and with a recovery code. The key and the codes are remembered, so every later
+    // storage, body and log check also proves they never leak.
+    stage = 'TWO_STEP_SETUP';
+    await a.bringToFront();
+    await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
+    await a.waitForSelector('#auth-email', { visible: true });
+    await dialogSettled(a);
+    await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', replacement);
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
+    await a.waitForSelector('.shell.authenticated', { visible: true });
+    await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
+    await clickOn(a, '#two-step-enable');
+    await fillIn(a, '#two-step-password', replacement);
+    const setupResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/account/second-factor/setup');
+    await clickOn(a, '#two-step-sign-in form button[type="submit"]');
+    assert.equal((await setupResponse).status(), 200, 'cookie setup started');
+    await a.waitForSelector('svg.two-step-qr', { visible: true });
+    const key = remember((await a.$eval('#two-step-secret', node => node.textContent ?? '')).replace(/\s/g, ''));
+    const setupStep = totpStep();
+    await fillIn(a, '#two-step-confirm-code', totp(key, setupStep));
+    const confirmResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/account/second-factor/confirm');
+    await clickOn(a, '#two-step-sign-in form button[type="submit"]');
+    assert.equal((await confirmResponse).status(), 200, 'cookie setup confirmed');
+    await a.waitForSelector('#two-step-recovery-codes', { visible: true });
+    const recoveryCodes = await a.$$eval('#two-step-recovery-codes li', nodes => nodes.map(node => (node.textContent ?? '').trim()));
+    assert.equal(recoveryCodes.length, 10, 'ten recovery codes shown once');
+    for (const code of recoveryCodes) { remember(code);remember(code.replace(/-/g, '')); }
+    await clickOn(a, '#two-step-saved');
+    await clickOn(a, '#two-step-done');
+    await a.waitForFunction(() => document.querySelector('#two-step-state')?.textContent?.startsWith('On.'), { timeout: 10000 });
+    const afterSetup = await a.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+    noSecretIn(afterSetup, 'no authenticator key or recovery code in storage');
+    await clickOn(a, '.session-controls button');
+    await a.waitForSelector('#home-heading', { visible: true });
+
+    stage = 'TWO_STEP_PASSWORD';
+    // A code is accepted once per 30 s step, so wait for the step after the one that confirmed setup.
+    while (totpStep() <= setupStep) await new Promise(done => setTimeout(done, 250));
+    await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
+    await a.waitForSelector('#auth-email', { visible: true });
+    await dialogSettled(a);
+    await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', replacement);
+    const passwordStep = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/login');
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
+    const passwordAnswer = await passwordStep;
+    assert.equal(passwordAnswer.status(), 200, 'password step answered');
+    assert.equal(JSON.parse(await passwordAnswer.text()).secondFactorRequired, true, 'password step asks for a code');
+    await a.waitForSelector('#auth-code', { visible: true });
+    const halfway = await cookies();
+    assert.ok(!halfway.some(entry => entry.name === SESSION), 'no session before the code');
+    assert.ok(halfway.some(entry => entry.name === BOOTSTRAP), 'bootstrap kept for the code step');
+    assert.equal(sql('SELECT COUNT(*) FROM second_factor_challenges;'), '1', 'one open challenge');
+
+    stage = 'TWO_STEP_WRONG_CODE';
+    const now = totpStep();
+    const valid = new Set([now - 1, now, now + 1].map(step => totp(key, step)));
+    let wrong = 100000;
+    while (valid.has(String(wrong))) wrong++;
+    await fillIn(a, '#auth-code', String(wrong));
+    const wrongResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/login/second-factor');
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
+    assert.equal((await wrongResponse).status(), 401, 'a wrong code is refused');
+    await a.waitForSelector('#auth-code', { visible: true });
+    assert.ok(!(await cookies()).some(entry => entry.name === SESSION), 'no session after a wrong code');
+
+    stage = 'TWO_STEP_CODE';
+    await fillIn(a, '#auth-code', totp(key, totpStep()));
+    const codeResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/login/second-factor');
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
+    const codeAnswer = await codeResponse;
+    assert.equal(codeAnswer.status(), 200, 'the right code signs in');
+    assert.equal(codeAnswer.headers()['cache-control'], 'no-store');
+    remember(JSON.parse(await codeAnswer.text()).csrf);
+    await a.waitForSelector('.shell.authenticated', { visible: true });
+    const signedIn = await cookies();
+    assert.equal(signedIn.filter(entry => entry.name === SESSION).length, 1, 'one session cookie after the code');
+    assert.ok(!signedIn.some(entry => entry.name === BOOTSTRAP), 'bootstrap consumed by the code step');
+    assert.equal(sql('SELECT COUNT(*) FROM second_factor_challenges;'), '0', 'challenge used up');
+    for (const entry of signedIn) remember(entry.value);
+    await clickOn(a, '.session-controls button');
+    await a.waitForSelector('#home-heading', { visible: true });
+
+    stage = 'TWO_STEP_RECOVERY';
+    await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
+    await a.waitForSelector('#auth-email', { visible: true });
+    await dialogSettled(a);
+    await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', replacement);
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
+    await clickOn(a, '#auth-code-switch');
+    await fillIn(a, '#auth-code', recoveryCodes[0]);
+    const recoveryResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/login/second-factor');
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
+    assert.equal((await recoveryResponse).status(), 200, 'a recovery code signs in');
+    await a.waitForSelector('.shell.authenticated', { visible: true });
+    for (const entry of await cookies()) remember(entry.value);
+    assert.equal(sql('SELECT COUNT(*) FROM account_recovery_codes WHERE used_at IS NOT NULL;'), '1', 'the recovery code is spent');
+    await clickOn(a, '.session-controls button');
+    await a.waitForSelector('#home-heading', { visible: true });
 
     stage = 'MAINTENANCE';
     const rows = Array.from({ length: 250 }, () => `('fixture-${randomBytes(28).toString('hex')}', 'fixture', `

@@ -55,7 +55,7 @@ public class SecondFactorController {
 
   public SecondFactorController(AuthService auth, PasswordHashingService passwords, OwnerSessionProof proof,
     SecondFactorService secondFactors, SecondFactorSignIn signIn, ClientIpResolver clients,
-    @Value("${keynest.second-factor.setup-enabled:false}") boolean setupEnabled) {
+    @Value("${keynest.second-factor.setup-enabled:true}") boolean setupEnabled) {
     this.auth = auth;
     this.passwords = passwords;
     this.proof = proof;

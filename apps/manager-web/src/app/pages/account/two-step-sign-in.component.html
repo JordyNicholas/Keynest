@@ -1,0 +1,109 @@
+<kn-inline-error [(message)]="error" />
+@if (notice()) { <p role="status" id="two-step-notice">{{ notice() }}</p> }
+@if (status(); as current) {
+  @switch (stage()) {
+    @case ('status') {
+      @if (current.enabled) {
+        <p id="two-step-state"><strong>On.</strong> @if (enabledSince(current)) { Since {{ enabledSince(current) }}. } Signing in asks for a code from your authenticator app after your password.</p>
+        <p id="two-step-codes-left">{{ current.recoveryCodesLeft }} of 10 recovery codes left.</p>
+        @if (current.recoveryCodesLeft <= lowCodes) {
+          <p role="status" class="two-step-warning" id="two-step-low-codes">You have {{ current.recoveryCodesLeft === 0 ? 'no' : 'only ' + current.recoveryCodesLeft }} recovery {{ current.recoveryCodesLeft === 1 ? 'code' : 'codes' }} left. Make new ones so you can still sign in if you lose your phone.</p>
+        }
+        <div class="row">
+          <button mat-stroked-button type="button" id="two-step-regenerate" (click)="begin('regenerate')">New recovery codes</button>
+          <button mat-stroked-button type="button" id="two-step-disable" (click)="begin('disable')">Turn off</button>
+        </div>
+      } @else {
+        <p id="two-step-state"><strong>Off.</strong> Your password alone signs in. With two-step sign-in, Keynest also asks for a 6-digit code from an authenticator app on your phone.</p>
+        @if (current.setupAvailable) {
+          <button mat-stroked-button type="button" id="two-step-enable" (click)="begin('password')">Turn on two-step sign-in</button>
+        } @else {
+          <p id="two-step-unavailable">Turning it on is switched off on this Keynest server. Ask its operator.</p>
+        }
+      }
+    }
+    @case ('password') {
+      <form ngNativeValidate (ngSubmit)="startSetup()" [attr.aria-busy]="busy()">
+        <p>Step 1 of 3. Enter your account password to start.</p>
+        <label for="two-step-password">Account password</label>
+        <input id="two-step-password" type="password" name="password" autocomplete="current-password" required
+               [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
+        <div class="row">
+          <button mat-flat-button type="submit" [disabled]="busy()">Continue</button>
+          <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
+        </div>
+      </form>
+    }
+    @case ('scan') {
+      <form ngNativeValidate (ngSubmit)="confirmSetup()" [attr.aria-busy]="busy()">
+        <p>Step 2 of 3. In your authenticator app, add an account by scanning this code, or type the key below it.</p>
+        @if (qr(); as image) {
+          <svg class="two-step-qr" role="img" aria-labelledby="two-step-qr-label" [attr.viewBox]="'0 0 ' + image.size + ' ' + image.size"
+               shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
+            <title id="two-step-qr-label">QR code to add Keynest to an authenticator app</title>
+            <rect [attr.width]="image.size" [attr.height]="image.size" fill="#fff" />
+            <path [attr.d]="image.path" fill="#000" />
+          </svg>
+        }
+        <p>Key: <code id="two-step-secret" class="two-step-secret">{{ grouped(secret()) }}</code></p>
+        <p>Keep this key private. Anyone with it can make your codes.</p>
+        <label for="two-step-confirm-code">Code from your authenticator app</label>
+        <input id="two-step-confirm-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required
+               [disabled]="busy()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
+        <div class="row">
+          <button mat-flat-button type="submit" [disabled]="busy()">Confirm code</button>
+          <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
+        </div>
+      </form>
+    }
+    @case ('codes') {
+      <div class="two-step-codes-step">
+        <p>{{ current.enabled ? 'These are your new recovery codes. The old ones no longer work.' : 'Step 3 of 3. Two-step sign-in is on.' }} Save these recovery codes now. Each one signs you in once if you lose your phone, and Keynest will not show them again.</p>
+        <ol class="two-step-codes" id="two-step-recovery-codes">
+          @for (code of recoveryCodes(); track code) { <li><code>{{ code }}</code></li> }
+        </ol>
+        <div class="row">
+          <button mat-stroked-button type="button" id="two-step-copy" (click)="copyCodes()">Copy</button>
+          <button mat-stroked-button type="button" id="two-step-download" (click)="downloadCodes()">Download</button>
+        </div>
+        <label class="checkbox"><input type="checkbox" id="two-step-saved" [checked]="saved()" (change)="saved.set($any($event.target).checked)" />I saved my recovery codes somewhere safe</label>
+        <button mat-flat-button type="button" id="two-step-done" [disabled]="!saved()" (click)="finishCodes()">Done</button>
+      </div>
+    }
+    @case ('regenerate') {
+      <form ngNativeValidate (ngSubmit)="regenerate()" [attr.aria-busy]="busy()">
+        <p>New recovery codes replace all your current ones. Enter your account password and a code from your authenticator app.</p>
+        <label for="two-step-password">Account password</label>
+        <input id="two-step-password" type="password" name="password" autocomplete="current-password" required
+               [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
+        <label for="two-step-code">Code from your authenticator app</label>
+        <input id="two-step-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required
+               [disabled]="busy()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
+        <div class="row">
+          <button mat-flat-button type="submit" [disabled]="busy()">Make new codes</button>
+          <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
+        </div>
+      </form>
+    }
+    @case ('disable') {
+      <form ngNativeValidate (ngSubmit)="disable()" [attr.aria-busy]="busy()">
+        <p>Turning it off means your password alone signs in. Your current sessions stay signed in.</p>
+        <label for="two-step-password">Account password</label>
+        <input id="two-step-password" type="password" name="password" autocomplete="current-password" required
+               [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
+        <label for="two-step-code">{{ useRecoveryCode() ? 'Recovery code' : 'Code from your authenticator app' }}</label>
+        <input id="two-step-code" type="text" name="proof"
+               [attr.inputmode]="useRecoveryCode() ? null : 'numeric'" [attr.autocomplete]="useRecoveryCode() ? 'off' : 'one-time-code'" maxlength="64" required
+               [disabled]="busy()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
+        <div class="row">
+          <button mat-flat-button type="submit" [disabled]="busy()">Turn off</button>
+          <button mat-stroked-button type="button" (click)="toggleRecoveryCode()" [disabled]="busy()">{{ useRecoveryCode() ? 'Use the authenticator app' : 'Use a recovery code' }}</button>
+          <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
+        </div>
+      </form>
+    }
+  }
+  @if (busy()) { <p role="status">Working…</p> }
+} @else if (!error()) {
+  <p role="status">Loading…</p>
+}

@@ -123,6 +123,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.BROWSER_BOOTSTRAP;
       if (ApiPaths.BROWSER_LOGIN.equals(path))
         return Action.BROWSER_LOGIN;
+      if (ApiPaths.BROWSER_LOGIN_SECOND_FACTOR.equals(path))
+        return Action.AUTH_SECOND_FACTOR;
       if (ApiPaths.BROWSER_LOGOUT.equals(path))
         return Action.BROWSER_LOGOUT;
       if (ApiPaths.BROWSER_CLEAR.equals(path))

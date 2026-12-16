@@ -37,7 +37,7 @@ describe('Browser-cookie builds', () => {
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
       { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut } }] });
   });
-  afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+  afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
   describe('sign-in form', () => {
     function form(mode: 'signin' | 'signup' = 'signin') {
@@ -126,6 +126,12 @@ describe('Browser-cookie builds', () => {
     for (const id of ['#password-policy-heading', '#ai-settings']) expect(host.querySelector(id), id).not.toBeNull();
     expect(host.querySelector('#browser-session-settings-notice')).toBeNull();
     expect([...host.querySelectorAll('button')].map(button => button.textContent?.trim())).toContain('Sign out');
+    // ADR-0029: the two-step section loads its status with the CSRF header and no bearer.
+    const twoStep = TestBed.inject(HttpTestingController).expectOne('/api/v1/account/second-factor');
+    expect(twoStep.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(twoStep.request.headers.has('Authorization')).toBe(false);
+    twoStep.flush({ enabled: false, enabledAt: null, recoveryCodesLeft: 0, setupAvailable: true });fixture.detectChanges();
+    expect(host.querySelector('#two-step-enable')).not.toBeNull();
     // #413 slice 8a: the policy settings load with the CSRF header and no bearer.
     fixture.componentInstance.policyOpen.set(true);fixture.detectChanges();
     const policy = TestBed.inject(HttpTestingController).expectOne('/api/v1/account/password-policy');
@@ -319,7 +325,7 @@ describe('Browser-cookie Vault editing', () => {
       { provide: BrowserSessionService, useValue: { enabled: true, supported: () => true, discover: () => Promise.resolve(false) } }] });
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
   });
-  afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+  afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
   it('edits an item with the CSRF header and never a bearer', async () => {
     const harness = await RouterTestingHarness.create('/vault/edit/item-1');

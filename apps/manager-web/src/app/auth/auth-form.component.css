@@ -7,3 +7,4 @@ form p { margin-block: 0.75rem; color: var(--kn-color-muted); }
 @media (max-width: 25rem) {
   .auth-actions { flex-direction: column; }
 }
+.auth-code-heading { margin-block: 0.5rem 0; font-size: 1.125rem; }

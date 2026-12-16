@@ -63,7 +63,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.api.SecondFactorController",
-    "source_sha256": "60586ed374de5845aa390728da23f944d686d47899c2ed1dafc691852e25f0c5",
+    "source_sha256": "a16a0574961e95c95a7a73896ff358f9f91af3b3569d79b484960b61e93601fa",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -162,7 +162,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.BrowserSessionTransactions",
-    "source_sha256": "818752e18e76e60265f3150d3211a0968c50629621afa0492623be4ba6644983",
+    "source_sha256": "7cbcd591287bd840713f2ec822bc62639d9de9b77ce490399ed4704a494b5398",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -208,7 +208,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.BrowserSignInService",
-    "source_sha256": "82f7d57779efd363c6e7c2557ce8c63a7fcff2e8fb3f744db9e41888cb7dfa9e",
+    "source_sha256": "5843d919ef086e29160614cf8752cbfe39bfc62f2cff353aade3cecda98d1726",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
