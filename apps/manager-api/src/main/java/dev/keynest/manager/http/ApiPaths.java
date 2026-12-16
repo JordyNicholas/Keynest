@@ -29,6 +29,8 @@ public final class ApiPaths {
   public static final String OWNER_VERIFICATION_REQUEST = API_V1 + "/account/email-verification/request";
   public static final String OWNER_VERIFICATION_CONFIRM = API_V1 + "/account/email-verification/confirm";
   public static final String AUTH_LOGIN = AUTH + "/login";
+  /** ADR-0029: the code step of a bearer sign-in whose account has a second factor. */
+  public static final String AUTH_LOGIN_SECOND_FACTOR = AUTH_LOGIN + "/second-factor";
   /** Browser cookie lifecycle (#413); served only when browser sessions are enabled. */
   public static final String BROWSER = API_V1 + "/browser";
   public static final String BROWSER_BOOTSTRAP = BROWSER + "/bootstrap";
@@ -55,6 +57,12 @@ public final class ApiPaths {
   public static final String VAULT_RESTORE_APPLY = VAULT_RESTORES + "/apply";
   public static final String AI_EXPLAIN = API_V1 + "/ai/policy/explain";
   public static final String ACCOUNT_PASSWORD_POLICY = API_V1 + "/account/password-policy";
+  /** ADR-0029: the owner's authenticator-app second factor. */
+  public static final String ACCOUNT_SECOND_FACTOR = API_V1 + "/account/second-factor";
+  public static final String ACCOUNT_SECOND_FACTOR_SETUP = ACCOUNT_SECOND_FACTOR + "/setup";
+  public static final String ACCOUNT_SECOND_FACTOR_CONFIRM = ACCOUNT_SECOND_FACTOR + "/confirm";
+  public static final String ACCOUNT_SECOND_FACTOR_RECOVERY_CODES = ACCOUNT_SECOND_FACTOR + "/recovery-codes";
+  public static final String ACCOUNT_SECOND_FACTOR_DISABLE = ACCOUNT_SECOND_FACTOR + "/disable";
 
   /**
    * POST surfaces throttled for brute-force / oracle abuse (#17).
@@ -64,8 +72,9 @@ public final class ApiPaths {
     TOOLS_VERIFY_PASSWORD, AUTH_REGISTER, AUTH_BOOTSTRAP, REGISTRATION_REQUEST, REGISTRATION_ACTIVATE,
     OWNER_VERIFICATION_REQUEST, OWNER_VERIFICATION_CONFIRM, AUTH_LOGIN, AUTH_LOGOUT_ALL, AUTH_PASSWORD_CHANGE,
     VAULT_EXPORT_PREVIEW, VAULT_EXPORT_DOWNLOAD, VAULT_RESTORE_PREVIEW, VAULT_RESTORE_APPLY, VAULT_BATCH_DELETE,
-    VAULT_HEALTH, BROWSER_BOOTSTRAP, BROWSER_LOGIN, BROWSER_LOGOUT, BROWSER_CLEAR, BROWSER_LOGOUT_ALL,
-    BROWSER_PASSWORD);
+    VAULT_HEALTH, BROWSER_BOOTSTRAP, BROWSER_LOGIN, BROWSER_LOGOUT, BROWSER_CLEAR, BROWSER_LOGOUT_ALL, BROWSER_PASSWORD,
+    AUTH_LOGIN_SECOND_FACTOR, ACCOUNT_SECOND_FACTOR_SETUP, ACCOUNT_SECOND_FACTOR_CONFIRM,
+    ACCOUNT_SECOND_FACTOR_RECOVERY_CODES, ACCOUNT_SECOND_FACTOR_DISABLE);
 
   private ApiPaths() {
   }

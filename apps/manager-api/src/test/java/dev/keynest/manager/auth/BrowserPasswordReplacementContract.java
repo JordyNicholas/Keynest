@@ -272,7 +272,8 @@ abstract class BrowserPasswordReplacementContract {
     setup
       .executeWithoutResult(tx -> csrf.bindSession(other.userId(), digest, UUID.randomUUID().toString().toCharArray()));
     var limited = new BrowserSessionTransactions(users, sessions, em,
-      ReplacementCsrfFixture.oneSession(source, manager, clock), clock, manager, proof);
+      ReplacementCsrfFixture.oneSession(source, manager, clock), clock, manager, proof,
+      org.mockito.Mockito.mock(dev.keynest.manager.auth.secondfactor.SecondFactorService.class));
     var service = new PasswordChangeService(auth, passwords, legacy, proof, limited);
     var made = new AtomicReference<char[]>();
     assertThat(status(() -> service.changeBrowser(browser, password.toCharArray(), next.toCharArray(), nonce(made))))

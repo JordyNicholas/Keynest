@@ -22,7 +22,7 @@ import java.util.TreeSet;
  * counts as legacy, the only key it could have been sealed with. Also the master key IDs that the stored data keys are
  * wrapped with, from each wrapped envelope's authenticated key ID. Read once at startup; nothing is logged.
  *
- * @param rows             every vault row
+ * @param rows             every vault row and every second-factor secret (ADR-0029)
  * @param dataKeyEnvelopes rows whose Seal v2 key ID is a data key ID
  * @param legacyEnvelopes  all other rows
  * @param userDataKeyRows  rows in {@code user_data_keys}
@@ -57,6 +57,14 @@ record VaultEnvelopeInventory(long rows, long dataKeyEnvelopes, long legacyEnvel
         connection.setAutoCommit(false);
       try {
         scan(connection, "SELECT envelope_bytes FROM vault_items", envelope -> {
+          if (refersToDataKey(envelope))
+            counts[0]++;
+          else
+            counts[1]++;
+        });
+        // Second-factor secrets (ADR-0029) are sealed with the same keys, so they count as stored items here: they
+        // hold the legacy floor and keep the legacy key needed until they move.
+        scan(connection, "SELECT sealed_secret FROM account_second_factor", envelope -> {
           if (refersToDataKey(envelope))
             counts[0]++;
           else

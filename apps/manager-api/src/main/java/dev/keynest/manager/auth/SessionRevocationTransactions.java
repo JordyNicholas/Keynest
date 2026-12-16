@@ -38,6 +38,7 @@ public class SessionRevocationTransactions {
         || !proof.current(acting, verifiedHash))
         throw denied();
       sessions.deleteForOwner(acting.ownerId());
+      sessions.deleteSecondFactorChallenges(acting.ownerId());
       em.flush();
     } catch (ResponseStatusException fixed) {
       throw fixed;
@@ -57,6 +58,7 @@ public class SessionRevocationTransactions {
     if (!owner.equals(acting.getUserId()) || acting.isExpired(Instant.now()))
       throw denied();
     sessions.deleteForOwner(owner);
+    sessions.deleteSecondFactorChallenges(owner);
     em.flush();
   }
 

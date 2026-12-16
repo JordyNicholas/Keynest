@@ -268,8 +268,8 @@ class KeyringRotationDrillTest {
 
     // The restored rows use the legacy key again: the raised legacy floor refuses to start.
     assertThatThrownBy(() -> floored(database, state)).rootCause()
-      .hasMessage("keynest.keyring.legacy-floor=refuse refused: 3 vault items still use the legacy key; finish the "
-        + "migration with keynest.keyring.migration.enabled=true first");
+      .hasMessage("keynest.keyring.legacy-floor=refuse refused: 3 vault items or second-factor secrets "
+        + "still use the legacy key; finish the migration with keynest.keyring.migration.enabled=true first");
 
     // With the floors lowered, the anchor refuses the restored rows, which are older than it; the start with the new
     // code accepts them, and every item reveals.

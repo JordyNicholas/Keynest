@@ -51,8 +51,12 @@ public class AuthController {
     }
     // Absent or null fields keep the generic 401 from AuthService.
     String email = body.get("email");
-    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-      .body(authService.login(email == null ? null : email.trim(), body.get("password"), clients.resolve(http)));
+    var result = authService.signIn(email == null ? null : email.trim(), body.get("password"), clients.resolve(http));
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(switch (result) {
+      case AuthService.AuthResponse session -> session;
+      case AuthService.SecondFactorRequired challenge -> Map.of("secondFactorRequired", true, "challenge",
+        challenge.challenge(), "expiresAt", challenge.expiresAt().toString());
+    });
   }
 
   @PostMapping("/logout")

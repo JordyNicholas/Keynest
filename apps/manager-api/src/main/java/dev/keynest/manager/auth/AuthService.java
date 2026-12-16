@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth;
 
+import dev.keynest.manager.auth.secondfactor.SecondFactorService;
 import dev.keynest.manager.security.PasswordHashingService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -25,9 +26,11 @@ public class AuthService {
   private final PasswordHashingService passwords;
   private final String missingAccountHash;
   private final LoginAttemptLimiter loginAttempts;
+  private final SecondFactorService secondFactors;
 
   public AuthService(UserAccountRepository users, AuthSessionRepository sessions, PasswordHashingService passwords,
-    LoginAttemptLimiter loginAttempts, EntityManager em) {
+    LoginAttemptLimiter loginAttempts, EntityManager em, SecondFactorService secondFactors) {
+    this.secondFactors = java.util.Objects.requireNonNull(secondFactors, "secondFactors");
     this.users = users;
     this.sessions = sessions;
     this.passwords = passwords;
@@ -45,16 +48,35 @@ public class AuthService {
     return login(email, password, LoginAttemptLimiter.UNKNOWN_CLIENT);
   }
 
-  /** {@code client} is the controller-resolved client address; it only selects a throttling bucket. */
+  /**
+   * Password sign-in for an account without a second factor. An account with one gets the generic 401 here; the
+   * sign-in route uses {@link #signIn} instead, which answers with a challenge.
+   */
   @Transactional
   public AuthResponse login(String email, String password, String client) {
+    if (signIn(email, password, client) instanceof AuthResponse response)
+      return response;
+    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
+  }
+
+  /**
+   * Password sign-in (ADR-0029). With the second factor on, a correct password issues no session: it returns a
+   * five-minute challenge bound to this transport and the current password hash, and the sign-in attempt neither
+   * counts as a failure nor resets earlier failures until the code is right.
+   */
+  @Transactional
+  public SignInResult signIn(String email, String password, String client) {
     return withVerifiedSignIn(email, password, client, (ownerId, verifiedHash) -> {
       UserAccount current = users.findForPolicyUpdate(ownerId)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials"));
       em.refresh(current, LockModeType.PESSIMISTIC_WRITE);
       if (!verifiedHash.equals(current.getPasswordHash()) || !current.isActivationEligible())
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
-      return issueSession(current);
+      if (secondFactors.requiredFor(ownerId)) {
+        var challenge = secondFactors.issueChallenge(ownerId, SessionTransport.BEARER, current.getPasswordHash());
+        return (SignInResult) new SecondFactorRequired(challenge.challenge(), challenge.expiresAt());
+      }
+      return (SignInResult) issueSession(current);
     });
   }
 
@@ -80,7 +102,10 @@ public class AuthService {
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
       }
       T result = issue.apply(user.getId(), verifiedHash);
-      attempt.succeeded();
+      // A second-factor challenge is not a finished sign-in: the attempt closes without a verdict, so it neither
+      // counts nor clears earlier failures. The code step reports its own verdict.
+      if (!(result instanceof SecondFactorRequired))
+        attempt.succeeded();
       return result;
     }
   }
@@ -140,6 +165,11 @@ public class AuthService {
     return AuthSessionIssuer.issue(user, sessions);
   }
 
+  /** The stored digest of the bearer token in an Authorization header; the token itself goes no further. */
+  public static String bearerDigest(String authorizationHeader) {
+    return SessionTokenDigest.digest(extractToken(authorizationHeader));
+  }
+
   static String extractToken(String authorizationHeader) {
     if (authorizationHeader == null || authorizationHeader.isBlank()) {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "missing bearer token");
@@ -154,6 +184,26 @@ public class AuthService {
     return value;
   }
 
-  public record AuthResponse(UUID userId, String email, String token, Instant expiresAt) {
+  /** What a correct password yields: a session, or a challenge for the second step. */
+  public sealed interface SignInResult permits AuthResponse, SecondFactorRequired {
+  }
+
+  public record AuthResponse(UUID userId, String email, String token, Instant expiresAt) implements SignInResult {
+    @Override
+    public String toString() {
+      return "AuthResponse[userId=" + userId + ", token=redacted, expiresAt=" + expiresAt + "]";
+    }
+  }
+
+  /** The challenge is a bearer of the password step's success for five minutes; it is never logged. */
+  public record SecondFactorRequired(String challenge, Instant expiresAt) implements SignInResult {
+    public boolean secondFactorRequired() {
+      return true;
+    }
+
+    @Override
+    public String toString() {
+      return "SecondFactorRequired[challenge=redacted, expiresAt=" + expiresAt + "]";
+    }
   }
 }

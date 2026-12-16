@@ -32,6 +32,14 @@ public interface AuthSessionRepository extends JpaRepository<AuthSession, UUID> 
   @Query("delete from AuthSession s where s.userId = :owner")
   int deleteForOwner(@Param("owner") UUID owner);
 
+  /**
+   * Ends the owner's open second-factor sign-in challenges (ADR-0029), alongside {@link #deleteForOwner} whenever a
+   * password change or sign-out everywhere ends the owner's sessions.
+   */
+  @Modifying
+  @Query(value = "DELETE FROM second_factor_challenges WHERE owner_id = :owner", nativeQuery = true)
+  int deleteSecondFactorChallenges(@Param("owner") UUID owner);
+
   @Query("select s.id from AuthSession s where s.expiresAt <= :cutoff order by s.expiresAt, s.id")
   List<UUID> findExpiredIds(@Param("cutoff") Instant cutoff, Pageable page);
 

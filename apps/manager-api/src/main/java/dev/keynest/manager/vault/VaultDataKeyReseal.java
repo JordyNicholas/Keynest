@@ -1,5 +1,7 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.auth.secondfactor.SecondFactorKeys;
+
 import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.keyring.VaultKeys;
 import java.util.HashMap;
@@ -31,6 +33,7 @@ public class VaultDataKeyReseal {
   private final VaultItemRepository items;
   private final VaultSealMigrator migrator;
   private final VaultKeys keys;
+  private final SecondFactorKeys secondFactors;
   private final int batchSize;
   private UUID cursor;
   /** Items that failed in this pass, skipped until the next pass so they cannot hold one user's batch forever. */
@@ -53,7 +56,8 @@ public class VaultDataKeyReseal {
   }
 
   public VaultDataKeyReseal(VaultItemRepository items, VaultSealMigrator migrator, VaultKeys keys,
-    VaultKeyProperties properties) {
+    VaultKeyProperties properties, SecondFactorKeys secondFactors) {
+    this.secondFactors = secondFactors;
     this.items = items;
     this.migrator = migrator;
     this.keys = keys;
@@ -106,6 +110,13 @@ public class VaultDataKeyReseal {
         // A user with more items than a batch: the next batch continues with the rest.
         usersDone = false;
         break;
+      }
+      try {
+        // The owner's second-factor secret (ADR-0029) moves off a retiring key with the items.
+        if (secondFactors.resealIfRetiring(user))
+          resealed++;
+      } catch (RuntimeException failure) {
+        failed++;
       }
       try {
         VaultSealMigrator.RetiringKeys result = migrator.deleteUnusedRetiringDataKeys(user,

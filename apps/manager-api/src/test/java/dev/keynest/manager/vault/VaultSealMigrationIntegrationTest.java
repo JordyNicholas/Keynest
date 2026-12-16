@@ -40,6 +40,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 class VaultSealMigrationIntegrationTest {
   private static final String ACCOUNT = "Synthetic master passphrase!42";
   @Autowired
+  private dev.keynest.manager.auth.secondfactor.SecondFactorKeys secondFactorKeys;
+  @Autowired
   TestAccounts accounts;
   @Autowired
   AuthService auth;
@@ -112,7 +114,7 @@ class VaultSealMigrationIntegrationTest {
 
   private VaultSealMigration freshRunner() {
     // A new instance has no in-memory cursor, like a restarted API.
-    return new VaultSealMigration(items, migrator, vault, keys);
+    return new VaultSealMigration(items, migrator, vault, keys, secondFactorKeys);
   }
 
   private List<VaultSealMigration.Batch> runPass(VaultSealMigration runner) {

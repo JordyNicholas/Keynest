@@ -176,8 +176,8 @@ class KeyringMigrationIntegrationTest {
     setGeneration(database, ids.get(1), legacySecondGeneration);
     setEnvelope(database, ids.get(0), legacyEnvelope());
     assertThatThrownBy(() -> floored(database, state, OTHER_KEY_HEX)).rootCause()
-      .hasMessage("keynest.keyring.legacy-floor=refuse refused: 2 vault items still use the legacy key; finish the "
-        + "migration with keynest.keyring.migration.enabled=true first");
+      .hasMessage("keynest.keyring.legacy-floor=refuse refused: 2 vault items or second-factor secrets "
+        + "still use the legacy key; finish the migration with keynest.keyring.migration.enabled=true first");
 
     // Migrating again puts them back into the pending set; the row that opens moves, the other is counted and stays.
     try (ConfigurableApplicationContext migrating = migrating(database, state)) {
@@ -193,8 +193,8 @@ class KeyringMigrationIntegrationTest {
       assertThat(dataKeyId(moved)).startsWith("dk:");
     }
     assertThatThrownBy(() -> floored(database, state, OTHER_KEY_HEX)).rootCause()
-      .hasMessage("keynest.keyring.legacy-floor=refuse refused: 1 vault items still use the legacy key; finish the "
-        + "migration with keynest.keyring.migration.enabled=true first");
+      .hasMessage("keynest.keyring.legacy-floor=refuse refused: 1 vault items or second-factor secrets "
+        + "still use the legacy key; finish the migration with keynest.keyring.migration.enabled=true first");
 
     // With the broken row restored from its data key backup, the floor is accepted again.
     setEnvelope(database, ids.get(0), migratedFirst);

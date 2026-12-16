@@ -163,7 +163,8 @@ class BrowserSignInServiceTest {
     });
     var passwords = new PasswordHashingService(hasher, 1);
     var auth = new AuthService(users, sessions, passwords, LoginLimiterHarness.limiter(new LoginThrottleProperties()),
-      mock(jakarta.persistence.EntityManager.class));
+      mock(jakarta.persistence.EntityManager.class),
+      org.mockito.Mockito.mock(dev.keynest.manager.auth.secondfactor.SecondFactorService.class));
     var issuance = mock(BrowserSessionTransactions.class);
     var browser = new BrowserSignInService(auth, issuance);
     try (var worker = java.util.concurrent.Executors.newSingleThreadExecutor()) {
@@ -213,7 +214,8 @@ class BrowserSignInServiceTest {
       var settings = new LoginThrottleProperties();
       settings.setFailureLimit(limit);
       auth = new AuthService(users, sessions, passwords, LoginLimiterHarness.limiter(settings),
-        mock(jakarta.persistence.EntityManager.class));
+        mock(jakarta.persistence.EntityManager.class),
+        org.mockito.Mockito.mock(dev.keynest.manager.auth.secondfactor.SecondFactorService.class));
       browser = new BrowserSignInService(auth, transactions);
     }
   }

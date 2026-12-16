@@ -30,6 +30,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
   private static final Pattern REVEAL = Pattern.compile(ApiPaths.VAULT_ITEMS + "/" + UUID_PATH + "/reveal");
   /** The owner account ID central authentication resolved for this request; set only by that filter. */
   static final String ACTOR = SecurityEventFilter.class.getName() + ".actor";
+  /** Set by the code step when a recovery code finished the sign-in, so the event says so (ADR-0029). */
+  static final String RECOVERY_CODE_USED = SecurityEventFilter.class.getName() + ".recoveryCodeUsed";
   private final SecurityEventLogger events;
 
   public SecurityEventFilter(SecurityEventLogger events) {
@@ -41,6 +43,7 @@ public class SecurityEventFilter extends OncePerRequestFilter {
     throws ServletException, IOException {
     // Request attributes are server-side state; clearing first means only this request's authentication can set it.
     request.removeAttribute(ACTOR);
+    request.removeAttribute(RECOVERY_CODE_USED);
     Action action = action(request.getMethod(), request.getRequestURI());
     if (action == null) {
       chain.doFilter(request, response);
@@ -55,11 +58,14 @@ public class SecurityEventFilter extends OncePerRequestFilter {
       if (!request.isAsyncStarted()) {
         try {
           UUID actor = request.getAttribute(ACTOR) instanceof UUID owner ? owner : null;
+          if (action == Action.AUTH_SECOND_FACTOR && Boolean.TRUE.equals(request.getAttribute(RECOVERY_CODE_USED)))
+            action = Action.AUTH_SECOND_FACTOR_RECOVERY_CODE;
           events.record(action, completed ? response.getStatus() : 500, actor);
         } catch (RuntimeException ignored) {
           // Observability failure must not change authorization or mask the application result.
         } finally {
           request.removeAttribute(ACTOR);
+          request.removeAttribute(RECOVERY_CODE_USED);
         }
       }
     }
@@ -95,6 +101,16 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.AUTH_BOOTSTRAP;
       if (ApiPaths.AUTH_LOGIN.equals(path))
         return Action.AUTH_LOGIN;
+      if (ApiPaths.AUTH_LOGIN_SECOND_FACTOR.equals(path))
+        return Action.AUTH_SECOND_FACTOR;
+      if (ApiPaths.ACCOUNT_SECOND_FACTOR_SETUP.equals(path))
+        return Action.SECOND_FACTOR_SETUP;
+      if (ApiPaths.ACCOUNT_SECOND_FACTOR_CONFIRM.equals(path))
+        return Action.SECOND_FACTOR_ENABLE;
+      if (ApiPaths.ACCOUNT_SECOND_FACTOR_RECOVERY_CODES.equals(path))
+        return Action.SECOND_FACTOR_RECOVERY_CODES;
+      if (ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE.equals(path))
+        return Action.SECOND_FACTOR_DISABLE;
       if (ApiPaths.AUTH_PASSWORD_CHANGE.equals(path))
         return Action.AUTH_PASSWORD_CHANGE;
       if (ApiPaths.AUTH_LOGOUT_ALL.equals(path))

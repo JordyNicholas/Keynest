@@ -97,7 +97,7 @@ class PostgresRestoreIntegrationTest {
       try (ConfigurableApplicationContext restored = startManager(RESTORED_DB, keyHex)) {
         JdbcTemplate jdbc = restored.getBean(JdbcTemplate.class);
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class)).isEqualTo(RESTORED_DB);
-        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("23");
+        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("24");
         restored.getBean(Flyway.class).validate();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isEqualTo(1L);
@@ -138,6 +138,16 @@ class PostgresRestoreIntegrationTest {
           bind.setString(1, UUID.randomUUID().toString());
           assertThat(bind.executeUpdate()).isPositive();
         }
+        // A second-factor sign-in challenge restored with the database ends too.
+        try (var challenge = db.prepareStatement("""
+          INSERT INTO second_factor_challenges (challenge_digest, owner_id, transport, password_digest, attempts_left,
+            expires_at) VALUES (?, ?, 'BEARER', ?, 5, now() + interval '5 minutes')
+          """)) {
+          challenge.setBytes(1, new byte[32]);
+          challenge.setObject(2, session.userId());
+          challenge.setBytes(3, new byte[32]);
+          assertThat(challenge.executeUpdate()).isOne();
+        }
       }
       String recovery;
       try (var input = getClass().getResourceAsStream("/recovery/invalidate-restored-authority.sql")) {
@@ -152,6 +162,7 @@ class PostgresRestoreIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM verification_challenges", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM verification_delivery_jobs", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM second_factor_challenges", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_bootstraps", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_sessions", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_clients", Long.class)).isEqualTo(1L);

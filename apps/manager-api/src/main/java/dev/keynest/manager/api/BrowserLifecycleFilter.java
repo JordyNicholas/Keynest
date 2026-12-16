@@ -18,6 +18,8 @@ import java.io.IOException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
+import dev.keynest.manager.auth.BrowserSessionGrant;
+import dev.keynest.manager.auth.BrowserSessionTransactions;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -185,10 +187,20 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
     }
     BrowserHttpInput[] input = new BrowserHttpInput[1];
     try {
-      var grant = signIns.signInForBootstrap(request, response, credential, () -> {
-        input[0] = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN);
-        return input[0].credentials();
-      });
+      Optional<BrowserSessionGrant> grant;
+      try {
+        grant = signIns.signInForBootstrap(request, response, credential, () -> {
+          input[0] = BrowserHttpInput.read(request, BrowserHttpInput.Shape.LOGIN);
+          return input[0].credentials();
+        });
+      } catch (BrowserSessionTransactions.SecondFactorRequired required) {
+        // ADR-0029 step 1: a fixed answer the Web app can explain; no session, cookie or challenge is issued.
+        if (!response.isCommitted()) {
+          response.resetBuffer();
+          write(response, 403, Map.of("error", "browser_second_factor_required"));
+        }
+        return;
+      }
       if (grant.isEmpty())
         return; // CSRF or body refusal already written with a fixed body.
       var issued = BrowserCookieWriter.session(response, grant.orElseThrow());

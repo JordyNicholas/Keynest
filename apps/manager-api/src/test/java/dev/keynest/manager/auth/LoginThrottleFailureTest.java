@@ -23,7 +23,8 @@ class LoginThrottleFailureTest {
     settings.setFailureLimit(failures);
     when(passwords.hash(any(), anyString())).thenReturn("dummy-hash");
     return new AuthService(users, sessions, passwords, LoginLimiterHarness.limiter(settings),
-      mock(jakarta.persistence.EntityManager.class));
+      mock(jakarta.persistence.EntityManager.class),
+      org.mockito.Mockito.mock(dev.keynest.manager.auth.secondfactor.SecondFactorService.class));
   }
 
   @Test
