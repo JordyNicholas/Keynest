@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import dev.keynest.manager.auth.BrowserSessionGrant;
 import dev.keynest.manager.auth.BrowserSessionTransactions;
 import java.util.LinkedHashMap;
@@ -87,6 +88,7 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
       switch (admitted.operation()) {
         case BOOTSTRAP -> bootstrap(request, response, admitted.credential());
         case LOGIN -> login(request, response, admitted.credential().orElseThrow());
+        case LOGIN_SECOND_FACTOR -> loginSecondFactor(request, response, admitted.credential().orElseThrow());
         case SESSION -> session(request, response, admitted.credential().orElseThrow());
         case LOGOUT -> logout(request, response, admitted.credential().orElseThrow());
         case CLEAR -> clear(request, response, admitted.credential());
@@ -194,28 +196,63 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
           return input[0].credentials();
         });
       } catch (BrowserSessionTransactions.SecondFactorRequired required) {
-        // ADR-0029 step 1: a fixed answer the Web app can explain; no session, cookie or challenge is issued.
+        // ADR-0029 §3: the password was right and the account has a second factor. No cookie is issued; the browser
+        // gets the committed challenge and keeps its bootstrap for the code step.
         if (!response.isCommitted()) {
           response.resetBuffer();
-          write(response, 403, Map.of("error", "browser_second_factor_required"));
+          // The bootstrap row was renewed with the challenge; renew the cookie's Max-Age to match.
+          BrowserCredentialParser.bootstrapValue(Collections.list(request.getHeaders("Cookie")), credential)
+            .ifPresent(value -> BrowserCookieWriter.bootstrap(response, value, required.bootstrapSeconds()));
+          var body = new LinkedHashMap<String, Object>();
+          body.put("secondFactorRequired", true);
+          body.put("challenge", required.challenge().challenge());
+          body.put("expiresAt", required.challenge().expiresAt().toString());
+          write(response, 200, body);
         }
         return;
       }
       if (grant.isEmpty())
         return; // CSRF or body refusal already written with a fixed body.
-      var issued = BrowserCookieWriter.session(response, grant.orElseThrow());
-      var masked = csrf.presentation(request, response,
-        new BrowserCredentialParser.Candidate(BrowserCredentialParser.Channel.BROWSER_COOKIE, issued.digest()));
-      if (masked.isEmpty()) {
-        // The session committed; discovery through bootstrap recovers the presentation.
-        refuse(response, 503);
-        return;
-      }
-      identity(response, issued, masked.orElseThrow());
+      signedInWith(request, response, grant.orElseThrow());
     } finally {
       if (input[0] != null)
         input[0].close();
     }
+  }
+
+  /**
+   * The browser code step (ADR-0029 §3): the same bootstrap credential and CSRF as the password step, then the
+   * challenge with exactly one of a code and a recovery code. Every refusal is the generic 401.
+   */
+  private void loginSecondFactor(HttpServletRequest request, HttpServletResponse response,
+    BrowserCredentialParser.Candidate credential) throws IOException {
+    if (credential.channel() == BrowserCredentialParser.Channel.BROWSER_COOKIE) {
+      if (BrowserSessionResolver.resolve(credential, sessions).isPresent())
+        refuse(response, 409);
+      else
+        staleSession(response);
+      return;
+    }
+    var completed = signIns.completeSecondFactor(request, response, credential);
+    if (completed.isEmpty())
+      return; // CSRF or body refusal already written with a fixed body.
+    if (completed.orElseThrow().recoveryCodeUsed())
+      request.setAttribute(SecurityEventFilter.RECOVERY_CODE_USED, Boolean.TRUE);
+    signedInWith(request, response, completed.orElseThrow().grant());
+  }
+
+  /** Writes the committed session's cookie and answers with its identity and masked CSRF value. */
+  private void signedInWith(HttpServletRequest request, HttpServletResponse response, BrowserSessionGrant grant)
+    throws IOException {
+    var issued = BrowserCookieWriter.session(response, grant);
+    var masked = csrf.presentation(request, response,
+      new BrowserCredentialParser.Candidate(BrowserCredentialParser.Channel.BROWSER_COOKIE, issued.digest()));
+    if (masked.isEmpty()) {
+      // The session committed; discovery through bootstrap recovers the presentation.
+      refuse(response, 503);
+      return;
+    }
+    identity(response, issued, masked.orElseThrow());
   }
 
   private void session(HttpServletRequest request, HttpServletResponse response,

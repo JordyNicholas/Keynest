@@ -38,7 +38,8 @@ public final class BrowserSignInService {
       });
       handedOff = true;
       return grant;
-    } catch (ResponseStatusException fixed) {
+    } catch (ResponseStatusException | BrowserSessionTransactions.SecondFactorRequired fixed) {
+      // A second-factor challenge is a committed answer, not a failure: the filter sends it to the browser.
       throw fixed;
     } catch (RuntimeException failure) {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "browser sign-in unavailable");

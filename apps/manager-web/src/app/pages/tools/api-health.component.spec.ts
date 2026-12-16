@@ -14,7 +14,7 @@ describe('Inline API connection check', () => {
     TestBed.configureTestingModule({ providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting(), { provide: API_BASE_URL, useValue: '/api/v1' }] });
     TestBed.inject(AuthService).setSession('test-session', 'sample@example.test');
   });
-  afterEach(() => { TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+  afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
   it('loads on demand inside Account, renders the JSON response and stays in the same page', async () => {
     const harness = await RouterTestingHarness.create('/account');

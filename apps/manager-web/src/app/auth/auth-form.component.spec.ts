@@ -83,6 +83,79 @@ describe('Shared account-entry form', () => {
     form.submit();http.expectOne('/api/v1/auth/login').flush({}, { status: 503, statusText: 'Unavailable' });expect(form.error()).toContain('busy');
   });
 
+  describe('two-step sign-in (ADR-0029)', () => {
+    const STEP = '/api/v1/auth/login/second-factor';
+    function challenge(http: HttpTestingController, expiresAt = new Date(Date.now() + 5 * 60_000).toISOString()) {
+      http.expectOne('/api/v1/auth/login').flush({ secondFactorRequired: true, challenge: 'synthetic-challenge', expiresAt });
+    }
+
+    it('asks for a code after the password and signs in with it', () => {
+      const { form, fixture, http, auth } = setup();const complete = vi.fn();form.authenticated.subscribe(complete);
+      form.submit();challenge(http);fixture.detectChanges();
+      expect(form.step()).toBe('code');expect(form.password()).toBe('');expect(auth.signedIn()).toBe(false);
+      const element = fixture.nativeElement as HTMLElement;
+      expect(element.querySelector('#auth-password')).toBeNull();
+      expect(element.querySelector('#auth-code')?.getAttribute('autocomplete')).toBe('one-time-code');
+      form.code.set('12 34 5');form.submit();
+      expect(form.error()).toContain('6-digit');http.expectNone(STEP);
+      form.code.set('123 456');form.submit();
+      const request = http.expectOne(STEP);
+      expect(request.request.body).toEqual({ challenge: 'synthetic-challenge', code: '123456' });
+      request.flush({ token: 'tab-session', email: 'sample@example.test' });
+      expect(auth.token()).toBe('tab-session');expect(complete).toHaveBeenCalledTimes(1);
+      expect(form.step()).toBe('password');expect(form.code()).toBe('');
+    });
+
+    it('keeps the step after a wrong code and sends the owner back to the password after five', () => {
+      const { form, http, auth } = setup();
+      form.submit();challenge(http);
+      for (let i = 0; i < 4; i++) {
+        form.code.set('000000');form.submit();
+        http.expectOne(STEP).flush({ code: 'INVALID_CREDENTIALS' }, { status: 401, statusText: 'Unauthorized' });
+        expect(form.step()).toBe('code');expect(form.error()).toContain('not accepted');expect(form.code()).toBe('');
+      }
+      form.code.set('000000');form.submit();
+      http.expectOne(STEP).flush({}, { status: 401, statusText: 'Unauthorized' });
+      expect(form.step()).toBe('password');expect(form.error()).toContain('Too many wrong codes');
+      expect(auth.signedIn()).toBe(false);
+    });
+
+    it('takes a recovery code instead, and Start over drops the challenge without a request', () => {
+      const { form, http, auth } = setup();
+      form.submit();challenge(http);
+      form.toggleRecoveryCode();expect(form.useRecoveryCode()).toBe(true);
+      form.code.set('abcd efgh jkmn pqrs');form.submit();
+      const request = http.expectOne(STEP);
+      expect(request.request.body).toEqual({ challenge: 'synthetic-challenge', recoveryCode: 'abcd efgh jkmn pqrs' });
+      request.flush({ token: 'tab-session', email: 'sample@example.test' });
+      expect(auth.signedIn()).toBe(true);
+      auth.clearSession();
+      form.email.set('sample@example.test');form.password.set('Sample master password');form.submit();challenge(http);
+      form.startOver();
+      expect(form.step()).toBe('password');expect(form.useRecoveryCode()).toBe(false);
+      form.code.set('123456');form.submit();http.expectNone(STEP);
+    });
+
+    it('ends an expired step without sending the code', () => {
+      const { form, http } = setup();
+      form.submit();challenge(http, new Date(Date.now() - 1000).toISOString());
+      form.code.set('123456');form.submit();
+      http.expectNone(STEP);
+      expect(form.step()).toBe('password');expect(form.error()).toContain('expired');
+    });
+
+    it('keeps the step on a busy or rate-limited answer and ends it on any other refusal', () => {
+      const { form, http } = setup();
+      form.submit();challenge(http);
+      form.code.set('123456');form.submit();
+      http.expectOne(STEP).flush({ code: 'RATE_LIMITED' }, { status: 429, statusText: 'Too Many Requests' });
+      expect(form.step()).toBe('code');expect(form.error()).toContain('Too many attempts');
+      form.code.set('123456');form.submit();
+      http.expectOne(STEP).flush({ code: 'LOGIN_INVALID_REQUEST' }, { status: 400, statusText: 'Bad Request' });
+      expect(form.step()).toBe('password');expect(form.error()).toContain('Sign in again');
+    });
+  });
+
   describe('while the API is starting (#467)', () => {
     it('waits for the API when a host page answered instead, then signs in once more', async () => {
       vi.useFakeTimers();

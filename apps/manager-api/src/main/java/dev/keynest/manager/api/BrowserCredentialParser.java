@@ -35,6 +35,41 @@ final class BrowserCredentialParser {
   static Optional<Candidate> parse(List<String> authorizations, List<String> cookieFields) {
     if (authorizations == null || cookieFields == null || authorizations.size() > 1)
       throw invalid();
+    Map<String, String> recognized = recognize(cookieFields);
+    if (recognized.size() > 1 || (!authorizations.isEmpty() && !recognized.isEmpty()))
+      throw invalid();
+    if (!authorizations.isEmpty()) {
+      String header = authorizations.getFirst();
+      if (header == null || header.length() > AUTHORIZATION_BUDGET)
+        throw invalid();
+      requireHeaderCharacters(header);
+      String token = header.trim();
+      if (token.regionMatches(true, 0, "Bearer ", 0, 7))
+        token = token.substring(7).trim();
+      // Preserve AuthService.extractToken's existing bare-token compatibility.
+      return Optional.of(candidate(Channel.BEARER, token));
+    }
+    if (recognized.containsKey(SESSION_COOKIE))
+      return Optional.of(candidate(Channel.BROWSER_COOKIE, recognized.get(SESSION_COOKIE)));
+    if (recognized.containsKey(BOOTSTRAP_COOKIE))
+      return Optional.of(candidate(Channel.BOOTSTRAP, recognized.get(BOOTSTRAP_COOKIE)));
+    return Optional.empty();
+  }
+
+  /**
+   * The bootstrap cookie's own value, only when the request's sole credential is that bootstrap and it is the
+   * {@code expected} candidate: the password step of a sign-in with a second factor renews its Max-Age (ADR-0029 §3).
+   */
+  static Optional<char[]> bootstrapValue(List<String> cookieFields, Candidate expected) {
+    if (cookieFields == null || expected == null || expected.channel() != Channel.BOOTSTRAP)
+      return Optional.empty();
+    var parsed = parse(List.of(), cookieFields);
+    if (parsed.isEmpty() || !parsed.orElseThrow().equals(expected))
+      return Optional.empty();
+    return Optional.of(recognize(cookieFields).get(BOOTSTRAP_COOKIE).toCharArray());
+  }
+
+  private static Map<String, String> recognize(List<String> cookieFields) {
     Map<String, String> recognized = new HashMap<>();
     int cookieCharacters = 0;
     boolean first = true;
@@ -57,24 +92,7 @@ final class BrowserCredentialParser {
         recognized.put(name, pair.substring(equals + 1));
       }
     }
-    if (recognized.size() > 1 || (!authorizations.isEmpty() && !recognized.isEmpty()))
-      throw invalid();
-    if (!authorizations.isEmpty()) {
-      String header = authorizations.getFirst();
-      if (header == null || header.length() > AUTHORIZATION_BUDGET)
-        throw invalid();
-      requireHeaderCharacters(header);
-      String token = header.trim();
-      if (token.regionMatches(true, 0, "Bearer ", 0, 7))
-        token = token.substring(7).trim();
-      // Preserve AuthService.extractToken's existing bare-token compatibility.
-      return Optional.of(candidate(Channel.BEARER, token));
-    }
-    if (recognized.containsKey(SESSION_COOKIE))
-      return Optional.of(candidate(Channel.BROWSER_COOKIE, recognized.get(SESSION_COOKIE)));
-    if (recognized.containsKey(BOOTSTRAP_COOKIE))
-      return Optional.of(candidate(Channel.BOOTSTRAP, recognized.get(BOOTSTRAP_COOKIE)));
-    return Optional.empty();
+    return recognized;
   }
 
   private static Candidate candidate(Channel channel, String value) {

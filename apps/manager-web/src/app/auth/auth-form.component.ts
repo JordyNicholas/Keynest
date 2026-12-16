@@ -1,4 +1,4 @@
-import { Component, DestroyRef, effect, inject, model, output, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, effect, inject, model, output, signal, untracked, viewChild } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -7,10 +7,12 @@ import { API_BASE_URL } from '../injectionTokens';
 import { InlineErrorComponent } from '../pages/inline-error.component';
 import { API_READY_SIGN_IN_AGAIN, API_STARTING_WAIT, API_STILL_STARTING, ApiStarting, apiStarting, untilApiReady } from './api-wake';
 import { AuthService } from './auth.service';
-import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SESSIONS_OFF, BrowserSessionService } from './browser-session.service';
+import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SESSIONS_OFF, BrowserCodeStep, BrowserSessionService } from './browser-session.service';
+import { SECOND_FACTOR_ATTEMPTS, SecondFactorProof, SecondFactorStep, isSecondFactorAnswer, normalizedCode, normalizedRecoveryCode, secondFactorStep } from './second-factor';
 
 export type AuthMode = 'signin' | 'signup';
-type AuthResponse = { userId: string; email: string; token: string; expiresAt: string };
+type SessionResponse = { userId: string; email: string; token: string; expiresAt: string };
+type AuthResponse = SessionResponse | { secondFactorRequired: true; challenge: string; expiresAt: string };
 
 @Component({
   selector: 'kn-auth-form',
@@ -41,6 +43,16 @@ export class AuthFormComponent {
   /** The API answered with a host's "starting" page; the form waits for it before signing in (#467). */
   readonly waiting = signal(false);
   readonly startingWait = API_STARTING_WAIT;
+  /** ADR-0029 §7: after a correct password, an owner with two-step sign-in on enters a code here. */
+  readonly step = signal<'password' | 'code'>('password');
+  readonly useRecoveryCode = signal(false);
+  readonly code = signal('');
+  /** Bearer builds keep the challenge here; browser builds keep it in the session service. Memory only. */
+  private bearerStep?: SecondFactorStep;
+  private readonly injector = inject(Injector);
+  private readonly codeInput = viewChild<ElementRef<HTMLInputElement>>('codeInput');
+  private codeExpiresAt = 0;
+  private wrongCodes = 0;
 
   constructor() {
     effect(() => {
@@ -57,6 +69,7 @@ export class AuthFormComponent {
 
   submit(): void {
     if (this.pending()) return;
+    if (this.step() === 'code') { this.submitCode();return; }
     this.error.set('');this.notice.set('');
     const email = this.email().trim();
     if (!email || email.length > 320 || email.lastIndexOf('@') < 1 || email.endsWith('@') || /[\r\n\0]/.test(email)) {
@@ -83,6 +96,11 @@ export class AuthFormComponent {
       next: (body) => {
         if (attempt !== this.attempt || this.auth.token() !== this.requestToken) return;
         this.pending.set(false);this.password.set('');this.error.set('');
+        if (isSecondFactorAnswer(body)) {
+          this.bearerStep = secondFactorStep(body);
+          this.enterCodeStep(this.bearerStep.expiresAt);
+          return;
+        }
         this.auth.setSession(body.token, body.email);
         this.authenticated.emit();
       },
@@ -139,6 +157,7 @@ export class AuthFormComponent {
       }
       this.pending.set(false);
       if (result.outcome === 'signed-in') { this.error.set('');this.authenticated.emit();return; }
+      if (result.outcome === 'code-needed') { this.error.set('');this.enterCodeStep(result.expiresAt);return; }
       this.error.set(result.outcome === 'unsupported' ? BROWSER_SESSION_UNSUPPORTED
         : result.outcome === 'off' ? BROWSER_SESSIONS_OFF
         : result.outcome === 'unknown'
@@ -147,6 +166,93 @@ export class AuthFormComponent {
           : result.status === 409 ? 'This browser is already signed in from another tab. Reload this page.'
           : signInError(result.status));
     });
+  }
+
+  private enterCodeStep(expiresAt: number): void {
+    this.code.set('');this.useRecoveryCode.set(false);this.wrongCodes = 0;
+    this.codeExpiresAt = expiresAt;
+    this.step.set('code');
+    afterNextRender(() => this.codeInput()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** Switch between the authenticator code and a recovery code; the typed value is dropped. */
+  toggleRecoveryCode(): void {
+    if (this.pending()) return;
+    this.useRecoveryCode.set(!this.useRecoveryCode());this.code.set('');this.error.set('');
+    afterNextRender(() => this.codeInput()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** Leave the code step and sign in again from the password; nothing is sent. */
+  startOver(message = ''): void {
+    this.resetAttempt();
+    if (message) this.error.set(message);
+  }
+
+  private submitCode(): void {
+    this.error.set('');
+    if (Date.now() >= this.codeExpiresAt) { this.startOver('This sign-in step expired. Sign in again.');return; }
+    const typed = this.code();
+    const proof: SecondFactorProof | null = this.useRecoveryCode()
+      ? (normalizedRecoveryCode(typed) ? { recoveryCode: typed.trim() } : null)
+      : (normalizedCode(typed) ? { code: normalizedCode(typed) as string } : null);
+    if (!proof) {
+      this.error.set(this.useRecoveryCode() ? 'Enter one of your recovery codes, such as ABCD-EFGH-JKMN-PQRS.'
+        : 'Enter the 6-digit code from your authenticator app.');
+      return;
+    }
+    const attempt = ++this.attempt;
+    this.pending.set(true);
+    if (this.browserCookie) {
+      void this.browserSessions.completeSignIn(proof).then(result => {
+        if (attempt === this.attempt) this.afterBrowserCode(result);
+      });
+      return;
+    }
+    const step = this.bearerStep;
+    if (!step) { this.startOver('This sign-in step expired. Sign in again.');return; }
+    this.requestToken = this.auth.token();
+    this.request = this.http.post<SessionResponse>(`${this.api}/auth/login/second-factor`, { challenge: step.challenge, ...proof })
+      .pipe(timeout(20000)).subscribe({
+        next: (body) => {
+          if (attempt !== this.attempt || this.auth.token() !== this.requestToken) return;
+          this.bearerStep = undefined;
+          this.resetAttempt();
+          this.auth.setSession(body.token, body.email);
+          this.authenticated.emit();
+        },
+        error: (failure: unknown) => {
+          if (attempt !== this.attempt || this.auth.token() !== this.requestToken) return;
+          const status = failure instanceof HttpErrorResponse ? failure.status : 0;
+          // No answer: the code may have been accepted and the challenge used up, so a retry could only fail.
+          if (status === 0) { this.startOver('Manager did not answer, so this sign-in step ended. Sign in again with your password.');return; }
+          this.afterCodeRefused(status, status === 401 || status === 429 || status === 503);
+        },
+      });
+  }
+
+  private afterBrowserCode(result: BrowserCodeStep): void {
+    this.pending.set(false);
+    if (result.outcome === 'signed-in') { this.resetAttempt();this.authenticated.emit();return; }
+    if (result.outcome === 'unknown') {
+      this.startOver('Manager did not answer, so the sign-in result is unknown. It will not be retried automatically. Reload this page to check whether you are signed in.');
+      return;
+    }
+    if (result.outcome === 'unsupported') { this.startOver(BROWSER_SESSION_UNSUPPORTED);return; }
+    this.afterCodeRefused(result.status, result.outcome === 'retry');
+  }
+
+  private afterCodeRefused(status: number, sameStep: boolean): void {
+    this.pending.set(false);this.code.set('');
+    if (status === 401) this.wrongCodes++;
+    if (!sameStep || this.wrongCodes >= SECOND_FACTOR_ATTEMPTS) {
+      this.startOver(this.wrongCodes >= SECOND_FACTOR_ATTEMPTS ? 'Too many wrong codes. Sign in again with your password.'
+        : 'This sign-in step ended. Sign in again with your password.');
+      return;
+    }
+    this.error.set(status === 401
+      ? (this.useRecoveryCode() ? 'That recovery code was not accepted. Check it and try again, or use your authenticator app.'
+        : 'That code was not accepted. Enter the current code from your authenticator app.')
+      : signInError(status));
   }
 
   private requestSignup(email: string): void {
@@ -181,6 +287,9 @@ export class AuthFormComponent {
   private resetAttempt(): void {
     ++this.attempt;this.request?.unsubscribe();this.request = undefined;
     this.waiting.set(false);this.pending.set(false);this.password.set('');this.error.set('');this.notice.set('');
+    this.bearerStep = undefined;this.codeExpiresAt = 0;this.wrongCodes = 0;
+    this.code.set('');this.useRecoveryCode.set(false);this.step.set('password');
+    if (this.browserCookie) this.browserSessions.cancelCodeStep();
   }
 }
 

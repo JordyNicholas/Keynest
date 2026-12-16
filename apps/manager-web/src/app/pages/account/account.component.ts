@@ -13,6 +13,7 @@ import { AuthService } from '../../auth/auth.service';
 import { PreserveDisclosureSizeDirective } from '../../ui/preserve-disclosure-size.directive';
 import { PolicyExplanationComponent } from '../policy-explanation/policy-explanation.component';
 import { PasswordPolicySettingsComponent } from './password-policy-settings.component';
+import { TwoStepSignInComponent } from './two-step-sign-in.component';
 
 import { ApiHealthPageComponent } from '../tools/api-health.component';
 
@@ -21,7 +22,7 @@ import { BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from '../../auth/br
 
 @Component({
   selector: 'kn-account-page',
-  imports: [InlineErrorComponent, MatButtonModule, MatDialogModule, PreserveDisclosureSizeDirective, PolicyExplanationComponent, PasswordPolicySettingsComponent, ApiHealthPageComponent],
+  imports: [InlineErrorComponent, MatButtonModule, MatDialogModule, PreserveDisclosureSizeDirective, PolicyExplanationComponent, PasswordPolicySettingsComponent, TwoStepSignInComponent, ApiHealthPageComponent],
   templateUrl: './account.component.html',
   styleUrls: ['../page-shared.css', './account.component.css'],
 })

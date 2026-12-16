@@ -100,10 +100,9 @@ class BrowserSessionSelectionTest {
       var properties = new BrowserSessionProperties();
       properties.setEnabled(true);
       properties.setOrigin(origin);
-      assertThatThrownBy(
-        () -> new BrowserSessionConfiguration().browserLifecycle(properties, null, null, null, null, null, null, null))
-        .as(origin).isInstanceOf(IllegalStateException.class).hasMessageContaining("canonical HTTPS origin")
-        .hasNoCause();
+      assertThatThrownBy(() -> new BrowserSessionConfiguration().browserLifecycle(properties, null, null, null, null,
+        null, null, null, null)).as(origin).isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("canonical HTTPS origin").hasNoCause();
     }
   }
 }

@@ -13,8 +13,9 @@ import org.springframework.web.server.ResponseStatusException;
 /** Unregistered browser-control admission. A result is parsed context, never authentication or CSRF proof. */
 final class BrowserHttpAdmission {
   enum Operation {
-    BOOTSTRAP("POST", "bootstrap"), LOGIN("POST", "login"), SESSION("GET", "session"), LOGOUT("POST",
-      "logout"), LOGOUT_ALL("POST", "logout-all"), PASSWORD("POST", "password"), CLEAR("POST", "clear");
+    BOOTSTRAP("POST", "bootstrap"), LOGIN("POST", "login"), LOGIN_SECOND_FACTOR("POST", "login/second-factor"), SESSION(
+      "GET", "session"), LOGOUT("POST",
+        "logout"), LOGOUT_ALL("POST", "logout-all"), PASSWORD("POST", "password"), CLEAR("POST", "clear");
     final String method;
     final String path;
     Operation(String method, String suffix) {
@@ -110,7 +111,8 @@ final class BrowserHttpAdmission {
       throw refused(400);
     if (!anonymousEntry && credential.isEmpty())
       throw refused(401);
-    if (!anonymousEntry && selected != Operation.LOGIN
+    // Both sign-in steps start from the bootstrap credential; every other operation needs the session cookie.
+    if (!anonymousEntry && selected != Operation.LOGIN && selected != Operation.LOGIN_SECOND_FACTOR
       && credential.orElseThrow().channel() != BrowserCredentialParser.Channel.BROWSER_COOKIE)
       throw refused(401);
     return new Admitted(selected, credential);

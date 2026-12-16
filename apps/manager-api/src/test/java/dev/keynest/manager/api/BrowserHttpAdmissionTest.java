@@ -40,8 +40,9 @@ class BrowserHttpAdmissionTest {
       if (operation != BrowserHttpAdmission.Operation.BOOTSTRAP && operation != BrowserHttpAdmission.Operation.CLEAR)
         cookie(request,
           operation == BrowserHttpAdmission.Operation.LOGIN
-            ? BrowserCredentialParser.BOOTSTRAP_COOKIE
-            : BrowserCredentialParser.SESSION_COOKIE);
+            || operation == BrowserHttpAdmission.Operation.LOGIN_SECOND_FACTOR
+              ? BrowserCredentialParser.BOOTSTRAP_COOKIE
+              : BrowserCredentialParser.SESSION_COOKIE);
       var result = admission.admit(request);
       assertThat(result.operation() == operation).isTrue();
       assertThat("BrowserAdmission[redacted]".equals(result.toString())).isTrue();

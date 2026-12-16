@@ -408,7 +408,7 @@ abstract class SecondFactorHttpContract {
   // ---- browser ---------------------------------------------------------------------------------------------------
 
   @Test
-  void browserSessionsTurnItOnAndBrowserSignInIsRefusedUntilStepTwo() throws Exception {
+  void browserSessionsTurnItOnAndBrowserSignInAsksForACode() throws Exception {
     Owner owner = owner();
     String bearerToken = bearerLogin(owner.email());
     Signed browser = browserSignIn(owner.email());
@@ -441,18 +441,155 @@ abstract class SecondFactorHttpContract {
       .header(BrowserCsrfComponents.HEADER, browser.csrf())).getStatus()).isEqualTo(200);
     assertThat(me(bearerToken)).isEqualTo(401);
 
+    // The password alone no longer signs the browser in: it answers with a challenge and keeps the bootstrap.
     int sessionsBefore = sessions(owner.id());
-    var boot = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}"));
-    var refused = send(control(post(ApiPaths.BROWSER_LOGIN))
-      .header("Cookie",
-        BrowserCredentialParser.BOOTSTRAP_COOKIE + "=" + cookie(boot, BrowserCredentialParser.BOOTSTRAP_COOKIE))
-      .header(BrowserCsrfComponents.HEADER, body(boot).path("csrf").asText())
-      .content(JSON.createObjectNode().put("email", owner.email()).put("password", PASSWORD).toString()));
-    assertThat(refused.getStatus()).isEqualTo(403);
-    assertThat(body(refused).path("error").asText()).isEqualTo("browser_second_factor_required");
-    assertThat(cookie(refused, BrowserCredentialParser.SESSION_COOKIE)).isNull();
+    BrowserStart start = browserPassword(owner.email());
+    assertThat(cookie(start.answer(), BrowserCredentialParser.SESSION_COOKIE)).isNull();
     assertThat(sessions(owner.id())).isEqualTo(sessionsBefore);
+    assertThat(challenges(owner.id())).isEqualTo(1);
+    CLOCK.advance(30);
+    var signedIn = send(browserCode(start, "code", code(secret)));
+    assertThat(signedIn.getStatus()).isEqualTo(200);
+    assertThat(cookie(signedIn, BrowserCredentialParser.SESSION_COOKIE)).isNotNull();
+    assertThat(body(signedIn).path("csrf").asText()).isNotBlank();
+    assertThat(sessions(owner.id())).isEqualTo(sessionsBefore + 1);
     assertThat(challenges(owner.id())).isZero();
+    assertThat(events("AUTH_SECOND_FACTOR", "SUCCESS")).isPositive();
+    // The bootstrap was spent with the challenge: neither can be used again.
+    assertThat(send(browserCode(start, "code", code(secret))).getStatus()).isNotEqualTo(200);
+  }
+
+  @Test
+  void aWrongBrowserCodeKeepsTheBootstrapForTheRightOne() throws Exception {
+    Owner owner = enabledOwner();
+    CLOCK.advance(30);
+    String right = code(owner.secret());
+    String wrong = right.equals("000000") ? "111111" : "000000";
+    BrowserStart start = browserPassword(owner.email());
+    var refused = send(browserCode(start, "code", wrong));
+    assertThat(refused.getStatus()).isEqualTo(401);
+    assertThat(cookie(refused, BrowserCredentialParser.SESSION_COOKIE)).isNull();
+    assertThat(jdbc.queryForObject("SELECT attempts_left FROM second_factor_challenges WHERE owner_id = ?",
+      Integer.class, owner.id())).isEqualTo(4);
+    var signedIn = send(browserCode(start, "code", right));
+    assertThat(signedIn.getStatus()).isEqualTo(200);
+    assertThat(cookie(signedIn, BrowserCredentialParser.SESSION_COOKIE)).isNotNull();
+  }
+
+  @Test
+  void aRecoveryCodeSignsTheBrowserInOnce() throws Exception {
+    Owner owner = enabledOwner();
+    String recovery = owner.recovery().get(2);
+    var signedIn = send(browserCode(browserPassword(owner.email()), "recoveryCode", recovery));
+    assertThat(signedIn.getStatus()).isEqualTo(200);
+    assertThat(cookie(signedIn, BrowserCredentialParser.SESSION_COOKIE)).isNotNull();
+    assertThat(events("AUTH_SECOND_FACTOR_RECOVERY_CODE", "SUCCESS")).isPositive();
+    assertThat(send(browserCode(browserPassword(owner.email()), "recoveryCode", recovery)).getStatus()).isEqualTo(401);
+  }
+
+  @Test
+  void browserAndBearerChallengesStayOnTheirOwnRoutes() throws Exception {
+    Owner owner = enabledOwner();
+    CLOCK.advance(30);
+    // A bearer challenge sent to the browser route is refused and keeps its attempts.
+    BrowserStart start = browserPassword(owner.email());
+    String bearerChallenge = challenge(owner);
+    var crossed = send(control(post(ApiPaths.BROWSER_LOGIN_SECOND_FACTOR)).header("Cookie", start.bootCookie())
+      .header(BrowserCsrfComponents.HEADER, start.csrf())
+      .content(JSON.createObjectNode().put("challenge", bearerChallenge).put("code", code(owner.secret())).toString()));
+    assertThat(crossed.getStatus()).isEqualTo(401);
+    assertThat(cookie(crossed, BrowserCredentialParser.SESSION_COOKIE)).isNull();
+    // A browser challenge sent to the bearer route is refused too.
+    assertThat(secondStep(start.challenge(), "code", code(owner.secret())).getStatus()).isEqualTo(401);
+    assertThat(secondStep(bearerChallenge, "code", code(owner.secret())).getStatus()).isEqualTo(200);
+  }
+
+  @Test
+  void theBrowserCodeStepNeedsTheBootstrapAndItsCsrfHeader() throws Exception {
+    Owner owner = enabledOwner();
+    CLOCK.advance(30);
+    BrowserStart start = browserPassword(owner.email());
+    String body = JSON.createObjectNode().put("challenge", start.challenge()).put("code", code(owner.secret()))
+      .toString();
+    // No CSRF header.
+    assertThat(
+      send(control(post(ApiPaths.BROWSER_LOGIN_SECOND_FACTOR)).header("Cookie", start.bootCookie()).content(body))
+        .getStatus())
+      .isEqualTo(403);
+    // No bootstrap cookie.
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGIN_SECOND_FACTOR))
+      .header(BrowserCsrfComponents.HEADER, start.csrf()).content(body)).getStatus()).isIn(401, 403);
+    // A malformed body.
+    var malformed = send(control(post(ApiPaths.BROWSER_LOGIN_SECOND_FACTOR)).header("Cookie", start.bootCookie())
+      .header(BrowserCsrfComponents.HEADER, start.csrf())
+      .content("{\"challenge\":\"" + start.challenge() + "\",\"code\":\"1\",\"recoveryCode\":\"x\"}"));
+    assertThat(malformed.getStatus()).isEqualTo(400);
+    assertThat(body(malformed).path("error").asText()).isEqualTo("invalid_second_factor_request");
+    // None of those spent an attempt, and the right request still signs in.
+    assertThat(jdbc.queryForObject("SELECT attempts_left FROM second_factor_challenges WHERE owner_id = ?",
+      Integer.class, owner.id())).isEqualTo(5);
+    assertThat(send(browserCode(start, "code", code(owner.secret()))).getStatus()).isEqualTo(200);
+  }
+
+  @Test
+  void aSignedInBrowserCannotRunTheCodeStep() throws Exception {
+    Owner owner = enabledOwner();
+    CLOCK.advance(30);
+    BrowserStart start = browserPassword(owner.email());
+    var signedIn = send(browserCode(start, "code", code(owner.secret())));
+    assertThat(signedIn.getStatus()).isEqualTo(200);
+    Signed session = new Signed(
+      BrowserCredentialParser.SESSION_COOKIE + "=" + cookie(signedIn, BrowserCredentialParser.SESSION_COOKIE),
+      body(signedIn).path("csrf").asText());
+    CLOCK.advance(30);
+    BrowserStart other = browserPassword(owner.email());
+    var refused = send(control(post(ApiPaths.BROWSER_LOGIN_SECOND_FACTOR)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).content(
+        JSON.createObjectNode().put("challenge", other.challenge()).put("code", code(owner.secret())).toString()));
+    assertThat(refused.getStatus()).isEqualTo(409);
+  }
+
+  @Test
+  void aBootstrapIssuedEarlierStillLastsTheWholeCodeStep() throws Exception {
+    Owner owner = enabledOwner();
+    var boot = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}"));
+    String bootCookie = BrowserCredentialParser.BOOTSTRAP_COOKIE + "="
+      + cookie(boot, BrowserCredentialParser.BOOTSTRAP_COOKIE);
+    String csrf = body(boot).path("csrf").asText();
+    // Four minutes later (discovery, then a slow sign-in) the password step renews the bootstrap and its cookie.
+    CLOCK.advance(4 * 60);
+    var answer = send(
+      control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", bootCookie).header(BrowserCsrfComponents.HEADER, csrf)
+        .content(JSON.createObjectNode().put("email", owner.email()).put("password", PASSWORD).toString()));
+    assertThat(answer.getStatus()).isEqualTo(200);
+    assertThat(answer.getHeaders("Set-Cookie")).anySatisfy(header -> assertThat(header).startsWith(bootCookie + ";")
+      .contains("Max-Age=300").contains("HttpOnly").contains("Secure"));
+    assertThat(cookie(answer, BrowserCredentialParser.SESSION_COOKIE)).isNull();
+    var start = new BrowserStart(bootCookie, csrf, body(answer).path("challenge").asText(), answer);
+    // Past the bootstrap's original five minutes, inside the challenge's.
+    CLOCK.advance(2 * 60);
+    var signedIn = send(browserCode(start, "code", code(owner.secret())));
+    assertThat(signedIn.getStatus()).isEqualTo(200);
+    assertThat(cookie(signedIn, BrowserCredentialParser.SESSION_COOKIE)).isNotNull();
+  }
+
+  @Test
+  void anExpiredOrStaleBrowserChallengeIsRefused() throws Exception {
+    Owner owner = enabledOwner();
+    BrowserStart expired = browserPassword(owner.email());
+    CLOCK.advance(5 * 60 + 1);
+    // The password step renewed the bootstrap for the challenge's five minutes, so both are gone now; the bootstrap is
+    // checked first, and the Web starts the sign-in again.
+    var late = send(browserCode(expired, "code", code(owner.secret())));
+    assertThat(late.getStatus()).isEqualTo(403);
+    assertThat(cookie(late, BrowserCredentialParser.SESSION_COOKIE)).isNull();
+    BrowserStart stale = browserPassword(owner.email());
+    jdbc.update("UPDATE users SET password_hash = ? WHERE id = ?",
+      passwords.hash(PasswordHashingService.Work.startup(), "Another synthetic passphrase!42"), owner.id());
+    CLOCK.advance(30);
+    var refused = send(browserCode(stale, "code", code(owner.secret())));
+    assertThat(refused.getStatus()).isEqualTo(401);
+    assertThat(cookie(refused, BrowserCredentialParser.SESSION_COOKIE)).isNull();
   }
 
   // ---- helpers ---------------------------------------------------------------------------------------------------
@@ -564,6 +701,31 @@ abstract class SecondFactorHttpContract {
     return new Signed(
       BrowserCredentialParser.SESSION_COOKIE + "=" + cookie(login, BrowserCredentialParser.SESSION_COOKIE),
       body(login).path("csrf").asText());
+  }
+
+  private record BrowserStart(String bootCookie, String csrf, String challenge, MockHttpServletResponse answer) {
+  }
+
+  /** Runs the browser password step for an owner with the second factor on. */
+  private BrowserStart browserPassword(String email) throws Exception {
+    var boot = send(control(post(ApiPaths.BROWSER_BOOTSTRAP)).content("{}"));
+    String bootCookie = BrowserCredentialParser.BOOTSTRAP_COOKIE + "="
+      + cookie(boot, BrowserCredentialParser.BOOTSTRAP_COOKIE);
+    String csrf = body(boot).path("csrf").asText();
+    var answer = send(
+      control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", bootCookie).header(BrowserCsrfComponents.HEADER, csrf)
+        .content(JSON.createObjectNode().put("email", email).put("password", PASSWORD).toString()));
+    assertThat(answer.getStatus()).isEqualTo(200);
+    JsonNode json = body(answer);
+    assertThat(json.path("secondFactorRequired").asBoolean()).isTrue();
+    assertThat(json.path("expiresAt").asText()).isNotBlank();
+    return new BrowserStart(bootCookie, csrf, json.path("challenge").asText(), answer);
+  }
+
+  private static MockHttpServletRequestBuilder browserCode(BrowserStart start, String field, String value) {
+    return control(post(ApiPaths.BROWSER_LOGIN_SECOND_FACTOR)).header("Cookie", start.bootCookie())
+      .header(BrowserCsrfComponents.HEADER, start.csrf())
+      .content(JSON.createObjectNode().put("challenge", start.challenge()).put(field, value).toString());
   }
 
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {

@@ -8,6 +8,7 @@ import { BROWSER_SESSION_CHANNEL, BrowserSessionService } from './browser-sessio
 const BOOTSTRAP = '/api/v1/browser/bootstrap';
 const LOGIN = '/api/v1/browser/login';
 const LOGOUT = '/api/v1/browser/logout';
+const CODE_STEP = '/api/v1/browser/login/second-factor';
 const PASSWORD = 'Synthetic browser passphrase!42';
 
 describe('BrowserSessionService (#413 slice 4)', () => {
@@ -97,6 +98,66 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     await vi.waitFor(() => expect(heard).toEqual(['signed-in']), { timeout: 2000 });
     expect(JSON.stringify(heard)).not.toContain('csrf');
     other.close();
+  });
+
+  it('keeps the challenge in memory and finishes the sign-in with a code and the bootstrap CSRF (ADR-0029)', async () => {
+    configure();
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    const result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    (await next(LOGIN)).flush({ secondFactorRequired: true, challenge: 'synthetic-challenge', expiresAt });
+    expect(await result).toEqual({ outcome: 'code-needed', expiresAt: Date.parse(expiresAt) });
+    expect(auth.signedIn()).toBe(false);
+    expect(sessions.hasCodeStep()).toBe(true);
+    expect(sessionStorage.length + localStorage.length).toBe(0);
+
+    // A wrong code keeps the step; the server's 401 says nothing more.
+    let step = sessions.completeSignIn({ code: '000000' });
+    let request = await next(CODE_STEP);
+    control(request, 'bootstrap-csrf');
+    expect(request.request.body).toEqual({ challenge: 'synthetic-challenge', code: '000000' });
+    request.flush({}, { status: 401, statusText: 'Unauthorized' });
+    expect(await step).toEqual({ outcome: 'retry', status: 401 });
+    expect(sessions.hasCodeStep()).toBe(true);
+
+    step = sessions.completeSignIn({ recoveryCode: 'ABCD-EFGH-JKMN-PQRS' });
+    request = await next(CODE_STEP);
+    expect(request.request.body).toEqual({ challenge: 'synthetic-challenge', recoveryCode: 'ABCD-EFGH-JKMN-PQRS' });
+    request.flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'session-csrf' });
+    expect(await step).toEqual({ outcome: 'signed-in' });
+    expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(sessions.hasCodeStep()).toBe(false);
+  });
+
+  it('ends the code step when the server refuses the bootstrap, when it expires and when no answer arrives', async () => {
+    configure();
+    async function open(expiresAt = new Date(Date.now() + 5 * 60_000).toISOString()) {
+      const result = sessions.signIn('owner@example.invalid', PASSWORD);
+      (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+      (await next(LOGIN)).flush({ secondFactorRequired: true, challenge: 'synthetic-challenge', expiresAt });
+      return result;
+    }
+    await open();
+    let step = sessions.completeSignIn({ code: '123456' });
+    (await next(CODE_STEP)).flush({ error: 'browser_csrf_invalid' }, { status: 403, statusText: 'Forbidden' });
+    expect(await step).toEqual({ outcome: 'restart', status: 403 });
+    expect(sessions.hasCodeStep()).toBe(false);
+
+    await open(new Date(Date.now() - 1000).toISOString());
+    expect(await sessions.completeSignIn({ code: '123456' })).toEqual({ outcome: 'restart', status: 410 });
+    http.expectNone(CODE_STEP);
+
+    await open();
+    step = sessions.completeSignIn({ code: '123456' });
+    (await next(CODE_STEP)).error(new ProgressEvent('error'));
+    expect(await step).toEqual({ outcome: 'unknown' });
+    expect(sessions.hasCodeStep()).toBe(false);
+    expect(auth.signedIn()).toBe(false);
+
+    await open();
+    sessions.cancelCodeStep();
+    expect(await sessions.completeSignIn({ code: '123456' })).toEqual({ outcome: 'restart', status: 410 });
+    http.expectNone(CODE_STEP);
   });
 
   it('adopts a session another tab already opened instead of signing in twice', async () => {
