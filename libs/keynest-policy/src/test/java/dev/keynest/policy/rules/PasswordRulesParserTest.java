@@ -3,6 +3,7 @@ package dev.keynest.policy.rules;
 import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.PasswordValidator;
 import dev.keynest.policy.charset.CharacterClass;
+import dev.keynest.policy.charset.CharacterRules;
 import dev.keynest.policy.charset.CharacterSet;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -156,6 +157,16 @@ class PasswordRulesParserTest {
       assertThrows(PasswordRulesException.class, () -> PasswordRulesParser.parse(groups.toString())).code());
   }
 
+  @Test
+  void countsGroupsAfterRemovingRepeatsAndImpliedGroups() {
+    PasswordRules repeated = PasswordRulesParser.parse("required: upper; ".repeat(9)).rules();
+    assertEquals(List.of(CharacterSet.of(CharacterClass.UPPER)), repeated.required());
+    PasswordRules implied = PasswordRulesParser.parse("required: [ab]; required: [a]; allowed: lower").rules();
+    assertEquals(1, implied.required().size());
+    // The wider group's characters stay allowed.
+    assertTrue(implied.allowed().characters().contains("b"));
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"allowed: [abc; note: hunterTwoSecret", "hunterTwoSecret: 3", "hunterTwoSecret 3",
     "hunterTwoSecret: ;", "required: hunterTwoSecret", "allowed: upper, hunterTwoSecret", "minlength: hunterTwoSecret",
@@ -288,6 +299,40 @@ class PasswordRulesParserTest {
     assertEquals(List.of("minLength", "requireUpper", "requireLower", "requireSymbol", "minCategories"),
       converted.notKept());
     assertTrue(PasswordRules.ACCOUNT_FIELDS.containsAll(converted.notKept()));
+  }
+
+  @Test
+  void convertedPoliciesKeepTheStricterRunLimitAndDropTheAccountCharacterSets() {
+    PasswordPolicy account = PasswordPolicy.builder().id("account").minLength(12).maxLength(64).maxConsecutive(2)
+      .characterRules(new CharacterRules(CharacterSet.asciiPrintable(), List.of(CharacterSet.of(List.of(), "#"))))
+      .build();
+    PasswordRules.Converted converted = PasswordRulesParser.parseToPolicy("max-consecutive: 4; required: lower",
+      "keynest.site.x", account);
+    assertEquals(2, converted.policy().maxConsecutive());
+    assertTrue(converted.fromAccount().contains("maxConsecutive"), converted.fromAccount().toString());
+    assertTrue(converted.notKept().contains("characterSets"), converted.notKept().toString());
+    assertTrue(PasswordRules.ACCOUNT_FIELDS.containsAll(converted.fromAccount()));
+    assertTrue(PasswordRules.ACCOUNT_FIELDS.containsAll(converted.notKept()));
+  }
+
+  @Test
+  void convertedPoliciesDropARunLimitNoPasswordCouldMeet() {
+    PasswordPolicy account = PasswordPolicy.builder().id("account").minLength(8).maxLength(64).maxConsecutive(1)
+      .excludeAmbiguous(false).build();
+    PasswordRules.Converted converted = PasswordRulesParser.parseToPolicy("allowed: [a]; minlength: 4",
+      "keynest.site.x", account);
+    assertEquals(null, converted.policy().maxConsecutive());
+    assertTrue(converted.notKept().contains("maxConsecutive"), converted.notKept().toString());
+    assertTrue(!converted.fromAccount().contains("maxConsecutive"));
+  }
+
+  @Test
+  void convertedPoliciesListAnAccountMaximumBelowTheSiteMinimum() {
+    PasswordPolicy account = PasswordPolicy.builder().id("account").minLength(8).maxLength(12).build();
+    PasswordRules.Converted converted = PasswordRulesParser.parseToPolicy("minlength: 20; maxlength: 30",
+      "keynest.site.x", account);
+    assertEquals(30, converted.policy().maxLength());
+    assertTrue(converted.notKept().contains("maxLength"), converted.notKept().toString());
   }
 
   @Test

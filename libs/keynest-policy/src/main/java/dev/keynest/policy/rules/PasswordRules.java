@@ -54,8 +54,8 @@ public record PasswordRules(CharacterSet allowed, List<CharacterSet> required, I
 
   /** Account rules that a site policy built by {@link #toPolicy} can keep, by policy field name. */
   public static final List<String> ACCOUNT_FIELDS = List.of("minLength", "maxLength", "requireUpper", "requireLower",
-    "requireDigit", "requireSymbol", "minCategories", "excludeAmbiguous", "forbidWhitespace", "forbidUsernameSubstring",
-    "maxAgeDays", "bannedSubstrings", "bannedRegexes");
+    "requireDigit", "requireSymbol", "minCategories", "excludeAmbiguous", "forbidWhitespace", "maxConsecutive",
+    "characterSets", "forbidUsernameSubstring", "maxAgeDays", "bannedSubstrings", "bannedRegexes");
 
   private static final String[] TYPE_FLAGS = {"requireUpper", "requireLower", "requireDigit", "requireSymbol"};
   private static final List<IntPredicate> TYPES = List.of(Character::isUpperCase, Character::isLowerCase,
@@ -64,8 +64,11 @@ public record PasswordRules(CharacterSet allowed, List<CharacterSet> required, I
   /**
    * A version 2 policy that applies these rules and keeps every rule of {@code account} that does not conflict with
    * them. The account's character-type flags and category count stay where the site allows that type; the account's
-   * length applies where it fits inside the site's limits; ambiguous-character and whitespace exclusion stay where the
-   * site's required groups can still be met without those characters.
+   * length applies where it fits inside the site's limits; the stricter run limit applies where a password can still
+   * meet it; ambiguous-character and whitespace exclusion stay where the site's required groups can still be met
+   * without those characters. The account's own character sets always give way to the site's. A field kept only in
+   * part, such as a minimum length cut down to the site's maximum, is listed in both {@code fromAccount} and
+   * {@code notKept}.
    *
    * @param id      policy ID of the result
    * @param account the account policy the result builds on
@@ -90,6 +93,9 @@ public record PasswordRules(CharacterSet allowed, List<CharacterSet> required, I
       max = minLength;
       notKept.add("maxLength");
     }
+    if (maxLength != null && account.maxLength() < maxLength && !fromAccount.contains("maxLength")) {
+      notKept.add("maxLength");
+    }
     int min = minLength == null ? 1 : minLength;
     int accountMin = Math.min(account.minLength(), max);
     if (accountMin > min) {
@@ -100,9 +106,9 @@ public record PasswordRules(CharacterSet allowed, List<CharacterSet> required, I
       notKept.add("minLength");
     }
     PasswordPolicy.Builder builder = PasswordPolicy.builder().id(id).minLength(min).maxLength(max)
-      .characterRules(new CharacterRules(allowed, required)).maxConsecutive(maxConsecutive)
-      .forbidUsernameSubstring(account.forbidUsernameSubstring()).maxAgeDays(account.maxAgeDays())
-      .bannedSubstrings(account.bannedSubstrings()).bannedRegexes(account.bannedRegexes());
+      .characterRules(new CharacterRules(allowed, required)).forbidUsernameSubstring(account.forbidUsernameSubstring())
+      .maxAgeDays(account.maxAgeDays()).bannedSubstrings(account.bannedSubstrings())
+      .bannedRegexes(account.bannedRegexes());
     if (account.forbidUsernameSubstring()) {
       fromAccount.add("forbidUsernameSubstring");
     }
@@ -115,6 +121,29 @@ public record PasswordRules(CharacterSet allowed, List<CharacterSet> required, I
     if (!account.bannedRegexes().isEmpty()) {
       fromAccount.add("bannedRegexes");
     }
+    if (account.characterRules() != null) {
+      notKept.add("characterSets");
+    }
+    Integer accountRun = account.maxConsecutive();
+    if (accountRun != null && (maxConsecutive == null || accountRun < maxConsecutive)) {
+      List<String> kept = new ArrayList<>(fromAccount);
+      kept.add("maxConsecutive");
+      Converted converted = withTypeRules(builder.maxConsecutive(accountRun), account, kept, notKept, null);
+      if (converted != null) {
+        return converted;
+      }
+      notKept.add("maxConsecutive");
+    }
+    IllegalArgumentException[] failure = new IllegalArgumentException[1];
+    Converted converted = withTypeRules(builder.maxConsecutive(maxConsecutive), account, fromAccount, notKept, failure);
+    if (converted == null) {
+      throw failure[0];
+    }
+    return converted;
+  }
+
+  private Converted withTypeRules(PasswordPolicy.Builder builder, PasswordPolicy account, List<String> fromAccount,
+    List<String> notKept, IllegalArgumentException[] failure) {
     boolean[] accountTypes = {account.requireUpper(), account.requireLower(), account.requireDigit(),
       account.requireSymbol()};
     // Try the strictest combination first: account type rules, then ambiguous-character and whitespace exclusion.
@@ -159,7 +188,10 @@ public record PasswordRules(CharacterSet allowed, List<CharacterSet> required, I
         last = e;
       }
     }
-    throw last;
+    if (failure != null) {
+      failure[0] = last;
+    }
+    return null;
   }
 
   private String usableCharacters(boolean excludeAmbiguous, boolean forbidWhitespace) {

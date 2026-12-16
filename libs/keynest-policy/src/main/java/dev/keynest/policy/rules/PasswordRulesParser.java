@@ -114,6 +114,14 @@ public final class PasswordRulesParser {
       }
     }
 
+    if (!required.isEmpty()) {
+      // Every required character is allowed; a group that holds all of another group adds nothing, so it goes
+      // before the groups are counted.
+      for (CharacterSet group : required) {
+        allowed = allowed == null ? group : allowed.union(group);
+      }
+      required = new ArrayList<>(PasswordRulesWriter.withoutImpliedGroups(required));
+    }
     if (required.size() > dev.keynest.policy.charset.CharacterRules.MAX_REQUIRED_GROUPS) {
       throw error("rules.too_many_groups", 0,
         "at most " + dev.keynest.policy.charset.CharacterRules.MAX_REQUIRED_GROUPS + " required groups");

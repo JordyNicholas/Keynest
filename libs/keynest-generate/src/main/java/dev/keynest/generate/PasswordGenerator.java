@@ -37,6 +37,13 @@ public final class PasswordGenerator {
 
   /**
    * Generates a password of {@code length} characters, which must lie between the policy's minimum and maximum length.
+   * For a version 2 policy the length must also be at least the number of required characters and at most
+   * {@link PasswordPolicy#longestReachableLength()}.
+   *
+   * @throws IllegalArgumentException when the length is out of range, or when no password was found within the
+   *                                  attempt limit; banned substrings and patterns are not checked against the allowed
+   *                                  characters when a policy is built, so a ban that rules out every password ends
+   *                                  here
    */
   public String generate(PasswordPolicy policy, int length) {
     Objects.requireNonNull(policy, "policy");

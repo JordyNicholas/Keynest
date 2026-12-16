@@ -47,6 +47,8 @@ public final class PasswordRulesWriter {
    * The rules a policy applies, as far as the language can say them.
    *
    * @return the rules string and the policy fields it cannot carry
+   * @throws IllegalArgumentException when the policy needs more required groups than the language allows, as a
+   *                                  version 2 policy with all four type rules and eight groups of its own can
    */
   public static Written write(PasswordPolicy policy) {
     Objects.requireNonNull(policy, "policy");
