@@ -308,14 +308,19 @@ export class BrowserSessionService implements OnDestroy {
     }
   }
 
-  /** Inside the lock: replace this tab's view of the session with the server's, or clear it. */
-  private async reconcile(): Promise<void> {
+  /**
+   * Inside the lock: replace this tab's view of the session with the server's, or clear it. With `clearUnlessConfirmed`
+   * (another tab confirmed a sign-out), any answer other than a live session clears the tab: a refused or lost
+   * bootstrap (for example 429 under a rate limit) must not leave it showing a session the server has revoked.
+   * Discovery adopts a session that is in fact live on the next sign-in or navigation to a workspace page.
+   */
+  private async reconcile(clearUnlessConfirmed = false): Promise<void> {
     try {
       const presentation = await this.bootstrap();
       if (presentation.authenticated) this.auth.refreshBrowserSession(presentation.email ?? '', presentation.csrf, presentation.emailVerified);
       else this.auth.clearSession();
     } catch (failure) {
-      if ((failure as { status?: unknown } | null)?.status === 401) this.auth.clearSession();
+      if (clearUnlessConfirmed || (failure as { status?: unknown } | null)?.status === 401) this.auth.clearSession();
     }
   }
 
@@ -372,6 +377,6 @@ export class BrowserSessionService implements OnDestroy {
     // under the lock (a notice can arrive after this tab already adopted the new session); without Web Locks it clears.
     if (!this.auth.signedIn()) return;
     if (!this.supported()) { this.auth.clearSession();return; }
-    void this.locked(() => this.reconcile());
+    void this.locked(() => this.reconcile(data === 'signed-out'));
   }
 }
