@@ -31,6 +31,7 @@ Owner-wide sign-out and password change are available on unreleased `main`. Vaul
 
 | Element | What it shows |
 | --- | --- |
+| Password health | Checks your saved passwords on request: rules, shared passwords and expiry. See [Password health](vault.md#password-health) |
 | Vault items | Total saved items. Opens Vault |
 | Need attention | Items already expired or with strictly less than 14 days remaining |
 | Next expiry | Earliest future expiry. Opens that item when present |

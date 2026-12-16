@@ -47,6 +47,8 @@ Storing a password-derived value (for example a keyed digest to find reuse witho
 | **Expired** / **expires soon** | The existing Overview buckets, same `asOf` | Yes |
 | **Not changed in over a year** | `last_rotated_at` (or `created_at` where it is empty) more than 365 days before `asOf` | No: shown as information (question 2) |
 
+The date findings come from metadata, but only for items the check opened. An item the read path refuses is listed only as unchecked, with no date finding, so its expiry stays visible in the Overview's counts and the Vault filters but not in the report. *(Clarified December 16, 2026, to match the build in #534.)*
+
 - Reuse is found in memory: each password is passed through HMAC-SHA-256 under a 32-byte key drawn from `SecureRandom` for this request only; equal tags are grouped; the key and tags are dropped when the response is built. Reuse is only within one owner's Vault; no other account is compared.
 - The report never scores strength with a model or an estimator beyond the policy. A length-and-blocklist preset (IDEA-022) and credential kinds (C4) can add findings later without changing this design.
 
@@ -66,7 +68,7 @@ Storing a password-derived value (for example a keyed digest to find reuse witho
 ### 5. Manager Web
 
 - Overview gets a **Password health** card with a **Check my passwords** button; the result opens a list grouped by finding, each row linking to the item's guided rotation.
-- The result lives only in the page's memory and is cleared on sign-out, session change and navigation away from the Vault, like a revealed password.
+- The result lives only in the page's memory and is cleared on sign-out, session change and navigation away from the Overview (the page that shows it), like a revealed password. *(Wording corrected December 16, 2026: the accepted text said "the Vault"; the card is on the Overview, so leaving the Overview is what clears it.)*
 - With AI disabled or enabled the report is the same: no model is called.
 
 ## Consequences

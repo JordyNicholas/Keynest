@@ -1,6 +1,6 @@
 # Vault items and expiry
 
-Open **Vault** to search, filter and manage your saved logins.
+Open **Vault** to search, filter and manage your saved logins. To find weak or shared passwords, use [Password health](#password-health) on the Overview.
 
 ## Add, edit, rotate, or delete
 
@@ -10,6 +10,20 @@ Open **Vault** to search, filter and manage your saved logins.
 - Use **Edit details** to change metadata. Use **Rotate** to save a replacement after changing the password at the external service.
 - **Delete** requires confirmation. Use [Backup and restore](backup-and-restore.md) to keep portable copies of selected items.
 - To delete several items at once, select them with the badge on each card, then choose **Delete selected** in the selection bar. Type the number of selected items and your account password to confirm. Up to 500 items can be deleted at once. All of them are deleted, or none: if any selected item was already deleted, nothing is deleted and the selection is cleared so you can select again. Deletion cannot be undone, so export the items first if you may need them. See the [batch delete API](../api/vault-batch-delete.md).
+
+## Password health
+
+The **Password health** card on the **Overview** checks your saved passwords when you choose **Check my passwords**. Nothing is checked before you press it, and nothing about the result is saved: the server opens each item in memory, reports what it found and keeps no copy. To check again later, choose **Check again**.
+
+The result lists:
+
+- **Doesn't meet your current rules**: passwords that fail your account's password rules as they are now, with the reasons. Each save already checks the rules, so this usually means you tightened your rules after saving the item. The card also says when the item was saved under different rules.
+- **Used on more than one item**: groups of your items that share a password. Only your own items are compared.
+- **Expired** and **Expires within 14 days**: the same groups as the Overview's expiry counts.
+- **Not changed in over a year**: shown for information only and not counted as needing attention, because current guidance advises against changing passwords on a schedule.
+- **Couldn't be checked**: items Keynest couldn't open, for example one that differs from the server's records (its name is hidden) or one below a security floor your operator set. Such an item isn't listed under any other finding, even if its expiry date has passed. Ask whoever runs your Keynest server about it.
+
+Each row except the last links to that item's **Rotate** page. The result stays only in the page's memory: leaving the Overview, refreshing, signing out or switching accounts clears it. Breach exposure is not checked, and the check never calls an AI model. If a check is already running for your account, wait a few seconds and try again. See the [health report API](../api/vault-health.md).
 
 ## Manager Web browsing
 
