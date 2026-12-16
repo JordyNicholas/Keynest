@@ -44,4 +44,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open. Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
+[0029 Manager second factor: authenticator codes and recovery codes](decisions/ADR-0029-manager-second-factor.md) was **proposed** on December 16, 2026 (#45, roadmap C5, M2 Track A; maintainer decision D3). It adds optional authenticator codes (TOTP) to Manager sign-in for bearer and browser sessions, with single-use recovery codes and an operator removal path. It waits for the owner's acceptance.
+
+Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
