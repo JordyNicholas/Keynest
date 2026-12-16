@@ -41,13 +41,13 @@ A version 2 document may add, inside `rules`:
 
 - `characterSets.allowed`: a list of class names (`upper`, `lower`, `digit`, `special`) and custom sets of printable ASCII characters. When present, every character of a password must come from one of them. When absent, today's behaviour holds.
 - `characterSets.required`: a list of groups; each group is a list of class names or custom sets, and the password needs at least one character from each group. A group of one class is the same as today's `requireUpper` and similar flags.
-- `maxConsecutive`: the longest run of one identical character (2 to 16). It replaces the single fixed regex `(.)\1{3,}`, which stays accepted in version 1 and maps to `maxConsecutive: 3`.
+- `maxConsecutive`: the longest run of one identical character (1 to 16). It replaces the single fixed regex `(.)\1{3,}`, which stays accepted in version 1 and maps to `maxConsecutive: 3`.
 
-The loader turns the version 1 flags into the same internal sets, so the validator and the generator have one code path for both versions and still read the same document (ADR-0004's "no divergent rule sets"). The generator draws only from the allowed sets and fills each required group first, as it does today for categories. When the sets and lengths cannot be met together (for example a required group that the allowed sets exclude), the policy fails to load, with a reason.
+The sets add to the version 1 flags rather than replacing them: a version 1 document, or a version 2 document without the new fields, behaves exactly as before, and the validator and the generator read both versions through one code path from the same document (ADR-0004's "no divergent rule sets"). With sets present, the ambiguous-character and whitespace flags remove those characters from the allowed set, and each type flag draws from the allowed characters of that type. *(Corrected December 16 while starting build step 1: the earlier wording said the loader converts the flags into sets. The meaning of every document is the same, and version 1 needs no conversion.)* The generator draws only from the allowed sets and fills each required group first, as it does today for categories. When the sets and lengths cannot be met together (for example a required group that the allowed sets exclude), the policy fails to load, with a reason.
 
 Limits: at most 8 required groups and 8 custom sets, each custom set of 1 to 95 printable ASCII characters. No regex comes from outside.
 
-The browser generator (which generates locally from the policy it fetched) gets the same rules, with shared test vectors run against both the Java and the TypeScript code.
+The browser generator (which generates locally from the policy it fetched) gets the same rules, with shared test vectors run against both the Java and the TypeScript code. The browser first receives a version 2 policy in step 2, so its part lands there.
 
 ### 2. Reading and writing the Password Rules language
 
@@ -103,8 +103,8 @@ All routes work with bearer and browser sessions (CSRF-checked for writes).
 
 ### 8. Build order
 
-1. **Library:** schema version 2, the shared sets in the validator and both generators, the Password Rules parser and writer, test vectors. (One PR; M-a, M-b review.)
-2. **Account:** the preset, version 2 custom rules, policy file load and download, copy as site rules, the convert route. (One PR, plus the operator blocklist file if chosen.)
+1. **Library:** schema version 2, the shared sets in the validator and the Java generator, the Password Rules parser and writer. (One PR; M-a, M-b review.)
+2. **Account:** the browser generator with the shared test vectors, the preset, version 2 custom rules, policy file load and download, copy as site rules, the convert route. (One PR, plus the operator blocklist file if chosen.)
 3. **Vault:** the pinned copy with its notice and parse test, site rules on items, change-password links, the health report change, and pasted per-item rules if chosen. (One or two PRs.)
 4. **Docs:** user guide, API pages, threat-model row T26, operator note on updating the copy. (Under D16(b).)
 
