@@ -2,13 +2,13 @@
 
 ## Status
 
-**Proposed** — December 16, 2026 (America/Sao_Paulo), #45. Roadmap Phase 7B item C5, promoted into M2 by maintainer decision D3 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)); review finding P4 ([December 2 review](../../design/2026-12-02-source-product-market-review.md)). This ADR stays proposed until the owner accepts it. Acceptance would fix the design below; it is not evidence of implementation. Implementation is a new feature (M-a) that changes authentication (M-b), so each build PR gets the full review and needs the owner's yes before it merges (D17).
+**Accepted** — December 16, 2026 (America/Sao_Paulo), #537, owner decision D25 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day (#45). Roadmap Phase 7B item C5, promoted into M2 by maintainer decision D3; review finding P4 ([December 2 review](../../design/2026-12-02-source-product-market-review.md)). Acceptance fixes the design below; it is not evidence of implementation. Implementation is a new feature (M-a) that changes authentication (M-b), so each build PR gets the full review and needs the owner's yes before it merges (D17).
 
-**Questions for the owner.** The maintainer suggests:
+**Owner decision, December 16, 2026 (D25).** Asked whether to accept this ADR with the maintainer's four suggestions, the owner answered: "Accept ADR-0029". So:
 1. The second factor is **optional for each account**: the owner turns it on in Account. No installation setting forces it in this slice.
 2. **Recovery** uses ten single-use recovery codes shown once at setup. If the owner loses both the authenticator and the codes, the operator removes the second factor with one documented database statement; the account and the Vault are kept.
-3. Sign-in asks for the code. **Turning the second factor off and making new recovery codes** ask for the password and a current code. Every other sensitive action (export, restore, password change, sign out everywhere, batch delete) keeps asking for the password only, as today.
-4. **Build after acceptance**, without waiting for the M1 exit. D3 placed C5 after the M1 exit; the only M1 item left is the owner's Firefox walkthrough on #278, which this work does not touch.
+3. Sign-in asks for the code. **Turning the second factor off and making new recovery codes** ask for the password and a current code. Every other sensitive action (export, restore, password change, sign out everywhere, batch delete) keeps asking for the password only.
+4. **Build after acceptance**, without waiting for the M1 exit. This revises the timing in D3; the only M1 item left is the owner's Firefox walkthrough on #278, which this work does not touch.
 
 ## Context
 
