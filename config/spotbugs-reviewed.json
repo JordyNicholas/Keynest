@@ -62,6 +62,21 @@
   },
   {
     "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.SecondFactorController",
+    "source_sha256": "60586ed374de5845aa390728da23f944d686d47899c2ed1dafc691852e25f0c5",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "secondFactors",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
     "class": "dev.keynest.manager.api.VaultExportRequest",
     "source_sha256": "203ff79ff13bf56d8928db7d1714433105d57603cb731d31bbaa9cc76470d644",
     "findings": [
@@ -101,8 +116,16 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.AuthService",
-    "source_sha256": "0805360ad95782b399f528f17a879a46af2c3b115b8018d44017e9cecc6ee8a5",
+    "source_sha256": "0e4dd1c2e565c67b8f301db26c366cd35f985d366c698b7b5a1a5b2468e0ff5f",
     "findings": [
+      {
+        "type": "CT_CONSTRUCTOR_THROW",
+        "priority": 2,
+        "method": "<init>",
+        "field": "",
+        "count": 1,
+        "reason": "startup-validation"
+      },
       {
         "type": "EI_EXPOSE_REP2",
         "priority": 2,
@@ -139,7 +162,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.BrowserSessionTransactions",
-    "source_sha256": "f07670162f752c1aeab22af3626bc1edb90d8d0e7b02c54604bc4f3ed76e3f67",
+    "source_sha256": "818752e18e76e60265f3150d3211a0968c50629621afa0492623be4ba6644983",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -238,7 +261,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.PasswordChangeTransactions",
-    "source_sha256": "5c0e09181cc32fd5a1be3d47b9d437ab1e7522c53d255c799de9922ecb64f03c",
+    "source_sha256": "1904cf26bde4d65e816a29fdc975258b46ee6f1dc17f8d0c27e67edbcf4d69d0",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -261,7 +284,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.SessionRevocationTransactions",
-    "source_sha256": "523c446f0a638043390443d6eb8182b2aace509311e9c8edad65a2a6e95ad140",
+    "source_sha256": "efa1247d02230bfc6aba8f368e737deab656c905524125032c60335ba83fe0d3",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -712,7 +735,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultSealMigration",
-    "source_sha256": "dde19e94504281eef8cd0b2b5cbb209107e2669a79aa85e160032ac05440ffb2",
+    "source_sha256": "70906b15f49825094528b3a7543b88db8add2ee0fda1042e4b6b2b323ec69f85",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -735,7 +758,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultSealMigrator",
-    "source_sha256": "4d0956260d4c669c2f743944bd7954aa13e3580dbb43399bce8e36c3d54418c6",
+    "source_sha256": "be3756aeb4548294b3bdf1f242e515502a664cbf430746a36e2c18b342674773",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -789,7 +812,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultDataKeyReseal",
-    "source_sha256": "c8045740669b53da9797fd6d0519bc70b400b2578b863aaaace9f6acec498a48",
+    "source_sha256": "5df8be8f36bfa0f998822c924816db3097242cf38b80776d0f7fcf97d73ad2eb",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -979,7 +1002,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.security.SecurityEventLogger",
-    "source_sha256": "b7b114d4399dc6e84487e3a149eed9248ea192d2a399d9d894bdcec01acca26d",
+    "source_sha256": "733b5a34920dfe094ead46e2ecbf2c22cf02c1aa24f0a165466c62000901e5d6",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

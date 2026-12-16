@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
  * same owner refuse to open.
  */
 @Component
-public class SecondFactorSecrets {
+public final class SecondFactorSecrets {
   private static final byte[] DOMAIN = "keynest:second-factor:v1".getBytes(StandardCharsets.US_ASCII);
   private final KeynestSeal seal;
   private final VaultKeys keys;

@@ -78,9 +78,11 @@ The inventory is generated here for readability from the committed entries; the 
 | `dev.keynest.manager.ai.OpenAiProvider` | `REC_CATCH_EXCEPTION`: `explain` | 1 | `sanitized-failure-boundary` |
 | `dev.keynest.manager.api.RateLimitFilter` | `CT_CONSTRUCTOR_THROW`: `constructor` | 1 | `startup-validation` |
 | `dev.keynest.manager.api.RateLimitFilter` | `EI_EXPOSE_REP2`: `constructor (properties)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.api.SecondFactorController` | `EI_EXPOSE_REP2`: `constructor (secondFactors)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.api.VaultExportRequest` | `REC_CATCH_EXCEPTION`: `read` | 1 | `sanitized-failure-boundary` |
 | `dev.keynest.manager.api.VaultRestoreController` | `EI_EXPOSE_REP2`: `constructor (plans)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.AuthenticatedSessionResolver` | `EI_EXPOSE_REP2`: `constructor (source)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.auth.AuthService` | `CT_CONSTRUCTOR_THROW`: `constructor` | 1 | `startup-validation` |
 | `dev.keynest.manager.auth.AuthService` | `EI_EXPOSE_REP2`: `constructor (em)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.AuthService` | `EI_EXPOSE_REP2`: `constructor (sessions)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.auth.BrowserSessionTransactions` | `EI_EXPOSE_REP2`: `constructor (csrf)` | 1 | `managed-dependency` |
@@ -178,3 +180,7 @@ The two `AccountVerificationTransactions` constructor findings retain the Spring
 ## Durable security events source review (ADR-0027 §7)
 
 `SecurityEventLogger` now also hands each event to the new `SecurityEventStore`, so the analyzer reports the logger keeping the container-owned store in its private final constructor field. The store is never returned, serialized or chosen by an HTTP caller, so its one exact `EI_EXPOSE_REP2` finding is reviewed as `managed-dependency`. `SecurityEventStore` and `SecurityEventRetention` are `final`, so neither reports `CT_CONSTRUCTOR_THROW`. `SecurityEvent` returns its counts through an explicit accessor that wraps the already unmodifiable map, so no `EI_EXPOSE_REP` finding is reviewed for it. No detector, severity, threshold, rationale or wildcard exclusion is changed.
+
+## Second factor source review (ADR-0029 §1)
+
+`AuthService` and `BrowserSessionTransactions` now take the container-owned `SecondFactorService` in a single constructor and refuse to start without it, so sign-in cannot quietly skip the second-factor check when wiring is missing. `BrowserSessionTransactions` is `final` and reports nothing new. `AuthService` has transactional methods and stays proxiable, so its one new `CT_CONSTRUCTOR_THROW` finding is that wiring check and is reviewed as `startup-validation`; its two constructor field findings are unchanged. `SecondFactorController` keeps the container-owned `SecondFactorService` in a private final constructor field. The service is never returned, serialized or chosen by an HTTP caller, so its one exact `EI_EXPOSE_REP2` finding is reviewed as `managed-dependency`. `SecondFactorStore` and `SecondFactorSecrets` are `final`, so neither reports `CT_CONSTRUCTOR_THROW`. `PasswordChangeTransactions`, `SessionRevocationTransactions` and `BrowserSessionTransactions` also end open second-factor challenges when they end sessions, `SecurityEventLogger` gains the second-factor actions, and `VaultSealMigration`, `VaultSealMigrator` and `VaultDataKeyReseal` move second-factor secrets with the rest of a user's sealed data; none of these changes the fields behind their reviewed findings, and their source digests were refreshed after review. No detector, severity, threshold, rationale or wildcard exclusion is changed.

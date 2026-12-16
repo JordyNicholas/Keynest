@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
  * account. Callers run inside a transaction that already holds the owner lock, so these statements join it.
  */
 @Component
-class SecondFactorStore {
+final class SecondFactorStore {
   static final String PENDING = "pending";
   static final String ACTIVE = "active";
 
