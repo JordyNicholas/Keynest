@@ -312,7 +312,7 @@ export class BrowserSessionService implements OnDestroy {
    * Inside the lock: replace this tab's view of the session with the server's, or clear it. With `clearUnlessConfirmed`
    * (another tab confirmed a sign-out), any answer other than a live session clears the tab: a refused or lost
    * bootstrap (for example 429 under a rate limit) must not leave it showing a session the server has revoked.
-   * Discovery adopts a session that is in fact live on the next navigation or sign-in.
+   * Discovery adopts a session that is in fact live on the next sign-in or navigation to a workspace page.
    */
   private async reconcile(clearUnlessConfirmed = false): Promise<void> {
     try {
