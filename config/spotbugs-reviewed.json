@@ -674,7 +674,7 @@
   {
     "module": "libs/keynest-policy",
     "class": "dev.keynest.policy.schema.PasswordPolicyDocument",
-    "source_sha256": "606feb38584eb76a9ae527460373832548c84366d56065c698c3a676a4a3bee6",
+    "source_sha256": "0496800bbff5b6b5a8f13e34b666c43875fc16d4f12f6625cf0140571d028605",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",

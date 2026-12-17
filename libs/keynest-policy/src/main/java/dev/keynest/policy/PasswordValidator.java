@@ -101,6 +101,23 @@ public final class PasswordValidator {
       }
     }
 
+    if (policy.characterRules() != null) {
+      var rules = policy.characterRules();
+      if (password.chars().anyMatch(c -> !rules.allowed().contains(c))) {
+        violations.add("password.char_not_allowed");
+      }
+      for (var group : rules.required()) {
+        if (password.chars().noneMatch(group::contains)) {
+          violations.add("password.require_set");
+          break;
+        }
+      }
+    }
+
+    if (policy.maxConsecutive() != null && longestRun(password) > policy.maxConsecutive()) {
+      violations.add("password.max_consecutive");
+    }
+
     for (var pattern : policy.bannedPatterns()) {
       if (pattern.matcher(password).find()) {
         violations.add("password.banned_regex");
@@ -111,7 +128,28 @@ public final class PasswordValidator {
     return violations.isEmpty() ? ValidationResult.ok() : ValidationResult.failed(violations);
   }
 
+  /** Length of the longest run of one identical character (code units). */
+  static int longestRun(String password) {
+    int longest = 0;
+    int run = 0;
+    char previous = 0;
+    for (int i = 0; i < password.length(); i++) {
+      char c = password.charAt(i);
+      run = (i > 0 && c == previous) ? run + 1 : 1;
+      previous = c;
+      longest = Math.max(longest, run);
+    }
+    return longest;
+  }
+
+  /**
+   * Characters a generator draws from. A policy with character rules uses its effective allowed characters; otherwise the
+   * version 1 alphabets apply.
+   */
   public static String charsetFor(PasswordPolicy policy) {
+    if (policy.effectiveAllowedCharacters() != null) {
+      return policy.effectiveAllowedCharacters();
+    }
     StringBuilder sb = new StringBuilder();
     boolean ambiguous = policy.excludeAmbiguous();
     if (policy.requireLower() || policy.minCategories() > 0) {
