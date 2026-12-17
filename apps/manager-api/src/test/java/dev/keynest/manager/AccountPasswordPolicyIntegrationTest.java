@@ -19,6 +19,8 @@ class AccountPasswordPolicyIntegrationTest {
   private static final String SETS = "\"allowed\":[\"lower\",\"digit\",{\"custom\":\"-_\"}],\"required\":[[\"digit\"],[{\"custom\":\"-_\"}]]";
   @Autowired
   MockMvc mvc;
+  @Autowired
+  org.springframework.jdbc.core.JdbcTemplate jdbc;
 
   @Test
   void customRulesAreSharedAndIsolatedAndExistingSecretsStayReadable() throws Exception {
@@ -80,6 +82,22 @@ class AccountPasswordPolicyIntegrationTest {
     mvc.perform(put(SETTINGS).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
       .content("{\"mode\":\"custom\",\"rules\":{\"minLength\":1}}")).andExpect(status().isBadRequest());
     mvc.perform(get(SETTINGS).header("Authorization", bearer)).andExpect(jsonPath("$.id", is("keynest.default.v1")));
+  }
+
+  @Test
+  void versionOneRulesAreStoredInTheShapeOlderReleasesRead() throws Exception {
+    String bearer = session();
+    String id = JsonPath.read(
+      mvc.perform(put(SETTINGS).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content("""
+        {"mode":"custom","rules":{"minLength":12,"maxLength":64,"minCategories":1,"requireUpper":false,
+        "requireLower":true,"requireDigit":false,"requireSymbol":false,"excludeAmbiguous":false,
+        "forbidWhitespace":true,"forbidUsernameSubstring":false,"bannedSubstrings":[],"bannedRegexes":[]}}
+        """)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+    String stored = jdbc.queryForObject("select password_policy from users where password_policy like ?", String.class,
+      "%" + id + "%");
+    org.junit.jupiter.api.Assertions.assertFalse(stored.contains("characterSets"), stored);
+    org.junit.jupiter.api.Assertions.assertFalse(stored.contains("maxConsecutive"), stored);
+    org.junit.jupiter.api.Assertions.assertTrue(stored.contains("\"minLength\":12"), stored);
   }
 
   @Test

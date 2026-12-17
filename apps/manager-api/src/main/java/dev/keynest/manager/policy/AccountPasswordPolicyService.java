@@ -1,7 +1,9 @@
 package dev.keynest.manager.policy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectWriter;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.auth.UserAccountRepository;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -52,6 +54,13 @@ public class AccountPasswordPolicyService {
   private final PolicyRegistry registry;
   private final Validator validator;
   private final ObjectMapper json = JSON;
+  /**
+   * Stored rules leave out null fields, so version 1 rules keep the shape that releases before ADR-0030 read; those
+   * releases refuse unknown fields, so only accounts holding the preset or version 2 rules need resetting on rollback.
+   */
+  private static final ObjectWriter STORED = JSON.copy()
+    .setDefaultPropertyInclusion(JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.ALWAYS))
+    .writer();
 
   public AccountPasswordPolicyService(UserAccountRepository users, PolicyRegistry registry, Validator validator) {
     this.users = users;
@@ -128,7 +137,7 @@ public class AccountPasswordPolicyService {
 
   private void store(UserAccount current, Stored stored) {
     try {
-      current.setPasswordPolicy(json.writeValueAsString(stored));
+      current.setPasswordPolicy(STORED.writeValueAsString(stored));
     } catch (JsonProcessingException failure) {
       throw new IllegalStateException("Account policy could not be saved");
     }
