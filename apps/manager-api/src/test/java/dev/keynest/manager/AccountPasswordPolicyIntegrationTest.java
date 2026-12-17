@@ -190,6 +190,7 @@ class AccountPasswordPolicyIntegrationTest {
     org.junit.jupiter.api.Assertions.assertTrue(siteRules.contains("minlength: 16; maxlength: 128;"), siteRules);
     String policyFile = JsonPath.read(own, "$.policyFile");
     org.junit.jupiter.api.Assertions.assertTrue(policyFile.contains("\"version\" : 1"), policyFile);
+    org.junit.jupiter.api.Assertions.assertTrue(policyFile.contains("\"id\" : \"keynest.exported\""), policyFile);
     // A policy file loads back to the same rules.
     mvc
       .perform(post(convert).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content(
@@ -215,6 +216,10 @@ class AccountPasswordPolicyIntegrationTest {
       .content("{\"policyFile\":\"{}\",\"siteRules\":\"minlength: 8;\"}")).andExpect(status().isBadRequest());
     mvc.perform(post(convert).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
       .content("{\"policyFile\":\"" + "x".repeat(16_385) + "\"}")).andExpect(status().isBadRequest());
+    mvc.perform(post(convert).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+      .content("{\"policyFile\":\"" + "x".repeat(70_000) + "\"}")).andExpect(status().isPayloadTooLarge());
+    mvc.perform(post(convert).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+      .content("{\"other\":\"x\"}")).andExpect(status().isBadRequest());
     mvc.perform(post(convert).contentType(MediaType.APPLICATION_JSON).content("{}"))
       .andExpect(status().isUnauthorized());
     mvc.perform(get(SETTINGS).header("Authorization", bearer)).andExpect(jsonPath("$.mode", is("default")))

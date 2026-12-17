@@ -73,11 +73,19 @@ export function longestRun(password: string): number {
   return longest;
 }
 
+/** Java's String.isBlank: empty, or only Character.isWhitespace characters. */
+export function isJavaBlank(text: string): boolean {
+  return units(text).every(isJavaWhitespace);
+}
+
+/** Java's Pattern "(.)\\1{3,}": four of one code point in a row; "." skips Java's line terminators. */
+const repeatPattern = /([^\n\r\u0085\u2028\u2029])\1{3,}/u;
+
 function units(password: string): string[] {
   return Array.from({ length: password.length }, (_, i) => password[i]);
 }
 
-/** The violation codes the Java PasswordValidator gives for this password, in the same order. */
+/** The violation codes the Java PasswordValidator gives for this password (the shared checks compare them as a set). */
 export function policyViolations(password: string, rules: CheckedRules, usernameOrEmail?: string | null): string[] {
   if (!password) return ['password.required'];
   const violations: string[] = [];
@@ -87,8 +95,8 @@ export function policyViolations(password: string, rules: CheckedRules, username
   if (rules.forbidWhitespace && chars.some(isJavaWhitespace)) violations.push('password.whitespace_forbidden');
   if (rules.excludeAmbiguous && chars.some((c) => ambiguousCharacters.includes(c))) violations.push('password.ambiguous_chars');
 
-  const hasUpper = chars.some((c) => /\p{Lu}/u.test(c));
-  const hasLower = chars.some((c) => /\p{Ll}/u.test(c));
+  const hasUpper = chars.some((c) => /\p{Uppercase}/u.test(c));
+  const hasLower = chars.some((c) => /\p{Lowercase}/u.test(c));
   const hasDigit = chars.some((c) => /\p{Nd}/u.test(c));
   const hasSymbol = chars.some((c) => !/[\p{L}\p{Nd}]/u.test(c) && !isJavaWhitespace(c));
   if (rules.requireUpper && !hasUpper) violations.push('password.require_upper');
@@ -99,13 +107,13 @@ export function policyViolations(password: string, rules: CheckedRules, username
     violations.push('password.min_categories');
   }
 
-  if (rules.forbidUsernameSubstring && usernameOrEmail && usernameOrEmail.trim()) {
+  if (rules.forbidUsernameSubstring && usernameOrEmail && !isJavaBlank(usernameOrEmail)) {
     const at = usernameOrEmail.indexOf('@');
     const needle = (at >= 0 ? usernameOrEmail.slice(0, at) : usernameOrEmail).toLowerCase();
     if (needle.length >= 3 && password.toLowerCase().includes(needle)) violations.push('password.contains_username');
   }
   const lower = password.toLowerCase();
-  if (rules.bannedSubstrings.some((banned) => banned && banned.trim() && lower.includes(banned.toLowerCase()))) {
+  if (rules.bannedSubstrings.some((banned) => banned && !isJavaBlank(banned) && lower.includes(banned.toLowerCase()))) {
     violations.push('password.banned_substring');
   }
 
@@ -118,7 +126,7 @@ export function policyViolations(password: string, rules: CheckedRules, username
   if (rules.maxConsecutive && longestRun(password) > rules.maxConsecutive) violations.push('password.max_consecutive');
   for (const pattern of rules.bannedRegexes ?? []) {
     if (pattern !== repeatRegex) throw new Error('This policy needs a generator update. Ask your administrator.');
-    if (/(.)\1{3,}/.test(password)) {
+    if (repeatPattern.test(password)) {
       violations.push('password.banned_regex');
       break;
     }

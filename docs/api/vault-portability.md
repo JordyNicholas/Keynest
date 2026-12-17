@@ -18,7 +18,7 @@ The supported destination is a Keynest encrypted backup. Third-party formats are
 
 | Field | Meaning |
 |---|---|
-| `accountPolicy` | Snapshot of the account's effective policy identifier and rules at export time, including the built-in rules when selected. Uses the bounds and restricted pattern supported by ADR-0011. Version 2 account rules (ADR-0030) add `characterSets` and `maxConsecutive`, present only when set, so backups of version 1 rules stay readable by releases from before ADR-0030. The settings `mode` is not written; the identifier names it. |
+| `accountPolicy` | Snapshot of the account's effective policy identifier and rules at export time, including the built-in rules when selected. Uses the bounds and restricted pattern supported by ADR-0011. Version 2 account rules and the length and blocklist preset (ADR-0030) add `characterSets` and `maxConsecutive`, present only when set (the preset always sets `maxConsecutive`), so backups of version 1 rules stay readable by releases from before ADR-0030 and the others need this release or later. The settings `mode` is not written; the identifier names it. |
 | `items[].id` | Source item UUID, for reconciliation within this file. Never an authorization credential. Adds assign fresh receiving item/owner identities. Explicit updates preserve the selected receiving identity; both seal under the receiving instance's existing AAD contract. |
 | `label`, `url`, `username`, `password` | Login data; optional URL/username represented explicitly as `null`. Password is plaintext **inside** this intermediate payload. |
 | `policyId` | Identifier recorded on that item. Historical identifiers are preserved; historical policy rule snapshots are not available in the current database and must not be fabricated. |

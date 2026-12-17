@@ -51,6 +51,18 @@ describe('Version 2 password rules in the browser', () => {
     }
   });
 
+  it('places one character for each category the count needs, even when one symbol is allowed', () => {
+    const characterSets: CharacterSets = { allowed: ['lower', 'upper', 'digit', { custom: '!' }] };
+    const rules = { ...rulesOf({ name: 'categories', policy: {}, checks: [] }), maxLength: 8, minCategories: 4, characterSets };
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const password = generateBrowserPassword(8, defaultCharacterSelection, '', {
+        minLength: 8, maxLength: 8, minCategories: 4, characterSets, bannedSubstrings: [], bannedRegexes: [],
+        requiredGroups: { lower: false, upper: false, digits: false, symbols: false },
+      });
+      expect(policyViolations(password, rules), password).toEqual([]);
+    }
+  });
+
   it('keeps a keyword inside the allowed characters', () => {
     const characterSets: CharacterSets = { allowed: ['lower', 'digit'] };
     for (let attempt = 0; attempt < 20; attempt++) {

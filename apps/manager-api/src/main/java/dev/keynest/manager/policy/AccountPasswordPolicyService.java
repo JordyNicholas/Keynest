@@ -46,6 +46,7 @@ public class AccountPasswordPolicyService {
   /** Largest policy file the account settings read (ADR-0030 §6). */
   static final int MAX_POLICY_FILE_LENGTH = 16_384;
   private static final String CONVERTED_ID = "keynest.converted";
+  static final String EXPORTED_ID = "keynest.exported";
   private static final String POLICY_FILE_DESCRIPTION = "Password rules exported from Keynest account settings.";
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final PasswordPolicy LENGTH_BLOCKLIST = PasswordPolicyLoader.loadLengthBlocklist().toRuntimePolicy();
@@ -190,8 +191,8 @@ public class AccountPasswordPolicyService {
         policy = PasswordPolicyLoader
           .load(new ByteArrayInputStream(request.policyFile().getBytes(StandardCharsets.UTF_8))).toRuntimePolicy();
       } catch (PolicySchemaException invalid) {
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-          "That policy file could not be read: " + invalid.getMessage());
+        // A fixed reason: the loader's message can name properties from the uploaded file.
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That policy file could not be read");
       }
     }
     return converted(policy, List.of(), List.of(), List.of());
@@ -217,9 +218,13 @@ public class AccountPasswordPolicyService {
     }
     String policyFile = null;
     try {
-      policyFile = PolicyDocumentWriter.writeString(policy, POLICY_FILE_DESCRIPTION, List.of(PolicyOperation.values()));
+      // A neutral ID: stored IDs name the account, and a policy file is meant to be passed on. Loading ignores it.
+      policyFile = JSON.writerWithDefaultPrettyPrinter().writeValueAsString(PolicyDocumentWriter
+        .write(policy, POLICY_FILE_DESCRIPTION, List.of(PolicyOperation.values())).put("id", EXPORTED_ID));
     } catch (IllegalArgumentException noDocumentForm) {
       // An expiry above 3650 days has no policy file form; the account can still hold it.
+    } catch (JsonProcessingException unexpected) {
+      throw new IllegalStateException("Policy file could not be written");
     }
     return new Converted(rules, siteRules, notCarried, policyFile, notes, fromAccount, notKept, List.copyOf(problems));
   }

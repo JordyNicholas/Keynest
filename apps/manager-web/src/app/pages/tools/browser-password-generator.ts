@@ -1,5 +1,5 @@
 import { characterGroups, CharacterSelection, maxPasswordLength, minPasswordLength, validPasswordLength } from './password-options';
-import { CharacterSets, classCharacters, effectiveAllowed, longestRun, policyViolations, setCharacters } from './character-rules';
+import { CharacterSets, classCharacters, effectiveAllowed, policyViolations, setCharacters } from './character-rules';
 
 const substitutions: Readonly<Partial<Record<string, string>>> = {
   a: '@4',
@@ -44,9 +44,23 @@ export function generateBrowserPassword(
       maxConsecutive,
     }, username);
   }
+  if (maxConsecutive) {
+    // A run limit on version 1 rules: draw run-aware from the chosen types, one character of each, as above.
+    const groups = characterGroups.filter(({ id }) => selection[id])
+      .map(({ characters }) => excludeAmbiguous ? characters.replace(/[0OIl1]/g, '') : characters);
+    if (!groups.length) throw new Error('Choose at least one character type.');
+    if (!validPasswordLength(length) || length < minLength || length > maxLength) {
+      throw new Error(`Choose a length between ${minLength} and ${maxLength}.`);
+    }
+    return generateWithCharacterSets(length, keyword, {
+      minLength, maxLength, requireLower: false, requireUpper: false, requireDigit: false, requireSymbol: false,
+      minCategories, excludeAmbiguous, forbidWhitespace, forbidUsernameSubstring, bannedSubstrings, bannedRegexes,
+      characterSets: { allowed: [{ custom: groups.join('') }], required: groups.map((group) => [{ custom: group }]) },
+      maxConsecutive,
+    }, username);
+  }
   for (let attempt = 0; attempt < 100; attempt++) {
     const password = generateCandidate(length, selection, keyword, minLength, maxLength, excludeAmbiguous);
-    if (maxConsecutive && longestRun(password) > maxConsecutive) continue;
     const lower = password.toLowerCase();
     const local = username.trim().split('@')[0].toLowerCase();
     if (bannedSubstrings.some((word) => word.trim() && lower.includes(word.toLowerCase()))) continue;
@@ -111,10 +125,11 @@ type SetRules = Parameters<typeof policyViolations>[1] & { characterSets: Charac
  * than the limit. The type checkboxes do not apply, because the policy says which characters to use.
  */
 function generateWithCharacterSets(length: number | null, keyword: string, rules: SetRules, username: string): string {
-  // Site rules may allow passwords shorter than Keynest's own eight-character floor.
-  if (length === null || !Number.isInteger(length) || length < Math.max(1, rules.minLength)
-    || length > Math.min(maxPasswordLength, rules.maxLength)) {
-    throw new Error(`Choose a length between ${rules.minLength} and ${rules.maxLength}.`);
+  // The length limits come from the policy (account rules keep at least eight), capped at Keynest's maximum.
+  const shortest = Math.max(1, rules.minLength);
+  const longest = Math.min(maxPasswordLength, rules.maxLength);
+  if (length === null || !Number.isInteger(length) || length < shortest || length > longest) {
+    throw new Error(`Choose a length between ${shortest} and ${longest}.`);
   }
   const allowed = effectiveAllowed(rules) ?? '';
   if (!allowed) throw new Error('This policy leaves no characters to use.');
@@ -133,7 +148,12 @@ function generateWithCharacterSets(length: number | null, keyword: string, rules
     rules.requireSymbol ? symbols : null,
   ].filter((choices): choices is string => choices !== null);
   if (seeds.some((choices) => !choices)) throw new Error('This policy needs characters it does not allow.');
-  if (seeds.length > randomLength) throw new Error('Choose a longer password to fit every required character.');
+  // Types the rules do not require but the category count needs: one each, picked afresh on every attempt.
+  const required = [rules.requireLower, rules.requireUpper, rules.requireDigit, rules.requireSymbol];
+  const optional = [within(classCharacters.lower), within(classCharacters.upper), within(classCharacters.digit), symbols]
+    .filter((choices, index) => !required[index] && choices);
+  const extra = Math.max(0, Math.min(optional.length, rules.minCategories - required.filter(Boolean).length));
+  if (seeds.length + extra > randomLength) throw new Error('Choose a longer password to fit every required character.');
   const limit = rules.maxConsecutive ?? Number.MAX_SAFE_INTEGER;
 
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -146,10 +166,16 @@ function generateWithCharacterSets(length: number | null, keyword: string, rules
     }).join('');
     const chars: (string | null)[] = Array.from({ length: randomLength }, () => null);
     const positions = Array.from({ length: randomLength }, (_, i) => i);
-    for (let i = 0; i < seeds.length; i++) {
+    const picks = [...optional];
+    for (let i = picks.length - 1; i > 0; i--) {
+      const other = randomIndex(i + 1);
+      [picks[i], picks[other]] = [picks[other], picks[i]];
+    }
+    const attemptSeeds = [...seeds, ...picks.slice(0, extra)];
+    for (let i = 0; i < attemptSeeds.length; i++) {
       const swap = i + randomIndex(randomLength - i);
       [positions[i], positions[swap]] = [positions[swap], positions[i]];
-      chars[positions[i]] = randomCharacter(seeds[i]);
+      chars[positions[i]] = randomCharacter(attemptSeeds[i]);
     }
     let filled = true;
     for (let i = 0; i < randomLength && filled; i++) {
