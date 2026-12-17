@@ -1,6 +1,11 @@
 /** ADR-0028: the Vault health report as the API returns it. Item IDs, labels, codes and dates only; never a password. */
-export type HealthItemRef = { id: string; label: string };
-export type HealthRuleFailure = HealthItemRef & { savedUnderPolicyId: string | null; violations: string[] };
+/** changePasswordUrl: the site's change-password page (ADR-0030 §4), or null. Keynest never fetches it. */
+export type HealthItemRef = { id: string; label: string; changePasswordUrl?: string | null };
+export type HealthRuleFailure = HealthItemRef & {
+  savedUnderPolicyId: string | null; violations: string[];
+  /** ADR-0030 §3: the rules this item was checked against, which are a listed site's own rules where they apply. */
+  checkedAgainstPolicyId?: string;
+};
 export type HealthDateFinding = HealthItemRef & { at: string };
 export type HealthUnchecked = { id: string; label: string | null; reason: 'VAULT_ITEM_UNAVAILABLE' | 'VAULT_ITEM_UNREADABLE' | string };
 export type VaultHealthReport = {

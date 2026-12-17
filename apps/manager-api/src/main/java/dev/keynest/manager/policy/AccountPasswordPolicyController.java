@@ -26,7 +26,7 @@ public class AccountPasswordPolicyController {
   public ResponseEntity<AccountPasswordPolicyService.View> read(HttpServletRequest request) {
     // Bearer or, when enabled, CSRF-checked browser cookie (#413 slice 8).
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-      .body(policies.view(policies.effective(RequestOwner.require(request))));
+      .body(policies.current(RequestOwner.require(request)));
   }
 
   @PutMapping

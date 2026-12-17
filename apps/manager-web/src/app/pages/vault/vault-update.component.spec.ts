@@ -14,6 +14,15 @@ describe('Vault update routes', () => {
   const endpoint = '/api/v1/vault/items/item-1';
   const policyId = 'keynest.strict.v1';
   const item = { id: 'item-1', policyId, label: 'Example login', username: 'demo', notifyBeforeDays: 14 };
+  const siteRules = '/api/v1/vault/site-rules';
+  const strictRules = {
+    minLength: 22, maxLength: 40, requireUpper: true, requireLower: true,
+    requireDigit: true, requireSymbol: false, minCategories: 3, excludeAmbiguous: true,
+  };
+  const notListed = {
+    host: null, site: null, status: 'NOT_LISTED', policy: { id: policyId, rules: strictRules },
+    accountPolicy: { id: policyId, rules: strictRules }, notKept: [], changePasswordUrl: null,
+  };
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -32,13 +41,22 @@ describe('Vault update routes', () => {
     TestBed.inject(AuthService).clearSession();
   });
 
-  async function open(path: string) {
+  async function open(path: string, stored: object = item, lookup: object = notListed) {
     const harness = await RouterTestingHarness.create(path);
     const http = TestBed.inject(HttpTestingController);
     const request = http.expectOne(endpoint);
     expect(request.request.method).toBe('GET');
     expect(request.request.headers.get('Authorization')).toBe('Bearer test-session');
-    request.flush(item);
+    request.flush(stored);
+    if (path.startsWith('/vault/rotate/')) {
+      // Rotation looks up the item's site rules and change-password link as soon as the item loads.
+      const rules = http.expectOne(siteRules);
+      expect(rules.request.method).toBe('POST');
+      expect(rules.request.body).toEqual({ url: (stored as { url?: string }).url ?? '' });
+      rules.flush(lookup);
+    } else {
+      http.expectNone(siteRules);
+    }
     harness.detectChanges();
     const content = harness.routeNativeElement!;
     const form = content.querySelector('form')!;
@@ -137,15 +155,8 @@ describe('Vault update routes', () => {
     };
     expect(generator.open).toBe(false);
     expect(content.querySelector('select[name=generationMode]')).toBeNull();
-    http.expectNone('/api/v1/tools/policy');
     toggleGenerator(true);
-    http.expectOne('/api/v1/tools/policy').flush({
-      id: policyId,
-      rules: {
-        minLength: 22, maxLength: 40, requireUpper: true, requireLower: true,
-        requireDigit: true, requireSymbol: false, minCategories: 3, excludeAmbiguous: true,
-      },
-    });
+    http.expectNone(siteRules);
     harness.detectChanges();
     await harness.fixture.whenStable();
     const generationMode = content.querySelector<HTMLSelectElement>('select[name=generationMode]')!;
@@ -224,5 +235,37 @@ describe('Vault update routes', () => {
     expect(input.value).toBe('');
     request.flush({});
     expect(navigate).toHaveBeenCalledWith('/vault');
+  });
+
+  it('shows the site’s rules and its change-password link while rotating', async () => {
+    const siteItem = { ...item, url: 'https://devstore.cn/login', policyId: 'keynest.site.devstore.cn.2026-12-15' };
+    const siteRulesForItem = {
+      minLength: 12, maxLength: 12, requireUpper: false, requireLower: false,
+      requireDigit: false, requireSymbol: false, minCategories: 1, excludeAmbiguous: false,
+    };
+    const { content } = await open('/vault/rotate/item-1', siteItem, {
+      host: 'devstore.cn', site: { domain: 'devstore.cn', rules: 'minlength: 6; maxlength: 12;', dataset: '2026-12-15' },
+      status: 'APPLIED', policy: { id: siteItem.policyId, rules: siteRulesForItem },
+      accountPolicy: { id: policyId, rules: strictRules }, notKept: ['minLength'],
+      changePasswordUrl: 'https://devstore.cn/.well-known/change-password',
+    });
+    expect(content.textContent).toContain('devstore.cn publishes its own password rules');
+    const link = content.querySelector<HTMLAnchorElement>('a[target=_blank]')!;
+    expect(link.href).toBe('https://devstore.cn/.well-known/change-password');
+    expect(link.rel).toBe('noopener noreferrer');
+  });
+
+  it('asks for the site’s own password when its rules are shorter than Keynest generates', async () => {
+    const shortRules = { ...strictRules, minLength: 4, maxLength: 6 };
+    const { harness, content } = await open('/vault/rotate/item-1', item, {
+      ...notListed, policy: { id: policyId, rules: shortRules },
+    });
+    const generator = content.querySelector('details')!;
+    generator.open = true;
+    generator.dispatchEvent(new Event('toggle'));
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    expect(content.textContent).toContain('shorter than Keynest generates');
+    expect(content.querySelector('select[name=generationMode]')).toBeNull();
   });
 });

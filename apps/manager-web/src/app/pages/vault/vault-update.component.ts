@@ -16,14 +16,17 @@ import { confirmVaultChange } from '../confirm-vault-change';
 import { InlineErrorComponent } from '../inline-error.component';
 import { passwordViolationMessages } from '../password-violation-messages';
 import { generateBrowserPassword } from '../tools/browser-password-generator';
-import { BuiltInPolicy, generatorOptionsForPolicy } from '../tools/built-in-policy';
+import { generatorOptionsForPolicy } from '../tools/built-in-policy';
 import { PasswordGeneratorOptionsComponent } from '../tools/password-generator-options.component';
 import { defaultCharacterSelection, defaultPasswordLength } from '../tools/password-options';
 import { VaultItem } from './vault-item';
+import { ChangePasswordLinkComponent } from './change-password-link.component';
+import { browserCanGenerate, SiteRulesLookup } from './site-rules';
+import { SiteRulesNoteComponent } from './site-rules-note.component';
 
 @Component({
   selector: 'kn-vault-update-page',
-  imports: [ExpiryDatePickerComponent, FormsModule, NgTemplateOutlet, InlineErrorComponent, MatButtonModule, PasswordGeneratorOptionsComponent, PreserveDisclosureSizeDirective, RouterLink],
+  imports: [ChangePasswordLinkComponent, ExpiryDatePickerComponent, FormsModule, NgTemplateOutlet, InlineErrorComponent, MatButtonModule, PasswordGeneratorOptionsComponent, PreserveDisclosureSizeDirective, RouterLink, SiteRulesNoteComponent],
   templateUrl: './vault-update.component.html',
   styleUrls: ['../page-shared.css', './vault-create.component.css', './vault-update.component.css'],
 })
@@ -36,7 +39,9 @@ export class VaultUpdatePageComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly session = this.auth.token();
-  private readonly policy = signal<BuiltInPolicy | null>(null);
+  /** The rules and change-password link for the item's URL (ADR-0030 §3, §4), found by the server. */
+  readonly siteRules = signal<SiteRulesLookup | null>(null);
+  private readonly policy = computed(() => this.siteRules()?.policy ?? null);
   private readonly generatorOptions = viewChild(PasswordGeneratorOptionsComponent);
   private readonly replacementInput = viewChild<ElementRef<HTMLInputElement>>('replacement');
 
@@ -58,9 +63,21 @@ export class VaultUpdatePageComponent {
   readonly generatorOpen = signal(false);
   readonly generationMode = signal<'policy' | 'custom'>('policy');
   readonly loadingPolicy = signal(false);
+  /** The item's rules allow fewer characters than the browser generator makes. */
+  readonly tooShortToGenerate = computed(() => {
+    const rules = this.policy()?.rules;
+    return rules ? !browserCanGenerate(rules) : false;
+  });
+  /** How the generator names the rules it follows. */
+  readonly rulesName = computed(() => {
+    const lookup = this.siteRules();
+    if (lookup?.status === 'APPLIED' && lookup.site) return `the rules ${lookup.site.domain} publishes`;
+    const id = lookup?.policy.id;
+    return id === 'keynest.default.v1' ? 'the Keynest default policy' : 'your account rules';
+  });
   readonly policyRules = computed(() => {
     const rules = this.policy()?.rules;
-    if (!rules) return null;
+    if (!rules || !browserCanGenerate(rules)) return null;
     const settings = generatorOptionsForPolicy(rules);
     return {
       ...settings,
@@ -85,7 +102,7 @@ export class VaultUpdatePageComponent {
         this.generatorOpen.set(false);
         this.generationMode.set('policy');
         this.loadingPolicy.set(false);
-        this.policy.set(null);
+        this.siteRules.set(null);
         this.item.set(null);
         this.error.set('');
         this.details.set([]);
@@ -112,6 +129,8 @@ export class VaultUpdatePageComponent {
       this.expiryDate.set(null);
       this.noticeDays.set(item.notifyBeforeDays ?? null);
       this.item.set(item);
+      // The rotation form shows the site's rules and its change-password link straight away.
+      this.loadPolicy();
     });
   }
 
@@ -128,16 +147,17 @@ export class VaultUpdatePageComponent {
     const item = this.item();
     if (!this.rotating || !item || this.policy() || this.loadingPolicy() || !this.sessionActive()) return;
     this.loadingPolicy.set(true);
-    this.http.get<BuiltInPolicy>(`${this.apiBaseUrl}/tools/policy`, { headers: this.auth.authHeaders() })
+    this.http.post<SiteRulesLookup>(`${this.apiBaseUrl}/vault/site-rules`, { url: item.url ?? '' },
+      { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
         if (this.item() === item) this.loadingPolicy.set(false);
       }))
       .subscribe({
-        next: (policy) => {
-          if (this.sessionActive() && this.item() === item) this.policy.set(policy);
+        next: (lookup) => {
+          if (this.sessionActive() && this.item() === item) this.siteRules.set(lookup);
         },
         error: () => {
-          if (this.item() === item) this.policy.set(null);
+          if (this.item() === item) this.siteRules.set(null);
         },
       });
   }

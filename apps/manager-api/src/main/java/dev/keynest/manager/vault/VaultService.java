@@ -6,6 +6,7 @@ import dev.keynest.manager.auth.UserAccountRepository;
 import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.keyring.VaultKeys;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
+import dev.keynest.manager.policy.ItemPasswordPolicies;
 import dev.keynest.policy.PasswordValidator;
 import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.ValidationResult;
@@ -37,6 +38,7 @@ public class VaultService {
   private static final Instant MAX_CALENDAR_EXPIRY = Instant.parse("+10000-01-02T00:00:00Z");
   private final VaultItemRepository items;
   private final AccountPasswordPolicyService accountPolicies;
+  private final ItemPasswordPolicies itemPolicies;
   private final PasswordGenerator passwordGenerator;
   private final KeynestSeal seal;
   private final VaultKeys keys;
@@ -48,8 +50,9 @@ public class VaultService {
 
   public VaultService(VaultItemRepository items, PasswordGenerator passwordGenerator, KeynestSeal seal,
     VaultKeyProperties vaultKeyProperties, VaultKeys keys, AccountPasswordPolicyService accountPolicies,
-    UserAccountRepository users, VaultAnchor anchor) {
+    UserAccountRepository users, VaultAnchor anchor, ItemPasswordPolicies itemPolicies) {
     this.items = items;
+    this.itemPolicies = itemPolicies;
     this.anchor = anchor;
     this.users = users;
     this.accountPolicies = accountPolicies;
@@ -110,10 +113,10 @@ public class VaultService {
     }
     Instant now = Instant.now();
     Instant expiresAt = resolveExpiry(request.expiresInDays(), request.expiresAt(), now);
-    PasswordPolicy policy = currentPolicy(user, request.policyId());
-    String policyId = policy.id();
     String username = blankToNull(request.username());
     String url = blankToNull(request.url());
+    PasswordPolicy policy = currentPolicy(user, url, request.policyId());
+    String policyId = policy.id();
     String password = resolvePassword(request, policy, username);
     assertValid(policy, password, username);
     rejectDuplicate(user.getId(), username, url, password);
@@ -144,7 +147,8 @@ public class VaultService {
       item.setUsername(blankToNull(request.username()));
     }
     if (request.password() != null && !request.password().isBlank()) {
-      PasswordPolicy policy = currentPolicy(user, request.policyId());
+      // The item's URL as it will be saved: the site's rules come from it (ADR-0030 §3).
+      PasswordPolicy policy = currentPolicy(user, item.getUrl(), request.policyId());
       String policyId = policy.id();
       assertValid(policy, request.password(), item.getUsername());
       item.setPolicyId(policyId);
@@ -188,8 +192,12 @@ public class VaultService {
     return days == null ? null : now.plus(days, ChronoUnit.DAYS);
   }
 
-  private PasswordPolicy currentPolicy(UserAccount user, String requestedId) {
-    PasswordPolicy policy = accountPolicies.effective(user);
+  /**
+   * The rules for an item with this URL, found on the server from the URL and the pinned site list (ADR-0030 §3). A
+   * client that sends a policy ID must name these rules, so it cannot choose weaker ones.
+   */
+  private PasswordPolicy currentPolicy(UserAccount user, String url, String requestedId) {
+    PasswordPolicy policy = itemPolicies.resolve(accountPolicies.forItems(user), url).policy();
     if (requestedId != null && !requestedId.isBlank() && !policy.id().equals(requestedId)) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "Password policy changed. Reload the form.");
     }

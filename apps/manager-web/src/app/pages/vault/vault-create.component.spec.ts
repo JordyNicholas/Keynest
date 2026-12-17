@@ -6,9 +6,20 @@ import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { expiryInstant } from '../../ui/expiry-date';
 import { VaultCreatePageComponent } from './vault-create.component';
+import { SiteRulesLookup } from './site-rules';
+
+const defaultRules = { minLength: 16, maxLength: 128, requireLower: true, requireUpper: true,
+  requireDigit: true, requireSymbol: true, minCategories: 3, excludeAmbiguous: true, forbidWhitespace: false,
+  forbidUsernameSubstring: true, bannedSubstrings: [] };
+
+function lookup(overrides: Partial<SiteRulesLookup> = {}): SiteRulesLookup {
+  return { host: null, site: null, status: 'NOT_LISTED', policy: { id: 'keynest.default.v1', rules: defaultRules },
+    accountPolicy: { id: 'keynest.default.v1', rules: defaultRules }, notKept: [], changePasswordUrl: null, ...overrides };
+}
 
 describe('VaultCreatePageComponent', () => {
   const endpoint = '/api/v1/vault/items';
+  const siteRules = '/api/v1/vault/site-rules';
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -23,6 +34,8 @@ describe('VaultCreatePageComponent', () => {
   });
 
   afterEach(() => {
+    // Site rules lookups follow the URL field; tests that do not look at them leave them unanswered.
+    TestBed.inject(HttpTestingController).match(siteRules);
     TestBed.inject(HttpTestingController).verify();
     TestBed.inject(AuthService).clearSession();
   });
@@ -83,11 +96,9 @@ describe('VaultCreatePageComponent', () => {
     const mode = form.querySelector<HTMLSelectElement>('select[name=mode]')!;
     mode.value = 'generate';
     mode.dispatchEvent(new Event('change'));
-    http.expectOne('/api/v1/tools/policy').flush({
-      id: 'keynest.default.v1',
-      rules: { minLength: 16, maxLength: 128, requireLower: true, requireUpper: true,
-        requireDigit: true, requireSymbol: true, minCategories: 3, excludeAmbiguous: true },
-    });
+    const rules = await vi.waitFor(() => http.expectOne(siteRules));
+    expect(rules.request.body).toEqual({ url: '' });
+    rules.flush(lookup());
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -140,5 +151,78 @@ describe('VaultCreatePageComponent', () => {
     expect(component.saving()).toBe(false);
     expect(input.value).toBe('');
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('uses the site rules the server finds for the URL, shows them and sends their policy ID', async () => {
+    const fixture = TestBed.createComponent(VaultCreatePageComponent);
+    const http = TestBed.inject(HttpTestingController);
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const component = fixture.componentInstance;
+    component.label.set('Store');
+    fixture.detectChanges();
+    component.url.set('https://shop.example.test/login');
+    fixture.detectChanges();
+    const request = await vi.waitFor(() => http.expectOne(siteRules));
+    expect(request.request.body).toEqual({ url: 'https://shop.example.test/login' });
+    request.flush(lookup({
+      host: 'shop.example.test', status: 'APPLIED',
+      site: { domain: 'example.test', rules: 'minlength: 6; maxlength: 12;', dataset: '2026-12-15' },
+      policy: { id: 'keynest.site.example.test.2026-12-15', rules: { ...defaultRules, minLength: 12, maxLength: 12 } },
+      notKept: ['minLength'],
+    }));
+    fixture.detectChanges();
+    const note: HTMLElement = fixture.nativeElement.querySelector('kn-site-rules-note');
+    expect(note.textContent).toContain('example.test publishes its own password rules');
+    expect(note.textContent).toContain('Minimum length: 16 → 12');
+    expect(note.textContent).toContain('Maximum length: 128 → 12');
+    expect(note.textContent).toContain('weaker than your account rules');
+
+    const mode = fixture.nativeElement.querySelector('select[name=mode]') as HTMLSelectElement;
+    mode.value = 'generate';
+    mode.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const length = fixture.nativeElement.querySelector('input[name=length]') as HTMLInputElement;
+    expect(length.min).toBe('12');
+    expect(length.max).toBe('12');
+    (fixture.nativeElement.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
+    const save = http.expectOne(endpoint);
+    expect(save.request.body.policyId).toBe('keynest.site.example.test.2026-12-15');
+    expect(save.request.body.password.length).toBe(12);
+    save.flush({});
+  });
+
+  it('does not generate for sites that allow fewer than 8 characters', async () => {
+    const fixture = TestBed.createComponent(VaultCreatePageComponent);
+    const http = TestBed.inject(HttpTestingController);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.url.set('https://pin.example.test');
+    component.mode.set('generate');
+    fixture.detectChanges();
+    (await vi.waitFor(() => http.expectOne(siteRules))).flush(lookup({
+      status: 'APPLIED', site: { domain: 'pin.example.test', rules: 'minlength: 4; maxlength: 4;', dataset: '2026-12-15' },
+      policy: { id: 'keynest.site.pin.example.test.2026-12-15', rules: { ...defaultRules, minLength: 4, maxLength: 4 } },
+    }));
+    fixture.detectChanges();
+    expect(component.policyRules()).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('shorter than Keynest generates');
+    expect((fixture.nativeElement.querySelector('button[type=submit]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers a retry when the rules cannot be loaded', async () => {
+    const fixture = TestBed.createComponent(VaultCreatePageComponent);
+    const http = TestBed.inject(HttpTestingController);
+    const component = fixture.componentInstance;
+    component.mode.set('generate');
+    fixture.detectChanges();
+    (await vi.waitFor(() => http.expectOne(siteRules))).flush({}, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    expect(component.lookupFailed()).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Could not load the Vault password rules.');
+    component.loadPolicy();
+    http.expectOne(siteRules).flush(lookup());
+    fixture.detectChanges();
+    expect(component.policyRules()?.minLength).toBe(16);
   });
 });

@@ -10,8 +10,13 @@ import { BuiltInPolicy } from '../tools/built-in-policy';
 import { CharacterClassName, CharacterSets, SetMember } from '../tools/character-rules';
 import { describeSet } from '../tools/password-policy-checks';
 import { InlineErrorComponent } from '../inline-error.component';
+import { fieldLabel, ruleChanges } from './rule-changes';
+
+export { describeSets, fieldLabel, ruleChanges } from './rule-changes';
 
 type Rules = BuiltInPolicy['rules'];
+/** GET and PUT /account/password-policy: the account rules, and whether listed sites' own rules apply (ADR-0030 §3). */
+type AccountPolicy = BuiltInPolicy & { siteRules?: boolean };
 
 /** POST /account/password-policy/convert (ADR-0030 §7): the same rules in all three forms; nothing is stored. */
 export type ConvertedPolicy = {
@@ -27,44 +32,6 @@ export type ConvertedPolicy = {
 
 /** Largest policy file the settings read, as the API allows. */
 export const maxPolicyFileBytes = 16_384;
-
-const fieldLabels: Record<string, string> = {
-  minLength: 'Minimum length', maxLength: 'Maximum length', requireUpper: 'Require uppercase letters',
-  requireLower: 'Require lowercase letters', requireDigit: 'Require numbers', requireSymbol: 'Require symbols',
-  minCategories: 'Minimum character types', excludeAmbiguous: 'Exclude look-alike characters',
-  forbidWhitespace: 'Exclude whitespace', forbidUsernameSubstring: 'Exclude the username',
-  bannedSubstrings: 'Blocked strings', bannedRegexes: 'Repeated characters rule', maxAgeDays: 'Expiry in days',
-  characterSets: 'Character sets', maxConsecutive: 'Longest run of one character',
-};
-
-/** A field name in words. */
-export function fieldLabel(field: string): string {
-  return fieldLabels[field] ?? field;
-}
-
-function show(value: unknown): string {
-  if (value === null || value === undefined || (Array.isArray(value) && !value.length)) return 'none';
-  if (typeof value === 'boolean') return value ? 'yes' : 'no';
-  if (Array.isArray(value)) return value.join(', ');
-  if (typeof value === 'object') return describeSets(value as CharacterSets);
-  return String(value);
-}
-
-/** Character sets in words. */
-export function describeSets(sets: CharacterSets): string {
-  const required = sets.required ?? [];
-  return `allowed: ${describeSet(sets.allowed)}` + (required.length
-    ? `; required: ${required.map((group) => describeSet(group)).join('; ')}` : '');
-}
-
-/** What would change if {@code next} replaced {@code current}, one line per field. */
-export function ruleChanges(current: Rules, next: Rules): string[] {
-  return Object.keys(fieldLabels).flatMap((field) => {
-    const before = show((current as Record<string, unknown>)[field]);
-    const after = show((next as Record<string, unknown>)[field]);
-    return before === after ? [] : [`${fieldLabel(field)}: ${before} → ${after}`];
-  });
-}
 
 const classOptions: readonly { key: CharacterClassName; label: string }[] = [
   { key: 'lower', label: 'Lowercase letters' }, { key: 'upper', label: 'Uppercase letters' },
@@ -145,6 +112,18 @@ const classOptions: readonly { key: CharacterClassName; label: string }[] = [
         <p role="status">{{ status() }}</p>
       </form>
 
+      <section aria-labelledby="site-rules-heading">
+        <h3 id="site-rules-heading">Websites’ own rules</h3>
+        <p>Some websites publish the password rules they accept, in a list shared by password managers. When a Vault
+          item’s address is on that list, Keynest generates and checks its password with the site’s rules instead of
+          yours, so the password works there. A site’s rules can be weaker than yours when the site does not accept
+          more.</p>
+        <label class="checkbox"><input type="checkbox" name="siteRulesOn" [ngModel]="siteRulesOn()"
+          [ngModelOptions]="{ standalone: true }" [disabled]="switching() || saving()" (ngModelChange)="switchSiteRules($event)" />Use
+          websites’ own rules for their Vault items</label>
+        <p role="status">{{ switchStatus() }}</p>
+      </section>
+
       <section aria-labelledby="policy-files-heading">
         <h3 id="policy-files-heading">Policy files and site rules</h3>
         <p>These use your saved rules. A policy file holds the rules as JSON; site rules are the short form some
@@ -195,6 +174,10 @@ export class PasswordPolicySettingsComponent {
   readonly saving = signal(false);
   readonly converting = signal(false);
   readonly siteRules = signal<string | null>(null);
+  /** ADR-0030 §3: listed sites' own rules apply to their Vault items; on unless the account turned it off. */
+  readonly siteRulesOn = signal(true);
+  readonly switching = signal(false);
+  readonly switchStatus = signal('');
   readonly notCarried = signal<string[]>([]);
   readonly loaded = signal<ConvertedPolicy | null>(null);
   readonly loadedChanges = signal<string[]>([]);
@@ -209,6 +192,7 @@ export class PasswordPolicySettingsComponent {
   private load?: Subscription;
   private write?: Subscription;
   private convert?: Subscription;
+  private toggle?: Subscription;
   mode = 'default';
   blocked = '';
   repetitions = false;
@@ -221,14 +205,15 @@ export class PasswordPolicySettingsComponent {
     // Never show or save one account's rules under another session (cross-tab sign-out and sign-in, #437 review).
     effect(() => {
       if (this.auth.token() === this.session) return;
-      this.load?.unsubscribe();this.write?.unsubscribe();this.convert?.unsubscribe();
+      this.load?.unsubscribe();this.write?.unsubscribe();this.convert?.unsubscribe();this.toggle?.unsubscribe();
+      this.switching.set(false);this.switchStatus.set('');
       this.rules = null;this.blocked = '';this.repetitions = false;this.mode = 'default';
       this.requiredGroups = [];this.customCharacters = '';this.limitCharacters = false;
       this.siteRules.set(null);this.notCarried.set([]);this.loaded.set(null);this.loadedChanges.set([]);
       this.saving.set(false);this.converting.set(false);this.status.set('');
       this.error.set('Your session changed. Close this section and open it again.');
     });
-    this.load = this.http.get<BuiltInPolicy>(this.url, { headers: this.auth.authHeaders() })
+    this.load = this.http.get<AccountPolicy>(this.url, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (policy) => { if (this.current()) this.accept(policy); },
@@ -272,7 +257,7 @@ export class PasswordPolicySettingsComponent {
       body = { mode: 'default' };
     }
     this.saving.set(true);
-    this.write = this.http.put<BuiltInPolicy>(this.url, body, { headers: this.auth.authHeaders() })
+    this.write = this.http.put<AccountPolicy>(this.url, body, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.saving.set(false)))
       .subscribe({
         next: (policy) => { if (!this.current()) return;this.accept(policy); this.siteRules.set(null);this.notCarried.set([]);
@@ -280,6 +265,32 @@ export class PasswordPolicySettingsComponent {
         error: ({ status }) => { if (this.current()) this.error.set(status === 401 ? 'Your session expired. Sign in again.'
           : status === 403 ? 'This request was refused. Reload the page and try again.'
           : 'Could not save the policy. Use lengths from 8 to 128, at most 20 blocked strings of 64 characters each, a run limit from 1 to 16, and allowed characters that every required group can use.'); },
+      });
+  }
+
+  /** Turns listed sites' own rules on or off at once; the form's unsaved rule edits stay as they are. */
+  switchSiteRules(on: boolean): void {
+    if (this.switching() || this.saving() || !this.rules || !this.current()) return;
+    const before = this.siteRulesOn();
+    this.siteRulesOn.set(on);
+    this.error.set('');
+    this.switchStatus.set('');
+    this.switching.set(true);
+    this.toggle = this.http.put<AccountPolicy>(this.url, { siteRules: on }, { headers: this.auth.authHeaders() })
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.switching.set(false)))
+      .subscribe({
+        next: (policy) => {
+          if (!this.current()) return;
+          this.siteRulesOn.set(policy.siteRules !== false);
+          this.switchStatus.set(this.siteRulesOn() ? 'Websites’ own rules are on.' : 'Websites’ own rules are off. Your rules apply to every item.');
+        },
+        error: ({ status }) => {
+          if (!this.current()) return;
+          this.siteRulesOn.set(before);
+          this.error.set(status === 401 ? 'Your session expired. Sign in again.'
+            : status === 403 ? 'This request was refused. Reload the page and try again.'
+            : 'Could not change this setting. Try again.');
+        },
       });
   }
 
@@ -360,8 +371,10 @@ export class PasswordPolicySettingsComponent {
       });
   }
 
-  private accept(policy: BuiltInPolicy): void {
+  private accept(policy: AccountPolicy): void {
     this.rules = { ...policy.rules };
+    // A switch change in flight decides the switch; a rules save answered meanwhile does not undo it.
+    if (policy.siteRules !== undefined && !this.switching()) this.siteRulesOn.set(policy.siteRules);
     this.mode = policy.mode ?? (policy.id === 'keynest.default.v1' ? 'default' : 'custom');
     this.blocked = policy.rules.bannedSubstrings.join(', ');
     this.repetitions = Boolean(policy.rules.bannedRegexes?.length);

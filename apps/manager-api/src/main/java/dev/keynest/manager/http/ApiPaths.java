@@ -50,6 +50,8 @@ public final class ApiPaths {
   public static final String VAULT_BATCH_DELETE = VAULT_ITEMS + "/batch-delete";
   public static final String VAULT_OVERVIEW = API_V1 + "/vault/overview";
   public static final String VAULT_HEALTH = API_V1 + "/vault/health";
+  /** The rules and change-password link for an item URL (ADR-0030 §7); the URL goes in the body. */
+  public static final String VAULT_SITE_RULES = API_V1 + "/vault/site-rules";
   public static final String VAULT_EXPORTS = API_V1 + "/vault/exports";
   public static final String VAULT_EXPORT_PREVIEW = VAULT_EXPORTS + "/preview";
   public static final String VAULT_EXPORT_DOWNLOAD = VAULT_EXPORTS + "/download";

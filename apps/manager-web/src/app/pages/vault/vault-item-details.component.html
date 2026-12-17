@@ -1,6 +1,6 @@
 @let details = item();
 <dl class="item-metadata">
-  @if (details.url) { <dt>Website</dt><dd>{{ details.url }}</dd> }
+  @if (details.url) { <dt>Website</dt><dd>{{ details.url }} <kn-change-password-link [url]="changePasswordUrl()" /></dd> }
   @if (details.username) { <dt>Username</dt><dd>{{ details.username }}</dd> }
   <dt>Expiry</dt><dd>{{ details.expiresAt ? (details.expiresAt | date:'medium') : 'No expiry set' }}</dd>
   @if (details.lastRotatedAt) { <dt>Password last set</dt><dd>{{ details.lastRotatedAt | date:'medium' }}</dd> }

@@ -42,14 +42,17 @@ abstract class VerificationTransportMigrationContract {
       var challenges = snapshot(db, challengeQuery);
       var jobs = snapshot(db, jobQuery);
       var sessions = snapshot(db, "SELECT * FROM auth_sessions ORDER BY id");
-      var accounts = snapshot(db, "SELECT * FROM users ORDER BY id");
+      // The columns the account rows have before the upgrade; later migrations may add columns with defaults (V25).
+      String accountQuery = "SELECT " + String.join(",", columns(db, "SELECT * FROM users"))
+        + " FROM users ORDER BY id";
+      var accounts = snapshot(db, accountQuery);
       var quotas = snapshot(db, "SELECT * FROM verification_admissions ORDER BY id");
-      assertThat(latest.migrate().migrationsExecuted).isEqualTo(13);
+      assertThat(latest.migrate().migrationsExecuted).isEqualTo(14);
       latest.validate();
       assertThat(snapshot(db, challengeQuery).equals(challenges)).isTrue();
       assertThat(snapshot(db, jobQuery).equals(jobs)).isTrue();
       assertThat(snapshot(db, "SELECT * FROM auth_sessions ORDER BY id").equals(sessions)).isTrue();
-      assertThat(snapshot(db, "SELECT * FROM users ORDER BY id").equals(accounts)).isTrue();
+      assertThat(snapshot(db, accountQuery).equals(accounts)).isTrue();
       assertThat(snapshot(db, "SELECT * FROM verification_admissions ORDER BY id").equals(quotas)).isTrue();
       var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(url(), username(), password());
       var state = new dev.keynest.manager.auth.verification.VerificationStore(source,
@@ -168,6 +171,15 @@ abstract class VerificationTransportMigrationContract {
       sql.executeUpdate();
     }
     return digest;
+  }
+
+  private static List<String> columns(Connection db, String query) throws Exception {
+    List<String> names = new ArrayList<>();
+    try (var sql = db.createStatement(); var row = sql.executeQuery(query)) {
+      for (int i = 1; i <= row.getMetaData().getColumnCount(); i++)
+        names.add(row.getMetaData().getColumnName(i));
+    }
+    return names;
   }
 
   private static List<List<Object>> snapshot(Connection db, String query) throws Exception {

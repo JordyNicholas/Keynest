@@ -40,7 +40,7 @@ describe('Browser-cookie builds', () => {
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
       { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut, completeSignIn, cancelCodeStep } }] });
   });
-  afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+  afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).match('/api/v1/vault/site-rules');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
   describe('sign-in form', () => {
     function form(mode: 'signin' | 'signup' = 'signin') {
@@ -204,7 +204,15 @@ describe('Browser-cookie builds', () => {
     for (const present of ['Restore', 'Export', 'Add Vault item']) expect(labels()).toContain(present);
     expect(host.querySelector('input[type=checkbox]')).not.toBeNull();
     expect(host.querySelector('#browser-session-vault-notice')).toBeNull();
-    fixture.componentInstance.expandedId.set(sample.id);fixture.detectChanges();
+    fixture.componentInstance.openItem(sample.id);fixture.detectChanges();
+    // ADR-0030 §4: the opened item's change-password link comes over the cookie with the CSRF header.
+    const siteRules = http.expectOne('/api/v1/vault/site-rules');
+    expect(siteRules.request.body).toEqual({ url: sample.url });
+    expect(siteRules.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    expect(siteRules.request.headers.has('Authorization')).toBe(false);
+    siteRules.flush({ host: 'example.test', site: null, status: 'NOT_LISTED', policy: null, accountPolicy: null, notKept: [],
+      changePasswordUrl: 'https://example.test/.well-known/change-password' });fixture.detectChanges();
+    expect(host.querySelector<HTMLAnchorElement>('.change-password-link')?.href).toBe('https://example.test/.well-known/change-password');
     expect(labels().some(label => label.includes('Reveal'))).toBe(true);
     for (const present of ['Edit details', 'Rotate', 'Delete']) expect(labels().some(label => label.includes(present)), present).toBe(true);
     fixture.componentInstance.reveal(sample.id);
@@ -360,7 +368,7 @@ describe('Browser-cookie Vault editing', () => {
       { provide: BrowserSessionService, useValue: { enabled: true, supported: () => true, discover: () => Promise.resolve(false) } }] });
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
   });
-  afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+  afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).match('/api/v1/vault/site-rules');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
   it('edits an item with the CSRF header and never a bearer', async () => {
     const harness = await RouterTestingHarness.create('/vault/edit/item-1');
