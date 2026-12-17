@@ -360,7 +360,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$Rules",
-    "source_sha256": "cdf4c3e2d4ac126821bf8d5dd94a7e00f58d5ccf51108a52e2f6ba003de85351",
+    "source_sha256": "bc8891bb1923fee197fc8936a5cc9d1e9fa72590a915f2005f1f3b920f696297",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -383,6 +383,155 @@
         "priority": 2,
         "method": "<init>",
         "field": "bannedRegexes",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "bannedSubstrings",
+        "count": 1,
+        "reason": "request-policy-transport"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$CharacterSets",
+    "source_sha256": "bc8891bb1923fee197fc8936a5cc9d1e9fa72590a915f2005f1f3b920f696297",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "allowed",
+        "field": "allowed",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "required",
+        "field": "required",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "allowed",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "required",
+        "count": 1,
+        "reason": "request-policy-transport"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$Converted",
+    "source_sha256": "bc8891bb1923fee197fc8936a5cc9d1e9fa72590a915f2005f1f3b920f696297",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "accountProblems",
+        "field": "accountProblems",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "fromAccount",
+        "field": "fromAccount",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "notCarried",
+        "field": "notCarried",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "notKept",
+        "field": "notKept",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "notes",
+        "field": "notes",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "accountProblems",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "fromAccount",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "notCarried",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "notKept",
+        "count": 1,
+        "reason": "request-policy-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "notes",
+        "count": 1,
+        "reason": "request-policy-transport"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$Settings",
+    "source_sha256": "bc8891bb1923fee197fc8936a5cc9d1e9fa72590a915f2005f1f3b920f696297",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "bannedSubstrings",
+        "field": "bannedSubstrings",
         "count": 1,
         "reason": "request-policy-transport"
       },
@@ -452,7 +601,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultExportSnapshots",
-    "source_sha256": "f5bf6a9e1ee25239e09e72566f06271b94a9a52a26e1fe6895e2da9cc5377800",
+    "source_sha256": "35659eaf23642eae70972e310bea2f190f533d151e5ee7ea0d068f559093df56",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -674,7 +823,7 @@
   {
     "module": "libs/keynest-policy",
     "class": "dev.keynest.policy.schema.PasswordPolicyDocument",
-    "source_sha256": "0496800bbff5b6b5a8f13e34b666c43875fc16d4f12f6625cf0140571d028605",
+    "source_sha256": "7708b2c0ffa9e4cc1e55c7a5fd48007e69b90bb7153ecd8c3ad75922c0a8b3b9",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",

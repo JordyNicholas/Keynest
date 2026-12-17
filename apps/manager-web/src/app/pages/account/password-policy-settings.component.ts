@@ -7,7 +7,69 @@ import { Subscription, finalize } from 'rxjs';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { BuiltInPolicy } from '../tools/built-in-policy';
+import { CharacterClassName, CharacterSets, SetMember } from '../tools/character-rules';
+import { describeSet } from '../tools/password-policy-checks';
 import { InlineErrorComponent } from '../inline-error.component';
+
+type Rules = BuiltInPolicy['rules'];
+
+/** POST /account/password-policy/convert (ADR-0030 §7): the same rules in all three forms; nothing is stored. */
+export type ConvertedPolicy = {
+  rules: Rules;
+  siteRules: string | null;
+  notCarried: string[];
+  policyFile: string | null;
+  notes: string[];
+  fromAccount: string[];
+  notKept: string[];
+  accountProblems: string[];
+};
+
+/** Largest policy file the settings read, as the API allows. */
+export const maxPolicyFileBytes = 16_384;
+
+const fieldLabels: Record<string, string> = {
+  minLength: 'Minimum length', maxLength: 'Maximum length', requireUpper: 'Require uppercase letters',
+  requireLower: 'Require lowercase letters', requireDigit: 'Require numbers', requireSymbol: 'Require symbols',
+  minCategories: 'Minimum character types', excludeAmbiguous: 'Exclude look-alike characters',
+  forbidWhitespace: 'Exclude whitespace', forbidUsernameSubstring: 'Exclude the username',
+  bannedSubstrings: 'Blocked strings', bannedRegexes: 'Repeated characters rule', maxAgeDays: 'Expiry in days',
+  characterSets: 'Character sets', maxConsecutive: 'Longest run of one character',
+};
+
+/** A field name in words. */
+export function fieldLabel(field: string): string {
+  return fieldLabels[field] ?? field;
+}
+
+function show(value: unknown): string {
+  if (value === null || value === undefined || (Array.isArray(value) && !value.length)) return 'none';
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (Array.isArray(value)) return value.join(', ');
+  if (typeof value === 'object') return describeSets(value as CharacterSets);
+  return String(value);
+}
+
+/** Character sets in words. */
+export function describeSets(sets: CharacterSets): string {
+  const required = sets.required ?? [];
+  return `allowed: ${describeSet(sets.allowed)}` + (required.length
+    ? `; required: ${required.map((group) => describeSet(group)).join('; ')}` : '');
+}
+
+/** What would change if {@code next} replaced {@code current}, one line per field. */
+export function ruleChanges(current: Rules, next: Rules): string[] {
+  return Object.keys(fieldLabels).flatMap((field) => {
+    const before = show((current as Record<string, unknown>)[field]);
+    const after = show((next as Record<string, unknown>)[field]);
+    return before === after ? [] : [`${fieldLabel(field)}: ${before} → ${after}`];
+  });
+}
+
+const classOptions: readonly { key: CharacterClassName; label: string }[] = [
+  { key: 'lower', label: 'Lowercase letters' }, { key: 'upper', label: 'Uppercase letters' },
+  { key: 'digit', label: 'Numbers' }, { key: 'special', label: 'Symbols and space' },
+];
 
 @Component({
   selector: 'kn-password-policy-settings',
@@ -21,9 +83,19 @@ import { InlineErrorComponent } from '../inline-error.component';
         <label>Password policy
           <select name="mode" [(ngModel)]="mode">
             <option value="default">Keynest default</option>
+            <option value="length-blocklist">Length and blocklist</option>
             <option value="custom">Custom account rules</option>
           </select>
         </label>
+        @if (mode === 'length-blocklist') {
+          <p>At least 15 characters, up to 128. Spaces are allowed and no character types are required. Passwords do
+            not expire. Five or more identical characters in a row and the saved username are refused, as are your
+            blocked strings.</p>
+          <label>Blocked strings, separated by commas
+            <input type="text" name="presetBlocked" maxlength="1300" [(ngModel)]="blocked" />
+          </label>
+          <p>Matching ignores letter case. Up to 20 strings of up to 64 characters.</p>
+        }
         @if (mode === 'custom') {
           <label>Minimum length
             <input type="number" name="minLength" min="8" [max]="rules.maxLength" required [(ngModel)]="rules.minLength" />
@@ -37,7 +109,7 @@ import { InlineErrorComponent } from '../inline-error.component';
             }
           </fieldset>
           <label>Minimum different character types
-            <input type="number" name="categories" min="1" max="4" required [(ngModel)]="rules.minCategories" />
+            <input type="number" name="categories" min="0" max="4" required [(ngModel)]="rules.minCategories" />
           </label>
           <p>Types are lowercase letters, uppercase letters, numbers and symbols. Required types also count.</p>
           <label class="checkbox"><input type="checkbox" name="ambiguous" [(ngModel)]="rules.excludeAmbiguous" />Exclude 0, O, I, l and 1 because they can look alike</label>
@@ -48,10 +120,68 @@ import { InlineErrorComponent } from '../inline-error.component';
           </label>
           <p>Matching ignores letter case. Leave empty to allow all strings.</p>
           <label class="checkbox"><input type="checkbox" name="repetitions" [(ngModel)]="repetitions" />Reject four or more identical characters in a row</label>
+          <label>Longest run of one character (optional)
+            <input type="number" name="maxConsecutive" min="1" max="16" [(ngModel)]="rules.maxConsecutive" />
+          </label>
+          <fieldset><legend>Allowed characters</legend>
+            <label class="checkbox"><input type="checkbox" name="limitCharacters" [(ngModel)]="limitCharacters" />Allow only the characters chosen here</label>
+            @if (limitCharacters) {
+              @for (option of classes; track option.key) {
+                <label class="checkbox"><input type="checkbox" [name]="'allow-' + option.key" [(ngModel)]="allowedClasses[option.key]" />{{ option.label }}</label>
+              }
+              <label>Other characters
+                <input type="text" name="customCharacters" maxlength="95" spellcheck="false" [(ngModel)]="customCharacters" />
+              </label>
+              @if (requiredGroups.length) {
+                <p>Each password also needs one character from each of these groups: {{ requiredGroupsText() }}.</p>
+                <button mat-stroked-button type="button" (click)="requiredGroups = []">Remove required groups</button>
+              }
+            } @else {
+              <p>Any character may be used.</p>
+            }
+          </fieldset>
         }
         <button mat-flat-button type="submit" [disabled]="saving()">Save password policy</button>
         <p role="status">{{ status() }}</p>
       </form>
+
+      <section aria-labelledby="policy-files-heading">
+        <h3 id="policy-files-heading">Policy files and site rules</h3>
+        <p>These use your saved rules. A policy file holds the rules as JSON; site rules are the short form some
+          password managers and websites use.</p>
+        <div class="row">
+          <button mat-stroked-button type="button" [disabled]="converting()" (click)="download()">Download policy file</button>
+          <button mat-stroked-button type="button" [disabled]="converting()" (click)="copySiteRules()">Copy as site rules</button>
+          <label class="file-button">Load policy file
+            <input type="file" accept="application/json,.json" (change)="loadFile($event)" />
+          </label>
+        </div>
+        @if (siteRules(); as text) {
+          <p>Site rules: <code>{{ text }}</code></p>
+        }
+        @if (notCarried().length) {
+          <p>Site rules cannot say: {{ notCarriedText() }}.</p>
+        }
+        @if (loaded(); as file) {
+          <div role="region" aria-label="Loaded policy file">
+            @if (loadedChanges().length) {
+              <p>Using this file would change:</p>
+              <ul>
+                @for (change of loadedChanges(); track change) { <li>{{ change }}</li> }
+              </ul>
+            } @else {
+              <p>This file holds the rules you already have.</p>
+            }
+            @if (file.accountProblems.length) {
+              <p>A Keynest account cannot hold these rules as they are: {{ problemsText() }}. Edit the file and load it again.</p>
+            } @else {
+              <p>Nothing changes until you save.</p>
+              <button mat-stroked-button type="button" (click)="useLoaded()">Use these rules</button>
+            }
+            <button mat-stroked-button type="button" (click)="loaded.set(null)">Discard file</button>
+          </div>
+        }
+      </section>
     }
   `,
 })
@@ -63,26 +193,39 @@ export class PasswordPolicySettingsComponent {
   readonly error = signal('');
   readonly status = signal('');
   readonly saving = signal(false);
+  readonly converting = signal(false);
+  readonly siteRules = signal<string | null>(null);
+  readonly notCarried = signal<string[]>([]);
+  readonly loaded = signal<ConvertedPolicy | null>(null);
+  readonly loadedChanges = signal<string[]>([]);
   readonly options = [
     { key: 'requireLower', label: 'Lowercase letters' }, { key: 'requireUpper', label: 'Uppercase letters' },
     { key: 'requireDigit', label: 'Numbers' }, { key: 'requireSymbol', label: 'Symbols' },
   ] as const;
-  rules: BuiltInPolicy['rules'] | null = null;
+  readonly classes = classOptions;
+  rules: Rules | null = null;
   /** The session this form belongs to; a browser-session marker changes when another tab switches accounts. */
   private readonly session = this.auth.token();
   private load?: Subscription;
   private write?: Subscription;
+  private convert?: Subscription;
   mode = 'default';
   blocked = '';
   repetitions = false;
+  limitCharacters = false;
+  allowedClasses: Record<CharacterClassName, boolean> = { lower: true, upper: true, digit: true, special: true };
+  customCharacters = '';
+  requiredGroups: SetMember[][] = [];
 
   constructor() {
     // Never show or save one account's rules under another session (cross-tab sign-out and sign-in, #437 review).
     effect(() => {
       if (this.auth.token() === this.session) return;
-      this.load?.unsubscribe();this.write?.unsubscribe();
+      this.load?.unsubscribe();this.write?.unsubscribe();this.convert?.unsubscribe();
       this.rules = null;this.blocked = '';this.repetitions = false;this.mode = 'default';
-      this.saving.set(false);this.status.set('');
+      this.requiredGroups = [];this.customCharacters = '';this.limitCharacters = false;
+      this.siteRules.set(null);this.notCarried.set([]);this.loaded.set(null);this.loadedChanges.set([]);
+      this.saving.set(false);this.converting.set(false);this.status.set('');
       this.error.set('Your session changed. Close this section and open it again.');
     });
     this.load = this.http.get<BuiltInPolicy>(this.url, { headers: this.auth.authHeaders() })
@@ -95,27 +238,142 @@ export class PasswordPolicySettingsComponent {
 
   private current(): boolean { return !!this.session && this.auth.token() === this.session; }
 
+  requiredGroupsText(): string { return this.requiredGroups.map((group) => describeSet(group)).join('; '); }
+  notCarriedText(): string { return this.notCarried().map(fieldLabel).join(', '); }
+  problemsText(): string { return (this.loaded()?.accountProblems ?? []).map(fieldLabel).join(', '); }
+
+  private blockedList(): string[] { return this.blocked.split(',').map(word => word.trim()).filter(Boolean); }
+
+  private characterSets(): CharacterSets | null {
+    if (!this.limitCharacters) return null;
+    const allowed: SetMember[] = classOptions.filter(({ key }) => this.allowedClasses[key]).map(({ key }) => key);
+    const custom = [...new Set(this.customCharacters)].join('');
+    if (custom) allowed.push({ custom });
+    return this.requiredGroups.length ? { allowed, required: this.requiredGroups } : { allowed };
+  }
+
   save(): void {
     if (!this.rules || this.saving() || !this.current()) return;
     this.error.set('');
     this.status.set('');
+    let body: object;
+    if (this.mode === 'custom') {
+      const characterSets = this.characterSets();
+      if (characterSets && !characterSets.allowed.length) {
+        this.error.set('Choose at least one kind of allowed character, or allow any character.');
+        return;
+      }
+      const maxConsecutive = this.rules.maxConsecutive || null;
+      body = { mode: 'custom', rules: { ...this.rules, bannedSubstrings: this.blockedList(),
+        bannedRegexes: this.repetitions ? ['(.)\\1{3,}'] : [], characterSets, maxConsecutive } };
+    } else if (this.mode === 'length-blocklist') {
+      body = { mode: 'length-blocklist', bannedSubstrings: this.blockedList() };
+    } else {
+      body = { mode: 'default' };
+    }
     this.saving.set(true);
-    const rules = { ...this.rules, bannedSubstrings: this.blocked.split(',').map(word => word.trim()).filter(Boolean),
-      bannedRegexes: this.repetitions ? ['(.)\\1{3,}'] : [] };
-    this.write = this.http.put<BuiltInPolicy>(this.url, { mode: this.mode, rules }, { headers: this.auth.authHeaders() })
+    this.write = this.http.put<BuiltInPolicy>(this.url, body, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.saving.set(false)))
       .subscribe({
-        next: (policy) => { if (!this.current()) return;this.accept(policy); this.status.set('Password policy saved. Reload any open password forms.'); },
+        next: (policy) => { if (!this.current()) return;this.accept(policy); this.siteRules.set(null);this.notCarried.set([]);
+          this.status.set('Password policy saved. Reload any open password forms.'); },
         error: ({ status }) => { if (this.current()) this.error.set(status === 401 ? 'Your session expired. Sign in again.'
           : status === 403 ? 'This request was refused. Reload the page and try again.'
-          : 'Could not save the policy. Use lengths from 8 to 128 and at most 20 blocked strings of 64 characters each.'); },
+          : 'Could not save the policy. Use lengths from 8 to 128, at most 20 blocked strings of 64 characters each, a run limit from 1 to 16, and allowed characters that every required group can use.'); },
+      });
+  }
+
+  /** The saved rules as a policy file, downloaded by the browser. */
+  download(): void {
+    this.runConvert({}, (result) => {
+      if (!result.policyFile) {
+        this.error.set('These rules have no policy file form: policy files allow an expiry of at most 3650 days.');
+        return;
+      }
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(new Blob([result.policyFile], { type: 'application/json' }));
+      link.href = url;
+      link.download = 'keynest-password-policy.json';
+      link.click();
+      URL.revokeObjectURL(url);
+      this.status.set('Policy file downloaded.');
+    });
+  }
+
+  /** The saved rules as a site rules string, copied to the clipboard and shown. */
+  copySiteRules(): void {
+    this.runConvert({}, (result) => {
+      this.siteRules.set(result.siteRules);
+      this.notCarried.set(result.notCarried);
+      if (!result.siteRules) {
+        this.error.set('These rules need more required groups than site rules can hold.');
+        return;
+      }
+      const text = result.siteRules;
+      navigator.clipboard.writeText(text).then(
+        () => { if (this.current() && this.siteRules() === text) this.status.set('Site rules copied.'); },
+        () => { if (this.current() && this.siteRules() === text) this.status.set('Select and copy the site rules below.'); });
+    });
+  }
+
+  /** Reads a chosen policy file and shows what using it would change; nothing is saved here. */
+  loadFile(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || !this.current()) return;
+    this.loaded.set(null);
+    if (file.size > maxPolicyFileBytes) {
+      this.error.set('Policy files can be at most 16 KB.');
+      return;
+    }
+    void file.text().then((policyFile) => {
+      if (!this.current()) return;
+      this.runConvert({ policyFile }, (result) => {
+        this.loaded.set(result);
+        this.loadedChanges.set(this.rules ? ruleChanges(this.rules, result.rules) : []);
+      }, 'Could not read that policy file. Check that it is a Keynest policy file of version 1 or 2.');
+    }, () => { if (this.current()) this.error.set('Could not read that file.'); });
+  }
+
+  /** Puts the loaded file's rules in the form as custom rules, to save or change first. */
+  useLoaded(): void {
+    const result = this.loaded();
+    if (!result || result.accountProblems.length) return;
+    this.accept({ id: 'loaded', mode: 'custom', rules: result.rules });
+    this.loaded.set(null);
+    this.status.set('Rules from the file are in the form. Save to use them.');
+  }
+
+  private runConvert(body: object, next: (result: ConvertedPolicy) => void,
+    failure = 'Could not convert your rules. Try again.'): void {
+    if (this.converting() || !this.current()) return;
+    this.error.set('');
+    this.status.set('');
+    this.converting.set(true);
+    this.convert = this.http.post<ConvertedPolicy>(`${this.url}/convert`, body, { headers: this.auth.authHeaders() })
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.converting.set(false)))
+      .subscribe({
+        next: (result) => { if (this.current()) next(result); },
+        error: ({ status }) => { if (this.current()) this.error.set(status === 401 ? 'Your session expired. Sign in again.'
+          : status === 403 ? 'This request was refused. Reload the page and try again.' : failure); },
       });
   }
 
   private accept(policy: BuiltInPolicy): void {
     this.rules = { ...policy.rules };
-    this.mode = policy.id === 'keynest.default.v1' ? 'default' : 'custom';
+    this.mode = policy.mode ?? (policy.id === 'keynest.default.v1' ? 'default' : 'custom');
     this.blocked = policy.rules.bannedSubstrings.join(', ');
     this.repetitions = Boolean(policy.rules.bannedRegexes?.length);
+    const sets = policy.rules.characterSets;
+    this.limitCharacters = !!sets;
+    this.allowedClasses = { lower: false, upper: false, digit: false, special: false };
+    this.customCharacters = '';
+    for (const member of sets?.allowed ?? []) {
+      if (typeof member === 'string') this.allowedClasses[member] = true;
+      else this.customCharacters += member.custom;
+    }
+    if (!sets) this.allowedClasses = { lower: true, upper: true, digit: true, special: true };
+    this.requiredGroups = sets?.required ?? [];
   }
 }

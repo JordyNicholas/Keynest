@@ -137,7 +137,7 @@ public class VaultExportSnapshots {
     if (rows.size() != headers.size())
       throw new VaultExportFailure(EXPORT_CHANGED);
     rows.sort(Comparator.comparing(VaultItem::getId));
-    ObjectNode policy = JSON.valueToTree(policies.inspect(owner));
+    ObjectNode policy = portablePolicy(JSON.valueToTree(policies.inspect(owner)));
     MessageDigest digest = MessageDigest.getInstance("SHA-256");
     add(digest, "keynest.export.keynest.snapshot.v1");
     add(digest, owner);
@@ -216,6 +216,22 @@ public class VaultExportSnapshots {
     if (value != null)
       digest.update(value);
   }
+  /**
+   * The account policy as the portable format holds it: no settings mode (the ID names it), and the version 2 fields
+   * (ADR-0030) only when set, so backups of version 1 rules stay readable by releases from before them.
+   */
+  private static ObjectNode portablePolicy(ObjectNode view) {
+    view.remove("mode");
+    ObjectNode rules = (ObjectNode) view.get("rules");
+    for (String field : new String[]{"characterSets", "maxConsecutive"}) {
+      if (rules.path(field).isNull())
+        rules.remove(field);
+    }
+    if (rules.get("characterSets") instanceof ObjectNode sets && sets.path("required").isNull())
+      sets.remove("required");
+    return view;
+  }
+
   private record State(List<VaultItem> items, ObjectNode policy, String snapshot) {
   }
   public record Preview(String destination, boolean encrypted, int version, int itemCount, String snapshot,

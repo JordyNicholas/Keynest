@@ -78,6 +78,8 @@ public class RouteAccessCatalog {
       Access.AUTHENTICATED),
     new Route("PUT", ApiPaths.ACCOUNT_PASSWORD_POLICY, AccountPasswordPolicyController.class, "update",
       Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_CONVERT, AccountPasswordPolicyController.class, "convert",
+      Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_EXPORT_PREVIEW, VaultExportController.class, "preview", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_EXPORT_DOWNLOAD, VaultExportController.class, "download", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_RESTORE_PREVIEW, VaultRestoreController.class, "preview", Access.AUTHENTICATED),
@@ -106,7 +108,7 @@ public class RouteAccessCatalog {
 
   /**
    * Routes whose owner may be proven by a CSRF-checked browser cookie when browser sessions are enabled: Vault reads and
-   * reveal (#413 slice 3), Vault item writes and the optional-owner policy tools (slice 6), export and restore (slice 7), the account password policy and AI explanations (slice 8a), owner email verification (slice 8b), the Vault health report (ADR-0028), and the second-factor account routes (ADR-0029). Every other authenticated route keeps bearer-only authority,
+   * reveal (#413 slice 3), Vault item writes and the optional-owner policy tools (slice 6), export and restore (slice 7), the account password policy and AI explanations (slice 8a), policy conversion (ADR-0030), owner email verification (slice 8b), the Vault health report (ADR-0028), and the second-factor account routes (ADR-0029). Every other authenticated route keeps bearer-only authority,
    * so a lone cookie there is no credential (401).
    */
   private static final Set<String> COOKIE_AUTHORITY = Set.of("GET " + ApiPaths.VAULT_ITEMS,
@@ -124,6 +126,8 @@ public class RouteAccessCatalog {
     "POST " + ApiPaths.VAULT_HEALTH,
     // Account password policy and AI explanations (slice 8a): plain owner routes, same per-use checks.
     "GET " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "PUT " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "POST " + ApiPaths.AI_EXPLAIN,
+    // Policy conversion (ADR-0030 §7) reads the account's rules and stores nothing.
+    "POST " + ApiPaths.ACCOUNT_PASSWORD_POLICY_CONVERT,
     // Owner email verification (slice 8b) uses the typed browser path bound to the initiating session.
     "POST " + ApiPaths.OWNER_VERIFICATION_REQUEST, "POST " + ApiPaths.OWNER_VERIFICATION_CONFIRM,
     // The second factor (ADR-0029): password re-checks and an in-transaction check of this exact session.

@@ -37,7 +37,8 @@
           [minLength]="rules.minLength" [maxLength]="rules.maxLength"
           [requiredGroups]="rules.requiredGroups" [minCategories]="rules.minCategories"
           [excludeAmbiguous]="rules.excludeAmbiguous"
-          [bannedSubstrings]="rules.bannedSubstrings" [bannedRegexes]="rules.bannedRegexes" [username]="username().trim()" [forbidUsernameSubstring]="rules.forbidUsernameSubstring" />
+          [bannedSubstrings]="rules.bannedSubstrings" [bannedRegexes]="rules.bannedRegexes" [username]="username().trim()" [forbidUsernameSubstring]="rules.forbidUsernameSubstring"
+          [forbidWhitespace]="rules.forbidWhitespace" [characterSets]="rules.characterSets" [maxConsecutive]="rules.maxConsecutive" />
       } @else if (loadingPolicy()) {
         <p role="status">Loading Vault password rules…</p>
       } @else {

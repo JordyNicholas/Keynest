@@ -124,7 +124,30 @@ class VaultExportIntegrationTest {
       }
     }
     assertThat(file.path("accountPolicy").path("id").textValue()).isEqualTo("keynest.default.v1");
+    assertThat(file.path("accountPolicy").has("mode")).isFalse();
+    assertThat(file.path("accountPolicy").path("rules").has("characterSets")).isFalse();
+    assertThat(file.path("accountPolicy").path("rules").has("maxConsecutive")).isFalse();
     assertThat(response.getContentAsString()).doesNotContain(SECRET, ACCOUNT, BACKUP, "Synthetic first");
+  }
+
+  /** ADR-0030: version 2 account rules travel in backups, and only the fields that are set. */
+  @Test
+  void versionTwoAccountRulesTravelInTheBackup() throws Exception {
+    var current = policies.inspect(owner).rules();
+    var sets = new AccountPasswordPolicyService.CharacterSets(java.util.List.of("lower", "digit"), null);
+    policies.update(owner,
+      new AccountPasswordPolicyService.Settings("custom",
+        new AccountPasswordPolicyService.Rules(current.minLength(), current.maxLength(), false, false, false, false, 0,
+          false, false, false, java.util.List.of(), java.util.List.of(), null, sets, 3)));
+    ObjectNode selection = all();
+    var response = mvc
+      .perform(post(ApiPaths.VAULT_EXPORT_DOWNLOAD).header("Authorization", bearer)
+        .contentType(MediaType.APPLICATION_JSON).content(download(selection, preview(selection)).toString()))
+      .andExpect(status().isOk()).andReturn().getResponse();
+    JsonNode rules = new EncryptedVaultBackup().decrypt(response.getContentAsByteArray(), BACKUP.toCharArray())
+      .path("accountPolicy").path("rules");
+    assertThat(rules.path("maxConsecutive").intValue()).isEqualTo(3);
+    assertThat(rules.path("characterSets").toString()).isEqualTo("{\"allowed\":[\"lower\",\"digit\"]}");
   }
 
   @Test
