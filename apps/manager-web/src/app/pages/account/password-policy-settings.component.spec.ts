@@ -165,8 +165,8 @@ describe('Account password policy settings', () => {
       const file = new File(['{"id":"site"}'], 'policy.json', { type: 'application/json' });
       Object.defineProperty(input, 'files', { value: [file] });
       component.loadFile({ target: input } as unknown as Event);
-      await new Promise((resolve) => setTimeout(resolve));
-      const convert = http.expectOne('/api/v1/account/password-policy/convert');
+      // Reading the file is asynchronous and can take more than one task in a real browser.
+      const convert = await vi.waitFor(() => http.expectOne('/api/v1/account/password-policy/convert'));
       expect(convert.request.method).toBe('POST');
       expect(convert.request.body).toEqual({ policyFile: '{"id":"site"}' });
       convert.flush(converted());
@@ -198,16 +198,20 @@ describe('Account password policy settings', () => {
 
     it('copies the saved rules as site rules and names what they cannot say', async () => {
       const component = open();
-      const writeText = vi.fn().mockResolvedValue(undefined);
-      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-      component.copySiteRules();
-      const convert = http.expectOne('/api/v1/account/password-policy/convert');
-      expect(convert.request.body).toEqual({});
-      convert.flush(converted());
-      expect(writeText).toHaveBeenCalledWith(converted().siteRules);
-      expect(component.notCarriedText()).toBe('Blocked strings');
-      await Promise.resolve();
-      expect(component.status()).toBe('Site rules copied.');
+      // Spy on the real clipboard and restore it, so later spec files see a clean writeText.
+      const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+      try {
+        component.copySiteRules();
+        const convert = http.expectOne('/api/v1/account/password-policy/convert');
+        expect(convert.request.body).toEqual({});
+        convert.flush(converted());
+        expect(writeText).toHaveBeenCalledExactlyOnceWith(converted().siteRules);
+        expect(component.notCarriedText()).toBe('Blocked strings');
+        await Promise.resolve();
+        expect(component.status()).toBe('Site rules copied.');
+      } finally {
+        writeText.mockRestore();
+      }
     });
 
     it('explains when the rules have no policy file form', () => {
