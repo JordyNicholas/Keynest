@@ -58,6 +58,8 @@ public final class ApiPaths {
   public static final String VAULT_RESTORE_APPLY = VAULT_RESTORES + "/apply";
   public static final String AI_EXPLAIN = API_V1 + "/ai/policy/explain";
   public static final String ACCOUNT_PASSWORD_POLICY = API_V1 + "/account/password-policy";
+  /** Converts between policy files, site rules strings and the account's rules (ADR-0030 §7). */
+  public static final String ACCOUNT_PASSWORD_POLICY_CONVERT = ACCOUNT_PASSWORD_POLICY + "/convert";
   /** ADR-0029: the owner's authenticator-app second factor. */
   public static final String ACCOUNT_SECOND_FACTOR = API_V1 + "/account/second-factor";
   public static final String ACCOUNT_SECOND_FACTOR_SETUP = ACCOUNT_SECOND_FACTOR + "/setup";
@@ -75,7 +77,7 @@ public final class ApiPaths {
     VAULT_EXPORT_PREVIEW, VAULT_EXPORT_DOWNLOAD, VAULT_RESTORE_PREVIEW, VAULT_RESTORE_APPLY, VAULT_BATCH_DELETE,
     VAULT_HEALTH, BROWSER_BOOTSTRAP, BROWSER_LOGIN, BROWSER_LOGOUT, BROWSER_CLEAR, BROWSER_LOGOUT_ALL, BROWSER_PASSWORD,
     AUTH_LOGIN_SECOND_FACTOR, BROWSER_LOGIN_SECOND_FACTOR, ACCOUNT_SECOND_FACTOR_SETUP, ACCOUNT_SECOND_FACTOR_CONFIRM,
-    ACCOUNT_SECOND_FACTOR_RECOVERY_CODES, ACCOUNT_SECOND_FACTOR_DISABLE);
+    ACCOUNT_SECOND_FACTOR_RECOVERY_CODES, ACCOUNT_SECOND_FACTOR_DISABLE, ACCOUNT_PASSWORD_POLICY_CONVERT);
 
   private ApiPaths() {
   }

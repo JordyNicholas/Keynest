@@ -1,4 +1,5 @@
 import { BuiltInPolicy } from './built-in-policy';
+import { longestRun, setCharacters, SetMember } from './character-rules';
 import { characterGroups, CharacterSelection } from './password-options';
 
 export type PolicyCheck = {
@@ -69,6 +70,22 @@ export function previewBuiltInPolicy(sample: string, rules: BuiltInPolicy['rules
     checks.push({ id: 'password.banned_substring', label: 'Avoid blocked words or strings', help: `Blocked anywhere, ignoring case: ${rules.bannedSubstrings.join(', ')}.`,
       met: containsBannedString ? false : hasNonAscii ? null : true });
   }
+  if (rules.characterSets) {
+    const allowed = setCharacters(rules.characterSets.allowed);
+    checks.push({ id: 'password.char_not_allowed', label: 'Use only the characters these rules allow',
+      help: `Allowed: ${describeSet(rules.characterSets.allowed)}.`,
+      met: [...sample].every((c) => allowed.includes(c)) });
+    const groups = rules.characterSets.required ?? [];
+    if (groups.length) {
+      checks.push({ id: 'password.require_set', label: groups.length === 1 ? 'Include a character from the required group' : `Include a character from each of ${groups.length} required groups`,
+        help: groups.map((group) => describeSet(group)).join('; ') + '.',
+        met: groups.every((group) => { const characters = setCharacters(group); return [...sample].some((c) => characters.includes(c)); }) });
+    }
+  }
+  if (rules.maxConsecutive) {
+    checks.push({ id: 'password.max_consecutive', label: `Use at most ${rules.maxConsecutive} identical ${rules.maxConsecutive === 1 ? 'character' : 'characters'} in a row`,
+      met: longestRun(sample) <= rules.maxConsecutive });
+  }
   if (rules.bannedRegexes === undefined || rules.bannedRegexes.length) checks.push({ id: 'password.banned_regex', label: 'Avoid blocked patterns', help: (rules.bannedRegexes ?? []).map(pattern => pattern === '(.)\\1{3,}' ? 'Four or more identical characters in a row, such as aaaa or !!!!.' : pattern).join(' '), met: null });
   return checks;
 }
@@ -84,4 +101,15 @@ export function confirmBuiltInPolicy(checks: PolicyCheck[], valid: boolean, viol
     confirmed.push({ id: 'api', label: 'Pass the Manager API’s policy check', met: false });
   }
   return confirmed;
+}
+
+const classLabels: Record<string, string> = {
+  upper: 'uppercase letters', lower: 'lowercase letters', digit: 'numbers', special: 'symbols and space',
+};
+
+/** A set in words, such as "lowercase letters, numbers and - _". */
+export function describeSet(members: readonly SetMember[]): string {
+  const parts = members.map((member) => typeof member === 'string' ? classLabels[member] ?? member
+    : [...member.custom].map((c) => c === ' ' ? 'space' : c).join(' '));
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? '';
 }

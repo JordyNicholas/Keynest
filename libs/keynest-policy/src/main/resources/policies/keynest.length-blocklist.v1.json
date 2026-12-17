@@ -1,0 +1,19 @@
+{
+  "id": "keynest.length-blocklist.v1",
+  "version": 2,
+  "description": "Length and blocklist preset (ADR-0030): at least 15 characters, spaces allowed, no character type rules, no expiry, runs of more than 4 identical characters refused. The account adds its own blocked strings.",
+  "appliesTo": ["generate", "create", "update", "rotate"],
+  "rules": {
+    "minLength": 15,
+    "maxLength": 128,
+    "requireUpper": false,
+    "requireLower": false,
+    "requireDigit": false,
+    "requireSymbol": false,
+    "minCategories": 0,
+    "excludeAmbiguous": false,
+    "forbidWhitespace": false,
+    "forbidUsernameSubstring": true,
+    "maxConsecutive": 4
+  }
+}

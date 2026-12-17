@@ -8,7 +8,7 @@ Open **Generate a password** or **Check a password** on the homepage. Generation
 
 Open **Tools** in the workspace. **Generate password** lets you adjust length, permitted character types, and an optional keyword within your account policy. **Check password policy** previews rules as you type and can send a sample to the Manager API for a final check. Closing or switching clears temporary values. Direct links use `/tools?tool=generate#generate` and `/tools?tool=check#check`.
 
-For personalized rules, open **Account settings → Password policy** and select the default or save custom rules. The selection applies to signed-in generation and checking, new Vault items, and replacements. The server also checks rules that depend on a saved username when you save a Vault item. See [policy rules and API behavior](../api/account-password-policy.md).
+For personalized rules, open **Account settings → Password policy** and select the default, the length and blocklist preset (at least 15 characters, your blocked strings) or custom rules. Custom rules can limit the allowed characters and the longest run of one character, and the same section downloads or loads a Keynest policy file and copies your rules as site rules. The selection applies to signed-in generation and checking, new Vault items, and replacements. The server also checks rules that depend on a saved username when you save a Vault item. See [policy rules and API behavior](../api/account-password-policy.md).
 
 ## Optional AI explanation
 

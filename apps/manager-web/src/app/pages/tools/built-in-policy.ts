@@ -1,7 +1,10 @@
+import { CharacterSets } from './character-rules';
 import { maxPasswordLength, minPasswordLength } from './password-options';
 
 export type BuiltInPolicy = {
   id: string;
+  /** Account settings only: default, length-blocklist or custom. */
+  mode?: string;
   rules: {
     minLength: number;
     maxLength: number;
@@ -15,6 +18,11 @@ export type BuiltInPolicy = {
     forbidUsernameSubstring: boolean;
     bannedSubstrings: string[];
     bannedRegexes?: string[];
+    maxAgeDays?: number | null;
+    /** Version 2 character sets (ADR-0030); absent or null for version 1 rules. */
+    characterSets?: CharacterSets | null;
+    /** Longest run of one identical character; absent or null when not limited. */
+    maxConsecutive?: number | null;
   };
 };
 
@@ -33,5 +41,8 @@ export function generatorOptionsForPolicy(rules: BuiltInPolicy['rules']) {
     forbidUsernameSubstring: rules.forbidUsernameSubstring,
     bannedSubstrings: rules.bannedSubstrings ?? [],
     bannedRegexes: rules.bannedRegexes ?? [],
+    forbidWhitespace: rules.forbidWhitespace,
+    characterSets: rules.characterSets ?? null,
+    maxConsecutive: rules.maxConsecutive ?? null,
   };
 }

@@ -30,4 +30,12 @@ public class AccountPasswordPolicyController {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
       .body(policies.update(RequestOwner.require(request), settings));
   }
+
+  /** Converts between policy files, site rules strings and the account's rules; stores nothing (ADR-0030 §7). */
+  @PostMapping("/convert") // ApiPaths.ACCOUNT_PASSWORD_POLICY_CONVERT
+  public ResponseEntity<AccountPasswordPolicyService.Converted> convert(HttpServletRequest request,
+    @Valid @RequestBody AccountPasswordPolicyService.ConvertRequest body) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+      .body(policies.convert(RequestOwner.require(request).getId(), body));
+  }
 }

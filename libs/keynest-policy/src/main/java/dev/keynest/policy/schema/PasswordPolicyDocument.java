@@ -95,7 +95,7 @@ public final class PasswordPolicyDocument {
   /** Most custom sets in one document, across the allowed set and the required groups. */
   public static final int MAX_CUSTOM_SETS = 8;
 
-  private static CharacterRules characterRules(CharacterSets sets) {
+  static CharacterRules characterRules(CharacterSets sets) {
     if (sets == null) {
       return null;
     }

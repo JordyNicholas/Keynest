@@ -3,7 +3,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
 import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
-import { PasswordPolicySettingsComponent } from './password-policy-settings.component';
+import { CharacterSets } from '../tools/character-rules';
+import { PasswordPolicySettingsComponent, ruleChanges } from './password-policy-settings.component';
 
 describe('Account password policy settings', () => {
   it('loads and saves authenticated rules and can restore the default selection', () => {
@@ -91,5 +92,138 @@ describe('Account password policy settings', () => {
       expect(pending.cancelled).toBe(true);
       expect(component.rules).toBeNull();
     });
+  });
+
+  describe('presets, character sets and policy files (ADR-0030)', () => {
+    const rules = { minLength: 16, maxLength: 128, minCategories: 3, requireLower: true, requireUpper: true,
+      requireDigit: true, requireSymbol: true, excludeAmbiguous: true, forbidWhitespace: true,
+      forbidUsernameSubstring: true, bannedSubstrings: ['keynest'], bannedRegexes: [] };
+    const sets: CharacterSets = { allowed: ['lower', 'digit', { custom: '-_' }], required: [['digit']] };
+    const converted = (overrides: object = {}) => ({ rules: { ...rules, minLength: 20, characterSets: sets, maxConsecutive: 3 },
+      siteRules: 'minlength: 20; maxlength: 128; allowed: lower, digit, [-_]; required: digit; max-consecutive: 3;',
+      notCarried: ['bannedSubstrings'], policyFile: '{"id":"keynest.account.x"}', notes: [], fromAccount: [],
+      notKept: [], accountProblems: [], ...overrides });
+    let http: HttpTestingController;
+    beforeEach(() => {
+      TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+        { provide: API_BASE_URL, useValue: '/api/v1' }] });
+      TestBed.inject(AuthService).setSession('test-session', 'synthetic@example.test');
+      http = TestBed.inject(HttpTestingController);
+    });
+    afterEach(() => { http.verify();TestBed.inject(AuthService).clearSession(); });
+
+    function open(policy: object = { id: 'keynest.default.v1', mode: 'default', rules }) {
+      const fixture = TestBed.createComponent(PasswordPolicySettingsComponent);
+      http.expectOne('/api/v1/account/password-policy').flush(policy);
+      return fixture.componentInstance;
+    }
+
+    it('saves the length and blocklist preset with only the blocked strings', () => {
+      const component = open();
+      component.mode = 'length-blocklist';
+      component.blocked = 'acme, keynest';
+      component.save();
+      const save = http.expectOne(request => request.method === 'PUT');
+      expect(save.request.body).toEqual({ mode: 'length-blocklist', bannedSubstrings: ['acme', 'keynest'] });
+      save.flush({ id: 'keynest.length-blocklist.v1.x', mode: 'length-blocklist',
+        rules: { ...rules, minLength: 15, minCategories: 0, maxConsecutive: 4 } });
+      expect(component.mode).toBe('length-blocklist');
+    });
+
+    it('reads stored character sets into the form and saves them back', () => {
+      const component = open({ id: 'keynest.account.x', mode: 'custom', rules: { ...rules, characterSets: sets, maxConsecutive: 3 } });
+      expect(component.limitCharacters).toBe(true);
+      expect(component.allowedClasses).toEqual({ lower: true, upper: false, digit: true, special: false });
+      expect(component.customCharacters).toBe('-_');
+      expect(component.requiredGroups).toEqual([['digit']]);
+      component.allowedClasses.upper = true;
+      component.save();
+      const save = http.expectOne(request => request.method === 'PUT');
+      expect(save.request.body.rules.characterSets).toEqual({ allowed: ['lower', 'upper', 'digit', { custom: '-_' }],
+        required: [['digit']] });
+      expect(save.request.body.rules.maxConsecutive).toBe(3);
+      save.flush({ id: 'keynest.account.x', mode: 'custom', rules: save.request.body.rules });
+    });
+
+    it('sends no character sets when any character is allowed, and refuses an empty allowed list', () => {
+      const component = open({ id: 'keynest.account.x', mode: 'custom', rules });
+      component.save();
+      const save = http.expectOne(request => request.method === 'PUT');
+      expect(save.request.body.rules.characterSets).toBeNull();
+      expect(save.request.body.rules.maxConsecutive).toBeNull();
+      save.flush({ id: 'keynest.account.x', mode: 'custom', rules });
+      component.limitCharacters = true;
+      component.allowedClasses = { lower: false, upper: false, digit: false, special: false };
+      component.save();
+      http.expectNone(request => request.method === 'PUT');
+      expect(component.error()).toContain('allowed character');
+    });
+
+    it('loads a policy file, shows the changes and puts the rules in the form without saving', async () => {
+      const component = open();
+      const input = document.createElement('input');
+      const file = new File(['{"id":"site"}'], 'policy.json', { type: 'application/json' });
+      Object.defineProperty(input, 'files', { value: [file] });
+      component.loadFile({ target: input } as unknown as Event);
+      await new Promise((resolve) => setTimeout(resolve));
+      const convert = http.expectOne('/api/v1/account/password-policy/convert');
+      expect(convert.request.method).toBe('POST');
+      expect(convert.request.body).toEqual({ policyFile: '{"id":"site"}' });
+      convert.flush(converted());
+      expect(component.loadedChanges()).toContain('Minimum length: 16 → 20');
+      expect(component.loadedChanges().some((line) => line.startsWith('Character sets: none →'))).toBe(true);
+      component.useLoaded();
+      expect(component.mode).toBe('custom');
+      expect(component.rules!.minLength).toBe(20);
+      expect(component.limitCharacters).toBe(true);
+      http.expectNone(request => request.method === 'PUT');
+    });
+
+    it('keeps a file the account cannot hold out of the form', () => {
+      const component = open();
+      component.loaded.set(converted({ accountProblems: ['minLength'] }));
+      component.useLoaded();
+      expect(component.rules!.minLength).toBe(16);
+      expect(component.problemsText()).toBe('Minimum length');
+    });
+
+    it('refuses files over 16 KB before sending them', () => {
+      const component = open();
+      const input = document.createElement('input');
+      Object.defineProperty(input, 'files', { value: [new File(['x'.repeat(16_385)], 'big.json')] });
+      component.loadFile({ target: input } as unknown as Event);
+      expect(component.error()).toContain('16 KB');
+      http.expectNone('/api/v1/account/password-policy/convert');
+    });
+
+    it('copies the saved rules as site rules and names what they cannot say', async () => {
+      const component = open();
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      component.copySiteRules();
+      const convert = http.expectOne('/api/v1/account/password-policy/convert');
+      expect(convert.request.body).toEqual({});
+      convert.flush(converted());
+      expect(writeText).toHaveBeenCalledWith(converted().siteRules);
+      expect(component.notCarriedText()).toBe('Blocked strings');
+      await Promise.resolve();
+      expect(component.status()).toBe('Site rules copied.');
+    });
+
+    it('explains when the rules have no policy file form', () => {
+      const component = open();
+      component.download();
+      http.expectOne('/api/v1/account/password-policy/convert').flush(converted({ policyFile: null }));
+      expect(component.error()).toContain('3650 days');
+    });
+  });
+
+  it('lists rule changes in words', () => {
+    const base = { minLength: 16, maxLength: 128, minCategories: 3, requireLower: true, requireUpper: true,
+      requireDigit: true, requireSymbol: true, excludeAmbiguous: true, forbidWhitespace: true,
+      forbidUsernameSubstring: true, bannedSubstrings: [] as string[], bannedRegexes: [] as string[] };
+    expect(ruleChanges(base, { ...base })).toEqual([]);
+    expect(ruleChanges(base, { ...base, requireSymbol: false, maxConsecutive: 2, bannedSubstrings: ['a', 'b'] }))
+      .toEqual(['Require symbols: yes → no', 'Blocked strings: none → a, b', 'Longest run of one character: none → 2']);
   });
 });
