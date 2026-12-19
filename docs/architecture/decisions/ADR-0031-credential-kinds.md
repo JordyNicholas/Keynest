@@ -2,7 +2,13 @@
 
 ## Status
 
-**Proposed** — December 19, 2026 (America/Sao_Paulo). Roadmap Phase 7B item C4, M2 Track C ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)); ideas IDEA-020 (policy per credential kind) and IDEA-021 (factor separation) in the [idea catalog](../../design/ideas/CATALOG.md); positioning D8 (policy intelligence). It extends [ADR-0004](ADR-0004-password-policy-schema.md) (policy schema), [ADR-0011](ADR-0011-account-password-policy.md) (account policy), [ADR-0013](ADR-0013-authenticated-vault-export.md) and [ADR-0015](ADR-0015-authenticated-native-restore.md) (export and restore), and [ADR-0028](ADR-0028-vault-health-report.md) (health report). It changes neither the Seal envelope nor the item AAD. A proposed ADR authorizes no implementation; implementation is a new feature (M-a) that changes what the Vault stores and checks (M-b review), so each build PR needs the owner's yes before it merges (D17).
+**Accepted** — December 19, 2026 (America/Sao_Paulo), #548, owner decision D27 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. Roadmap Phase 7B item C4, M2 Track C ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)); ideas IDEA-020 (policy per credential kind) and IDEA-021 (factor separation) in the [idea catalog](../../design/ideas/CATALOG.md); positioning D8 (policy intelligence). It extends [ADR-0004](ADR-0004-password-policy-schema.md) (policy schema), [ADR-0011](ADR-0011-account-password-policy.md) (account policy), [ADR-0013](ADR-0013-authenticated-vault-export.md) and [ADR-0015](ADR-0015-authenticated-native-restore.md) (export and restore), and [ADR-0028](ADR-0028-vault-health-report.md) (health report). It changes neither the Seal envelope nor the item AAD. Acceptance fixes the design below; it is not evidence of implementation. Implementation is a new feature (M-a) that changes what the Vault stores and checks (M-b review), so each build PR needs the owner's yes before it merges (D17).
+
+**Owner decision, December 19, 2026 (D27).** Asked whether to accept this ADR with the maintainer's four suggestions in §9, the owner answered: "Accept ADR-0031". So:
+1. The first build has the five kinds in §1.
+2. An authenticator key and recovery codes are always items of their own, linked to their login item only by the optional For link.
+3. Keynest does not show the current six-digit code for a stored authenticator key.
+4. The number of recovery codes left is kept as a plain number beside the item.
 
 ## Context
 
@@ -101,7 +107,7 @@ When an owner saves or changes a `backup-passphrase` item, the server checks the
 
 Each code PR goes through the review agent, an M-b decision comment, green CI and the owner's yes.
 
-### 9. Questions for the owner, with the maintainer's suggestions
+### 9. Questions for the owner, with the maintainer's suggestions (answered: all four accepted, D27)
 
 1. **Which kinds come first?** Suggestion: the five in §1 (website password as today, backup passphrase, API token, authenticator key, recovery codes). Tokens longer than 1,024 characters, SSH keys and free-text secure notes wait until these are in use, because each needs its own size limits and display.
 2. **Can an owner keep an authenticator key inside the same item as its password?** Suggestion: no. Always separate items, linked by the optional For link so they show side by side. Allowing both in one item would undo the protection this design is for.
