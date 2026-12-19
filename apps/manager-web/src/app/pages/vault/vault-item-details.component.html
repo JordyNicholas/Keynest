@@ -1,23 +1,42 @@
 @let details = item();
 <dl class="item-metadata">
+  @if (kind() !== 'login') { <dt>Kind</dt><dd>{{ text().name }}</dd> }
   @if (details.url) { <dt>Website</dt><dd>{{ details.url }} <kn-change-password-link [url]="changePasswordUrl()" /></dd> }
   @if (details.username) { <dt>Username</dt><dd>{{ details.username }}</dd> }
+  @if (details.forItem) { <dt>For</dt><dd><a [routerLink]="['/vault']" [queryParams]="{ item: details.forItem }">Show the login it belongs to</a></dd> }
+  @if (kind() === 'recovery-codes' && details.codesLeft != null) { <dt>Codes left</dt><dd>{{ details.codesLeft }}</dd> }
   <dt>Expiry</dt><dd>{{ details.expiresAt ? (details.expiresAt | date:'medium') : 'No expiry set' }}</dd>
-  @if (details.lastRotatedAt) { <dt>Password last set</dt><dd>{{ details.lastRotatedAt | date:'medium' }}</dd> }
+  @if (details.lastRotatedAt) { <dt>{{ kind() === 'login' ? 'Password' : text().secret }} last set</dt><dd>{{ details.lastRotatedAt | date:'medium' }}</dd> }
   @if (details.notifyBeforeDays != null) { <dt>Expiry notice</dt><dd>{{ details.notifyBeforeDays }} days before expiry</dd> }
 </dl>
 @if (secret(); as secret) {
-  <output class="secret" aria-live="polite">{{ secret }}</output><p class="conceal-countdown">Concealing in {{ remaining() }} seconds.</p>
-} @else { <p class="concealed-note">Password concealed. Reveals last {{ revealSeconds() }} seconds.</p> }
+  @if (kind() === 'recovery-codes') {
+    <ol class="secret recovery-codes" aria-live="polite">
+      @for (code of codes(); track $index) {
+        <li><span class="code">{{ code }}</span>
+          @if (editable() && codes().length > 1) {
+            <button mat-stroked-button type="button" class="use-code" [disabled]="pending() || generation() === null"
+                    [attr.aria-label]="'Mark recovery code ' + ($index + 1) + ' used for ' + details.label" (click)="useCode.emit($index)">Mark used</button>
+          }
+        </li>
+      }
+    </ol>
+    @if (editable() && codes().length === 1) { <p class="conceal-countdown">This is the last code. Replace the list when the website gives you new ones.</p> }
+    @if (editable() && codes().length > 1 && generation() === null) { <p class="conceal-countdown">Codes can be marked used once this item is saved again.</p> }
+  } @else {
+    <output class="secret" aria-live="polite">{{ secret }}</output>
+  }
+  <p class="conceal-countdown">Concealing in {{ remaining() }} seconds.</p>
+} @else { <p class="concealed-note">{{ text().secret }} concealed. Reveals last {{ revealSeconds() }} seconds.</p> }
 <div class="vault-actions" role="group" [attr.aria-label]="'Actions for ' + details.label">
   @if (secret()) {
-    <button mat-stroked-button type="button" class="reveal-action" [attr.aria-label]="'Conceal password for ' + details.label" (click)="conceal.emit()"><span class="action-label"><kn-icon name="conceal" />Conceal</span></button>
+    <button mat-stroked-button type="button" class="reveal-action" [attr.aria-label]="'Conceal ' + secretName() + ' for ' + details.label" (click)="conceal.emit()"><span class="action-label"><kn-icon name="conceal" />Conceal</span></button>
   } @else {
-    <button mat-stroked-button type="button" class="reveal-action" [disabled]="pending() || revealing()" [attr.aria-label]="'Reveal password for ' + revealSeconds() + ' seconds for ' + details.label" (click)="reveal.emit()"><span class="action-label"><kn-icon name="eye" />{{ revealing() ? 'Revealing…' : 'Reveal' }}</span></button>
+    <button mat-stroked-button type="button" class="reveal-action" [disabled]="pending() || revealing()" [attr.aria-label]="'Reveal ' + secretName() + ' for ' + revealSeconds() + ' seconds for ' + details.label" (click)="reveal.emit()"><span class="action-label"><kn-icon name="eye" />{{ revealing() ? 'Revealing…' : 'Reveal' }}</span></button>
   }
   @if (editable()) {
   <a mat-stroked-button [routerLink]="['/vault', 'edit', details.id]" [attr.aria-label]="'Edit details for ' + details.label"><span class="action-label"><kn-icon name="edit" />Edit details</span></a>
-  <a mat-stroked-button class="rotate-action" [routerLink]="['/vault', 'rotate', details.id]" [attr.aria-label]="'Rotate password for ' + details.label"><span class="action-label"><kn-icon name="rotate" />Rotate</span></a>
+  <a mat-stroked-button class="rotate-action" [routerLink]="['/vault', 'rotate', details.id]" [attr.aria-label]="text().replace + ' ' + secretName() + ' for ' + details.label"><span class="action-label"><kn-icon name="rotate" />{{ text().replace }}</span></a>
   <button mat-stroked-button type="button" class="delete-button" [disabled]="pending()" [attr.aria-label]="'Delete item ' + details.label" (click)="remove.emit()"><span class="action-label"><kn-icon name="delete" />Delete</span></button>
   }
 </div>

@@ -16,10 +16,12 @@ import { generatorOptionsForPolicy } from '../tools/built-in-policy';
 import { PasswordGeneratorOptionsComponent } from '../tools/password-generator-options.component';
 import { browserCanGenerate, SiteRulesLookup } from './site-rules';
 import { SiteRulesNoteComponent } from './site-rules-note.component';
+import { CredentialKind, credentialKinds, PASSPHRASE_CHECK_LIMITED, kindOf, kindText, kindViolations, linksToLogin, SEPARATION_NOTE, serverGenerates } from './credential-kinds';
+import { LoginLinkPickerComponent } from './login-link-picker.component';
 
 @Component({
   selector: 'kn-vault-create-page',
-  imports: [ExpiryDatePickerComponent, FormsModule, InlineErrorComponent, MatButtonModule, PasswordGeneratorOptionsComponent, RouterLink, SiteRulesNoteComponent],
+  imports: [ExpiryDatePickerComponent, FormsModule, InlineErrorComponent, LoginLinkPickerComponent, MatButtonModule, PasswordGeneratorOptionsComponent, RouterLink, SiteRulesNoteComponent],
   templateUrl: './vault-create.component.html',
   styleUrls: ['../page-shared.css', './vault-create.component.css'],
 })
@@ -32,6 +34,15 @@ export class VaultCreatePageComponent {
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly session = this.auth.token();
   private readonly options = viewChild(PasswordGeneratorOptionsComponent);
+  /** ADR-0031 §1: the kind is picked first and fixed once the item is saved. */
+  readonly kind = signal<CredentialKind>('login');
+  readonly kinds = credentialKinds;
+  readonly kindText = kindText;
+  readonly separationNote = SEPARATION_NOTE;
+  readonly linksToLogin = computed(() => linksToLogin(this.kind()));
+  readonly canGenerate = computed(() => this.kind() === 'login' || serverGenerates(this.kind()));
+  /** The For link of an authenticator key or recovery codes (ADR-0031 §3). */
+  readonly forItem = signal<string | null>(null);
   readonly label = signal('');
   readonly username = signal('');
   readonly url = signal('');
@@ -44,7 +55,8 @@ export class VaultCreatePageComponent {
     const lookup = this.lookup();
     return lookup && lookup.url === this.url().trim() ? lookup.result : null;
   });
-  private readonly policy = computed(() => this.siteRules()?.policy ?? null);
+  /** Only a login follows the account's or the website's rules; other kinds use their own (ADR-0031 §1). */
+  private readonly policy = computed(() => this.kind() === 'login' ? this.siteRules()?.policy ?? null : null);
   readonly loadingPolicy = signal(false);
   readonly lookupFailed = signal(false);
   readonly policyRules = computed(() => {
@@ -84,8 +96,10 @@ export class VaultCreatePageComponent {
     ).subscribe((answer) => {
       if (answer && this.auth.token() === this.session) this.lookup.set(answer);
     });
-    toObservable(this.url).pipe(map((url) => url.trim()), debounceTime(300), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
-      .subscribe((url) => this.lookups.next(url));
+    // Site rules apply to logins only, so other kinds ask for none.
+    toObservable(computed(() => this.kind() === 'login' ? this.url().trim() : null))
+      .pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
+      .subscribe((url) => { if (url !== null) this.lookups.next(url); });
   }
 
   selectMode(mode: 'existing' | 'generate', passwordInput: HTMLInputElement): void {
@@ -95,13 +109,27 @@ export class VaultCreatePageComponent {
     this.details.set([]);
   }
 
+  /** Changes the kind before saving: the secret, the link and the source are cleared, and expiry suits the kind. */
+  selectKind(value: string, ...inputs: (HTMLInputElement | HTMLTextAreaElement)[]): void {
+    const kind = kindOf(value);
+    if (kind === this.kind()) return;
+    this.kind.set(kind);
+    for (const input of inputs) input.value = '';
+    this.mode.set('existing');
+    this.forItem.set(null);
+    this.error.set('');
+    this.details.set([]);
+    // Authenticator keys and recovery codes rarely expire; the owner can still set a date.
+    this.expiryDate.set(linksToLogin(kind) ? null : localDateAfterDays(90));
+  }
+
   /** Asks again for the rules of the URL as it is now, after a failure. */
   loadPolicy(): void {
     if (this.policy() || this.loadingPolicy()) return;
     this.lookups.next(this.url().trim());
   }
 
-  save(event: Event, passwordInput: HTMLInputElement): void {
+  save(event: Event, passwordInput: HTMLInputElement | HTMLTextAreaElement): void {
     event.preventDefault();
     if (this.saving() || !this.session || this.auth.token() !== this.session) return;
     this.error.set('');
@@ -114,8 +142,25 @@ export class VaultCreatePageComponent {
 
     if (this.expiryPicker()?.valid() === false) { this.error.set('Choose a valid expiry date.');return; }
 
+    const kind = this.kind();
+    const secretName = kindText[kind].secret.toLowerCase();
+    const plural = kind === 'recovery-codes';
     let password = passwordInput.value;
-    if (this.mode() === 'generate') {
+    const serverGenerated = kind !== 'login' && this.mode() === 'generate' && serverGenerates(kind);
+    if (serverGenerated) {
+      password = '';
+    } else if (kind !== 'login') {
+      if (!password.trim()) {
+        this.error.set(serverGenerates(kind) ? `Enter a ${secretName} or choose Generate on save.` : `Enter the ${secretName}.`);
+        return;
+      }
+      const violations = kindViolations(kind, password, this.username().trim());
+      if (violations.length) {
+        this.details.set(passwordViolationMessages(violations));
+        this.error.set(`The ${secretName} ${plural ? 'don’t' : 'doesn’t'} meet the rules for this kind of item.`);
+        return;
+      }
+    } else if (this.mode() === 'generate') {
       const options = this.options();
       if (!options) {
         this.error.set('Load the Vault policy before generating a password.');
@@ -128,7 +173,7 @@ export class VaultCreatePageComponent {
         return;
       }
     }
-    if (!password.trim()) {
+    if (!serverGenerated && !password.trim()) {
       this.error.set('Enter an existing password or choose Generate on save.');
       return;
     }
@@ -140,9 +185,11 @@ export class VaultCreatePageComponent {
       url: this.url(),
       expiresAt: expiryInstant(this.expiryDate()),
       notifyBeforeDays: this.noticeDays(),
-      generate: false,
+      kind,
+      ...(linksToLogin(kind) && this.forItem() ? { forItem: this.forItem() } : {}),
+      generate: serverGenerated,
       policyId: this.policy()?.id,
-      password,
+      ...(serverGenerated ? {} : { password }),
     }, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.saving.set(false)))
       .subscribe({
@@ -153,10 +200,12 @@ export class VaultCreatePageComponent {
           const { error, status } = failure;
           if (this.auth.token() !== this.session) return;
           if (status === 409 && error?.code === 'VAULT_ITEM_DUPLICATE') {
-            this.error.set('This login is already saved in your Vault.');
+            this.error.set(kind === 'login' ? 'This login is already saved in your Vault.' : `${plural ? 'These' : 'This'} ${secretName} ${plural ? 'are' : 'is'} already saved in your Vault.`);
           } else if (error?.code === 'VAULT_PASSWORD_POLICY') {
             this.details.set(passwordViolationMessages(error.violations));
-            this.error.set('The password does not meet the vault policy.');
+            this.error.set(kind === 'login' ? 'The password does not meet the vault policy.' : `The ${secretName} ${plural ? 'don’t' : 'doesn’t'} meet the rules for this kind of item.`);
+          } else if (status === 429 && error?.code === 'VAULT_PASSWORD_CHECK_LIMITED') {
+            this.error.set(PASSPHRASE_CHECK_LIMITED);
           } else {
             this.error.set(this.failures.message(failure, 'create this Vault item'));
           }

@@ -232,3 +232,13 @@ mat-panel-title.vault-header {
   color: var(--kn-color-ink);
 }
 .rollback-warning p { margin: 0; flex: 1 1 20rem; }
+
+/* ADR-0031: the kind of a non-login item, and the recovery codes left. */
+.item-info > .kind-badge {
+  justify-self: start;
+  border: 1px solid var(--kn-color-outline);
+  border-radius: 999px;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  color: var(--kn-color-subtle);
+}

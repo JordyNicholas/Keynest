@@ -10,7 +10,7 @@ import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { httpErrorMessage } from '../http-error-message';
 import { passwordViolationMessages } from '../password-violation-messages';
-import { ITEM_UNAVAILABLE } from '../vault/vault-metadata';
+import { ITEM_KIND_MISMATCH, ITEM_UNAVAILABLE } from '../vault/vault-metadata';
 import { healthErrorMessage, HealthUnchecked, VaultHealthReport } from './password-health';
 
 /**
@@ -75,16 +75,19 @@ export class PasswordHealthComponent implements OnDestroy {
     if (savedUnderPolicyId === 'keynest.default.v1') return 'Saved under the Keynest built-in policy.';
     if (savedUnderPolicyId.startsWith('keynest.account.')) return 'Saved under an earlier custom account policy.';
     if (savedUnderPolicyId.startsWith('keynest.site.')) return 'Saved under the site’s published rules.';
+    if (savedUnderPolicyId.startsWith('keynest.kind.')) return 'Saved under the rules for its kind.';
     return 'Saved under an earlier policy.';
   }
 
   /** ADR-0030 §3: say when a listed site's own rules, not the account rules, were used for this item. */
   checkedAgainst(checkedAgainstPolicyId: string | undefined, accountPolicyId: string): string {
     if (!checkedAgainstPolicyId || checkedAgainstPolicyId === accountPolicyId) return '';
+    if (checkedAgainstPolicyId.startsWith('keynest.kind.')) return 'Checked against the rules for its kind of item.';
     return checkedAgainstPolicyId.startsWith('keynest.site.') ? 'Checked against the rules the site publishes.' : '';
   }
 
   uncheckedText(item: HealthUnchecked): string {
+    if (item.reason === 'VAULT_ITEM_KIND_MISMATCH') return ITEM_KIND_MISMATCH;
     return item.reason === 'VAULT_ITEM_UNAVAILABLE' ? this.itemUnavailable
       : 'Keynest could not open this item to check it. Ask whoever runs Keynest to check the vault.';
   }

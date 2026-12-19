@@ -23,10 +23,12 @@ import { VaultItem } from './vault-item';
 import { ChangePasswordLinkComponent } from './change-password-link.component';
 import { browserCanGenerate, SiteRulesLookup } from './site-rules';
 import { SiteRulesNoteComponent } from './site-rules-note.component';
+import { CredentialKind, generateBackupPassphrase, kindOf, PASSPHRASE_CHECK_LIMITED, kindText, kindViolations, linksToLogin } from './credential-kinds';
+import { LoginLinkPickerComponent } from './login-link-picker.component';
 
 @Component({
   selector: 'kn-vault-update-page',
-  imports: [ChangePasswordLinkComponent, ExpiryDatePickerComponent, FormsModule, NgTemplateOutlet, InlineErrorComponent, MatButtonModule, PasswordGeneratorOptionsComponent, PreserveDisclosureSizeDirective, RouterLink, SiteRulesNoteComponent],
+  imports: [ChangePasswordLinkComponent, ExpiryDatePickerComponent, FormsModule, NgTemplateOutlet, InlineErrorComponent, LoginLinkPickerComponent, MatButtonModule, PasswordGeneratorOptionsComponent, PreserveDisclosureSizeDirective, RouterLink, SiteRulesNoteComponent],
   templateUrl: './vault-update.component.html',
   styleUrls: ['../page-shared.css', './vault-create.component.css', './vault-update.component.css'],
 })
@@ -47,6 +49,20 @@ export class VaultUpdatePageComponent {
 
   readonly rotating = this.route.snapshot.data['rotate'] === true;
   readonly item = signal<VaultItem | null>(null);
+  /** ADR-0031: the item's kind, fixed since it was saved. */
+  readonly kind = computed<CredentialKind>(() => kindOf(this.item()?.kind));
+  readonly kindText = kindText;
+  readonly linksToLogin = computed(() => linksToLogin(this.kind()));
+  /** The page title: rotation is named by kind (ADR-0031 §6). */
+  readonly title = computed(() => {
+    if (!this.rotating) return 'Edit vault item';
+    const kind = this.kind();
+    if (kind === 'login') return 'Rotate password';
+    if (kind === 'backup-passphrase') return 'Rotate passphrase';
+    return kind === 'recovery-codes' ? 'Replace the list of recovery codes' : `Replace ${kindText[kind].secret.toLowerCase()}`;
+  });
+  /** The For link as edited; the item's own link until the owner changes it. */
+  readonly forItem = signal<string | null>(null);
   readonly loading = signal(true);
   readonly pending = signal(false);
   readonly label = signal('');
@@ -128,6 +144,7 @@ export class VaultUpdatePageComponent {
       this.url.set(item.url ?? '');
       this.expiryDate.set(null);
       this.noticeDays.set(item.notifyBeforeDays ?? null);
+      this.forItem.set(item.forItem ?? null);
       this.item.set(item);
       // The rotation form shows the site's rules and its change-password link straight away.
       this.loadPolicy();
@@ -145,7 +162,8 @@ export class VaultUpdatePageComponent {
 
   loadPolicy(): void {
     const item = this.item();
-    if (!this.rotating || !item || this.policy() || this.loadingPolicy() || !this.sessionActive()) return;
+    // Site rules apply to logins only (ADR-0031 §1).
+    if (!this.rotating || !item || kindOf(item.kind) !== 'login' || this.policy() || this.loadingPolicy() || !this.sessionActive()) return;
     this.loadingPolicy.set(true);
     this.http.post<SiteRulesLookup>(`${this.apiBaseUrl}/vault/site-rules`, { url: item.url ?? '' },
       { headers: this.auth.authHeaders() })
@@ -184,13 +202,28 @@ export class VaultUpdatePageComponent {
     }
   }
 
-  replacementChanged(input: HTMLInputElement): void {
+  /** A replacement backup passphrase, made in this browser (ADR-0031 §1). */
+  generatePassphrase(input: HTMLInputElement): void {
+    if (!this.rotating || this.kind() !== 'backup-passphrase' || this.pending() || !this.sessionActive()) return;
+    this.error.set('');
+    this.details.set([]);
+    try {
+      input.value = generateBackupPassphrase(this.username());
+      this.replacementVisible.set(false);
+      this.replacementChanged(input);
+      this.copyStatus.set('Replacement generated.');
+    } catch (failure) {
+      this.error.set(failure instanceof Error ? failure.message : 'Could not generate a replacement passphrase.');
+    }
+  }
+
+  replacementChanged(input: HTMLInputElement | HTMLTextAreaElement): void {
     this.hasReplacement.set(Boolean(input.value));
     if (!input.value) this.replacementVisible.set(false);
     this.copyStatus.set('');
   }
 
-  async copyReplacement(input: HTMLInputElement): Promise<void> {
+  async copyReplacement(input: HTMLInputElement | HTMLTextAreaElement): Promise<void> {
     if (!this.sessionActive() || !input.value || this.pending()) return;
     const password = input.value;
     let message: string;
@@ -203,7 +236,7 @@ export class VaultUpdatePageComponent {
     if (this.sessionActive() && input.isConnected && input.value === password) this.copyStatus.set(message);
   }
 
-  save(event: Event, input?: HTMLInputElement): void {
+  save(event: Event, input?: HTMLInputElement | HTMLTextAreaElement): void {
     event.preventDefault();
     const item = this.item();
     if (!item || this.pending() || !this.sessionActive()) return;
@@ -212,8 +245,24 @@ export class VaultUpdatePageComponent {
 
     if (this.expiryPicker()?.valid() === false) { this.error.set('Choose a valid expiry date.');return; }
 
-    let changes: { password?: string; policyId?: string; label?: string; username?: string; url?: string };
-    if (this.rotating) {
+    const kind = this.kind();
+    const secretName = kindText[kind].secret.toLowerCase();
+    let changes: { password?: string; policyId?: string; label?: string; username?: string; url?: string; forItem?: string };
+    if (this.rotating && kind !== 'login') {
+      const secret = input?.value;
+      if (!secret?.trim()) {
+        this.error.set(kind === 'backup-passphrase' ? 'Enter or generate a replacement passphrase.' : `Enter the new ${secretName}.`);
+        return;
+      }
+      const violations = kindViolations(kind, secret, this.username());
+      if (violations.length) {
+        this.details.set(passwordViolationMessages(violations));
+        this.error.set(`The new ${secretName} ${kind === 'recovery-codes' ? 'don’t' : 'doesn’t'} meet the rules for this kind of item.`);
+        return;
+      }
+      if (!confirmVaultChange(kind === 'recovery-codes' ? 'replace-codes' : 'replace-secret')) return;
+      changes = { password: secret };
+    } else if (this.rotating) {
       const password = input?.value;
       if (!password?.trim()) {
         this.error.set('Enter or generate a replacement password.');
@@ -233,6 +282,8 @@ export class VaultUpdatePageComponent {
       if (label !== item.label) changes.label = label;
       if (username !== (item.username ?? '')) changes.username = username;
       if (url !== (item.url ?? '')) changes.url = url;
+      // An empty string clears the For link; leaving it out keeps it (ADR-0031 §3).
+      if (linksToLogin(kind) && (this.forItem() ?? null) !== (item.forItem ?? null)) changes.forItem = this.forItem() ?? '';
     }
 
     const expiresAt = expiryInstant(this.expiryDate());
@@ -258,7 +309,12 @@ export class VaultUpdatePageComponent {
           if (!this.sessionActive() || this.item() !== item) return;
           if (error?.code === 'VAULT_PASSWORD_POLICY') {
             this.details.set(passwordViolationMessages(error.violations));
-            this.error.set('The replacement password does not meet the vault policy.');
+            this.error.set(kind === 'login' ? 'The replacement password does not meet the vault policy.'
+              : `The new ${secretName} ${kind === 'recovery-codes' ? 'don’t' : 'doesn’t'} meet the rules for this kind of item.`);
+          } else if (failure.status === 429 && error?.code === 'VAULT_PASSWORD_CHECK_LIMITED') {
+            this.error.set(PASSPHRASE_CHECK_LIMITED);
+          } else if (kind !== 'login' && failure.status === 409 && error?.code === 'VAULT_ITEM_DUPLICATE') {
+            this.error.set(`${kind === 'recovery-codes' ? 'These' : 'This'} ${secretName} ${kind === 'recovery-codes' ? 'are' : 'is'} already saved on another item.`);
           } else {
             this.error.set(this.failures.message(failure, 'save this Vault item'));
           }

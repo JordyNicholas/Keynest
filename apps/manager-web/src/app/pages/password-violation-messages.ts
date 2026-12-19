@@ -15,6 +15,15 @@ const messages = new Map([
   ['password.require_set', 'Include a character from each required group.'],
   ['password.max_consecutive', 'Use fewer identical characters in a row.'],
   ['password.common', 'Choose a less common password: this one is on your server’s list of common passwords.'],
+  ['password.required', 'Enter a value.'],
+  ['secret.too_long', 'This is longer than Keynest keeps for this kind of item.'],
+  ['secret.not_base32', 'Use the key exactly as the website shows it: letters A–Z and digits 2–7.'],
+  ['secret.otpauth_invalid', 'Use an otpauth://totp/ link with one secret in it, or paste the setup key instead.'],
+  ['secret.no_codes', 'Enter at least one recovery code.'],
+  ['secret.too_many_codes', 'Keep at most 50 recovery codes in one item.'],
+  ['secret.duplicate_code', 'Remove the code that appears twice.'],
+  ['secret.control_character', 'Remove the invisible control characters.'],
+  ['secret.same_as_account_password', 'Use a different passphrase: this one is your Keynest account password.'],
 ]);
 
 export function passwordViolationMessages(codes: unknown): string[] {

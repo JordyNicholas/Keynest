@@ -1,3 +1,13 @@
 form {
   max-width: 36rem;
 }
+
+.separation-note {
+  border-inline-start: 3px solid var(--kn-color-warning);
+  padding-inline-start: 0.75rem;
+}
+
+textarea {
+  font-family: var(--kn-font-mono);
+  width: 100%;
+}
