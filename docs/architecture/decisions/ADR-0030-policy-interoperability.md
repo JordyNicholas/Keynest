@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — December 16, 2026 (America/Sao_Paulo), #541, owner decision D26 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. Roadmap Phase 7B item C3, M2 Track C ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)); ideas IDEA-013 (policy packs) and IDEA-022 (length-and-blocklist preset) in the [idea catalog](../../design/ideas/CATALOG.md); positioning D8 (policy intelligence). It amends [ADR-0004](ADR-0004-password-policy-schema.md) (policy schema) and [ADR-0011](ADR-0011-account-password-policy.md) (account policy). Acceptance fixes the design below; it is not evidence of implementation. Implementation is a new feature (M-a) that changes how passwords are generated and checked (M-b review), so each build PR needs the owner's yes before it merges (D17).
+**Accepted** — December 16, 2026 (America/Sao_Paulo), #541, owner decision D26 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. Roadmap Phase 7B item C3, M2 Track C ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)); ideas IDEA-013 (policy packs) and IDEA-022 (length-and-blocklist preset) in the [idea catalog](../../design/ideas/CATALOG.md); positioning D8 (policy intelligence). It amends [ADR-0004](ADR-0004-password-policy-schema.md) (policy schema) and [ADR-0011](ADR-0011-account-password-policy.md) (account policy). Acceptance fixes the design below; it is not evidence of implementation. Implementation is a new feature (M-a) that changes how passwords are generated and checked (M-b review), so each build PR needs the owner's yes before it merges (D17). **Built December 16–19:** the library #543, the account settings #544, site rules and change-password links on Vault items #545, then the user guide and threat model row T26 ([Vault items](../../manager/vault.md#add-edit-rotate-or-delete), [operator page](../../operators/site-rules.md)). The optional operator file of common passwords (§9 question 3) is still to come.
 
 **Owner decision, December 16, 2026 (D26).** Asked whether to accept this ADR with the maintainer's four suggestions in §9, the owner answered: "Accept ADR-0030". So:
 1. Where a site's published rules and the account rules disagree, the site's rules apply to that item, on by default, with the difference shown and an Account switch to turn site rules off.
@@ -141,3 +141,12 @@ Proposed row **T26: weaker passwords through site rules, a poisoned site list, p
 ## Rollback
 
 Each step can be rolled back on its own. Version 2 policies saved by an account before a rollback would not load in the previous version, so the rollback note in the second step's PR says to switch such accounts to the default first, as ADR-0011 does for custom rules. Items saved under site rules stay readable after a rollback, because reading does not depend on the policy; the previous version would apply account rules to their next change.
+
+## Notes from the build
+
+These record where the build differs from the wording above. None of them weakens a control in the threat model.
+
+- **Policy ID (§3).** An item under a site's rules records `keynest.site.<listed domain>.<dataset date>`, where the domain is the entry in the site list that matched (the host or its nearest listed parent), not the item's own host. All subdomains of one listed site share one ID, and the ID always fits the 120 characters the Vault and the backup schema allow.
+- **Change-password links (§4).** The page from the copy is used only for the item's exact host, or the host without `www.`; a subdomain never gets a parent's or a sibling's page, and falls back to its own `/.well-known/change-password` address.
+- **Lookup route.** The form's lookup is `POST /api/v1/vault/site-rules` with the URL in the body, so item URLs stay out of access logs and browser history. It always answers 200 with a status (`applied`, `not-listed`, `switched-off`, `cannot-apply`), stores nothing, and is not rate-limited because it reads only the bundled copy.
+- **Expiry reminders.** The site list has no expiry, so an item under a site's rules gets reminders only from its own expiry date ([operator page](../../operators/site-rules.md)).
