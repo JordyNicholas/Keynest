@@ -358,6 +358,9 @@ public class VaultService {
   private void refuseAccountPassword(UserAccount user, String candidate) {
     if (candidate == null || candidate.isEmpty() || user.getPasswordHash() == null)
       return;
+    // A candidate the kind's own rules refuse is refused later anyway, so it costs no hash and no comparison.
+    if (!CredentialKinds.validate(CredentialKind.BACKUP_PASSPHRASE, candidate, null).valid())
+      return;
     // The answer says whether a guess is the account password, so each owner gets a bounded number of comparisons per
     // window, shared by every instance, whatever client or session asks (the other account-password checks sit on
     // rate-limited routes).

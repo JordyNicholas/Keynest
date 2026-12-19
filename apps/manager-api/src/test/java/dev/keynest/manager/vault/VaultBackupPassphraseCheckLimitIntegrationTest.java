@@ -46,6 +46,9 @@ class VaultBackupPassphraseCheckLimitIntegrationTest {
         .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"second guess passphrase\"}"))
       .andExpect(status().isOk());
     create(first, "third guess passphrase").andExpect(status().isOk());
+    // A candidate the kind's rules refuse is never compared, so it uses none of the budget.
+    create(first, "too short").andExpect(status().isBadRequest())
+      .andExpect(jsonPath("$.code", is("VAULT_PASSWORD_POLICY")));
     // The fourth comparison in the window is refused before any hashing, on create and on update alike.
     create(first, MASTER).andExpect(status().isTooManyRequests()).andExpect(header().string("Retry-After", "60"))
       .andExpect(header().string("Cache-Control", "no-store"))
