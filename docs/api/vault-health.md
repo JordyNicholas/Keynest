@@ -52,3 +52,7 @@ The answer carries item IDs, labels, policy IDs, violation codes, metadata dates
 | 429 | `VAULT_HEALTH_BUSY` | A check for this owner is already running on this instance, or the instance has no free slot; see `Retry-After`. |
 | 429 | (rate limiter) | Too many requests from this client; see `Retry-After`. |
 | 503 | `VAULT_ANCHOR_UNAVAILABLE` | The rollback anchor could not check the read. No report is given. |
+
+## Item kinds
+
+Since [ADR-0031](../architecture/decisions/ADR-0031-credential-kinds.md), each item is checked against its kind's own rules, reuse is looked for only among logins, backup passphrases and API tokens, and only logins get a change-password link. Two lists are added: `fewRecoveryCodesLeft` (recovery codes with two or fewer left, from the stored count; counted as needing attention) and `tokensWithoutExpiry` (API tokens with no expiry date; information only). An item whose kind and policy ID disagree is unchecked with `VAULT_ITEM_KIND_MISMATCH`. See [Vault item kinds](vault-credential-kinds.md).

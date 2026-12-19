@@ -64,7 +64,7 @@ class PostgresSessionExpiryMigrationTest {
       var latest = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
         .load();
       assertThat(latest.migrate().migrationsExecuted).isEqualTo(19);
-      assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("25");
+      assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("26");
       latest.validate();
       try (var statement = connection.createStatement();
         var rows = statement.executeQuery("SELECT token_digest, expires_at FROM auth_sessions")) {

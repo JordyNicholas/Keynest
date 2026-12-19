@@ -212,6 +212,27 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "backup-passphrase",
+              "api-token",
+              "authenticator-key",
+              "recovery-codes"
+            ],
+            "description": "ADR-0031 §1. Written only for an item that is not a website password; an item without it is a website password (login)."
+          },
+          "forItem": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ADR-0031 §3. The id, in this file, of the login item an authenticator key or recovery codes belong to. Restore keeps the link only when that login is restored from the same file."
+          },
+          "codesLeft": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "ADR-0031 §5. Recovery codes left; restore recounts them from the list instead of trusting this value."
           }
         }
       }

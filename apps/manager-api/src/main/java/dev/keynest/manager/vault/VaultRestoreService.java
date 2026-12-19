@@ -1,5 +1,11 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.policy.kind.CredentialKind;
+import dev.keynest.policy.kind.CredentialKinds;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Map;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.keynest.manager.auth.UserAccountRepository;
@@ -60,6 +66,7 @@ public class VaultRestoreService {
       return transaction.execute(status -> {
         lock(receiver);
         try {
+          decoded.payload.path("items").forEach(VaultRestoreService::requireKind);
           var state = comparison.inspect(receiver, decoded.payload.path("items"));
           var selection = state.select(decisions);
           return new Preview(decoded.payload.path("items").size(), selection.newItemCount(),
@@ -104,6 +111,7 @@ public class VaultRestoreService {
           authorizationCheck.run();
           VaultRestoreComparison.State state;
           try {
+            decoded.payload.path("items").forEach(VaultRestoreService::requireKind);
             state = comparison.inspect(receiver, decoded.payload.path("items"));
           } catch (VaultRestoreFailure expected) {
             throw expected;
@@ -113,10 +121,27 @@ public class VaultRestoreService {
           if (!state.snapshot().equals(reviewed[1]))
             throw new VaultRestoreFailure(RESTORE_CHANGED);
           var selection = state.select(decisions);
+          // ADR-0031 §6: each row's kind is checked first, and the IDs every restored row will have are known before
+          // any is written, so a For link can name the restored login.
+          Map<String, UUID> restoredIds = new HashMap<>();
+          Map<JsonNode, UUID> idFor = new IdentityHashMap<>();
           for (var operation : selection.operations()) {
             JsonNode row = operation.row();
+            requireKind(row);
             UUID id = operation.targetId() == null ? UUID.randomUUID() : operation.targetId();
+            idFor.put(row, id);
+            if ("login".equals(VaultRestoreComparison.kindOf(row)) && row.path("id").isTextual())
+              restoredIds.put(row.path("id").textValue(), id);
+          }
+          // Logins are written first, so a For link never names a row that is not in the database yet.
+          List<VaultRestoreComparison.Operation> ordered = new java.util.ArrayList<>(selection.operations());
+          ordered.sort(java.util.Comparator
+            .comparing(operation -> !"login".equals(VaultRestoreComparison.kindOf(operation.row()))));
+          for (var operation : ordered) {
+            JsonNode row = operation.row();
+            UUID id = idFor.get(row);
             String policyId = row.path("policyId").textValue();
+            CredentialKind kind = CredentialKind.fromWire(VaultRestoreComparison.kindOf(row));
             VaultItem target = null;
             if (operation.targetId() != null) {
               target = em.find(VaultItem.class, id);
@@ -135,13 +160,19 @@ public class VaultRestoreService {
                 instant(row, "lastRotatedAt"),
                 row.path("notifyBeforeDays").isNull() ? null : row.path("notifyBeforeDays").intValue(),
                 instant(row, "createdAt"), instant(row, "updatedAt"));
+              created.setKind(kind);
+              applyKindDetails(created, kind, row, restoredIds);
               VaultService.requireGeneration(created, sealed);
               em.persist(created);
             } else {
               target.setLabel(text(row, "label"));
               target.setUrl(text(row, "url"));
               target.setUsername(text(row, "username"));
+              // The comparison matched this target only within the row's own kind.
+              if (!kind.wireValue().equals(target.getKind()))
+                throw new VaultRestoreFailure(RESTORE_CHANGED);
               target.setPolicyId(policyId);
+              applyKindDetails(target, kind, row, restoredIds);
               VaultService.store(target, sealed);
               target.setExpiresAt(instant(row, "expiresAt"));
               target.setLastRotatedAt(instant(row, "lastRotatedAt"));
@@ -163,6 +194,44 @@ public class VaultRestoreService {
     } finally {
       wipe(passphrase);
     }
+  }
+
+  /**
+   * ADR-0031 §6: a row of a non-login kind must carry its kind's policy ID and a secret its kind's rules accept; a row
+   * without a kind is a login and must not carry a kind's policy ID. Login passwords keep their historical rules.
+   */
+  static void requireKind(JsonNode row) {
+    CredentialKind kind;
+    try {
+      kind = CredentialKind.fromWire(VaultRestoreComparison.kindOf(row));
+    } catch (IllegalArgumentException unknown) {
+      throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+    }
+    String policyId = row.path("policyId").textValue();
+    if (!kind.agreesWith(policyId))
+      throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+    if (kind == CredentialKind.LOGIN) {
+      if (row.has("forItem") || row.has("codesLeft"))
+        throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+      return;
+    }
+    if (!CredentialKinds.validate(kind, row.path("password").textValue(), text(row, "username")).valid())
+      throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+    if (row.has("forItem") && kind != CredentialKind.AUTHENTICATOR_KEY && kind != CredentialKind.RECOVERY_CODES)
+      throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+    if (row.has("codesLeft") && kind != CredentialKind.RECOVERY_CODES)
+      throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+  }
+
+  /**
+   * The count of recovery codes is recounted from the restored list, never taken from the file; a For link is kept
+   * only when its login is restored from the same file.
+   */
+  private static void applyKindDetails(VaultItem item, CredentialKind kind, JsonNode row, Map<String, UUID> restored) {
+    item.setCodesLeft(kind == CredentialKind.RECOVERY_CODES
+      ? CredentialKinds.recoveryCodes(row.path("password").textValue()).size()
+      : null);
+    item.setForItem(row.path("forItem").isTextual() ? restored.get(row.path("forItem").textValue()) : null);
   }
 
   private VaultExportAdmission.Lease acquire() {

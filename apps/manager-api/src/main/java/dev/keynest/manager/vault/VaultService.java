@@ -8,8 +8,11 @@ import dev.keynest.manager.keyring.VaultKeys;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
 import dev.keynest.manager.policy.PasswordChecks;
 import dev.keynest.manager.policy.ItemPasswordPolicies;
+import dev.keynest.manager.security.PasswordHashingService;
 import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.ValidationResult;
+import dev.keynest.policy.kind.CredentialKind;
+import dev.keynest.policy.kind.CredentialKinds;
 import dev.keynest.seal.KeynestSeal;
 import dev.keynest.seal.SealFormat;
 import dev.keynest.seal.SealFormatException;
@@ -48,11 +51,14 @@ public class VaultService {
   private final boolean aadFloorV2;
   private final UserAccountRepository users;
   private final VaultAnchor anchor;
+  private final PasswordHashingService hashing;
 
   public VaultService(VaultItemRepository items, PasswordGenerator passwordGenerator, KeynestSeal seal,
     VaultKeyProperties vaultKeyProperties, VaultKeys keys, AccountPasswordPolicyService accountPolicies,
-    UserAccountRepository users, VaultAnchor anchor, ItemPasswordPolicies itemPolicies, PasswordChecks checks) {
+    UserAccountRepository users, VaultAnchor anchor, ItemPasswordPolicies itemPolicies, PasswordChecks checks,
+    PasswordHashingService hashing) {
     this.items = items;
+    this.hashing = hashing;
     this.checks = checks;
     this.itemPolicies = itemPolicies;
     this.anchor = anchor;
@@ -78,6 +84,7 @@ public class VaultService {
     List<VaultItem> found = anchor.listing(mismatched, () -> items.findByUserIdOrderByUpdatedAtDesc(user.getId()));
     List<VaultItemView> views = new ArrayList<>();
     for (VaultItem item : found)
+      // ADR-0031 §2: toView lists a row whose kind and policy ID disagree as unavailable too.
       views.add(mismatched.containsKey(item.getId()) ? VaultItemView.unavailable(item.getId()) : toView(item));
     for (UUID missing : anchor.missing(user.getId(), found.stream().map(VaultItem::getId).toList()))
       views.add(VaultItemView.unavailable(missing));
@@ -89,9 +96,40 @@ public class VaultService {
     return toView(requireOwned(user, id));
   }
 
+  /**
+   * ADR-0031 §5: removes the recovery code at {@code index} (its place in the list as last revealed) and seals the rest
+   * as the item's next generation. {@code generation} must be the one that reveal reported, so a second tab cannot
+   * remove a different code; the last code is never removed.
+   */
+  @Transactional
+  public VaultItemView useRecoveryCode(UserAccount user, UUID id, int index, long generation) {
+    lockOwner(user);
+    VaultItem item = requireOwned(user, id);
+    if (VaultItemKinds.require(item) != CredentialKind.RECOVERY_CODES)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This item does not hold recovery codes");
+    if (revealedGeneration(item) == null || item.getGeneration() != generation)
+      throw new ItemChanged();
+    String list = openPassword(item);
+    String remaining;
+    try {
+      remaining = CredentialKinds.withoutRecoveryCode(list, index);
+    } catch (IllegalArgumentException refused) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+        CredentialKinds.recoveryCodes(list).size() == 1
+          ? "Replace the list instead of using its last code"
+          : "No recovery code at that position");
+    }
+    store(item, sealPassword(remaining, item.getUserId(), item.getId(), item.getPolicyId(), nextGeneration(item)));
+    item.setCodesLeft(CredentialKinds.recoveryCodes(remaining).size());
+    item.setUpdatedAt(Instant.now());
+    items.save(item);
+    return toView(item);
+  }
+
   @Transactional(readOnly = true)
   public VaultItemSecretView reveal(UserAccount user, UUID id) {
     VaultItem item = requireOwned(user, id);
+    VaultItemKinds.require(item);
     String password = openPassword(item);
     return new VaultItemSecretView(toView(item), password, revealedGeneration(item));
   }
@@ -109,19 +147,26 @@ public class VaultService {
 
   @Transactional
   public VaultItemView create(UserAccount user, CreateVaultItemRequest request) {
-    lockOwner(user);
+    CredentialKind kind = kindOf(request.kind());
     if (request.label() == null || request.label().isBlank()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "label required");
     }
+    if (kind == CredentialKind.BACKUP_PASSPHRASE && !Boolean.TRUE.equals(request.generate()))
+      // ADR-0031 §4: before the owner lock, since it costs one password hash.
+      refuseAccountPassword(user, request.password());
+    lockOwner(user);
     Instant now = Instant.now();
     Instant expiresAt = resolveExpiry(request.expiresInDays(), request.expiresAt(), now);
     String username = blankToNull(request.username());
     String url = blankToNull(request.url());
-    ItemCheck check = currentPolicy(user, url, request.policyId());
+    ItemCheck check = kind == CredentialKind.LOGIN
+      ? currentPolicy(user, url, request.policyId())
+      : kindPolicy(user, kind, request.policyId());
     String policyId = check.policy().id();
     String password = resolvePassword(request, check, username);
     assertValid(check, password, username);
-    rejectDuplicate(user.getId(), username, url, password);
+    UUID forItem = forItemOf(user, kind, request.forItem());
+    rejectDuplicate(user.getId(), kind, username, url, password);
 
     UUID itemId = UUID.randomUUID();
     // A new row starts at generation 1 (ADR-0025 §1), so it is sealed for generation 1.
@@ -129,6 +174,10 @@ public class VaultService {
     VaultItem item = new VaultItem(itemId, user.getId(), request.label().trim(), url, username, sealed.envelope(),
       policyId, sealed.aadVersion(), expiresAt, now,
       request.notifyBeforeDays() == null ? Integer.valueOf(14) : request.notifyBeforeDays(), now, now);
+    item.setKind(kind);
+    item.setForItem(forItem);
+    if (kind == CredentialKind.RECOVERY_CODES)
+      item.setCodesLeft(CredentialKinds.recoveryCodes(password).size());
     requireGeneration(item, sealed);
     items.save(item);
     return toView(item);
@@ -136,8 +185,21 @@ public class VaultService {
 
   @Transactional
   public VaultItemView update(UserAccount user, UUID id, UpdateVaultItemRequest request) {
+    boolean newSecret = request.password() != null && !request.password().isBlank();
+    if (newSecret) {
+      // ADR-0031 §4: a new backup passphrase is compared with the account password before the owner lock. The kind
+      // never changes, so reading it before the lock is safe.
+      VaultItem peek = requireOwned(user, id);
+      if (CredentialKind.BACKUP_PASSPHRASE.wireValue().equals(peek.getKind()))
+        refuseAccountPassword(user, request.password());
+    }
     lockOwner(user);
     VaultItem item = requireOwned(user, id);
+    CredentialKind kind = VaultItemKinds.require(item);
+    if (request.kind() != null && !request.kind().equals(kind.wireValue()))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An item's kind cannot be changed");
+    if (request.forItem() != null)
+      item.setForItem(request.forItem().isBlank() ? null : forItemOf(user, kind, request.forItem()));
     Instant expiresAt = resolveExpiry(request.expiresInDays(), request.expiresAt(), Instant.now());
     if (request.label() != null && !request.label().isBlank()) {
       item.setLabel(request.label().trim());
@@ -148,13 +210,17 @@ public class VaultService {
     if (request.username() != null) {
       item.setUsername(blankToNull(request.username()));
     }
-    if (request.password() != null && !request.password().isBlank()) {
-      // The item's URL as it will be saved: the site's rules come from it (ADR-0030 §3).
-      ItemCheck check = currentPolicy(user, item.getUrl(), request.policyId());
+    if (newSecret) {
+      // The item's URL as it will be saved: the site's rules come from it (ADR-0030 §3); other kinds use their own.
+      ItemCheck check = kind == CredentialKind.LOGIN
+        ? currentPolicy(user, item.getUrl(), request.policyId())
+        : kindPolicy(user, kind, request.policyId());
       String policyId = check.policy().id();
       assertValid(check, request.password(), item.getUsername());
       item.setPolicyId(policyId);
       store(item, sealPassword(request.password(), item.getUserId(), item.getId(), policyId, nextGeneration(item)));
+      if (kind == CredentialKind.RECOVERY_CODES)
+        item.setCodesLeft(CredentialKinds.recoveryCodes(request.password()).size());
       item.setLastRotatedAt(Instant.now());
     }
     if (expiresAt != null) {
@@ -207,13 +273,102 @@ public class VaultService {
     return new ItemCheck(policy, account.policy());
   }
 
-  /** The rules an item resolved to, and the account's own rules beside them. */
-  private record ItemCheck(PasswordPolicy policy, PasswordPolicy account) {
+  /**
+   * The rules an item resolved to, and the account's own rules beside them. {@code kind} is {@code null} for a login,
+   * whose rules are the account's or the website's.
+   */
+  private record ItemCheck(PasswordPolicy policy, PasswordPolicy account, CredentialKind kind) {
+    ItemCheck(PasswordPolicy policy, PasswordPolicy account) {
+      this(policy, account, null);
+    }
   }
+
+  /** The kind named in a request; {@code login} when none is named. */
+  private static CredentialKind kindOf(String requested) {
+    if (requested == null || requested.isBlank())
+      return CredentialKind.LOGIN;
+    try {
+      return CredentialKind.fromWire(requested);
+    } catch (IllegalArgumentException unknown) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown item kind");
+    }
+  }
+
+  /**
+   * ADR-0031 §1: a non-login kind's own rules. A backup passphrase also refuses the account's blocked strings. A
+   * client that sends a policy ID must name the kind's.
+   */
+  private ItemCheck kindPolicy(UserAccount user, CredentialKind kind, String requestedId) {
+    PasswordPolicy account = accountPolicies.forItems(user).policy();
+    PasswordPolicy policy = CredentialKinds.policy(kind);
+    if (requestedId != null && !requestedId.isBlank() && !policy.id().equals(requestedId))
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Password policy changed. Reload the form.");
+    if (kind == CredentialKind.BACKUP_PASSPHRASE && !account.bannedSubstrings().isEmpty())
+      policy = withBlockedStrings(policy, account.bannedSubstrings());
+    return new ItemCheck(policy, account, kind);
+  }
+
+  /** The kind's rules with the account's blocked strings added; nothing else of the account's applies. */
+  static PasswordPolicy withBlockedStrings(PasswordPolicy base, List<String> blocked) {
+    List<String> banned = new ArrayList<>(base.bannedSubstrings());
+    banned.addAll(blocked);
+    return PasswordPolicy.builder().id(base.id()).minLength(base.minLength()).maxLength(base.maxLength())
+      .requireUpper(base.requireUpper()).requireLower(base.requireLower()).requireDigit(base.requireDigit())
+      .requireSymbol(base.requireSymbol()).minCategories(base.minCategories()).excludeAmbiguous(base.excludeAmbiguous())
+      .forbidWhitespace(base.forbidWhitespace()).forbidUsernameSubstring(base.forbidUsernameSubstring())
+      .maxAgeDays(base.maxAgeDays()).bannedSubstrings(banned).bannedRegexes(base.bannedRegexes())
+      .characterRules(base.characterRules()).maxConsecutive(base.maxConsecutive()).build();
+  }
+
+  /**
+   * ADR-0031 §3: the For link must name a login item of the same owner, and only an authenticator key or recovery
+   * codes carry one. An unknown or foreign ID answers as a missing item.
+   */
+  private UUID forItemOf(UserAccount user, CredentialKind kind, String requested) {
+    if (requested == null || requested.isBlank())
+      return null;
+    if (kind != CredentialKind.AUTHENTICATOR_KEY && kind != CredentialKind.RECOVERY_CODES)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+        "Only an authenticator key or recovery codes link to a login");
+    UUID target;
+    try {
+      target = UUID.fromString(requested);
+    } catch (IllegalArgumentException malformed) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a login item to link");
+    }
+    VaultItem login = items.findByIdAndUserId(target, user.getId())
+      .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "vault item not found"));
+    if (!CredentialKind.LOGIN.wireValue().equals(login.getKind()) || !VaultItemKinds.agrees(login))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a login item to link");
+    return target;
+  }
+
+  /**
+   * ADR-0031 §4: a backup passphrase is never the Keynest account password, checked against the stored hash under the
+   * password-hashing admission. The candidate is not kept.
+   */
+  private void refuseAccountPassword(UserAccount user, String candidate) {
+    if (candidate == null || candidate.isEmpty() || user.getPasswordHash() == null)
+      return;
+    if (hashing.verifyAndClear(PasswordHashingService.Work.owner(user.getId()), candidate.toCharArray(),
+      user.getPasswordHash()))
+      throw new PolicyRejected(List.of(SAME_AS_ACCOUNT_PASSWORD));
+  }
+
+  /** The violation code for a backup passphrase equal to the account password (ADR-0031 §4). */
+  static final String SAME_AS_ACCOUNT_PASSWORD = "secret.same_as_account_password";
 
   private String resolvePassword(CreateVaultItemRequest request, ItemCheck check, String username) {
     if (Boolean.TRUE.equals(request.generate())) {
+      if (check.kind() != null && !check.kind().generated())
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Keynest does not generate this kind");
       for (int attempt = 0; attempt < 100; attempt++) {
+        if (check.kind() != null) {
+          String candidate = passwordGenerator.generate(CredentialKinds.generationPolicy(check.kind()));
+          if (CredentialKinds.validate(check.kind(), candidate, username, check.policy()).valid())
+            return candidate;
+          continue;
+        }
         String candidate = passwordGenerator.generate(check.policy());
         if (checks.validate(candidate, check.policy(), username, check.account()).valid())
           return candidate;
@@ -226,10 +381,11 @@ public class VaultService {
     return request.password();
   }
 
-  private void rejectDuplicate(UUID userId, String username, String url, String password) {
+  private void rejectDuplicate(UUID userId, CredentialKind kind, String username, String url, String password) {
     byte[] expected = password.getBytes(StandardCharsets.UTF_8);
-    try (
-      var candidates = items.streamLoginCandidates(userId, Objects.toString(username, ""), Objects.toString(url, ""))) {
+    // ADR-0031 §6: only items of the same kind count as duplicates.
+    try (var candidates = items.streamLoginCandidates(userId, Objects.toString(username, ""), Objects.toString(url, ""),
+      kind.wireValue())) {
       if (candidates.anyMatch(item -> matchesPassword(item, expected))) {
         throw new DuplicateItem();
       }
@@ -248,7 +404,9 @@ public class VaultService {
   }
 
   private void assertValid(ItemCheck check, String password, String username) {
-    ValidationResult result = checks.validate(password, check.policy(), username, check.account());
+    ValidationResult result = check.kind() == null
+      ? checks.validate(password, check.policy(), username, check.account())
+      : CredentialKinds.validate(check.kind(), password, username, check.policy());
     if (!result.valid()) {
       throw new PolicyRejected(List.copyOf(result.violations()));
     }
@@ -268,6 +426,10 @@ public class VaultService {
   }
 
   static final class DuplicateItem extends RuntimeException {
+  }
+
+  /** The item changed since the reveal the request was based on (ADR-0031 §5). */
+  static final class ItemChanged extends RuntimeException {
   }
 
   /**
@@ -337,8 +499,20 @@ public class VaultService {
     }
   }
 
-  // Package-local: the health check (ADR-0028) opens each item through this same read path and zeroes the buffer.
+  /**
+   * Package-local: the health check (ADR-0028) opens each item through this same read path and zeroes the buffer. A
+   * row whose kind and policy ID disagree is refused before it is opened (ADR-0031 §2).
+   */
   byte[] openPasswordBytes(VaultItem item) {
+    VaultItemKinds.require(item);
+    return openEnvelope(item);
+  }
+
+  /**
+   * The envelope alone, for the Seal migration and the data key reseal, which keep the row's policy ID and kind as
+   * they are and must not stop on a row that a database writer changed.
+   */
+  private byte[] openEnvelope(VaultItem item) {
     // ADR-0025 §1: with keynest.vault.aad-floor=v2, a row below item AAD v2 is refused before it is opened, whatever
     // its envelope, so a database writer cannot put back an envelope from before the migration under aad_version 1.
     if (aadFloorV2 && (item.getAadVersion() == null || item.getAadVersion() < VaultItemAad.VERSION_ITEM_V2))
@@ -411,7 +585,7 @@ public class VaultService {
   }
 
   private Sealed resealToWriteKey(VaultItem item) {
-    byte[] plaintext = openPasswordBytes(item);
+    byte[] plaintext = openEnvelope(item);
     try (VaultKeys.WriteKey key = keys.forWrite(item.getUserId())) {
       return sealWith(key, plaintext, item.getUserId(), item.getId(), item.getPolicyId(), nextGeneration(item), true);
     } finally {
@@ -425,25 +599,45 @@ public class VaultService {
   }
 
   private VaultItemView toView(VaultItem item) {
+    if (!VaultItemKinds.agrees(item))
+      return VaultItemView.kindMismatch(item.getId());
     return new VaultItemView(item.getId(), item.getLabel(), item.getUrl(), item.getUsername(), item.getPolicyId(),
       item.getExpiresAt(), item.getLastRotatedAt(), item.getNotifyBeforeDays(), item.getCreatedAt(),
-      item.getUpdatedAt(), false);
+      item.getUpdatedAt(), false, item.getKind(), item.getCodesLeft(), item.getForItem(), null);
   }
 
   private static String blankToNull(String value) {
     return value == null || value.isBlank() ? null : value.trim();
   }
 
+  /**
+   * {@code kind} is a {@link CredentialKind} wire value ({@code null} for a login); {@code forItem} is the ID of the
+   * login an authenticator key or recovery codes belong to (ADR-0031 §3).
+   */
   public record CreateVaultItemRequest(String label, String url, String username, String password, Boolean generate,
-    String policyId, Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt) {
+    String policyId, Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt, String kind, String forItem) {
+    public CreateVaultItemRequest(String label, String url, String username, String password, Boolean generate,
+      String policyId, Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt) {
+      this(label, url, username, password, generate, policyId, expiresInDays, notifyBeforeDays, expiresAt, null, null);
+    }
+
     public CreateVaultItemRequest(String label, String url, String username, String password, Boolean generate,
       String policyId, Integer expiresInDays, Integer notifyBeforeDays) {
       this(label, url, username, password, generate, policyId, expiresInDays, notifyBeforeDays, null);
     }
   }
 
+  /**
+   * {@code kind}, when sent, must be the item's own kind; {@code forItem} {@code null} keeps the link, empty clears it,
+   * an ID sets it (ADR-0031 §3).
+   */
   public record UpdateVaultItemRequest(String label, String url, String username, String password, String policyId,
-    Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt) {
+    Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt, String kind, String forItem) {
+    public UpdateVaultItemRequest(String label, String url, String username, String password, String policyId,
+      Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt) {
+      this(label, url, username, password, policyId, expiresInDays, notifyBeforeDays, expiresAt, null, null);
+    }
+
     public UpdateVaultItemRequest(String label, String url, String username, String password, String policyId,
       Integer expiresInDays, Integer notifyBeforeDays) {
       this(label, url, username, password, policyId, expiresInDays, notifyBeforeDays, null);
@@ -451,14 +645,27 @@ public class VaultService {
   }
 
   /**
-   * An item's details. {@code unavailable} marks an item that differs from the rollback anchor (ADR-0025): only its ID
-   * is shown.
+   * An item's details. {@code unavailable} marks an item that differs from the rollback anchor (ADR-0025) or whose kind
+   * and policy ID disagree (ADR-0031 §2): only its ID and {@code unavailableReason} are shown. {@code codesLeft} is
+   * set for recovery codes only, {@code forItem} for an authenticator key or recovery codes linked to a login.
    */
   public record VaultItemView(UUID id, String label, String url, String username, String policyId, Instant expiresAt,
-    Instant lastRotatedAt, Integer notifyBeforeDays, Instant createdAt, Instant updatedAt, boolean unavailable) {
+    Instant lastRotatedAt, Integer notifyBeforeDays, Instant createdAt, Instant updatedAt, boolean unavailable,
+    String kind, Integer codesLeft, UUID forItem, String unavailableReason) {
+
+    /** Why an item is unavailable: it differs from the rollback anchor. */
+    public static final String ROLLBACK_ANCHOR = "rollback_anchor";
+    /** Why an item is unavailable: its kind and policy ID disagree. */
+    public static final String KIND_MISMATCH = "kind_mismatch";
 
     static VaultItemView unavailable(UUID id) {
-      return new VaultItemView(id, null, null, null, null, null, null, null, null, null, true);
+      return new VaultItemView(id, null, null, null, null, null, null, null, null, null, true, null, null, null,
+        ROLLBACK_ANCHOR);
+    }
+
+    static VaultItemView kindMismatch(UUID id) {
+      return new VaultItemView(id, null, null, null, null, null, null, null, null, null, true, null, null, null,
+        KIND_MISMATCH);
     }
   }
 

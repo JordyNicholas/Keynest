@@ -28,6 +28,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
   private static final String UUID_PATH = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
   private static final Pattern ITEM = Pattern.compile(ApiPaths.VAULT_ITEMS + "/" + UUID_PATH);
   private static final Pattern REVEAL = Pattern.compile(ApiPaths.VAULT_ITEMS + "/" + UUID_PATH + "/reveal");
+  private static final Pattern USE_RECOVERY_CODE = Pattern
+    .compile(ApiPaths.VAULT_ITEMS + "/" + UUID_PATH + "/recovery-codes/use");
   /** The owner account ID central authentication resolved for this request; set only by that filter. */
   static final String ACTOR = SecurityEventFilter.class.getName() + ".actor";
   /** Set by the code step when a recovery code finished the sign-in, so the event says so (ADR-0029). */
@@ -137,6 +139,9 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.VAULT_CREATE;
       if (REVEAL.matcher(path).matches())
         return Action.VAULT_REVEAL;
+      // ADR-0031 §5: marking a recovery code used reseals the item, so it is recorded as an update.
+      if (USE_RECOVERY_CODE.matcher(path).matches())
+        return Action.VAULT_UPDATE;
     }
     if (ApiPaths.VAULT_ITEMS.equals(path) && "GET".equals(method))
       return Action.VAULT_LIST;

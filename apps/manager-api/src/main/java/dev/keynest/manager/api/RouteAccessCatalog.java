@@ -73,6 +73,8 @@ public class RouteAccessCatalog {
     new Route("PUT", ApiPaths.VAULT_ITEMS + "/{id}", VaultController.class, "update", Access.AUTHENTICATED),
     new Route("DELETE", ApiPaths.VAULT_ITEMS + "/{id}", VaultController.class, "delete", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_ITEMS + "/{id}/reveal", VaultController.class, "reveal", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.VAULT_ITEMS + "/{id}/recovery-codes/use", VaultController.class, "useRecoveryCode",
+      Access.AUTHENTICATED),
     new Route("GET", ApiPaths.VAULT_OVERVIEW, VaultQueryController.class, "overview", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_SEARCH, VaultQueryController.class, "search", Access.AUTHENTICATED),
     new Route("GET", ApiPaths.ACCOUNT_PASSWORD_POLICY, AccountPasswordPolicyController.class, "read",
@@ -117,6 +119,8 @@ public class RouteAccessCatalog {
     "GET " + ApiPaths.VAULT_ITEMS + "/{id}", "POST " + ApiPaths.VAULT_ITEMS + "/{id}/reveal",
     "GET " + ApiPaths.VAULT_OVERVIEW, "POST " + ApiPaths.VAULT_SEARCH, "POST " + ApiPaths.VAULT_ITEMS,
     "PUT " + ApiPaths.VAULT_ITEMS + "/{id}", "DELETE " + ApiPaths.VAULT_ITEMS + "/{id}",
+    // Marking a recovery code used (ADR-0031 §5) is a Vault item write like the PUT above.
+    "POST " + ApiPaths.VAULT_ITEMS + "/{id}/recovery-codes/use",
     // Optional-owner tools: with a CSRF header the cookie selects the account policy; without one they stay anonymous.
     "GET " + ApiPaths.TOOLS_POLICY, "POST " + ApiPaths.TOOLS_VALIDATE, "POST " + ApiPaths.TOOLS_GENERATE,
     // Export and restore (slice 7) use the typed browser paths with fresh per-step session and credential checks.

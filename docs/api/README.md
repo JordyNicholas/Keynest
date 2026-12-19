@@ -28,11 +28,12 @@ New signup requires a complete valid installation SMTP configuration on the unre
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET, POST | `/vault/items` | List items or create one. Create accepts `generate: true` |
+| GET, POST | `/vault/items` | List items or create one. Create accepts `generate: true` and a [`kind`](vault-credential-kinds.md) |
 | GET, PUT, DELETE | `/vault/items/{id}` | Read metadata, update, or delete one item |
 | POST | `/vault/items/batch-delete` | [Delete up to 500 selected items](vault-batch-delete.md) after an account password check, all or nothing |
 | POST | `/vault/site-rules` | [Site rules and change-password link](vault-site-rules.md) for an item URL, from the pinned site list; no network call, no-store |
 | POST | `/vault/health` | [Vault health report](vault-health.md): passwords that fail the current rules, reused passwords, expiry and age, computed on demand and never stored |
+| POST | `/vault/items/{id}/recovery-codes/use` | [Mark one recovery code used](vault-credential-kinds.md#recovery-codes-mark-one-used) against the revealed generation |
 | POST | `/vault/items/{id}/reveal` | Open a sealed password with a `no-store` response. `generation` is the item generation proved by item AAD v2 (ADR-0025 §3), or `null` for a row below item AAD v2 |
 | GET | `/vault/overview` | [Account summary](vault-browsing.md#overview) from owner-scoped metadata |
 | POST | `/vault/items/search` | [Bounded metadata search](vault-browsing.md#search-page) |
@@ -57,4 +58,4 @@ HTTP verification accepts Argon2id hashes within 64 MiB, three iterations, and o
 
 ## Duplicate creation
 
-Vault creation returns HTTP 409 with `code: VAULT_ITEM_DUPLICATE` and `Cache-Control: no-store` when the signed-in owner already holds the same stored username, password and website URL. The label is not part of the match. Blank and omitted URLs both count as missing. Other owners are not candidates. This guard applies to creation; explicit restore choices remain governed by the restore contract.
+Vault creation returns HTTP 409 with `code: VAULT_ITEM_DUPLICATE` and `Cache-Control: no-store` when the signed-in owner already holds an item of the same kind with the same stored username, password and website URL. The label is not part of the match. Blank and omitted URLs both count as missing. Other owners are not candidates. This guard applies to creation; explicit restore choices remain governed by the restore contract.

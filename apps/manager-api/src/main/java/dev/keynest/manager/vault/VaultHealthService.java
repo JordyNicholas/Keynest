@@ -1,5 +1,10 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.policy.kind.CredentialKind;
+import dev.keynest.policy.kind.CredentialKinds;
+import java.util.EnumSet;
+import java.util.Set;
+
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.keyring.DataKeyWrapFailure;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
@@ -40,6 +45,9 @@ public class VaultHealthService {
   static final int AGE_DAYS = 365;
   private static final String HMAC = "HmacSHA256";
   private static final SecureRandom RANDOM = new SecureRandom();
+  /** ADR-0031 §6: kinds whose secrets are compared for reuse; authenticator keys and recovery codes are not. */
+  private static final Set<CredentialKind> REUSE_KINDS = EnumSet.of(CredentialKind.LOGIN,
+    CredentialKind.BACKUP_PASSPHRASE, CredentialKind.API_TOKEN);
 
   private final VaultItemRepository items;
   private final VaultAnchor anchor;
@@ -65,8 +73,13 @@ public class VaultHealthService {
     /** The item differs from its owner's rollback anchor, or its anchored row is gone (ADR-0025). */
     VAULT_ITEM_UNAVAILABLE,
     /** The read path refused to open it: below a Seal or AAD floor, a key it cannot use, or an envelope that fails. */
-    VAULT_ITEM_UNREADABLE
+    VAULT_ITEM_UNREADABLE,
+    /** The item's kind and policy ID disagree (ADR-0031 §2), so it was not opened. */
+    VAULT_ITEM_KIND_MISMATCH
   }
+
+  /** ADR-0031 §6: recovery codes with this many or fewer left are counted as needing attention. */
+  static final int FEW_CODES_LEFT = 2;
 
   @Transactional(readOnly = true)
   public Report check(UserAccount owner) {
@@ -82,6 +95,8 @@ public class VaultHealthService {
 
     List<RuleFailure> failing = new ArrayList<>();
     List<DateFinding> expired = new ArrayList<>(), expiresSoon = new ArrayList<>(), unchanged = new ArrayList<>();
+    List<CodesLeft> fewCodesLeft = new ArrayList<>();
+    List<ItemRef> tokensWithoutExpiry = new ArrayList<>();
     List<Unchecked> unchecked = new ArrayList<>();
     Map<ByteBuffer, List<ItemRef>> byTag = new LinkedHashMap<>();
     int checked = 0;
@@ -104,6 +119,10 @@ public class VaultHealthService {
         byte[] plaintext;
         try {
           plaintext = vault.openPasswordBytes(item);
+        } catch (VaultItemKindMismatch mismatch) {
+          // ADR-0031 §2: listed without its label, as the Vault list withholds it.
+          unchecked.add(new Unchecked(item.getId(), null, UncheckedReason.VAULT_ITEM_KIND_MISMATCH));
+          continue;
         } catch (DataKeyWrapFailure | IllegalArgumentException | IllegalStateException refused) {
           // Only the read path's own refusals land here: an AAD or Seal floor, a key it cannot use, or an envelope
           // that fails (SealFormatException and SealAuthenticationException are IllegalArgumentExceptions). The Seal
@@ -112,25 +131,46 @@ public class VaultHealthService {
           unchecked.add(new Unchecked(item.getId(), item.getLabel(), UncheckedReason.VAULT_ITEM_UNREADABLE));
           continue;
         }
-        ItemPasswordPolicies.ItemRules rules = byUrl.computeIfAbsent(String.valueOf(item.getUrl()),
-          ignored -> itemPolicies.resolve(account, item.getUrl()));
-        String link = rules.changePasswordUrl();
-        byte[] tag;
+        CredentialKind kind = CredentialKind.fromWire(item.getKind());
+        // ADR-0031 §6: a login is checked against the rules its URL resolves to; any other kind against its own rules,
+        // and only logins get a change-password link.
+        ItemPasswordPolicies.ItemRules rules = kind == CredentialKind.LOGIN
+          ? byUrl.computeIfAbsent(String.valueOf(item.getUrl()),
+            ignored -> itemPolicies.resolve(account, item.getUrl()))
+          : null;
+        String link = rules == null ? null : rules.changePasswordUrl();
+        byte[] tag = null;
         try {
           // A fault in the rules check or the tag is a server fault and fails the request.
-          PasswordPolicy policy = rules.policy();
-          ValidationResult result = checks.validate(new String(plaintext, StandardCharsets.UTF_8), policy,
-            item.getUsername(), account.policy());
+          String secret = new String(plaintext, StandardCharsets.UTF_8);
+          PasswordPolicy policy;
+          ValidationResult result;
+          if (rules != null) {
+            policy = rules.policy();
+            result = checks.validate(secret, policy, item.getUsername(), account.policy());
+          } else {
+            policy = CredentialKinds.policy(kind);
+            if (kind == CredentialKind.BACKUP_PASSPHRASE && !account.policy().bannedSubstrings().isEmpty())
+              policy = VaultService.withBlockedStrings(policy, account.policy().bannedSubstrings());
+            result = CredentialKinds.validate(kind, secret, item.getUsername(), policy);
+          }
           if (!result.valid())
             failing.add(new RuleFailure(item.getId(), item.getLabel(), item.getPolicyId(), policy.id(),
               result.violations(), link));
-          tag = mac.doFinal(plaintext);
+          if (REUSE_KINDS.contains(kind))
+            tag = mac.doFinal(plaintext);
         } finally {
           Arrays.fill(plaintext, (byte) 0);
         }
         checked++;
-        byTag.computeIfAbsent(ByteBuffer.wrap(tag), ignored -> new ArrayList<>())
-          .add(new ItemRef(item.getId(), item.getLabel(), link));
+        if (tag != null)
+          byTag.computeIfAbsent(ByteBuffer.wrap(tag), ignored -> new ArrayList<>())
+            .add(new ItemRef(item.getId(), item.getLabel(), link));
+        if (kind == CredentialKind.RECOVERY_CODES && item.getCodesLeft() != null
+          && item.getCodesLeft() <= FEW_CODES_LEFT)
+          fewCodesLeft.add(new CodesLeft(item.getId(), item.getLabel(), item.getCodesLeft()));
+        if (kind == CredentialKind.API_TOKEN && item.getExpiresAt() == null)
+          tokensWithoutExpiry.add(new ItemRef(item.getId(), item.getLabel(), null));
         Instant expiresAt = item.getExpiresAt();
         if (expiresAt != null && !expiresAt.isAfter(asOf))
           expired.add(new DateFinding(item.getId(), item.getLabel(), expiresAt, link));
@@ -160,9 +200,10 @@ public class VaultHealthService {
     reused.forEach(group -> group.items().forEach(ref -> attention.add(ref.id())));
     expired.forEach(finding -> attention.add(finding.id()));
     expiresSoon.forEach(finding -> attention.add(finding.id()));
+    fewCodesLeft.forEach(finding -> attention.add(finding.id()));
     int needsAttention = (int) attention.stream().distinct().count();
     return new Report(asOf, account.policy().id(), checked, needsAttention, failing, reused, expired, expiresSoon,
-      unchanged, unchecked);
+      unchanged, unchecked, fewCodesLeft, tokensWithoutExpiry);
   }
 
   /** Re-keys the MAC with zeros, so its internal state no longer holds the request key. */
@@ -185,8 +226,11 @@ public class VaultHealthService {
    */
   public record Report(Instant asOf, String policyId, int checkedCount, int attentionCount,
     List<RuleFailure> failsCurrentRules, List<ReuseGroup> reused, List<DateFinding> expired,
-    List<DateFinding> expiresSoon, List<DateFinding> notChangedInOverAYear, List<Unchecked> unchecked) {
+    List<DateFinding> expiresSoon, List<DateFinding> notChangedInOverAYear, List<Unchecked> unchecked,
+    List<CodesLeft> fewRecoveryCodesLeft, List<ItemRef> tokensWithoutExpiry) {
     public Report {
+      fewRecoveryCodesLeft = List.copyOf(fewRecoveryCodesLeft);
+      tokensWithoutExpiry = List.copyOf(tokensWithoutExpiry);
       failsCurrentRules = List.copyOf(failsCurrentRules);
       reused = List.copyOf(reused);
       expired = List.copyOf(expired);
@@ -221,6 +265,13 @@ public class VaultHealthService {
 
   /** {@code changePasswordUrl} is the item's change-password link, or {@code null} (ADR-0030 §4). */
   public record DateFinding(UUID id, String label, Instant at, String changePasswordUrl) {
+  }
+
+  /**
+   * ADR-0031 §6: recovery codes with {@value #FEW_CODES_LEFT} or fewer left, from the stored count alone (needs
+   * attention).
+   */
+  public record CodesLeft(UUID id, String label, int codesLeft) {
   }
 
   /** {@code label} is withheld for an item that differs from the anchor, as the Vault list withholds it. */

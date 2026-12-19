@@ -22,8 +22,9 @@ public interface VaultItemRepository extends JpaRepository<VaultItem, UUID> {
     select item from VaultItem item where item.userId = :userId
     and coalesce(trim(item.username), '') = :username
     and coalesce(trim(item.url), '') = :url
+    and item.kind = :kind
     """)
-  Stream<VaultItem> streamLoginCandidates(UUID userId, String username, String url);
+  Stream<VaultItem> streamLoginCandidates(UUID userId, String username, String url, String kind);
 
   /**
    * Rows the Seal v2 migration still has to visit (ADR-0024 §5, ADR-0025 §1): not recorded as v2, or not on item AAD

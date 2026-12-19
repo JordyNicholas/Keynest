@@ -139,3 +139,15 @@ Proposed row **T27: kind confusion, second factors stored with passwords, weak k
 ## Rollback
 
 Each build step can be rolled back on its own. V26 only adds columns with defaults, so the previous release ignores them and keeps reading every item, including non-login items, whose envelopes open with their stored policy ID. On the previous release a password change on a non-login item would apply the account rules and write an account policy ID while `kind` stays set; the restored newer release would then list that item as unavailable (§2). The rollback note in the step 2 PR therefore says to export the Vault and leave non-login items unchanged while the older release runs. A backup with non-login items is refused by the older release's restore, so the note also says to keep a login-only backup if a rollback is planned.
+
+## Notes from the build
+
+These record where the build differs from the wording above or adds to it. None of them weakens a control in the threat model.
+
+- **Rollback anchor (step 2).** The anchor's details digest (ADR-0025 §2) does not cover the new `kind`, `codes_left` and `for_item` columns, so existing anchors stay valid. The kind is protected by the §2 agreement check instead; a database writer who changes the count or the For link changes only what the list shows, and restore recounts the codes.
+- **Unavailable rows (step 2).** Item answers carry `unavailableReason`: `rollback_anchor` or `kind_mismatch`. Delete still works on a row whose kind and policy ID disagree, so the owner can remove it.
+- **Mark a code used (step 2).** The answer is the updated item; `409 VAULT_ITEM_CHANGED` asks the owner to reveal again. A row on an AAD older than item AAD v2 reports no generation at reveal and cannot have a code marked used until the Seal migration moves it, which never happens to new recovery-code items.
+- **Backup passphrases (steps 1 and 2).** Control characters are refused (`secret.control_character`), beyond §1's wording. The account-password comparison runs before the owner lock, so a busy password-hashing admission answers `503` without holding the lock.
+- **Restore (step 2).** Rows are checked at preview and again at apply; logins are written before other kinds so a For link never names a row not yet written. The research Bitwarden and browser CSV writers refuse a file that holds a non-login item.
+- **Tools (step 2).** `POST /tools/generate` takes the kind as a query parameter, like `policyId`, and `POST /tools/validate` in its body.
+
