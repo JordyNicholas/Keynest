@@ -11,6 +11,10 @@ const messages = new Map([
   ['password.contains_username', 'Remove the username from the password.'],
   ['password.banned_substring', 'Remove the blocked strings listed in your account policy.'],
   ['password.banned_regex', 'Avoid four or more identical characters in a row.'],
+  ['password.char_not_allowed', 'Use only the characters these rules allow.'],
+  ['password.require_set', 'Include a character from each required group.'],
+  ['password.max_consecutive', 'Use fewer identical characters in a row.'],
+  ['password.common', 'Choose a less common password: this one is on your server’s list of common passwords.'],
 ]);
 
 export function passwordViolationMessages(codes: unknown): string[] {

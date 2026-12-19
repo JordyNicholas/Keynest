@@ -212,3 +212,7 @@ The two `AccountVerificationTransactions` constructor findings retain the Spring
 ## Site rules on Vault items source review (ADR-0030 §3)
 
 `SiteRulesCatalog` and `SiteRulesController` are new. The catalog reads and checks the bundled site lists when the API starts and refuses to start on a changed or unreadable copy; it is `final`, so its throwing constructors report no `CT_CONSTRUCTOR_THROW`. The controller's `Lookup` answer copies its `notKept` list with `List.copyOf`, so it reports no exposed reference. `ItemPasswordPolicies` reports nothing. `AccountPasswordPolicyService`, `VaultService`, `VaultExportSnapshots` and `VaultHealthService` changed to resolve each item's rules from its website; their findings, counts and rationales are the same, and only their reviewed source digests were refreshed after reviewing the changes. No new reviewed finding, rationale, threshold change or exclusion is added.
+
+## Common passwords file source review (ADR-0030 §9 question 3)
+
+`CommonPasswords` and `PasswordChecks` are new and `final`, and report nothing. `ToolsController`, `VaultService` and `VaultHealthService` now check passwords through `PasswordChecks`, a container-owned collaborator kept in a private final field; their findings, counts and rationales are unchanged, and only their reviewed source digests were refreshed after reviewing the changes. No new reviewed finding, rationale, threshold change or exclusion is added.

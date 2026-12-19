@@ -6,8 +6,8 @@ import dev.keynest.manager.auth.UserAccountRepository;
 import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.keyring.VaultKeys;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
+import dev.keynest.manager.policy.PasswordChecks;
 import dev.keynest.manager.policy.ItemPasswordPolicies;
-import dev.keynest.policy.PasswordValidator;
 import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.ValidationResult;
 import dev.keynest.seal.KeynestSeal;
@@ -39,6 +39,7 @@ public class VaultService {
   private final VaultItemRepository items;
   private final AccountPasswordPolicyService accountPolicies;
   private final ItemPasswordPolicies itemPolicies;
+  private final PasswordChecks checks;
   private final PasswordGenerator passwordGenerator;
   private final KeynestSeal seal;
   private final VaultKeys keys;
@@ -50,8 +51,9 @@ public class VaultService {
 
   public VaultService(VaultItemRepository items, PasswordGenerator passwordGenerator, KeynestSeal seal,
     VaultKeyProperties vaultKeyProperties, VaultKeys keys, AccountPasswordPolicyService accountPolicies,
-    UserAccountRepository users, VaultAnchor anchor, ItemPasswordPolicies itemPolicies) {
+    UserAccountRepository users, VaultAnchor anchor, ItemPasswordPolicies itemPolicies, PasswordChecks checks) {
     this.items = items;
+    this.checks = checks;
     this.itemPolicies = itemPolicies;
     this.anchor = anchor;
     this.users = users;
@@ -115,10 +117,10 @@ public class VaultService {
     Instant expiresAt = resolveExpiry(request.expiresInDays(), request.expiresAt(), now);
     String username = blankToNull(request.username());
     String url = blankToNull(request.url());
-    PasswordPolicy policy = currentPolicy(user, url, request.policyId());
-    String policyId = policy.id();
-    String password = resolvePassword(request, policy, username);
-    assertValid(policy, password, username);
+    ItemCheck check = currentPolicy(user, url, request.policyId());
+    String policyId = check.policy().id();
+    String password = resolvePassword(request, check, username);
+    assertValid(check, password, username);
     rejectDuplicate(user.getId(), username, url, password);
 
     UUID itemId = UUID.randomUUID();
@@ -148,9 +150,9 @@ public class VaultService {
     }
     if (request.password() != null && !request.password().isBlank()) {
       // The item's URL as it will be saved: the site's rules come from it (ADR-0030 §3).
-      PasswordPolicy policy = currentPolicy(user, item.getUrl(), request.policyId());
-      String policyId = policy.id();
-      assertValid(policy, request.password(), item.getUsername());
+      ItemCheck check = currentPolicy(user, item.getUrl(), request.policyId());
+      String policyId = check.policy().id();
+      assertValid(check, request.password(), item.getUsername());
       item.setPolicyId(policyId);
       store(item, sealPassword(request.password(), item.getUserId(), item.getId(), policyId, nextGeneration(item)));
       item.setLastRotatedAt(Instant.now());
@@ -196,19 +198,24 @@ public class VaultService {
    * The rules for an item with this URL, found on the server from the URL and the pinned site list (ADR-0030 §3). A
    * client that sends a policy ID must name these rules, so it cannot choose weaker ones.
    */
-  private PasswordPolicy currentPolicy(UserAccount user, String url, String requestedId) {
-    PasswordPolicy policy = itemPolicies.resolve(accountPolicies.forItems(user), url).policy();
+  private ItemCheck currentPolicy(UserAccount user, String url, String requestedId) {
+    AccountPasswordPolicyService.AccountRules account = accountPolicies.forItems(user);
+    PasswordPolicy policy = itemPolicies.resolve(account, url).policy();
     if (requestedId != null && !requestedId.isBlank() && !policy.id().equals(requestedId)) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "Password policy changed. Reload the form.");
     }
-    return policy;
+    return new ItemCheck(policy, account.policy());
   }
 
-  private String resolvePassword(CreateVaultItemRequest request, PasswordPolicy policy, String username) {
+  /** The rules an item resolved to, and the account's own rules beside them. */
+  private record ItemCheck(PasswordPolicy policy, PasswordPolicy account) {
+  }
+
+  private String resolvePassword(CreateVaultItemRequest request, ItemCheck check, String username) {
     if (Boolean.TRUE.equals(request.generate())) {
       for (int attempt = 0; attempt < 100; attempt++) {
-        String candidate = passwordGenerator.generate(policy);
-        if (PasswordValidator.validate(candidate, policy, username).valid())
+        String candidate = passwordGenerator.generate(check.policy());
+        if (checks.validate(candidate, check.policy(), username, check.account()).valid())
           return candidate;
       }
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a different username or policy");
@@ -240,8 +247,8 @@ public class VaultService {
     }
   }
 
-  private void assertValid(PasswordPolicy policy, String password, String username) {
-    ValidationResult result = PasswordValidator.validate(password, policy, username);
+  private void assertValid(ItemCheck check, String password, String username) {
+    ValidationResult result = checks.validate(password, check.policy(), username, check.account());
     if (!result.valid()) {
       throw new PolicyRejected(List.copyOf(result.violations()));
     }

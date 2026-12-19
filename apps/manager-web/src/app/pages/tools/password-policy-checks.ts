@@ -97,6 +97,10 @@ export function confirmBuiltInPolicy(checks: PolicyCheck[], valid: boolean, viol
       ? !violations.includes('password.too_short') && !violations.includes('password.too_long')
       : !violations.includes(check.id),
   }));
+  // The operator's list of common passwords lives only on the server, so the preview cannot show it beforehand.
+  if (violations.includes('password.common')) {
+    confirmed.push({ id: 'password.common', label: 'Not on your server’s list of common passwords', met: false });
+  }
   if (!valid && confirmed.every(({ met }) => met)) {
     confirmed.push({ id: 'api', label: 'Pass the Manager API’s policy check', met: false });
   }

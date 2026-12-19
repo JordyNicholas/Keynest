@@ -5,7 +5,7 @@ import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.http.ClientIpResolver;
 import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
-import dev.keynest.policy.PasswordValidator;
+import dev.keynest.manager.policy.PasswordChecks;
 import dev.keynest.manager.config.ToolsDemoProperties;
 import dev.keynest.manager.security.PasswordHashingService;
 import dev.keynest.policy.PasswordPolicy;
@@ -48,6 +48,7 @@ public class ToolsController {
       + "\\$[A-Za-z0-9+/]{11,86}\\$[A-Za-z0-9+/]{6,86}");
 
   private final AccountPasswordPolicyService accountPolicies;
+  private final PasswordChecks checks;
   private final PasswordPolicy defaultPolicy;
   private final PasswordGenerator generator;
   private final KeynestSeal seal;
@@ -58,8 +59,9 @@ public class ToolsController {
 
   public ToolsController(PasswordPolicy defaultPolicy, PasswordGenerator generator, KeynestSeal seal,
     PasswordHashingService passwords, ToolsDemoProperties demoProperties, AccountPasswordPolicyService accountPolicies,
-    ClientIpResolver clients) {
+    ClientIpResolver clients, PasswordChecks checks) {
     this.clients = clients;
+    this.checks = checks;
     this.accountPolicies = accountPolicies;
     this.defaultPolicy = defaultPolicy;
     this.generator = generator;
@@ -90,7 +92,7 @@ public class ToolsController {
     @RequestParam(name = "operation", defaultValue = "update") String operation, HttpServletRequest http) {
     PolicyOperation op = PolicyOperation.fromWire(operation);
     PasswordPolicy policy = effectivePolicy(http, request.policyId());
-    ValidationResult result = PasswordValidator.validate(request.password(), policy, request.usernameOrEmail());
+    ValidationResult result = checks.validate(request.password(), policy, request.usernameOrEmail());
     return Map.of("valid", result.valid(), "violations", result.violations(), "policyId", policy.id(), "operation",
       op.wireValue());
   }
@@ -100,7 +102,7 @@ public class ToolsController {
     HttpServletRequest http) {
     PasswordPolicy policy = effectivePolicy(http, policyId);
     String password = generator.generate(policy);
-    return Map.of("password", password, "valid", PasswordValidator.validate(password, policy).valid(), "policyId",
+    return Map.of("password", password, "valid", checks.validate(password, policy, null).valid(), "policyId",
       policy.id());
   }
 
