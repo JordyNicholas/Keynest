@@ -214,6 +214,27 @@ describe('Account password policy settings', () => {
       }
     });
 
+    it('turns websites’ own rules off and on without touching unsaved rule edits', () => {
+      const component = open({ id: 'keynest.default.v1', mode: 'default', rules, siteRules: true });
+      expect(component.siteRulesOn()).toBe(true);
+      component.mode = 'length-blocklist';
+      component.switchSiteRules(false);
+      const off = http.expectOne(request => request.method === 'PUT');
+      expect(off.request.body).toEqual({ siteRules: false });
+      off.flush({ id: 'keynest.default.v1', mode: 'default', rules, siteRules: false });
+      expect(component.siteRulesOn()).toBe(false);
+      expect(component.mode).toBe('length-blocklist');
+      expect(component.switchStatus()).toContain('off');
+      component.switchSiteRules(true);
+      http.expectOne(request => request.method === 'PUT').flush({}, { status: 500, statusText: 'Server Error' });
+      expect(component.siteRulesOn()).toBe(false);
+      expect(component.error()).toContain('Could not change this setting');
+    });
+
+    it('shows the switch off when the account turned site rules off', () => {
+      expect(open({ id: 'keynest.default.v1', mode: 'default', rules, siteRules: false }).siteRulesOn()).toBe(false);
+    });
+
     it('explains when the rules have no policy file form', () => {
       const component = open();
       component.download();

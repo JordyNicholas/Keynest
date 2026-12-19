@@ -21,6 +21,7 @@ import { PaginationComponent } from '../../ui/pagination.component';
 import { PreserveDisclosureSizeDirective } from '../../ui/preserve-disclosure-size.directive';
 import { VaultItem } from './vault-item';
 import { VaultItemDetailsComponent } from './vault-item-details.component';
+import { SiteRulesLookup } from './site-rules';
 import { RevealedGenerations } from './revealed-generations';
 import { ExpiryCounts, ExpiryFilter, expiryFilters, expiryStatus, ITEM_UNAVAILABLE, missingItemsMessage, SearchField, VaultOrder, VaultPage } from './vault-metadata';
 
@@ -89,6 +90,9 @@ export class VaultPageComponent implements OnDestroy {
   readonly revealingId = signal<string | null>(null);
   readonly remainingSeconds = signal<Partial<Record<string, number>>>({});
   readonly revealDurationSeconds = 15;
+  /** ADR-0030 §4: each opened item's change-password link, looked up once per page load. */
+  readonly changeLinks = signal<Partial<Record<string, string | null>>>({});
+  private readonly linkRequests = new Map<string, Subscription>();
 
   constructor() {
     let session = this.auth.token();
@@ -260,6 +264,20 @@ export class VaultPageComponent implements OnDestroy {
     });
   }
 
+  /** Looks up the opened item's change-password link; a failed lookup only leaves the link out. */
+  openItem(id: string): void {
+    this.expandedId.set(id);
+    const item = this.items().find(candidate => candidate.id === id);
+    if (!item?.url || item.unavailable || id in this.changeLinks() || this.linkRequests.has(id) || !this.auth.token()) return;
+    const request = this.http.post<SiteRulesLookup>(`${this.api}/vault/site-rules`, { url: item.url }, { headers: this.auth.authHeaders() })
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.linkRequests.delete(id)))
+      .subscribe({
+        next: lookup => this.changeLinks.update(links => ({ ...links, [id]: lookup.changePasswordUrl })),
+        error: () => undefined,
+      });
+    if (!request.closed) this.linkRequests.set(id, request);
+  }
+
   closeItem(id: string): void {
     this.conceal(id);if (this.expandedId() === id) this.expandedId.set(null);
   }
@@ -334,7 +352,9 @@ export class VaultPageComponent implements OnDestroy {
   private clearSelectedItem(): void { if (this.selectedItem()) { this.selectedItem.set(null);this.syncRoute(); } }
   private cancelPage(): void { clearTimeout(this.debounce);++this.pageVersion;this.pageRequest?.unsubscribe(); }
   private clearPage(): void {
-    this.concealAll();this.expandedId.set(null);this.items.set([]);this.counts.set(null);this.asOf.set(null);
+    this.concealAll();this.expandedId.set(null);this.items.set([]);
+    for (const request of this.linkRequests.values()) request.unsubscribe();
+    this.linkRequests.clear();this.changeLinks.set({});this.counts.set(null);this.asOf.set(null);
     this.totalMatches.set(0);this.missingMessage.set('');this.totalPages.set(0);this.vaultLoaded.set(false);this.loadFailure.set('');this.error.set('');
   }
   private concealAll(): void {

@@ -13,6 +13,7 @@
 | Run more than one API instance on one database (keyring off) | [Running more than one instance](multi-instance.md) |
 | Configure probes and investigate saturation or session issues | [Runtime operations](runtime.md) |
 | Configure two-step sign-in, keep the clock right, or remove it for an owner who lost the authenticator and every recovery code | [Two-step sign-in](second-factor.md) |
+| Know what the bundled site rules list does, or update it | [Site rules list](site-rules.md) |
 | Rehearse expiry reminders with the console adapter | [Expiry reminders](expiry-reminders.md) |
 | Read or configure sanitized security event logging | [Security events](../security/events.md) |
 

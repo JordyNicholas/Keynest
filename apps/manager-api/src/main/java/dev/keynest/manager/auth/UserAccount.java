@@ -34,6 +34,18 @@ public class UserAccount {
     this.passwordPolicy = passwordPolicy;
   }
 
+  /** ADR-0030 §3: whether a Vault item with a listed site uses that site's published rules. On by default. */
+  @Column(name = "site_rules_enabled", nullable = false)
+  private boolean siteRulesEnabled = true;
+
+  public boolean isSiteRulesEnabled() {
+    return siteRulesEnabled;
+  }
+
+  public void setSiteRulesEnabled(boolean siteRulesEnabled) {
+    this.siteRulesEnabled = siteRulesEnabled;
+  }
+
   @Column(name = "created_at", nullable = false)
   private Instant createdAt;
 

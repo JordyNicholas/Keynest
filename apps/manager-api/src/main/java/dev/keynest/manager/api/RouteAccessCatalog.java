@@ -5,6 +5,7 @@ import dev.keynest.manager.ai.AiExplanationController;
 import dev.keynest.manager.auth.AuthController;
 import dev.keynest.manager.auth.BootstrapController;
 import dev.keynest.manager.policy.AccountPasswordPolicyController;
+import dev.keynest.manager.policy.SiteRulesController;
 import dev.keynest.manager.tools.ToolsController;
 import dev.keynest.manager.vault.VaultController;
 import dev.keynest.manager.vault.VaultHealthController;
@@ -86,6 +87,7 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.VAULT_RESTORE_APPLY, VaultRestoreController.class, "apply", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_BATCH_DELETE, VaultBatchDeleteController.class, "delete", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_HEALTH, VaultHealthController.class, "check", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.VAULT_SITE_RULES, SiteRulesController.class, "lookup", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED),
     // ADR-0029: the code step proves itself with its challenge; the account routes need a signed-in owner.
     new Route("POST", ApiPaths.AUTH_LOGIN_SECOND_FACTOR, SecondFactorController.class, "signIn", Access.PUBLIC),
@@ -108,7 +110,7 @@ public class RouteAccessCatalog {
 
   /**
    * Routes whose owner may be proven by a CSRF-checked browser cookie when browser sessions are enabled: Vault reads and
-   * reveal (#413 slice 3), Vault item writes and the optional-owner policy tools (slice 6), export and restore (slice 7), the account password policy and AI explanations (slice 8a), policy conversion (ADR-0030), owner email verification (slice 8b), the Vault health report (ADR-0028), and the second-factor account routes (ADR-0029). Every other authenticated route keeps bearer-only authority,
+   * reveal (#413 slice 3), Vault item writes and the optional-owner policy tools (slice 6), export and restore (slice 7), the account password policy and AI explanations (slice 8a), policy conversion and site rules (ADR-0030), owner email verification (slice 8b), the Vault health report (ADR-0028), and the second-factor account routes (ADR-0029). Every other authenticated route keeps bearer-only authority,
    * so a lone cookie there is no credential (401).
    */
   private static final Set<String> COOKIE_AUTHORITY = Set.of("GET " + ApiPaths.VAULT_ITEMS,
@@ -128,6 +130,8 @@ public class RouteAccessCatalog {
     "GET " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "PUT " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "POST " + ApiPaths.AI_EXPLAIN,
     // Policy conversion (ADR-0030 §7) reads the account's rules and stores nothing.
     "POST " + ApiPaths.ACCOUNT_PASSWORD_POLICY_CONVERT,
+    // Site rules for an item URL (ADR-0030 §7) read the pinned site list and the account's rules; they store nothing.
+    "POST " + ApiPaths.VAULT_SITE_RULES,
     // Owner email verification (slice 8b) uses the typed browser path bound to the initiating session.
     "POST " + ApiPaths.OWNER_VERIFICATION_REQUEST, "POST " + ApiPaths.OWNER_VERIFICATION_CONFIRM,
     // The second factor (ADR-0029): password re-checks and an in-transaction check of this exact session.

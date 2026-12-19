@@ -32,6 +32,8 @@
       <fieldset [disabled]="pending()">
         <legend>Replacement password</legend>
         <p>Change the password at the account’s website before saving the replacement here.</p>
+        <kn-change-password-link [url]="siteRules()?.changePasswordUrl ?? null" />
+        <kn-site-rules-note [lookup]="siteRules()" />
         <label>New password
           <input #replacement id="rotation-password" [type]="replacementVisible() ? 'text' : 'password'"
                  form="rotation-form" autocomplete="new-password" spellcheck="false"
@@ -65,12 +67,14 @@
                     [bannedSubstrings]="rules.bannedSubstrings" [bannedRegexes]="rules.bannedRegexes" [username]="username()" [forbidUsernameSubstring]="rules.forbidUsernameSubstring"
           [forbidWhitespace]="rules.forbidWhitespace" [characterSets]="rules.characterSets" [maxConsecutive]="rules.maxConsecutive" />
                 } @else {
-                  <p>Generate a {{ rules.defaultLength }}-character password using
-                    {{ selected.policyId === 'keynest.default.v1' ? 'the Keynest default policy' : selected.policyId }}.</p>
+                  <p>Generate a {{ rules.defaultLength }}-character password using {{ rulesName() }}.</p>
                 }
                 <div class="row">
                   <button mat-flat-button type="button" (click)="generateReplacement(replacement)">Generate replacement</button>
                 </div>
+              } @else if (tooShortToGenerate()) {
+                <p>This site’s rules allow fewer than 8 characters, which is shorter than Keynest generates. Enter the
+                  password you chose on the site instead.</p>
               } @else if (loadingPolicy()) {
                 <p role="status">Loading the item’s password rules…</p>
               } @else {

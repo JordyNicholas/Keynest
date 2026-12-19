@@ -105,6 +105,22 @@ describe('Password health card (ADR-0028)', () => {
     expect(host.querySelector('[data-finding="rules"]')?.textContent).not.toContain('Saved under');
   });
 
+  it('says when a site’s own rules were used and links to its change-password page beside the row', () => {
+    const report = sampleReport();
+    report.failsCurrentRules[0] = {
+      ...report.failsCurrentRules[0], savedUnderPolicyId: report.policyId,
+      checkedAgainstPolicyId: 'keynest.site.devstore.cn.2026-12-15', changePasswordUrl: 'https://devstore.cn/.well-known/change-password',
+    };
+    check().flush(report);fixture.detectChanges();
+    const row = host.querySelector('[data-finding="rules"] li')!;
+    expect(row.textContent).toContain('Checked against the rules the site publishes.');
+    expect(row.textContent).toContain('Saved under your current account rules.');
+    const link = row.querySelector<HTMLAnchorElement>('.change-password-link')!;
+    expect(link.href).toBe('https://devstore.cn/.well-known/change-password');
+    expect(link.closest('.item-link')).toBeNull();
+    expect(host.querySelectorAll('.change-password-link').length).toBe(1);
+  });
+
   it('drops the result when the page goes away', () => {
     check().flush(sampleReport());fixture.detectChanges();
     const component = fixture.componentInstance;fixture.destroy();

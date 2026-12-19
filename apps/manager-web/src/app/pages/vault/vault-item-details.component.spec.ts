@@ -26,6 +26,19 @@ describe('Vault item actions', () => {
     expect(Array.from(host.querySelectorAll('.vault-actions a'), link => link.getAttribute('href'))).toEqual(['/vault/edit/sample-id', '/vault/rotate/sample-id']);
   });
 
+  it('shows the site’s change-password link only for an https address', () => {
+    const { fixture, host } = setup();
+    fixture.componentRef.setInput('item', { id: 'sample-id', label: 'Synthetic account', url: 'https://example.test/login', policyId: 'keynest.default.v1' });
+    fixture.detectChanges();
+    expect(host.querySelector('.change-password-link')).toBeNull();
+    fixture.componentRef.setInput('changePasswordUrl', 'https://example.test/.well-known/change-password');fixture.detectChanges();
+    const link = host.querySelector<HTMLAnchorElement>('.change-password-link')!;
+    expect(link.href).toBe('https://example.test/.well-known/change-password');
+    expect(link.target).toBe('_blank');expect(link.rel).toBe('noopener noreferrer');
+    fixture.componentRef.setInput('changePasswordUrl', 'javascript:alert(1)');fixture.detectChanges();
+    expect(host.querySelector('.change-password-link')).toBeNull();
+  });
+
   it('keeps text on one line and aligns actions at compact and desktop container widths', async () => {
     const { fixture, host } = setup();
     for (const width of [240, 280, 720]) {

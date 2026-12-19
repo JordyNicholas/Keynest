@@ -88,6 +88,24 @@ public class AccountPasswordPolicyService {
     return decode(current);
   }
 
+  /**
+   * The account rules and the site rules switch for saving a Vault item (ADR-0030 §3), under the same lock as
+   * {@link #effective}, so a settings change cannot slip between resolving and saving.
+   */
+  @Transactional
+  public AccountRules forItems(UserAccount user) {
+    UserAccount current = requireLocked(user);
+    return new AccountRules(decode(current), current.isSiteRulesEnabled());
+  }
+
+  /** The account rules and the site rules switch for a read-only check, without the policy mutation lock. */
+  @Transactional(readOnly = true)
+  public AccountRules forItemsRead(UUID ownerId) {
+    UserAccount current = users.findById(ownerId)
+      .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid session"));
+    return new AccountRules(decode(current), current.isSiteRulesEnabled());
+  }
+
   /** Metadata inspection does not acquire the policy mutation lock. */
   @Transactional(readOnly = true)
   public View inspect(UserAccount user) {
@@ -98,7 +116,14 @@ public class AccountPasswordPolicyService {
   public View inspect(UUID ownerId) {
     UserAccount current = users.findById(ownerId)
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid session"));
-    return view(decode(current));
+    return view(decode(current), current.isSiteRulesEnabled());
+  }
+
+  /** The owner's settings as Account settings shows them, under the policy mutation lock. */
+  @Transactional
+  public View current(UserAccount user) {
+    UserAccount current = requireLocked(user);
+    return view(decode(current), current.isSiteRulesEnabled());
   }
 
   private PasswordPolicy decode(UserAccount current) {
@@ -115,7 +140,19 @@ public class AccountPasswordPolicyService {
   @Transactional
   public View update(UserAccount user, Settings settings) {
     UserAccount current = requireLocked(user);
-    if (MODE_DEFAULT.equals(settings.mode())) {
+    if (settings.mode() == null && settings.siteRules() == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+        "Choose default, length and blocklist, or custom password rules");
+    }
+    if (settings.siteRules() != null) {
+      current.setSiteRulesEnabled(settings.siteRules());
+    }
+    if (settings.mode() == null) {
+      if (settings.rules() != null || settings.bannedSubstrings() != null) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+          "Choose default, length and blocklist, or custom password rules");
+      }
+    } else if (MODE_DEFAULT.equals(settings.mode())) {
       current.setPasswordPolicy(null);
     } else if (MODE_CUSTOM.equals(settings.mode()) && settings.rules() != null) {
       Rules rules = settings.rules();
@@ -133,7 +170,7 @@ public class AccountPasswordPolicyService {
         "Choose default, length and blocklist, or custom password rules");
     }
     users.saveAndFlush(current);
-    return view(effective(current));
+    return view(decode(current), current.isSiteRulesEnabled());
   }
 
   private void store(UserAccount current, Stored stored) {
@@ -229,8 +266,13 @@ public class AccountPasswordPolicyService {
     return new Converted(rules, siteRules, notCarried, policyFile, notes, fromAccount, notKept, List.copyOf(problems));
   }
 
+  /** Rules alone, as the public policy endpoint shows them; the site rules switch is an account setting. */
   public View view(PasswordPolicy policy) {
-    return new View(policy.id(), modeOf(policy.id()), Rules.from(policy));
+    return view(policy, true);
+  }
+
+  View view(PasswordPolicy policy, boolean siteRules) {
+    return new View(policy.id(), modeOf(policy.id()), Rules.from(policy), siteRules);
   }
 
   /** The settings mode a policy ID stands for. */
@@ -249,20 +291,32 @@ public class AccountPasswordPolicyService {
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid session"));
   }
 
-  public record View(String id, String mode, Rules rules) {
+  /** {@code siteRules}: whether Vault items with a listed site use that site's published rules (ADR-0030 §3). */
+  public record View(String id, String mode, Rules rules, boolean siteRules) {
+  }
+
+  /** The account's own rules and whether site rules apply to Vault items. */
+  public record AccountRules(PasswordPolicy policy, boolean siteRules) {
   }
   public record Stored(String id, Rules rules) {
   }
 
   /**
    * New account settings. {@code rules} goes with the custom mode; {@code bannedSubstrings} with the length and
-   * blocklist mode, which keeps the current blocked strings when it is left out.
+   * blocklist mode, which keeps the current blocked strings when it is left out. {@code siteRules} turns site rules
+   * for Vault items on or off; left out, it stays as it is. A request with only {@code siteRules} leaves the rules
+   * as they are.
    */
-  public record Settings(@NotNull String mode, @Valid Rules rules,
-    @Size(max = MAX_BLOCKED_STRINGS) List<@NotNull @Size(min = 1, max = MAX_BLOCKED_LENGTH) String> bannedSubstrings) {
+  public record Settings(String mode, @Valid Rules rules,
+    @Size(max = MAX_BLOCKED_STRINGS) List<@NotNull @Size(min = 1, max = MAX_BLOCKED_LENGTH) String> bannedSubstrings,
+    Boolean siteRules) {
     /** Default or custom settings, without the preset's blocked strings. */
     public Settings(String mode, Rules rules) {
-      this(mode, rules, null);
+      this(mode, rules, null, null);
+    }
+
+    public Settings(String mode, Rules rules, List<String> bannedSubstrings) {
+      this(mode, rules, bannedSubstrings, null);
     }
   }
 

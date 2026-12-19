@@ -10,7 +10,7 @@ Added by [ADR-0028](../architecture/decisions/ADR-0028-vault-health-report.md) (
 
 The API reads the owner's items in one read-only transaction and opens each password in memory through the normal read path: the data key, the Seal and item AAD checks, the Seal and AAD floors and the rollback anchor check all apply. For each password it:
 
-- validates it against the account's effective policy, with the item's username;
+- validates it, with the item's username, against the policy that applies to its URL now: a listed site's own rules when the account has site rules on ([site rules](vault-site-rules.md)), otherwise the account's effective policy;
 - passes it through HMAC-SHA-256 under a 32-byte key drawn for this request only, to find items with the same password;
 - zeroes the plaintext buffer.
 
@@ -23,17 +23,19 @@ The key and the tags are dropped before the answer is built. **Nothing is stored
 | Field | Meaning |
 |---|---|
 | `asOf` | The time the check used for the expiry and age findings. |
-| `policyId` | The account's effective policy the passwords were checked against. |
+| `policyId` | The account's effective policy. Items whose site rules apply are checked against those instead; see `checkedAgainstPolicyId`. |
 | `checkedCount` | Items opened and checked. |
 | `attentionCount` | Distinct items with at least one finding that needs attention: fails the rules, reused, expired or expires soon. Age does not count. |
-| `failsCurrentRules` | `{id, label, savedUnderPolicyId, violations}` for each item whose password fails the current rules. `violations` are the validator's codes, for example `password.too_short`. `savedUnderPolicyId` is the policy in force when the item was saved, shown beside the verdict; a different policy ID alone does not mean the password fails. |
-| `reused` | Groups of two or more items with the same password: `{items: [{id, label}, ...]}`. Only the owner's own items are compared. |
-| `expired` | `{id, label, at}` for items whose `expiresAt` is at or before `asOf`. |
-| `expiresSoon` | `{id, label, at}` for items that expire within 14 days after `asOf` (the Overview's buckets). |
-| `notChangedInOverAYear` | `{id, label, at}` for items whose password was last set more than 365 days before `asOf` (`lastRotatedAt`, or `createdAt` where it is empty). Information only: it is not counted as needing attention, because current guidance (NIST SP 800-63B-4) advises against forced periodic changes. |
+| `failsCurrentRules` | `{id, label, savedUnderPolicyId, checkedAgainstPolicyId, violations, changePasswordUrl}` for each item whose password fails the current rules. `violations` are the validator's codes, for example `password.too_short`. `savedUnderPolicyId` is the policy in force when the item was saved, shown beside the verdict; a different policy ID alone does not mean the password fails. `checkedAgainstPolicyId` is the policy the password was checked against: `policyId`, or `keynest.site.<domain>.<dataset>` when the site's rules apply. |
+| `reused` | Groups of two or more items with the same password: `{items: [{id, label, changePasswordUrl}, ...]}`. Only the owner's own items are compared. |
+| `expired` | `{id, label, at, changePasswordUrl}` for items whose `expiresAt` is at or before `asOf`. |
+| `expiresSoon` | `{id, label, at, changePasswordUrl}` for items that expire within 14 days after `asOf` (the Overview's buckets). |
+| `notChangedInOverAYear` | `{id, label, at, changePasswordUrl}` for items whose password was last set more than 365 days before `asOf` (`lastRotatedAt`, or `createdAt` where it is empty). Information only: it is not counted as needing attention, because current guidance (NIST SP 800-63B-4) advises against forced periodic changes. |
 | `unchecked` | `{id, label, reason}` for items the read path refused. `VAULT_ITEM_UNAVAILABLE`: the item differs from its owner's rollback anchor, or its anchored row is gone; its label is withheld, as in the Vault list. `VAULT_ITEM_UNREADABLE`: the read path refused to open it (below a Seal or AAD floor, a key it cannot use, or an envelope that fails). An unchecked item has no other finding. |
 
-The answer carries item IDs, labels, policy IDs, violation codes and metadata dates only: never a password, a tag, a length or a character count. Items appear in the Vault's order, most recently updated first.
+Every item entry, in each list except `unchecked`, also carries `changePasswordUrl`: the site's change-password page from the [site list](vault-site-rules.md), `https://<host>/.well-known/change-password`, or `null` when the item has no usable `https` address. Keynest never fetches it.
+
+The answer carries item IDs, labels, policy IDs, violation codes, metadata dates and change-password links only: never a password, a tag, a length or a character count. The change-password link is built from the item's own URL and the bundled list. Items appear in the Vault's order, most recently updated first.
 
 ## Limits
 

@@ -13,6 +13,7 @@
     <label>Website URL (optional)
       <input type="url" maxlength="2000" [ngModel]="url()" (ngModelChange)="url.set($event)" name="url" />
     </label>
+    <kn-site-rules-note [lookup]="siteRules()" />
   </fieldset>
 
   <fieldset [disabled]="saving()">
@@ -39,7 +40,10 @@
           [excludeAmbiguous]="rules.excludeAmbiguous"
           [bannedSubstrings]="rules.bannedSubstrings" [bannedRegexes]="rules.bannedRegexes" [username]="username().trim()" [forbidUsernameSubstring]="rules.forbidUsernameSubstring"
           [forbidWhitespace]="rules.forbidWhitespace" [characterSets]="rules.characterSets" [maxConsecutive]="rules.maxConsecutive" />
-      } @else if (loadingPolicy()) {
+      } @else if (tooShortToGenerate()) {
+        <p>This site’s rules allow fewer than 8 characters, which is shorter than Keynest generates. Enter the
+          password you chose on the site instead.</p>
+      } @else if (loadingPolicy() || (!siteRules() && !lookupFailed())) {
         <p role="status">Loading Vault password rules…</p>
       } @else {
         <p>Could not load the Vault password rules.</p>

@@ -85,13 +85,13 @@
               <input type="checkbox" [id]="'vault-export-select-' + item.id" name="vault-export-selection" [checked]="exportIds().has(item.id)" [attr.aria-label]="'Select ' + item.label + ' for export'" (change)="selectForExport(item.id, $any($event.target).checked)" />
               <span class="badge-face" aria-hidden="true"><span class="badge-initial">{{ item.label.slice(0, 1) }}</span><span class="badge-check">{{ exportIds().has(item.id) ? '✓' : '☐' }}</span></span>
             </label>
-          <mat-expansion-panel class="vault-card" [expanded]="expandedId() === item.id" (opened)="expandedId.set(item.id)" (closed)="closeItem(item.id)">
+          <mat-expansion-panel class="vault-card" [expanded]="expandedId() === item.id" (opened)="openItem(item.id)" (closed)="closeItem(item.id)">
             <mat-expansion-panel-header collapsedHeight="auto" expandedHeight="auto">
               <mat-panel-title class="vault-header"><span class="item-info"><strong>{{ item.label }}</strong><span>{{ displayHost(item.url) }}</span></span><span class="expiry-status" [attr.data-tone]="expiry.tone"><kn-icon [name]="expiry.tone === 'healthy' ? 'check' : expiry.tone === 'urgent' ? 'alert' : expiry.tone === 'warning' ? 'clock' : 'minus'" />{{ expiry.label }}</span></mat-panel-title>
             </mat-expansion-panel-header>
             <ng-template matExpansionPanelContent>
               <kn-vault-item-details [knPreserveDisclosureSize]="expandedId() === item.id"
-                                     [item]="item" [secret]="revealed()[item.id] ?? ''" [remaining]="remainingSeconds()[item.id] ?? 0"
+                                     [item]="item" [changePasswordUrl]="changeLinks()[item.id] ?? null" [secret]="revealed()[item.id] ?? ''" [remaining]="remainingSeconds()[item.id] ?? 0"
                                      [pending]="pending()" [revealSeconds]="revealDurationSeconds" [revealing]="revealingId() === item.id"
                                      (reveal)="reveal(item.id)" (conceal)="conceal(item.id)" (remove)="remove(item.id)" />
             </ng-template>

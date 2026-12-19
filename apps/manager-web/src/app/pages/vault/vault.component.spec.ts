@@ -36,7 +36,7 @@ describe('Bounded Vault browsing', () => {
     expect(request.request.body).toEqual({ page: 0, size: 10, query: '', field: 'all', expiry: 'all', sort: 'label', itemId: null });
     request.flush(page());fixture.detectChanges();
   });
-  afterEach(() => { fixture.destroy();http.verify();TestBed.inject(AuthService).clearSession();localStorage.clear(); });
+  afterEach(() => { http.match('/api/v1/vault/site-rules');fixture.destroy();http.verify();TestBed.inject(AuthService).clearSession();localStorage.clear(); });
   function load(items: VaultItem[] = [sample], options: Partial<VaultPage> = {}) {
     component.refreshVault();http.expectOne(endpoint).flush(page(items, options));fixture.detectChanges();
   }

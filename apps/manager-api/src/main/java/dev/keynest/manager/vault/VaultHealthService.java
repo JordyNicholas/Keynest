@@ -3,6 +3,7 @@ package dev.keynest.manager.vault;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.keyring.DataKeyWrapFailure;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
+import dev.keynest.manager.policy.ItemPasswordPolicies;
 import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.PasswordValidator;
 import dev.keynest.policy.ValidationResult;
@@ -44,11 +45,13 @@ public class VaultHealthService {
   private final VaultAnchor anchor;
   private final VaultService vault;
   private final AccountPasswordPolicyService policies;
+  private final ItemPasswordPolicies itemPolicies;
   private final Clock clock;
 
   public VaultHealthService(VaultItemRepository items, VaultAnchor anchor, VaultService vault,
-    AccountPasswordPolicyService policies, Clock clock) {
+    AccountPasswordPolicyService policies, ItemPasswordPolicies itemPolicies, Clock clock) {
     this.items = items;
+    this.itemPolicies = itemPolicies;
     this.anchor = anchor;
     this.vault = vault;
     this.policies = policies;
@@ -68,7 +71,9 @@ public class VaultHealthService {
     Instant asOf = clock.instant();
     Instant soon = asOf.plus(SOON_DAYS, ChronoUnit.DAYS);
     Instant stale = asOf.minus(AGE_DAYS, ChronoUnit.DAYS);
-    PasswordPolicy policy = policies.effectiveForRead(owner.getId());
+    AccountPasswordPolicyService.AccountRules account = policies.forItemsRead(owner.getId());
+    // ADR-0030 §3: each item is checked against the rules its URL resolves to now, from the site list in force.
+    Map<String, ItemPasswordPolicies.ItemRules> byUrl = new HashMap<>();
     // One snapshot of the owner's rows, checked against the anchor without throwing (as the Vault list does).
     Map<UUID, VaultAnchor.Mismatch> mismatched = new HashMap<>();
     List<VaultItem> found = anchor.listing(mismatched, () -> items.findByUserIdOrderByUpdatedAtDesc(owner.getId()));
@@ -105,28 +110,33 @@ public class VaultHealthService {
           unchecked.add(new Unchecked(item.getId(), item.getLabel(), UncheckedReason.VAULT_ITEM_UNREADABLE));
           continue;
         }
+        ItemPasswordPolicies.ItemRules rules = byUrl.computeIfAbsent(String.valueOf(item.getUrl()),
+          ignored -> itemPolicies.resolve(account, item.getUrl()));
+        String link = rules.changePasswordUrl();
         byte[] tag;
         try {
           // A fault in the rules check or the tag is a server fault and fails the request.
+          PasswordPolicy policy = rules.policy();
           ValidationResult result = PasswordValidator.validate(new String(plaintext, StandardCharsets.UTF_8), policy,
             item.getUsername());
           if (!result.valid())
-            failing.add(new RuleFailure(item.getId(), item.getLabel(), item.getPolicyId(), result.violations()));
+            failing.add(new RuleFailure(item.getId(), item.getLabel(), item.getPolicyId(), policy.id(),
+              result.violations(), link));
           tag = mac.doFinal(plaintext);
         } finally {
           Arrays.fill(plaintext, (byte) 0);
         }
         checked++;
         byTag.computeIfAbsent(ByteBuffer.wrap(tag), ignored -> new ArrayList<>())
-          .add(new ItemRef(item.getId(), item.getLabel()));
+          .add(new ItemRef(item.getId(), item.getLabel(), link));
         Instant expiresAt = item.getExpiresAt();
         if (expiresAt != null && !expiresAt.isAfter(asOf))
-          expired.add(new DateFinding(item.getId(), item.getLabel(), expiresAt));
+          expired.add(new DateFinding(item.getId(), item.getLabel(), expiresAt, link));
         else if (expiresAt != null && expiresAt.isBefore(soon))
-          expiresSoon.add(new DateFinding(item.getId(), item.getLabel(), expiresAt));
+          expiresSoon.add(new DateFinding(item.getId(), item.getLabel(), expiresAt, link));
         Instant lastChanged = item.getLastRotatedAt() != null ? item.getLastRotatedAt() : item.getCreatedAt();
         if (lastChanged != null && lastChanged.isBefore(stale))
-          unchanged.add(new DateFinding(item.getId(), item.getLabel(), lastChanged));
+          unchanged.add(new DateFinding(item.getId(), item.getLabel(), lastChanged, link));
       }
     } finally {
       Arrays.fill(key, (byte) 0);
@@ -149,8 +159,8 @@ public class VaultHealthService {
     expired.forEach(finding -> attention.add(finding.id()));
     expiresSoon.forEach(finding -> attention.add(finding.id()));
     int needsAttention = (int) attention.stream().distinct().count();
-    return new Report(asOf, policy.id(), checked, needsAttention, failing, reused, expired, expiresSoon, unchanged,
-      unchecked);
+    return new Report(asOf, account.policy().id(), checked, needsAttention, failing, reused, expired, expiresSoon,
+      unchanged, unchecked);
   }
 
   /** Re-keys the MAC with zeros, so its internal state no longer holds the request key. */
@@ -163,10 +173,11 @@ public class VaultHealthService {
   }
 
   /**
-   * The report. Item IDs, labels, policy IDs, violation codes and metadata dates only: never a password, a tag, a
+   * The report. Item IDs, labels, policy IDs, violation codes, metadata dates and change-password links built from each item's own host or the site list only: never a password, a tag, a
    * length or a character count.
    *
-   * @param policyId       the account's effective policy the passwords were checked against
+   * @param policyId       the account's own policy; an item with site rules is checked against its site's rules
+   *                       instead (ADR-0030 §3), named in {@link RuleFailure#checkedAgainstPolicyId}
    * @param checkedCount   items opened and checked
    * @param attentionCount distinct items with a finding that needs attention (age is information only)
    */
@@ -183,8 +194,14 @@ public class VaultHealthService {
     }
   }
 
-  /** {@code savedUnderPolicyId} is provenance beside the verdict (IDEA-007), not the reason it fails. */
-  public record RuleFailure(UUID id, String label, String savedUnderPolicyId, List<String> violations) {
+  /**
+   * {@code savedUnderPolicyId} is provenance beside the verdict (IDEA-007), not the reason it fails;
+   * {@code checkedAgainstPolicyId} names the rules the password was checked against now: the account's, or the item
+   * site's from the site list in force (ADR-0030 §3). {@code changePasswordUrl} is the item's change-password link, or
+   * {@code null} (ADR-0030 §4).
+   */
+  public record RuleFailure(UUID id, String label, String savedUnderPolicyId, String checkedAgainstPolicyId,
+    List<String> violations, String changePasswordUrl) {
     public RuleFailure {
       violations = List.copyOf(violations);
     }
@@ -196,10 +213,12 @@ public class VaultHealthService {
     }
   }
 
-  public record ItemRef(UUID id, String label) {
+  /** {@code changePasswordUrl} is the item's change-password link, or {@code null} (ADR-0030 §4). */
+  public record ItemRef(UUID id, String label, String changePasswordUrl) {
   }
 
-  public record DateFinding(UUID id, String label, Instant at) {
+  /** {@code changePasswordUrl} is the item's change-password link, or {@code null} (ADR-0030 §4). */
+  public record DateFinding(UUID id, String label, Instant at, String changePasswordUrl) {
   }
 
   /** {@code label} is withheld for an item that differs from the anchor, as the Vault list withholds it. */

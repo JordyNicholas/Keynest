@@ -222,6 +222,8 @@ public class VaultExportSnapshots {
    */
   private static ObjectNode portablePolicy(ObjectNode view) {
     view.remove("mode");
+    // An account setting, not part of the rules a backup carries (ADR-0030 §3).
+    view.remove("siteRules");
     ObjectNode rules = (ObjectNode) view.get("rules");
     for (String field : new String[]{"characterSets", "maxConsecutive"}) {
       if (rules.path(field).isNull())

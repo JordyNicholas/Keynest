@@ -4,6 +4,7 @@ import { HttpClient } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
+import { ChangePasswordLinkComponent } from '../vault/change-password-link.component';
 import { Subscription } from 'rxjs';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
@@ -18,7 +19,7 @@ import { healthErrorMessage, HealthUnchecked, VaultHealthReport } from './passwo
  */
 @Component({
   selector: 'kn-password-health',
-  imports: [DatePipe, MatButtonModule, RouterLink],
+  imports: [ChangePasswordLinkComponent, DatePipe, MatButtonModule, RouterLink],
   templateUrl: './password-health.component.html',
   styleUrls: ['./overview.component.css', './password-health.component.css'],
 })
@@ -68,11 +69,19 @@ export class PasswordHealthComponent implements OnDestroy {
   }
 
   /** IDEA-007: the policy in force when the item was saved, beside the verdict, only where it differs from today's. */
-  savedUnder(savedUnderPolicyId: string | null, currentPolicyId: string): string {
-    if (!savedUnderPolicyId || savedUnderPolicyId === currentPolicyId) return '';
+  savedUnder(savedUnderPolicyId: string | null, checkedAgainstPolicyId: string, accountPolicyId = checkedAgainstPolicyId): string {
+    if (!savedUnderPolicyId || savedUnderPolicyId === checkedAgainstPolicyId) return '';
+    if (savedUnderPolicyId === accountPolicyId) return 'Saved under your current account rules.';
     if (savedUnderPolicyId === 'keynest.default.v1') return 'Saved under the Keynest built-in policy.';
     if (savedUnderPolicyId.startsWith('keynest.account.')) return 'Saved under an earlier custom account policy.';
+    if (savedUnderPolicyId.startsWith('keynest.site.')) return 'Saved under the site’s published rules.';
     return 'Saved under an earlier policy.';
+  }
+
+  /** ADR-0030 §3: say when a listed site's own rules, not the account rules, were used for this item. */
+  checkedAgainst(checkedAgainstPolicyId: string | undefined, accountPolicyId: string): string {
+    if (!checkedAgainstPolicyId || checkedAgainstPolicyId === accountPolicyId) return '';
+    return checkedAgainstPolicyId.startsWith('keynest.site.') ? 'Checked against the rules the site publishes.' : '';
   }
 
   uncheckedText(item: HealthUnchecked): string {
