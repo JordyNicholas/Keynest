@@ -250,7 +250,7 @@ describe('Vault update routes', () => {
       changePasswordUrl: 'https://devstore.cn/.well-known/change-password',
     });
     expect(content.textContent).toContain('devstore.cn publishes its own password rules');
-    const link = content.querySelector<HTMLAnchorElement>('a[target=_blank]')!;
+    const link = content.querySelector<HTMLAnchorElement>('.change-password-link')!;
     expect(link.href).toBe('https://devstore.cn/.well-known/change-password');
     expect(link.rel).toBe('noopener noreferrer');
   });
