@@ -1,5 +1,7 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.policy.kind.CredentialKind;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -7,7 +9,9 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
-record VaultSearch(int page, int size, String query, Field field, Expiry expiry, Order order, UUID itemId) {
+/** {@code kind} is {@code null} for every kind, or one kind to list (ADR-0031 §6). */
+record VaultSearch(int page, int size, String query, Field field, Expiry expiry, Order order, UUID itemId,
+  CredentialKind kind) {
   enum Field {
     ALL, LABEL, URL, USERNAME
   }
@@ -27,7 +31,18 @@ record VaultSearch(int page, int size, String query, Field field, Expiry expiry,
       throw invalid();
     String query = body.query() == null ? "" : body.query().strip().toLowerCase(Locale.ROOT);
     return new VaultSearch(page, size, query, parse(Field.class, body.field(), Field.ALL),
-      parse(Expiry.class, body.expiry(), Expiry.ALL), parse(Order.class, body.sort(), Order.LABEL), body.itemId());
+      parse(Expiry.class, body.expiry(), Expiry.ALL), parse(Order.class, body.sort(), Order.LABEL), body.itemId(),
+      kind(body.kind()));
+  }
+
+  private static CredentialKind kind(String value) {
+    if (value == null || value.isBlank())
+      return null;
+    try {
+      return CredentialKind.fromWire(value);
+    } catch (IllegalArgumentException unknown) {
+      throw invalid();
+    }
   }
 
   private static <E extends Enum<E>> E parse(Class<E> type, String value, E fallback) {

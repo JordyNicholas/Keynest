@@ -172,6 +172,12 @@ public class VaultExportSnapshots {
       add(digest, row.getNotifyBeforeDays());
       add(digest, row.getCreatedAt());
       add(digest, row.getUpdatedAt());
+      // ADR-0031 §6: written to the file for non-login items, so a change between preview and download is seen.
+      if (!"login".equals(row.getKind())) {
+        add(digest, row.getKind());
+        add(digest, row.getCodesLeft());
+        add(digest, row.getForItem());
+      }
       bytes(digest, row.getEnvelopeBytes());
     }
     return new State(rows, policy, HexFormat.of().formatHex(digest.digest()));

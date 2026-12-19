@@ -16,11 +16,11 @@
 
 - An unknown kind, `generate: true` for a kind Keynest does not generate, or a `forItem` on another kind answers `400`. A `forItem` that is not one of the owner's login items answers `404` (another owner's item) or `400` (not a login).
 - A `policyId` sent with a non-login kind must be the kind's own, or the request answers `409`.
-- Refused secrets answer `400` with `code: VAULT_PASSWORD_POLICY` and fixed violation codes: the `password.*` codes, `secret.not_base32`, `secret.otpauth_invalid`, `secret.no_codes`, `secret.too_many_codes`, `secret.duplicate_code`, `secret.control_character`, `secret.too_long`, and `secret.same_as_account_password` for a backup passphrase equal to the Keynest account password. That comparison uses the stored Argon2id hash under the password-hashing admission, so it can answer `503` when password operations are busy. No answer echoes the secret.
+- Refused secrets answer `400` with `code: VAULT_PASSWORD_POLICY` and fixed violation codes: the `password.*` codes, `secret.not_base32`, `secret.otpauth_invalid`, `secret.no_codes`, `secret.too_many_codes`, `secret.duplicate_code`, `secret.control_character`, `secret.too_long`, and `secret.same_as_account_password` for a backup passphrase equal to the Keynest account password. That comparison uses the stored Argon2id hash under the password-hashing admission, so it can answer `503` when password operations are busy. Each comparison also counts against a per-owner window under the shared rate-limit settings; past it the request answers `429 VAULT_PASSWORD_CHECK_LIMITED` with `Retry-After`. A generated passphrase skips the comparison. No answer echoes the secret.
 - `PUT /vault/items/{id}` may send `kind`, which must be the item's own (`400` otherwise): the kind never changes. `forItem` set to an ID links the item, an empty string clears the link, and leaving it out keeps it. Deleting the login item clears every link to it.
 - The duplicate check compares only items of the same kind.
 
-Item answers include `kind`, `codesLeft` (recovery codes only) and `forItem`.
+Item answers include `kind`, `codesLeft` (recovery codes only) and `forItem`. So do the rows of [browse and search](vault-browsing.md), and search takes an optional `kind` filter.
 
 ## Recovery codes: mark one used
 
@@ -39,7 +39,7 @@ The API always writes the kind and the policy ID together, and the policy ID is 
 ## Health report, backups and tools
 
 - The [health report](vault-health.md) checks each item against its kind's rules, looks for reuse only among logins, backup passphrases and API tokens, adds `fewRecoveryCodesLeft` (two or fewer, needs attention) and `tokensWithoutExpiry` (information), and gives change-password links for logins only.
-- [Backups](vault-portability.md) write `kind`, `forItem` and `codesLeft` only for non-login items, so a backup of logins alone is the same as before. Restore checks each row against its kind, refuses a login row with a `keynest.kind.` policy ID, recounts the codes, keeps a `forItem` only when its login is restored from the same file, and compares a row only with items of its own kind. Releases before this change refuse a backup that holds a non-login item.
+- [Backups](vault-portability.md) write `kind`, `forItem` and `codesLeft` only for non-login items, so a backup of logins alone is the same as before. Restore checks each row against its kind, refuses a login row with a `keynest.kind.` policy ID, recounts the codes, keeps a `forItem` only when its login is written by the same restore, and compares a row only with items of its own kind (a target of another kind is reported as changed). Restore does not compare a backup passphrase with the account password; the health report still flags reuse. Releases before this change refuse a backup that holds a non-login item.
 - `POST /tools/validate` takes an optional `kind` in its body, and `POST /tools/generate` an optional `kind` query parameter; both use only the kind's built-in rules.
 
 All of these routes work with bearer and browser sessions, CSRF-checked for writes.

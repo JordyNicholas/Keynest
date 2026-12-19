@@ -88,6 +88,10 @@ public interface VaultItemRepository extends JpaRepository<VaultItem, UUID> {
     + "order by item.id")
   List<EnvelopeRow> findEnvelopesByUserId(UUID userId);
 
+  /** The stored kind of one owned item, read without loading the entity (ADR-0031 §4: before the owner lock). */
+  @Query("select item.kind from VaultItem item where item.id = :id and item.userId = :userId")
+  Optional<String> findKindByIdAndUserId(UUID id, UUID userId);
+
   @Query("select item.userId from VaultItem item where item.id = :id")
   Optional<UUID> findOwnerIdById(UUID id);
 }

@@ -15,3 +15,5 @@ ALTER TABLE vault_items ADD CONSTRAINT fk_vault_items_for_item
   FOREIGN KEY (for_item) REFERENCES vault_items (id) ON DELETE SET NULL;
 ALTER TABLE vault_items ADD CONSTRAINT vault_items_for_item_check
   CHECK (for_item IS NULL OR kind IN ('authenticator-key', 'recovery-codes'));
+-- Deleting a row looks up the rows that link to it, so the links are indexed. Only linked rows carry a value.
+CREATE INDEX idx_vault_items_for_item ON vault_items (for_item);

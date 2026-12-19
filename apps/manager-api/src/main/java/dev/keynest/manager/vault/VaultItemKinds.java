@@ -10,9 +10,16 @@ final class VaultItemKinds {
 
   /** Whether the row's kind is known and agrees with its policy ID. */
   static boolean agrees(VaultItem item) {
+    return agrees(item.getKind(), item.getPolicyId());
+  }
+
+  /** Whether a stored kind is known and agrees with the stored policy ID. */
+  static boolean agrees(String kind, String policyId) {
+    if (kind == null)
+      return false;
     try {
-      return CredentialKind.fromWire(item.getKind()).agreesWith(item.getPolicyId());
-    } catch (IllegalArgumentException | NullPointerException unknown) {
+      return CredentialKind.fromWire(kind).agreesWith(policyId);
+    } catch (IllegalArgumentException unknown) {
       return false;
     }
   }

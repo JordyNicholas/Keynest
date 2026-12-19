@@ -49,21 +49,24 @@ public class VaultQueryService {
     long count = queries.countMatches(owner.getId(), search, asOf);
     int pages = (int) Math.min(Integer.MAX_VALUE, (count + search.size() - 1) / search.size());
     int page = Math.min(search.page(), Math.max(0, pages - 1));
-    List<VaultAnchorRow> rows = queries.page(owner.getId(), search, asOf, page);
-    Map<UUID, VaultAnchor.Mismatch> mismatched = anchor.checkListed(owner.getId(), rows);
+    List<VaultMetadataQueries.Listed> rows = queries.page(owner.getId(), search, asOf, page);
+    Map<UUID, VaultAnchor.Mismatch> mismatched = anchor.checkListed(owner.getId(),
+      rows.stream().map(VaultMetadataQueries.Listed::row).toList());
     List<VaultMetadata> items = new ArrayList<>();
-    for (VaultAnchorRow row : rows)
-      items.add(mismatched.containsKey(row.id()) ? VaultMetadata.unavailable(row.id()) : VaultMetadata.of(row));
+    for (VaultMetadataQueries.Listed row : rows)
+      items.add(
+        mismatched.containsKey(row.row().id()) ? VaultMetadata.unavailable(row.row().id()) : VaultMetadata.of(row));
     return new SearchPage(asOf, items, count, page, search.size(), pages, queries.counts(owner.getId(), asOf),
       missing(owner.getId()));
   }
 
   /** ADR-0025: rows that differ from the anchor show only their ID, marked unavailable. */
-  private List<VaultMetadata.Summary> summaries(UUID user, Collection<VaultAnchorRow> rows) {
-    Map<UUID, VaultAnchor.Mismatch> mismatched = anchor.checkListed(user, rows);
+  private List<VaultMetadata.Summary> summaries(UUID user, Collection<VaultMetadataQueries.Listed> rows) {
+    Map<UUID, VaultAnchor.Mismatch> mismatched = anchor.checkListed(user,
+      rows.stream().map(VaultMetadataQueries.Listed::row).toList());
     return rows.stream()
-      .map(row -> mismatched.containsKey(row.id())
-        ? VaultMetadata.Summary.unavailable(row.id())
+      .map(row -> mismatched.containsKey(row.row().id())
+        ? VaultMetadata.Summary.unavailable(row.row().id())
         : VaultMetadata.Summary.of(row))
       .toList();
   }
@@ -83,6 +86,11 @@ public class VaultQueryService {
     int totalPages, VaultMetadata.Counts counts, long missingItems) {
   }
   public record SearchRequest(@Min(0) @Max(100000) Integer page, Integer size, @Size(max = 200) String query,
-    @Size(max = 16) String field, @Size(max = 16) String expiry, @Size(max = 16) String sort, UUID itemId) {
+    @Size(max = 16) String field, @Size(max = 16) String expiry, @Size(max = 16) String sort, UUID itemId,
+    @Size(max = 32) String kind) {
+    public SearchRequest(Integer page, Integer size, String query, String field, String expiry, String sort,
+      UUID itemId) {
+      this(page, size, query, field, expiry, sort, itemId, null);
+    }
   }
 }

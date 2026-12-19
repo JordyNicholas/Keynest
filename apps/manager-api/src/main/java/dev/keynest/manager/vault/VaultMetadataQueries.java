@@ -49,7 +49,18 @@ public class VaultMetadataQueries {
     return em.createQuery(query).getSingleResult();
   }
 
-  List<VaultAnchorRow> page(UUID owner, VaultSearch search, Instant asOf, int page) {
+  /**
+   * A listed row and the item kind details beside it (ADR-0031 §6). The anchor checks {@code row}; the kind, the count
+   * and the For link are not part of the anchor's digest.
+   */
+  record Listed(VaultAnchorRow row, String kind, Integer codesLeft, UUID forItem) {
+    @Override
+    public String toString() {
+      return "Listed[redacted]";
+    }
+  }
+
+  List<Listed> page(UUID owner, VaultSearch search, Instant asOf, int page) {
     var cb = em.getCriteriaBuilder();
     CriteriaQuery<Tuple> query = cb.createTupleQuery();
     var item = query.from(VaultItem.class);
@@ -67,7 +78,7 @@ public class VaultMetadataQueries {
       .stream().map(row -> row(owner, row)).toList();
   }
 
-  List<VaultAnchorRow> summaries(UUID owner, Instant asOf, String kind) {
+  List<Listed> summaries(UUID owner, Instant asOf, String kind) {
     var cb = em.getCriteriaBuilder();
     CriteriaQuery<Tuple> query = cb.createTupleQuery();
     var item = query.from(VaultItem.class);
@@ -97,16 +108,19 @@ public class VaultMetadataQueries {
   private static List<jakarta.persistence.criteria.Selection<?>> listed(Root<VaultItem> item) {
     return List.of(item.get("id"), item.get("generation"), item.get("label"), item.get("username"), item.get("url"),
       item.get("policyId"), item.get("expiresAt"), item.get("lastRotatedAt"), item.get("notifyBeforeDays"),
-      item.get("aadVersion"), item.get("createdAt"), item.get("updatedAt"));
+      item.get("aadVersion"), item.get("createdAt"), item.get("updatedAt"), item.get("kind"), item.get("codesLeft"),
+      item.get("forItem"));
   }
 
   /** A listed row: everything but the envelope, which stays {@code null}. */
-  private static VaultAnchorRow row(UUID owner, Tuple values) {
-    return new VaultAnchorRow(values.get(0, UUID.class), owner, values.get(1, Long.class), null,
-      values.get(2, String.class), values.get(3, String.class), values.get(4, String.class),
-      values.get(5, String.class), VaultItem.stored(values.get(6, Instant.class)),
-      VaultItem.stored(values.get(7, Instant.class)), values.get(8, Integer.class), values.get(9, Integer.class),
-      VaultItem.stored(values.get(10, Instant.class)), VaultItem.stored(values.get(11, Instant.class)));
+  private static Listed row(UUID owner, Tuple values) {
+    return new Listed(
+      new VaultAnchorRow(values.get(0, UUID.class), owner, values.get(1, Long.class), null, values.get(2, String.class),
+        values.get(3, String.class), values.get(4, String.class), values.get(5, String.class),
+        VaultItem.stored(values.get(6, Instant.class)), VaultItem.stored(values.get(7, Instant.class)),
+        values.get(8, Integer.class), values.get(9, Integer.class), VaultItem.stored(values.get(10, Instant.class)),
+        VaultItem.stored(values.get(11, Instant.class))),
+      values.get(12, String.class), values.get(13, Integer.class), values.get(14, UUID.class));
   }
 
   private Predicate[] filters(CriteriaBuilder cb, Root<VaultItem> item, UUID owner, VaultSearch search, Instant asOf) {
@@ -115,6 +129,8 @@ public class VaultMetadataQueries {
     predicates.add(expiry(cb, item, search.expiry(), asOf));
     if (search.itemId() != null)
       predicates.add(cb.equal(item.get("id"), search.itemId()));
+    if (search.kind() != null)
+      predicates.add(cb.equal(item.get("kind"), search.kind().wireValue()));
     if (!search.query().isEmpty()) {
       String literal = "%" + search.query().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
       List<String> fields = search.field() == VaultSearch.Field.ALL

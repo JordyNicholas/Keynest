@@ -3,8 +3,10 @@ package dev.keynest.manager.vault;
 import dev.keynest.generate.PasswordGenerator;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.auth.UserAccountRepository;
+import dev.keynest.manager.config.RateLimitProperties;
 import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.manager.keyring.VaultKeys;
+import dev.keynest.manager.limits.RateLimitWindows;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
 import dev.keynest.manager.policy.PasswordChecks;
 import dev.keynest.manager.policy.ItemPasswordPolicies;
@@ -52,13 +54,17 @@ public class VaultService {
   private final UserAccountRepository users;
   private final VaultAnchor anchor;
   private final PasswordHashingService hashing;
+  private final RateLimitWindows windows;
+  private final RateLimitProperties rateLimits;
 
   public VaultService(VaultItemRepository items, PasswordGenerator passwordGenerator, KeynestSeal seal,
     VaultKeyProperties vaultKeyProperties, VaultKeys keys, AccountPasswordPolicyService accountPolicies,
     UserAccountRepository users, VaultAnchor anchor, ItemPasswordPolicies itemPolicies, PasswordChecks checks,
-    PasswordHashingService hashing) {
+    PasswordHashingService hashing, RateLimitWindows windows, RateLimitProperties rateLimits) {
     this.items = items;
     this.hashing = hashing;
+    this.windows = windows;
+    this.rateLimits = rateLimits;
     this.checks = checks;
     this.itemPolicies = itemPolicies;
     this.anchor = anchor;
@@ -189,8 +195,10 @@ public class VaultService {
     if (newSecret) {
       // ADR-0031 §4: a new backup passphrase is compared with the account password before the owner lock. The kind
       // never changes, so reading it before the lock is safe.
-      VaultItem peek = requireOwned(user, id);
-      if (CredentialKind.BACKUP_PASSPHRASE.wireValue().equals(peek.getKind()))
+      // A scalar read: loading the entity here would leave a stale copy in the persistence context after the lock.
+      String stored = items.findKindByIdAndUserId(id, user.getId())
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "vault item not found"));
+      if (CredentialKind.BACKUP_PASSPHRASE.wireValue().equals(stored))
         refuseAccountPassword(user, request.password());
     }
     lockOwner(user);
@@ -350,9 +358,36 @@ public class VaultService {
   private void refuseAccountPassword(UserAccount user, String candidate) {
     if (candidate == null || candidate.isEmpty() || user.getPasswordHash() == null)
       return;
+    // The answer says whether a guess is the account password, so each owner gets a bounded number of comparisons per
+    // window, shared by every instance, whatever client or session asks (the other account-password checks sit on
+    // rate-limited routes).
+    if (rateLimits.isEnabled())
+      switch (windows.hit(ACCOUNT_PASSWORD_CHECK, user.getId().toString())) {
+        case ALLOWED -> {
+        }
+        case LIMITED, FULL -> throw new AccountPasswordCheckLimited(rateLimits.getWindowSeconds());
+        case UNAVAILABLE -> throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+          "Password checks are unavailable. Try again shortly.");
+      }
     if (hashing.verifyAndClear(PasswordHashingService.Work.owner(user.getId()), candidate.toCharArray(),
       user.getPasswordHash()))
       throw new PolicyRejected(List.of(SAME_AS_ACCOUNT_PASSWORD));
+  }
+
+  /** The rate-limit key for the backup passphrase comparison with the account password, per owner. */
+  static final String ACCOUNT_PASSWORD_CHECK = "vault:backup-passphrase-account-password-check";
+
+  /** Too many backup passphrase comparisons for this owner in the current window. */
+  static final class AccountPasswordCheckLimited extends RuntimeException {
+    private final int retryAfterSeconds;
+
+    AccountPasswordCheckLimited(int retryAfterSeconds) {
+      this.retryAfterSeconds = retryAfterSeconds;
+    }
+
+    int retryAfterSeconds() {
+      return retryAfterSeconds;
+    }
   }
 
   /** The violation code for a backup passphrase equal to the account password (ADR-0031 §4). */
@@ -395,6 +430,9 @@ public class VaultService {
   }
 
   private boolean matchesPassword(VaultItem item, byte[] expected) {
+    // A row whose kind and policy ID disagree is not a duplicate of anything; it is never opened.
+    if (!VaultItemKinds.agrees(item))
+      return false;
     byte[] existing = openPasswordBytes(item);
     try {
       return MessageDigest.isEqual(expected, existing);

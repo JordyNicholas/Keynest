@@ -244,6 +244,47 @@ class VaultCredentialKindsHttpIntegrationTest {
     assertThat(report).doesNotContain(TOKEN).doesNotContain(KEY).doesNotContain("x1x1-y2y2");
   }
 
+  @Test
+  void searchAndOverviewShowKindsFilterByKindAndHideAMismatchedRow() throws Exception {
+    String owner = register("kinds-search");
+    String login = id(create(owner, "{\"label\":\"Site\",\"url\":\"https://site.example\",\"generate\":true}")
+      .andReturn().getResponse().getContentAsString());
+    String codes = id(
+      create(owner, ("{\"label\":\"Codes\",\"kind\":\"recovery-codes\",\"password\":\"%s\"," + "\"forItem\":\"%s\"}")
+        .formatted(CODES.replace("\n", "\\n"), login)).andReturn().getResponse().getContentAsString());
+    String token = id(create(owner,
+      "{\"label\":\"Tok\",\"url\":\"https://ci.example\",\"username\":\"bot\","
+        + "\"kind\":\"api-token\",\"password\":\"%s\"}".formatted(TOKEN))
+      .andReturn().getResponse().getContentAsString());
+
+    String page = search(owner, "{}").andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    assertThat(JsonPath.<List<String>>read(page, "$.items[?(@.id == '" + codes + "')].kind"))
+      .containsExactly("recovery-codes");
+    assertThat(JsonPath.<List<Integer>>read(page, "$.items[?(@.id == '" + codes + "')].codesLeft")).containsExactly(3);
+    assertThat(JsonPath.<List<String>>read(page, "$.items[?(@.id == '" + codes + "')].forItem")).containsExactly(login);
+    String filtered = search(owner, "{\"kind\":\"api-token\"}").andExpect(status().isOk()).andReturn().getResponse()
+      .getContentAsString();
+    assertThat(JsonPath.<List<String>>read(filtered, "$.items[*].id")).containsExactly(token);
+    search(owner, "{\"kind\":\"secure-note\"}").andExpect(status().isBadRequest());
+    mvc.perform(get(ApiPaths.VAULT_OVERVIEW).header("Authorization", "Bearer " + owner)).andExpect(status().isOk())
+      .andExpect(jsonPath("$.recent[*].kind", hasItem("api-token")));
+
+    // A row whose kind and policy disagree shows no details in search either, and is no duplicate of a new login.
+    jdbc.update("UPDATE vault_items SET kind = 'login' WHERE id = ?", UUID.fromString(token));
+    String after = search(owner, "{}").andReturn().getResponse().getContentAsString();
+    assertThat(JsonPath.<List<String>>read(after, "$.items[?(@.id == '" + token + "')].unavailableReason"))
+      .containsExactly("kind_mismatch");
+    assertThat(after).doesNotContain("ci.example");
+    create(owner,
+      "{\"label\":\"Same place\",\"url\":\"https://ci.example\",\"username\":\"bot\"," + "\"generate\":true}")
+      .andExpect(status().isOk());
+  }
+
+  private ResultActions search(String token, String body) throws Exception {
+    return mvc.perform(post(ApiPaths.VAULT_SEARCH).header("Authorization", "Bearer " + token)
+      .contentType(MediaType.APPLICATION_JSON).content(body));
+  }
+
   private ResultActions create(String token, String body) throws Exception {
     return mvc.perform(post(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + token)
       .contentType(MediaType.APPLICATION_JSON).content(body));

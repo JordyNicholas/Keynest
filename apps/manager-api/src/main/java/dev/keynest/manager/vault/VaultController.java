@@ -57,6 +57,14 @@ public class VaultController {
       .body(Map.of("code", "VAULT_ITEM_KIND_MISMATCH"));
   }
 
+  /** ADR-0031 §4: too many backup passphrase comparisons with the account password for this owner. */
+  @ExceptionHandler(VaultService.AccountPasswordCheckLimited.class)
+  ResponseEntity<Map<String, String>> accountPasswordCheckLimited(VaultService.AccountPasswordCheckLimited limited) {
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).cacheControl(CacheControl.noStore())
+      .header(HttpHeaders.RETRY_AFTER, String.valueOf(limited.retryAfterSeconds()))
+      .body(Map.of("code", "VAULT_PASSWORD_CHECK_LIMITED"));
+  }
+
   /** ADR-0031 §5: the item changed since the reveal the request was based on; reveal it again. */
   @ExceptionHandler(VaultService.ItemChanged.class)
   ResponseEntity<Map<String, String>> itemChanged() {
