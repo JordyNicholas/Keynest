@@ -80,7 +80,7 @@
           <div class="export-item unavailable-item" role="group" aria-label="Unavailable item">
             <span class="badge-face" aria-hidden="true"><kn-icon name="alert" /></span>
             <div class="unavailable-card"><strong>Unavailable item</strong><span>{{ unavailableMessage(item.unavailableReason) }}</span>
-              @if (item.unavailableReason === 'kind_mismatch') { <button mat-stroked-button type="button" class="delete-button" [disabled]="pending()" [attr.aria-label]="'Delete unavailable item ' + ($index + 1) + ' on this page'" (click)="remove(item.id)">Delete this item</button> }
+              @if (item.unavailableReason === 'kind_mismatch') { <button mat-stroked-button type="button" class="delete-button" [disabled]="pending()" [attr.aria-label]="'Delete this item (unavailable item ' + ($index + 1) + ' on this page)'" (click)="remove(item.id)">Delete this item</button> }
             </div>
           </div>
           } @else {
