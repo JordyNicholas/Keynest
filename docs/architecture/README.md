@@ -48,6 +48,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0031 Credential kinds and factor separation](decisions/ADR-0031-credential-kinds.md) was **proposed** on December 19, 2026 (roadmap C4, M2 Track C). It adds five kinds of Vault item (website password, backup passphrase, API token, authenticator key and recovery codes), each checked against its own rules, binds the kind to the envelope through the policy ID already in the item AAD, and keeps a website's authenticator key and recovery codes in items of their own.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
