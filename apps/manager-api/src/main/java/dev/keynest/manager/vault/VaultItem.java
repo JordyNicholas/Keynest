@@ -1,6 +1,7 @@
 package dev.keynest.manager.vault;
 
 import dev.keynest.manager.keyring.VaultKeys;
+import dev.keynest.policy.kind.CredentialKind;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -67,6 +68,18 @@ public class VaultItem {
 
   @Column(name = "notify_before_days")
   private Integer notifyBeforeDays;
+
+  /** ADR-0031 §1: the kind of secret, fixed when the item is created ({@code login} for every older row). */
+  @Column(name = "kind", nullable = false, length = 32)
+  private String kind = CredentialKind.LOGIN.wireValue();
+
+  /** ADR-0031 §5: recovery codes left in the sealed list; {@code null} for every other kind. */
+  @Column(name = "codes_left")
+  private Integer codesLeft;
+
+  /** ADR-0031 §3: the login item an authenticator key or recovery codes belong to, or {@code null}. */
+  @Column(name = "for_item")
+  private UUID forItem;
 
   @Column(name = "created_at", nullable = false)
   private Instant createdAt;
@@ -220,5 +233,31 @@ public class VaultItem {
    */
   static Instant stored(Instant value) {
     return value == null ? null : value.truncatedTo(ChronoUnit.MICROS);
+  }
+
+  /** The stored kind; an unknown value (only a database writer could store one) is refused by the read paths. */
+  public String getKind() {
+    return kind;
+  }
+
+  /** Set once, before the row is first saved (ADR-0031 §1: the kind never changes afterwards). */
+  void setKind(CredentialKind kind) {
+    this.kind = kind.wireValue();
+  }
+
+  public Integer getCodesLeft() {
+    return codesLeft;
+  }
+
+  void setCodesLeft(Integer codesLeft) {
+    this.codesLeft = codesLeft;
+  }
+
+  public UUID getForItem() {
+    return forItem;
+  }
+
+  void setForItem(UUID forItem) {
+    this.forItem = forItem;
   }
 }

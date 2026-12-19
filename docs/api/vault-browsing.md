@@ -13,7 +13,7 @@ These authenticated read endpoints support the approved home/overview/Vault desi
 - `recent`: at most five current-item summaries, latest `updatedAt` first. This is not durable activity history; deleted items are absent and timestamps do not reconstruct past events.
 - `policy`: the selected account policy ID and rules, using an inspection read that does not weaken the existing policy mutation lock.
 
-Summaries contain only item ID, label, URL, expiry, creation and update timestamps. They omit username, password, ciphertext and owner identity. The public homepage's sample artwork never uses this endpoint.
+Summaries contain only item ID, label, URL, kind, expiry, creation and update timestamps. They omit username, password, ciphertext and owner identity. The public homepage's sample artwork never uses this endpoint.
 
 ## Search page
 
@@ -27,11 +27,12 @@ Summaries contain only item ID, label, URL, expiry, creation and update timestam
 | `field` | `all`, `label`, `url`, `username` |
 | `expiry` | `all`, `attention`, `expired`, `soon`, `upcoming`, `later`, `unset` |
 | `sort` | `label`, `expiry` |
+| `kind` | Optional: `login`, `backup-passphrase`, `api-token`, `authenticator-key` or `recovery-codes` ([item kinds](vault-credential-kinds.md)); any other value answers 400 |
 | `itemId` | Optional UUID selecting a particular authorized item; unknown/other-owner IDs return an empty result |
 
 Field/group/order names are case-insensitive. Search uses database lowercase semantics rather than accent removal or a promise of locale-specific full Unicode case folding. `%`, `_` and `!` are escaped as literals, not wildcards. Search and expiry/item selection combine with AND; `all` searches label OR URL OR username. Passwords are never searched. Criteria queries bind values rather than interpolate SQL. Invalid options return generic HTTP 400 without echoing or logging rejected metadata.
 
-The response includes `asOf`, at most `size` metadata `items`, `totalMatches`, effective zero-based `page`, `size`, `totalPages`, and owner-wide expiry `counts`. Counts describe the whole owner's snapshot, not the current text query. An out-of-range last page is clamped to the current last page, including after deletion. Empty results use page 0 and totalPages 0. Metadata includes existing list-view fields and `createdAt`/`updatedAt`, with no secrets or owner identity.
+The response includes `asOf`, at most `size` metadata `items`, `totalMatches`, effective zero-based `page`, `size`, `totalPages`, and owner-wide expiry `counts`. Counts describe the whole owner's snapshot, not the current text query. An out-of-range last page is clamped to the current last page, including after deletion. Empty results use page 0 and totalPages 0. Metadata includes existing list-view fields, `kind`, `codesLeft` and `forItem`, and `createdAt`/`updatedAt`, with no secrets or owner identity. A row whose kind and policy ID disagree is listed as unavailable with `unavailableReason: kind_mismatch` and no details.
 
 Label ordering is lowercase label then item UUID. Expiry ordering is dated items first, earliest expiry, lowercase label, UUID; no-expiry items follow dated items. UUID breaks ties. Selecting an overview item may use `itemId` as a visible selected-item scope rather than downloading intervening pages.
 

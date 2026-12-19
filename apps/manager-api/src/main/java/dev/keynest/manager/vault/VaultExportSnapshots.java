@@ -90,6 +90,14 @@ public class VaultExportSnapshots {
         row.put("notifyBeforeDays", item.getNotifyBeforeDays());
         put(row, "createdAt", item.getCreatedAt());
         put(row, "updatedAt", item.getUpdatedAt());
+        // ADR-0031 §6: only a non-login item names its kind, so a login-only backup reads as before in older releases.
+        if (!"login".equals(item.getKind())) {
+          row.put("kind", item.getKind());
+          if (item.getForItem() != null)
+            put(row, "forItem", item.getForItem());
+          if (item.getCodesLeft() != null)
+            row.put("codesLeft", item.getCodesLeft());
+        }
       }
       return payload;
     } catch (VaultExportFailure expected) {
@@ -164,6 +172,12 @@ public class VaultExportSnapshots {
       add(digest, row.getNotifyBeforeDays());
       add(digest, row.getCreatedAt());
       add(digest, row.getUpdatedAt());
+      // ADR-0031 §6: written to the file for non-login items, so a change between preview and download is seen.
+      if (!"login".equals(row.getKind())) {
+        add(digest, row.getKind());
+        add(digest, row.getCodesLeft());
+        add(digest, row.getForItem());
+      }
       bytes(digest, row.getEnvelopeBytes());
     }
     return new State(rows, policy, HexFormat.of().formatHex(digest.digest()));

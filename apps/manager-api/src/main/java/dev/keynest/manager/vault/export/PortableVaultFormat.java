@@ -77,6 +77,7 @@ public final class PortableVaultFormat {
     result.putArray("folders");
     ArrayNode output = result.putArray("items");
     for (JsonNode source : document.get("items")) {
+      requireLogin(source);
       ObjectNode item = output.addObject();
       item.put("type", 1);
       item.set("name", source.get("label"));
@@ -108,6 +109,7 @@ public final class PortableVaultFormat {
     validate(document);
     StringBuilder output = new StringBuilder("name,url,username,password\r\n");
     for (JsonNode item : document.get("items")) {
+      requireLogin(item);
       if (item.get("url").isNull() || item.get("url").textValue().isBlank()) {
         throw new IllegalArgumentException("Export requires a website for every selected item");
       }
@@ -121,6 +123,12 @@ public final class PortableVaultFormat {
       output.append("\r\n");
     }
     return bounded(output.toString().getBytes(StandardCharsets.UTF_8));
+  }
+
+  /** ADR-0031: these research formats carry website passwords only; any other kind refuses the whole file. */
+  private static void requireLogin(JsonNode item) {
+    if (item.has("kind"))
+      throw new IllegalArgumentException("Only website passwords can be written in this format");
   }
 
   private static byte[] bounded(byte[] bytes) {

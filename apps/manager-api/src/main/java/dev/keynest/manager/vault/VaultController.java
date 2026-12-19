@@ -6,7 +6,10 @@ import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.auth.UserAccount;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -45,6 +48,28 @@ public class VaultController {
   }
 
   record PolicyError(String code, List<String> violations) {
+  }
+
+  /** ADR-0031 §2: the item's kind and policy ID disagree, so it is neither opened nor changed. */
+  @ExceptionHandler(VaultItemKindMismatch.class)
+  ResponseEntity<Map<String, String>> kindMismatch() {
+    return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
+      .body(Map.of("code", "VAULT_ITEM_KIND_MISMATCH"));
+  }
+
+  /** ADR-0031 §4: too many backup passphrase comparisons with the account password for this owner. */
+  @ExceptionHandler(VaultService.AccountPasswordCheckLimited.class)
+  ResponseEntity<Map<String, String>> accountPasswordCheckLimited(VaultService.AccountPasswordCheckLimited limited) {
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).cacheControl(CacheControl.noStore())
+      .header(HttpHeaders.RETRY_AFTER, String.valueOf(limited.retryAfterSeconds()))
+      .body(Map.of("code", "VAULT_PASSWORD_CHECK_LIMITED"));
+  }
+
+  /** ADR-0031 §5: the item changed since the reveal the request was based on; reveal it again. */
+  @ExceptionHandler(VaultService.ItemChanged.class)
+  ResponseEntity<Map<String, String>> itemChanged() {
+    return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
+      .body(Map.of("code", "VAULT_ITEM_CHANGED"));
   }
 
   @ExceptionHandler(VaultService.DuplicateItem.class)
@@ -116,7 +141,8 @@ public class VaultController {
     UserAccount user = RequestOwner.require(request);
     return vaultService.create(user,
       new VaultService.CreateVaultItemRequest(body.label(), body.url(), body.username(), body.password(),
-        body.generate(), body.policyId(), body.expiresInDays(), body.notifyBeforeDays(), body.expiresAt()));
+        body.generate(), body.policyId(), body.expiresInDays(), body.notifyBeforeDays(), body.expiresAt(), body.kind(),
+        body.forItem()));
   }
 
   @PutMapping("/{id}")
@@ -125,7 +151,16 @@ public class VaultController {
     UserAccount user = RequestOwner.require(request);
     return vaultService.update(user, id,
       new VaultService.UpdateVaultItemRequest(body.label(), body.url(), body.username(), body.password(),
-        body.policyId(), body.expiresInDays(), body.notifyBeforeDays(), body.expiresAt()));
+        body.policyId(), body.expiresInDays(), body.notifyBeforeDays(), body.expiresAt(), body.kind(), body.forItem()));
+  }
+
+  /** ADR-0031 §5: removes one recovery code, named by its position and the generation from the reveal. */
+  @PostMapping("/{id}/recovery-codes/use")
+  public ResponseEntity<VaultService.VaultItemView> useRecoveryCode(HttpServletRequest request, @PathVariable UUID id,
+    @Valid @RequestBody UseRecoveryCodeBody body) {
+    UserAccount user = RequestOwner.require(request);
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+      .body(vaultService.useRecoveryCode(user, id, body.index(), body.generation()));
   }
 
   @DeleteMapping("/{id}")
@@ -137,11 +172,15 @@ public class VaultController {
 
   public record CreateBody(@NotBlank @Size(max = 200) String label, @Size(max = 2000) String url,
     @Size(max = 320) String username, String password, Boolean generate, String policyId, Integer expiresInDays,
-    Integer notifyBeforeDays, Instant expiresAt) {
+    Integer notifyBeforeDays, Instant expiresAt, @Size(max = 32) String kind, @Size(max = 36) String forItem) {
   }
 
   public record UpdateBody(@Size(max = 200) String label, @Size(max = 2000) String url,
     @Size(max = 320) String username, String password, String policyId, Integer expiresInDays, Integer notifyBeforeDays,
-    Instant expiresAt) {
+    Instant expiresAt, @Size(max = 32) String kind, @Size(max = 36) String forItem) {
+  }
+
+  /** {@code index} counts from 0 in the list as last revealed; {@code generation} is the one that reveal reported. */
+  public record UseRecoveryCodeBody(@NotNull @Min(0) @Max(49) Integer index, @NotNull @Min(1) Long generation) {
   }
 }

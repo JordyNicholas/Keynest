@@ -103,8 +103,15 @@ final class VaultRestoreComparison {
           add(digest, candidate.getUpdatedAt());
           add(digest, candidate.getAadVersion());
           bytes(digest, candidate.getEnvelopeBytes());
-          var matching = locations.get(location(candidate.getLabel(), candidate.getUrl(), candidate.getUsername()));
-          if (matching != null) {
+          add(digest, candidate.getKind());
+          add(digest, candidate.getCodesLeft());
+          add(digest, candidate.getForItem());
+          var located = locations.get(location(candidate.getLabel(), candidate.getUrl(), candidate.getUsername()));
+          // ADR-0031 §6: a row is compared only with items of its own kind.
+          var matching = located == null
+            ? null
+            : located.stream().filter(source -> kindOf(source.row).equals(candidate.getKind())).toList();
+          if (matching != null && !matching.isEmpty()) {
             matches += matching.size();
             reviewBytes += matching.size() * (768L + 6L * length(candidate.getLabel()));
             if (matches > MAX_MATCHES)
@@ -155,6 +162,11 @@ final class VaultRestoreComparison {
       fields.add("notifyBeforeDays");
     return fields;
   }
+  /** A backup row's kind: {@code login} when the row names none (every backup before ADR-0031). */
+  static String kindOf(JsonNode row) {
+    return row.path("kind").isTextual() ? row.path("kind").textValue() : "login";
+  }
+
   private static Location location(String label, String url, String username) {
     return new Location(url != null && !url.isBlank() && username != null && !username.isBlank() ? null : label, url,
       username);

@@ -11,6 +11,8 @@ import dev.keynest.manager.security.PasswordHashingService;
 import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.PolicyOperation;
 import dev.keynest.policy.ValidationResult;
+import dev.keynest.policy.kind.CredentialKind;
+import dev.keynest.policy.kind.CredentialKinds;
 import dev.keynest.seal.KeynestSeal;
 import dev.keynest.seal.SealEnvelope;
 import jakarta.servlet.http.HttpServletRequest;
@@ -91,6 +93,14 @@ public class ToolsController {
   public Map<String, Object> validate(@RequestBody ValidateRequest request,
     @RequestParam(name = "operation", defaultValue = "update") String operation, HttpServletRequest http) {
     PolicyOperation op = PolicyOperation.fromWire(operation);
+    CredentialKind kind = kindOf(request.kind());
+    if (kind != CredentialKind.LOGIN) {
+      // ADR-0031 §7: a kind's own built-in rules; the account's rules do not apply to it.
+      PasswordPolicy rules = kindRules(kind, request.policyId());
+      ValidationResult checked = CredentialKinds.validate(kind, request.password(), request.usernameOrEmail());
+      return Map.of("valid", checked.valid(), "violations", checked.violations(), "policyId", rules.id(), "operation",
+        op.wireValue(), "kind", kind.wireValue());
+    }
     PasswordPolicy policy = effectivePolicy(http, request.policyId());
     ValidationResult result = checks.validate(request.password(), policy, request.usernameOrEmail());
     return Map.of("valid", result.valid(), "violations", result.violations(), "policyId", policy.id(), "operation",
@@ -99,11 +109,38 @@ public class ToolsController {
 
   @PostMapping("/generate")
   public Map<String, Object> generate(@RequestParam(name = "policyId", required = false) String policyId,
-    HttpServletRequest http) {
+    @RequestParam(name = "kind", required = false) String kindName, HttpServletRequest http) {
+    CredentialKind kind = kindOf(kindName);
+    if (kind != CredentialKind.LOGIN) {
+      // ADR-0031 §1: only kinds Keynest generates; tokens, keys and codes come from their issuer.
+      PasswordPolicy rules = kindRules(kind, policyId);
+      if (!kind.generated())
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Keynest does not generate this kind");
+      String secret = generator.generate(CredentialKinds.generationPolicy(kind));
+      return Map.of("password", secret, "valid", CredentialKinds.validate(kind, secret, null).valid(), "policyId",
+        rules.id(), "kind", kind.wireValue());
+    }
     PasswordPolicy policy = effectivePolicy(http, policyId);
     String password = generator.generate(policy);
     return Map.of("password", password, "valid", checks.validate(password, policy, null).valid(), "policyId",
       policy.id());
+  }
+
+  private static CredentialKind kindOf(String requested) {
+    if (requested == null || requested.isBlank())
+      return CredentialKind.LOGIN;
+    try {
+      return CredentialKind.fromWire(requested);
+    } catch (IllegalArgumentException unknown) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown item kind");
+    }
+  }
+
+  private static PasswordPolicy kindRules(CredentialKind kind, String requestedId) {
+    PasswordPolicy rules = CredentialKinds.policy(kind);
+    if (requestedId != null && !requestedId.isBlank() && !rules.id().equals(requestedId))
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Password policy changed. Reload the form.");
+    return rules;
   }
 
   private PasswordPolicy effectivePolicy(HttpServletRequest http, String requestedId) {
@@ -163,7 +200,8 @@ public class ToolsController {
       && Integer.parseInt(costs.group(3)) <= MAX_VERIFY_PARALLELISM;
   }
 
-  public record ValidateRequest(@NotBlank String password, String usernameOrEmail, String policyId) {
+  /** {@code kind} names a credential kind (ADR-0031 §7); a login is checked against the account rules. */
+  public record ValidateRequest(@NotBlank String password, String usernameOrEmail, String policyId, String kind) {
   }
 
   public record SealRequest(@NotBlank String plaintext) {
