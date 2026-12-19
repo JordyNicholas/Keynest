@@ -1,0 +1,19 @@
+{
+  "id": "keynest.kind.backup-passphrase.v1",
+  "version": 2,
+  "description": "Backup passphrase kind (ADR-0031): 20 to 1024 characters, spaces allowed, no character type rules, runs of more than 4 identical characters refused. The Manager adds the account's blocked strings and refuses the Keynest account password.",
+  "appliesTo": ["generate", "create", "update", "rotate"],
+  "rules": {
+    "minLength": 20,
+    "maxLength": 1024,
+    "requireUpper": false,
+    "requireLower": false,
+    "requireDigit": false,
+    "requireSymbol": false,
+    "minCategories": 0,
+    "excludeAmbiguous": false,
+    "forbidWhitespace": false,
+    "forbidUsernameSubstring": true,
+    "maxConsecutive": 4
+  }
+}

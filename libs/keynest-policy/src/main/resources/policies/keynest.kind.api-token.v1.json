@@ -1,0 +1,21 @@
+{
+  "id": "keynest.kind.api-token.v1",
+  "version": 2,
+  "description": "API token kind (ADR-0031): 8 to 1024 printable ASCII characters with no whitespace and no character type rules. Tokens are issued by their vendor, so Keynest does not generate them.",
+  "appliesTo": ["create", "update", "rotate"],
+  "rules": {
+    "minLength": 8,
+    "maxLength": 1024,
+    "requireUpper": false,
+    "requireLower": false,
+    "requireDigit": false,
+    "requireSymbol": false,
+    "minCategories": 0,
+    "excludeAmbiguous": false,
+    "forbidWhitespace": true,
+    "forbidUsernameSubstring": false,
+    "characterSets": {
+      "allowed": ["upper", "lower", "digit", "special"]
+    }
+  }
+}

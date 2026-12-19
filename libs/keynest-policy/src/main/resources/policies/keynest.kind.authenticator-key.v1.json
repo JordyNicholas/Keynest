@@ -1,0 +1,21 @@
+{
+  "id": "keynest.kind.authenticator-key.v1",
+  "version": 2,
+  "description": "Authenticator key kind (ADR-0031): a TOTP seed as base32, 16 to 128 characters once spaces, hyphens and padding are removed and letters are upper-cased. CredentialKinds checks this document against the normalized key, or against the secret of an otpauth://totp/ link.",
+  "appliesTo": ["create", "update", "rotate"],
+  "rules": {
+    "minLength": 16,
+    "maxLength": 128,
+    "requireUpper": false,
+    "requireLower": false,
+    "requireDigit": false,
+    "requireSymbol": false,
+    "minCategories": 0,
+    "excludeAmbiguous": false,
+    "forbidWhitespace": true,
+    "forbidUsernameSubstring": false,
+    "characterSets": {
+      "allowed": [{ "custom": "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" }]
+    }
+  }
+}
