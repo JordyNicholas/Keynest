@@ -29,12 +29,12 @@ export const kindText: Readonly<Record<CredentialKind, KindText>> = {
     name: 'Backup passphrase', secret: 'Passphrase', replace: 'Rotate',
     rules: 'At least 20 characters, spaces allowed, no more than 4 identical characters in a row, and never your Keynest account password.',
   },
-  'api-token': { name: 'API token', secret: 'Token', rules: 'The token exactly as the service issued it: 8 to 1,024 characters, no spaces.', replace: 'Replace' },
+  'api-token': { name: 'API token', secret: 'Token', rules: 'The token exactly as the service issued it: 8 to 1,024 printable ASCII characters, no spaces.', replace: 'Replace' },
   'authenticator-key': {
     name: 'Authenticator key', secret: 'Authenticator key', replace: 'Replace',
     rules: 'The setup key (16 or more letters A–Z and digits 2–7) or the otpauth://totp/ link from the website. Keynest doesn’t show sign-in codes from it.',
   },
-  'recovery-codes': { name: 'Recovery codes', secret: 'Recovery codes', rules: 'One code per line, up to 50 codes.', replace: 'Replace the list' },
+  'recovery-codes': { name: 'Recovery codes', secret: 'Recovery codes', rules: 'One code per line, up to 50 codes, each 4 to 64 printable ASCII characters.', replace: 'Replace the list' },
 };
 
 /** ADR-0031 §3: why a second factor is kept apart from the password, in the words the design fixes. */
@@ -185,8 +185,10 @@ function otpauthSecret(link: string): string | null {
  * become U+FFFD (which is never base32, so the outcome matches without decoding them exactly).
  */
 function formDecode(value: string): string | null {
-  if (/%(?![0-9a-fA-F]{2})/.test(value)) return null;
-  const spaced = value.replace(/\+/g, ' ');
+  // Java parses the two characters after "%" with Integer.parseInt, which also takes "+H" and "-0".
+  const escapes = value.replace(/%\+([0-9a-fA-F])/g, '%0$1').replace(/%-0/g, '%00');
+  if (/%(?![0-9a-fA-F]{2})/.test(escapes)) return null;
+  const spaced = escapes.replace(/\+/g, ' ');
   try {
     return decodeURIComponent(spaced);
   } catch {

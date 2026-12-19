@@ -75,7 +75,7 @@ describe('Password health card (ADR-0028)', () => {
     expect(host.querySelector('[data-finding="rules"]')?.textContent).toContain('Use a longer password. Add a symbol.');
     expect(host.querySelector('[data-finding="rules"]')?.textContent).toContain('Saved under an earlier custom account policy.');
     expect(host.querySelector('[data-finding="rules"] a')?.textContent?.replace(/\s+/g, ' ')).toContain('Weak mail');
-    expect(host.textContent).toContain('These 2 items share one password.');
+    expect(host.textContent).toContain('These 2 items share one password or secret.');
     expect(host.textContent).toContain('For your information only');
     // Unchecked items are named without a link; an anchor difference keeps its label withheld.
     expect(host.querySelectorAll('[data-finding="unchecked"] a').length).toBe(0);

@@ -108,7 +108,7 @@ export class VaultPageComponent implements OnDestroy {
       const token = this.auth.token();
       if (session !== token) {
         session = token;this.dismissRollback();this.exportIds.set(new Set());this.selectionError.set('');this.restoreStatus.set('');this.exportDialog?.close();this.restoreDialog?.close();this.deleteDialog?.close();this.cancelPage();this.deleteRequest?.unsubscribe();this.clearPage();this.query.set('');this.selectedItem.set(null);
-        this.expiry.set('all');this.page.set(0);this.loading.set(false);
+        this.expiry.set('all');this.kind.set('all');this.page.set(0);this.loading.set(false);
         this.loadFailure.set(token ? 'Your session changed. Refresh to load this account’s Vault.' : 'Your session ended. Sign in to load your Vault.');
       }
     });
@@ -118,7 +118,8 @@ export class VaultPageComponent implements OnDestroy {
       const item = params.get('item');
       if (initialized && filter === this.expiry() && item === this.selectedItem()) return;
       initialized = true;
-      this.expiry.set(filter);this.selectedItem.set(item);this.query.set('');this.page.set(0);
+      // A selected item is shown whatever its kind, so a kind filter never hides it (ADR-0031).
+      this.expiry.set(filter);this.selectedItem.set(item);this.query.set('');this.page.set(0);if (item) this.kind.set('all');
       if (item && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item)) {
         this.cancelPage();this.clearPage();this.loading.set(false);this.loadFailure.set('This selected-item link is invalid. Clear the selection to browse your Vault.');return;
       }

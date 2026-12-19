@@ -47,7 +47,9 @@
     <div [hidden]="mode() === 'generate' || kind() === 'recovery-codes'">
       <label>{{ kind() === 'login' ? 'Existing password' : kindText[kind()].secret }}
         <input #password type="password"
-               autocomplete="new-password" spellcheck="false" autocapitalize="none" autocorrect="off"
+               [attr.autocomplete]="kind() === 'login' ? 'new-password' : 'one-time-code'"
+               [attr.data-1p-ignore]="kind() === 'login' ? null : ''" [attr.data-lpignore]="kind() === 'login' ? null : 'true'"
+               [attr.data-bwignore]="kind() === 'login' ? null : ''" spellcheck="false" autocapitalize="none" autocorrect="off"
                [required]="mode() === 'existing' && kind() !== 'recovery-codes'"
                [disabled]="mode() === 'generate' || kind() === 'recovery-codes'" />
       </label>

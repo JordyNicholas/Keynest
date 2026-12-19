@@ -51,7 +51,7 @@
         } @else {
           <label>New {{ kindText[kind()].secret.toLowerCase() }}
             <input #replacementSecret id="rotation-secret" [type]="replacementVisible() ? 'text' : 'password'"
-                   form="replace-form" autocomplete="new-password" spellcheck="false"
+                   form="replace-form" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore spellcheck="false"
                    autocapitalize="none" autocorrect="off" required [disabled]="pending()"
                    (input)="replacementChanged(replacementSecret)" />
           </label>
