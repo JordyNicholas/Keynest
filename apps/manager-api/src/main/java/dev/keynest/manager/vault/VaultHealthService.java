@@ -3,9 +3,9 @@ package dev.keynest.manager.vault;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.keyring.DataKeyWrapFailure;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
+import dev.keynest.manager.policy.PasswordChecks;
 import dev.keynest.manager.policy.ItemPasswordPolicies;
 import dev.keynest.policy.PasswordPolicy;
-import dev.keynest.policy.PasswordValidator;
 import dev.keynest.policy.ValidationResult;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -46,11 +46,13 @@ public class VaultHealthService {
   private final VaultService vault;
   private final AccountPasswordPolicyService policies;
   private final ItemPasswordPolicies itemPolicies;
+  private final PasswordChecks checks;
   private final Clock clock;
 
   public VaultHealthService(VaultItemRepository items, VaultAnchor anchor, VaultService vault,
-    AccountPasswordPolicyService policies, ItemPasswordPolicies itemPolicies, Clock clock) {
+    AccountPasswordPolicyService policies, ItemPasswordPolicies itemPolicies, PasswordChecks checks, Clock clock) {
     this.items = items;
+    this.checks = checks;
     this.itemPolicies = itemPolicies;
     this.anchor = anchor;
     this.vault = vault;
@@ -117,8 +119,8 @@ public class VaultHealthService {
         try {
           // A fault in the rules check or the tag is a server fault and fails the request.
           PasswordPolicy policy = rules.policy();
-          ValidationResult result = PasswordValidator.validate(new String(plaintext, StandardCharsets.UTF_8), policy,
-            item.getUsername());
+          ValidationResult result = checks.validate(new String(plaintext, StandardCharsets.UTF_8), policy,
+            item.getUsername(), account.policy());
           if (!result.valid())
             failing.add(new RuleFailure(item.getId(), item.getLabel(), item.getPolicyId(), policy.id(),
               result.violations(), link));

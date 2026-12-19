@@ -57,7 +57,7 @@ const classOptions: readonly { key: CharacterClassName; label: string }[] = [
         @if (mode === 'length-blocklist') {
           <p>At least 15 characters, up to 128. Spaces are allowed and no character types are required. Passwords do
             not expire. Five or more identical characters in a row and the saved username are refused, as are your
-            blocked strings.</p>
+            blocked strings and any common passwords your server's operator has listed.</p>
           <label>Blocked strings, separated by commas
             <input type="text" name="presetBlocked" maxlength="1300" [(ngModel)]="blocked" />
           </label>
