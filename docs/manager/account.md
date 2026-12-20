@@ -29,7 +29,7 @@ Owner-wide sign-out and password change are available on unreleased `main`. Vaul
 
 ## Recent activity
 
-**Recent activity** in Account settings lists what happened on your account in the last seven days, newest first: the time, what was done (for example *Revealed a password* or *Signed in*) and whether it was refused. It shows at most 50 entries and nothing else: no address, item or password. The newest action can take a moment to appear. If you see something you did not do, change your password and use **Sign out all devices**.
+**Recent activity** in Account settings lists what happened on your account in the last seven days, newest first: the time, what was done (for example *Revealed a password* or *Changed the password*) and whether it was refused or failed. Above the list it says how many passwords were revealed on the account in those seven days. It shows at most 50 entries and nothing else: no address, item or password. Sign-ins don't appear yet, because Keynest records them before it knows the account. The newest action can take a moment to appear. If you see something you did not do, change your password and use **Sign out all devices**.
 
 ## Two-step sign-in
 

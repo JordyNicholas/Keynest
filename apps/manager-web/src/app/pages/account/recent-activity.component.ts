@@ -17,6 +17,8 @@ const LABELS: Record<string, string> = {
   AUTH_LOGOUT_ALL: 'Signed out everywhere', BROWSER_PASSWORD: 'Changed the password', AUTH_PASSWORD_CHANGE: 'Changed the password',
   BROWSER_UNLOCK: 'Confirmed the password to reveal more', SECOND_FACTOR_ENABLE: 'Turned on two-step sign-in',
   SECOND_FACTOR_DISABLE: 'Turned off two-step sign-in', SECOND_FACTOR_RECOVERY_CODES: 'Made new recovery codes',
+  AUTH_SECOND_FACTOR_RECOVERY_CODE: 'Used a recovery code', AUTH_LOGOUT: 'Signed out', SECOND_FACTOR_SETUP: 'Started setting up two-step sign-in',
+  OWNER_VERIFICATION_REQUEST: 'Asked for a verification email', OWNER_VERIFICATION_CONFIRM: 'Verified the email address',
 };
 
 /** Why an entry did not succeed: refused by Keynest, or failed on its side. */

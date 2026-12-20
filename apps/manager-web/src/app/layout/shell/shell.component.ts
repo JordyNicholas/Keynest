@@ -31,27 +31,25 @@ export class ShellComponent {
   readonly signOutError = signal('');
   private transition?: Animation;
 
-  /** ADR-0033 §2: the server ends a browser session after 30 minutes without an owner request. */
-  static readonly IDLE_MS = 30 * 60_000;
-  /** After that, how often this page asks the server whether the session still lives. */
+  /**
+   * ADR-0033 §2: the server ends a browser session after 30 minutes without an owner request, which scrolling or typing
+   * on a page does not send. So how often this page asks the server whether its session still lives.
+   */
   static readonly RECHECK_MS = 5 * 60_000;
-  private lastActivity = Date.now();
-  private lastCheck = 0;
+  private lastCheck = Date.now();
 
   constructor() {
     this.destroyRef.onDestroy(() => this.transition?.cancel());
-    // Once the owner has been idle as long as the server allows, ask whether the session still lives, so a page left
-    // open stops showing Vault details when the server has ended it. Discovery does not extend the session.
+    // Ask now and then whether the session still lives, so a page left open stops showing Vault details once the server
+    // has ended it. Discovery does not extend the session, so the checks never keep an idle session alive.
     const idle = setInterval(() => this.checkIdle(), 60_000);
     this.destroyRef.onDestroy(() => clearInterval(idle));
     effect(() => { if (!this.signedIn()) void this.router.navigateByUrl('/', { replaceUrl: true }); });
   }
 
-  @HostListener('document:pointerdown') @HostListener('document:keydown') active(): void { this.lastActivity = Date.now(); }
-
   @HostListener('document:visibilitychange') checkIdle(now = Date.now()): void {
     if (!this.auth.browserCookie || !this.signedIn() || document.visibilityState === 'hidden') return;
-    if (now - this.lastActivity < ShellComponent.IDLE_MS || now - this.lastCheck < ShellComponent.RECHECK_MS) return;
+    if (now - this.lastCheck < ShellComponent.RECHECK_MS) return;
     this.lastCheck = now;
     void this.browserSessions.refreshPresentation();
   }

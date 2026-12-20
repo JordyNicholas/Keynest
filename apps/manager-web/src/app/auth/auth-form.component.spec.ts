@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { API_BASE_URL } from '../injectionTokens';
-import { AuthFormComponent } from './auth-form.component';
+import { AuthFormComponent, INSECURE_PAGE, insecurePage } from './auth-form.component';
 import { API_READY_SIGN_IN_AGAIN, API_STARTING_WAIT, API_STILL_STARTING } from './api-wake';
 import { AuthService } from './auth.service';
 
@@ -26,6 +26,16 @@ describe('Shared account-entry form', () => {
     form.email.set('sample@example.test');form.password.set('Sample master password');
     return { fixture, form, http: TestBed.inject(HttpTestingController), auth: TestBed.inject(AuthService) };
   }
+
+  it('refuses a cookie sign-in on a plain-HTTP page other than this machine (ADR-0033 §1)', () => {
+    expect(insecurePage(true, { protocol: 'http:', hostname: 'vault.example.test' })).toBe(true);
+    for (const hostname of ['localhost', '127.0.0.1', '[::1]']) expect(insecurePage(true, { protocol: 'http:', hostname })).toBe(false);
+    expect(insecurePage(true, { protocol: 'https:', hostname: 'vault.example.test' })).toBe(false);
+    expect(insecurePage(false, { protocol: 'http:', hostname: 'vault.example.test' })).toBe(false);
+    const { form, fixture, http } = setup();
+    Object.defineProperty(form, 'insecure', { value: true });form.submit();fixture.detectChanges();
+    expect(form.error()).toBe(INSECURE_PAGE);http.expectNone('/api/v1/auth/login');
+  });
 
   it('requests an email-only signup link without choosing a password or establishing a session', () => {
     const { form, fixture, http, auth } = setup('signup');
