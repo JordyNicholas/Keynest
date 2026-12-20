@@ -19,7 +19,7 @@ export type SiteRulesLookup = {
 
 /** The differences from the account rules, one line per field, when the site's or the item's own rules apply. */
 export function siteRulesDifferences(lookup: SiteRulesLookup): string[] {
-  return lookup.status === 'APPLIED' || lookup.status === 'ITEM_RULES'
+  return lookup.status === 'APPLIED' || lookup.status === 'ITEM_RULES' || lookup.status === 'LISTED_SITE_WINS'
     ? ruleChanges(lookup.accountPolicy.rules, lookup.policy.rules)
     : [];
 }

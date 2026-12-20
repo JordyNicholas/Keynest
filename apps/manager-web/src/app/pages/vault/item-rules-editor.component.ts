@@ -1,4 +1,4 @@
-import { Component, computed, effect, input, model, signal } from '@angular/core';
+import { Component, computed, effect, input, model, output, signal, untracked } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { CompanionReading, itemRulesInputError, itemRulesMessage, normalizeItemRules } from './item-rules';
 import { SiteRulesLookup, siteRulesDifferences } from './site-rules';
@@ -24,6 +24,9 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
       <summary>This website’s own password rules</summary>
       @if (reading(); as page) {
         <div class="companion-reading" role="note">
+          @if (otherPage()) {
+            <p><strong>This reading is from {{ page.origin }}, not from the website address in the form.</strong></p>
+          }
           <p>The Keynest companion read these rules from {{ page.origin }}. Nothing applies until you choose
             <strong>Use these rules for this item</strong>.</p>
           @if (page.fields.length > 1) {
@@ -91,10 +94,24 @@ export class ItemRulesEditorComponent {
   /** A message for rules the server refused, from the form that sent them. */
   readonly refused = input<string | null>(null);
   readonly confirmed = model<string | null>(null);
+  /** The item's address in the form, to say when a page reading comes from another site. */
+  readonly url = input('');
+  /** The owner pressed **Stop using these rules**. */
+  readonly stopped = output<void>();
   readonly text = signal('');
   readonly inputError = signal<string | null>(null);
   private readonly userOpened = signal(false);
   readonly open = computed(() => this.userOpened() || Boolean(this.reading()) || Boolean(this.confirmed()));
+  readonly otherPage = computed(() => {
+    const page = this.reading();
+    const url = this.url().trim();
+    if (!page || !url) return false;
+    try {
+      return new URL(url).origin !== page.origin;
+    } catch {
+      return true;
+    }
+  });
   readonly normalized = computed(() => normalizeItemRules(this.text()));
   readonly differences = computed(() => {
     const lookup = this.lookup();
@@ -112,14 +129,19 @@ export class ItemRulesEditorComponent {
       const confirmed = this.confirmed();
       if (confirmed && this.normalized() !== confirmed) this.text.set(confirmed);
     });
+    // Only a new reading fills the field, never the owner's own edits.
     effect(() => {
       const page = this.reading();
-      if (page && page.fields.length === 1 && !this.confirmed()) this.pick(page.fields[0].rules);
+      untracked(() => {
+        if (page && page.fields.length === 1 && !this.confirmed()) this.pick(page.fields[0].rules);
+      });
     });
   }
 
+  /** Only the owner's own opening or closing counts: the toggle that the binding causes is ignored. */
   toggled(event: Event): void {
-    this.userOpened.set((event.target as HTMLDetailsElement).open);
+    const open = (event.target as HTMLDetailsElement).open;
+    if (open !== this.open()) this.userOpened.set(open);
   }
 
   pick(rules: string): void {
@@ -141,5 +163,6 @@ export class ItemRulesEditorComponent {
 
   stop(): void {
     this.confirmed.set(null);
+    this.stopped.emit();
   }
 }

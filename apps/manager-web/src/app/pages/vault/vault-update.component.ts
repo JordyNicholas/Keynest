@@ -50,7 +50,11 @@ export class VaultUpdatePageComponent {
   /** The own rules the last answer was for. */
   private readonly answeredFor = signal<string | null | undefined>(undefined);
   readonly itemRulesRefused = signal<string | null>(null);
-  private readonly policy = computed(() => this.answeredFor() === this.itemRules() ? this.siteRules()?.policy ?? null : null);
+  /** The owner pressed Stop using these rules: only then does the save remove the stored ones. */
+  readonly rulesStopped = signal(false);
+  /** The server's answer for the rules the form has now, or null while it is on its way. */
+  readonly currentRules = computed(() => this.answeredFor() === this.itemRules() ? this.siteRules() : null);
+  private readonly policy = computed(() => this.currentRules()?.policy ?? null);
   private readonly generatorOptions = viewChild(PasswordGeneratorOptionsComponent);
   private readonly replacementInput = viewChild<ElementRef<HTMLInputElement>>('replacement');
 
@@ -93,7 +97,7 @@ export class VaultUpdatePageComponent {
   });
   /** How the generator names the rules it follows. */
   readonly rulesName = computed(() => {
-    const lookup = this.siteRules();
+    const lookup = this.currentRules();
     if (lookup?.status === 'APPLIED' && lookup.site) return `the rules ${lookup.site.domain} publishes`;
     if (lookup?.status === 'ITEM_RULES') return 'the rules you confirmed for this item';
     const id = lookup?.policy.id;
@@ -155,6 +159,7 @@ export class VaultUpdatePageComponent {
       this.forItem.set(item.forItem ?? null);
       this.itemRules.set(item.itemRules ?? null);
       this.itemRulesRefused.set(null);
+      this.rulesStopped.set(false);
       this.item.set(item);
       // The rotation form shows the site's rules and its change-password link straight away.
       this.loadPolicy();
@@ -174,7 +179,12 @@ export class VaultUpdatePageComponent {
   itemRulesChanged(rules: string | null): void {
     this.itemRules.set(rules);
     this.itemRulesRefused.set(null);
+    if (rules !== null) this.rulesStopped.set(false);
     this.loadPolicy();
+  }
+
+  stopItemRules(): void {
+    this.rulesStopped.set(true);
   }
 
   loadPolicy(): void {
@@ -200,8 +210,9 @@ export class VaultUpdatePageComponent {
           if (this.item() !== item) return;
           this.siteRules.set(null);
           if (failure?.error?.code === 'VAULT_ITEM_RULES' && this.itemRules() === itemRules) {
+            // Back to the item's stored rules: a refused new string never removes them.
             this.itemRulesRefused.set(itemRulesMessage(failure.error.violations?.[0]));
-            this.itemRules.set(null);
+            this.itemRules.set(item.itemRules ?? null);
           }
         },
       });
@@ -295,14 +306,25 @@ export class VaultUpdatePageComponent {
         this.error.set('Enter or generate a replacement password.');
         return;
       }
-      if (!confirmVaultChange('replace-password')) return;
-      changes = { password, ...(this.policy() ? { policyId: this.policy()!.id } : {}) };
-      // ADR-0032 §5: new rules go with the new password while they apply; an empty string removes the stored ones.
+      // ADR-0032 §5: new rules go with the new password while the server says they apply; an empty string removes
+      // the stored ones, only after the owner chose to stop them.
       const rules = this.itemRules();
-      if (rules !== (item.itemRules ?? null)) {
-        if (rules === null) changes.itemRules = '';
-        else if (this.siteRules()?.status === 'ITEM_RULES' && this.policy()) changes.itemRules = rules;
+      const stored = item.itemRules ?? null;
+      let itemRules: string | undefined;
+      if (rules !== stored) {
+        if (rules === null && !this.rulesStopped()) {
+          this.error.set('Choose Use these rules for this item, or Stop using these rules, before saving.');
+          return;
+        }
+        if (rules !== null && !this.currentRules()) {
+          this.error.set('Wait until Keynest has checked these password rules, then save again.');
+          return;
+        }
+        if (rules === null) itemRules = '';
+        else if (this.currentRules()?.status === 'ITEM_RULES') itemRules = rules;
       }
+      if (!confirmVaultChange('replace-password')) return;
+      changes = { password, ...(this.policy() ? { policyId: this.policy()!.id } : {}), ...(itemRules !== undefined ? { itemRules } : {}) };
     } else {
       const label = this.label().trim();
       if (!label) {

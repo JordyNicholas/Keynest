@@ -78,15 +78,18 @@
       <fieldset [disabled]="pending()">
         <legend>Replacement password</legend>
         <p>Change the password at the account’s website before saving the replacement here.</p>
-        <kn-change-password-link [url]="siteRules()?.changePasswordUrl ?? null" />
-        <kn-site-rules-note [lookup]="siteRules()" />
+        <kn-change-password-link [url]="currentRules()?.changePasswordUrl ?? null" />
+        <kn-site-rules-note [lookup]="currentRules()" />
         @if (selected.itemRulesUnavailable) {
           <p class="item-rules-unavailable" role="note">The password rules saved for this item no longer match what
             Keynest recorded, so Keynest checks it against the rules its address finds. Enter the website’s rules again
             below if you still want them.</p>
         }
-        <kn-item-rules-editor [confirmed]="itemRules()" (confirmedChange)="itemRulesChanged($event)" [lookup]="siteRules()"
-                              [refused]="itemRulesRefused()" [disabled]="pending()" />
+        <kn-item-rules-editor [confirmed]="itemRules()" (confirmedChange)="itemRulesChanged($event)" (stopped)="stopItemRules()"
+                              [lookup]="currentRules()" [url]="selected.url ?? ''" [refused]="itemRulesRefused()" [disabled]="pending()" />
+        @if (selected.itemRules && itemRules() === null && rulesStopped()) {
+          <p role="status">Saving removes this item’s own rules; its address’s rules apply from then on.</p>
+        }
         <label>New password
           <input #replacement id="rotation-password" [type]="replacementVisible() ? 'text' : 'password'"
                  form="rotation-form" autocomplete="new-password" spellcheck="false"

@@ -2,7 +2,7 @@ import { ExpiryDatePickerComponent } from '../../ui/expiry-date-picker.component
 import { expiryInstant, localDateAfterDays } from '../../ui/expiry-date';
 import { SessionFailures } from '../session-failure';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -99,13 +99,14 @@ export class VaultCreatePageComponent {
     // A page reading names its page: it fills an empty address, and the owner can still change it.
     effect(() => {
       const page = this.companion.reading();
-      if (page && !this.url().trim()) this.url.set(page.origin);
+      if (page && !untracked(() => this.url().trim())) this.url.set(page.origin);
     });
     this.lookups.pipe(
       switchMap(({ url, itemRules }) => {
         this.loadingPolicy.set(true);
         this.lookupFailed.set(false);
-        this.itemRulesRefused.set(null);
+        // A refusal stays shown until the owner confirms other rules.
+        if (itemRules) this.itemRulesRefused.set(null);
         return this.http.post<SiteRulesLookup>(`${this.apiBaseUrl}/vault/site-rules`,
           itemRules ? { url, itemRules } : { url }, { headers: this.auth.authHeaders() })
           .pipe(map((result) => ({ url, itemRules, result })), catchError((failure) => {
@@ -174,6 +175,12 @@ export class VaultCreatePageComponent {
 
     const kind = this.kind();
     const secretName = kindText[kind].secret.toLowerCase();
+    // ADR-0032 §4: confirmed rules go only with the server's answer for them, so they are never dropped unseen.
+    if (kind === 'login' && this.itemRules() && !this.siteRules()) {
+      this.error.set('Wait until Keynest has checked these password rules, then save again.');
+      return;
+    }
+
     const plural = kind === 'recovery-codes';
     let password = passwordInput.value;
     const serverGenerated = kind !== 'login' && this.mode() === 'generate' && serverGenerates(kind);
