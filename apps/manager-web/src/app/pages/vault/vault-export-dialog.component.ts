@@ -8,7 +8,11 @@ import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { InlineErrorComponent } from '../inline-error.component';
 
-type Preview = { destination: 'keynest'; encrypted: true; version: 1; itemCount: number; snapshot: string; asOf: string };
+type Preview = {
+  destination: 'keynest'; encrypted: true; version: 1; itemCount: number; snapshot: string; asOf: string;
+  /** ADR-0032: selected items whose own password rules are in force, and whether the file leaves those rules out. */
+  itemsWithOwnRules?: number; withoutItemRules?: boolean;
+};
 
 @Component({
   selector: 'kn-vault-export-dialog',
@@ -25,6 +29,8 @@ export class VaultExportDialogComponent {
   private readonly session = this.auth.token();
   readonly ids = Object.freeze([...inject<{ ids: string[] }>(MAT_DIALOG_DATA).ids]);
   readonly scope = signal<'all' | 'selected'>(this.ids.length ? 'selected' : 'all');
+  /** ADR-0032 rollback plan: a file the release before items' own rules can restore. */
+  readonly withoutItemRules = signal(false);
   readonly preview = signal<Preview | null>(null);
   readonly busy = signal(false);
   readonly error = signal('');
@@ -41,6 +47,11 @@ export class VaultExportDialogComponent {
     this.dialog.beforeClosed().pipe(takeUntilDestroyed()).subscribe(() => this.cancel());
     this.destroyRef.onDestroy(() => { this.cancel();this.revoke(); });
     effect(() => { if (this.auth.token() !== this.session) { this.cancel();this.dialog.close(); } });
+  }
+
+  /** Changing what the file holds needs a new review, because the review covers it. */
+  changeWithoutItemRules(value: boolean): void {
+    this.cancel();this.withoutItemRules.set(value);this.error.set('');this.status.set('');
   }
 
   changeScope(value: string): void {
@@ -109,7 +120,10 @@ export class VaultExportDialogComponent {
   @HostListener('document:visibilitychange')
   onVisibilityChange(): void { if (document.hidden) { this.cancel();this.status.set('Review again to continue after leaving this tab.'); } }
 
-  private selection() { return { destination: 'keynest', scope: this.scope(), ...(this.scope() === 'selected' ? { itemIds: [...this.ids] } : {}) }; }
+  private selection() {
+    return { destination: 'keynest', scope: this.scope(), ...(this.scope() === 'selected' ? { itemIds: [...this.ids] } : {}),
+      ...(this.withoutItemRules() ? { withoutItemRules: true } : {}) };
+  }
   private current(version: number): boolean { return version === this.version && this.auth.token() === this.session && !this.destroyRef.destroyed; }
   private clearCredentials(): void {
     for (const field of [this.account(), this.phrase(), this.confirmation()]) if (field) field.nativeElement.value = '';

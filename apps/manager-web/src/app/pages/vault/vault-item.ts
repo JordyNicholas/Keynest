@@ -19,4 +19,8 @@ export type VaultItem = {
   codesLeft?: number | null;
   /** Authenticator keys and recovery codes: the login item they belong to (ADR-0031 §3). */
   forItem?: string | null;
+  /** ADR-0032 §5: the owner's own password rules bound to this website-password item, if any. */
+  itemRules?: string | null;
+  /** The policy ID names the item's own rules but the stored string no longer matches it. */
+  itemRulesUnavailable?: boolean | null;
 };

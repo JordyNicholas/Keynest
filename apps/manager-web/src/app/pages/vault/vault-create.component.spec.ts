@@ -225,4 +225,69 @@ describe('VaultCreatePageComponent', () => {
     fixture.detectChanges();
     expect(component.policyRules()?.minLength).toBe(16);
   });
+  it('announces it is ready, fills the form from a page reading and applies the rules only after confirmation', async () => {
+    const post = vi.spyOn(window, 'postMessage');
+    const fixture = TestBed.createComponent(VaultCreatePageComponent);
+    const http = TestBed.inject(HttpTestingController);
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const component = fixture.componentInstance;
+    component.label.set('Shop');
+    fixture.detectChanges();
+    expect(post).toHaveBeenCalledWith({ type: 'keynest-companion-ready', version: 1 }, window.location.origin);
+    const rules = 'minlength: 8; maxlength: 12; allowed: ascii-printable;';
+    const data = { type: 'keynest-companion-reading', version: 1, origin: 'https://shop.example.test', readAt: Date.now(),
+      fields: [{ form: null, rules }] };
+    // A message from another origin is ignored.
+    window.dispatchEvent(new MessageEvent('message', { data, origin: 'https://other.example.test', source: window }));
+    fixture.detectChanges();
+    expect(component.url()).toBe('');
+    window.dispatchEvent(new MessageEvent('message', { data, origin: window.location.origin, source: window }));
+    fixture.detectChanges();
+    expect(component.url()).toBe('https://shop.example.test');
+    expect((fixture.nativeElement.querySelector('input[name=itemRules]') as HTMLInputElement).value).toBe(rules);
+    expect(component.itemRules()).toBeNull();
+    const first = await vi.waitFor(() => http.expectOne(siteRules));
+    expect(first.request.body).toEqual({ url: 'https://shop.example.test' });
+    first.flush(lookup({ host: 'shop.example.test' }));
+    fixture.detectChanges();
+
+    const use = Array.from(fixture.nativeElement.querySelectorAll('kn-item-rules-editor button') as NodeListOf<HTMLButtonElement>)
+      .find((button) => button.textContent?.includes('Use these rules'))!;
+    use.click();
+    fixture.detectChanges();
+    expect(component.itemRules()).toBe(rules);
+    const pageId = 'keynest.page.0123456789abcdef0123456789abcdef';
+    const second = await vi.waitFor(() => http.expectOne(siteRules));
+    expect(second.request.body).toEqual({ url: 'https://shop.example.test', itemRules: rules });
+    second.flush(lookup({ host: 'shop.example.test', status: 'ITEM_RULES', notKept: ['minLength'],
+      policy: { id: pageId, rules: { ...defaultRules, minLength: 12, maxLength: 12 } } }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('kn-item-rules-editor').textContent).toContain('Keynest uses these rules for this item');
+    expect(fixture.nativeElement.querySelector('kn-item-rules-editor').textContent).toContain('weaker than your account rules');
+
+    const password = document.createElement('input');password.value = 'Kq7#Zt9!mW2$';
+    component.save(new Event('submit'), password);
+    const save = http.expectOne(endpoint);
+    expect(save.request.body).toEqual(expect.objectContaining({ itemRules: rules, policyId: pageId, url: 'https://shop.example.test' }));
+    save.flush({});
+  });
+
+  it('shows why the server cannot use the rules and does not send them', async () => {
+    const fixture = TestBed.createComponent(VaultCreatePageComponent);
+    const http = TestBed.inject(HttpTestingController);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.url.set('https://shop.example.test');
+    component.itemRules.set('minlength 8');
+    fixture.detectChanges();
+    (await vi.waitFor(() => http.expectOne(siteRules))).flush({ code: 'VAULT_ITEM_RULES', violations: ['rules.expected_colon'] },
+      { status: 400, statusText: 'Bad Request' });
+    fixture.detectChanges();
+    expect(component.itemRules()).toBeNull();
+    expect(fixture.nativeElement.querySelector('kn-item-rules-editor').textContent).toContain('could not read these rules');
+    // The lookup that follows, without the refused rules, keeps the message shown.
+    (await vi.waitFor(() => http.expectOne(siteRules))).flush(lookup({ host: 'shop.example.test' }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('kn-item-rules-editor').textContent).toContain('could not read these rules');
+  });
 });

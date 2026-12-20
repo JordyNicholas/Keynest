@@ -76,6 +76,7 @@ export class PasswordHealthComponent implements OnDestroy {
     if (savedUnderPolicyId.startsWith('keynest.account.')) return 'Saved under an earlier custom account policy.';
     if (savedUnderPolicyId.startsWith('keynest.site.')) return 'Saved under the site’s published rules.';
     if (savedUnderPolicyId.startsWith('keynest.kind.')) return 'Saved under the rules for its kind.';
+    if (savedUnderPolicyId.startsWith('keynest.page.')) return 'Saved under the website’s rules you confirmed for it.';
     return 'Saved under an earlier policy.';
   }
 
@@ -83,6 +84,7 @@ export class PasswordHealthComponent implements OnDestroy {
   checkedAgainst(checkedAgainstPolicyId: string | undefined, accountPolicyId: string): string {
     if (!checkedAgainstPolicyId || checkedAgainstPolicyId === accountPolicyId) return '';
     if (checkedAgainstPolicyId.startsWith('keynest.kind.')) return 'Checked against the rules for its kind of item.';
+    if (checkedAgainstPolicyId.startsWith('keynest.page.')) return 'Checked against the website’s rules you confirmed for it.';
     return checkedAgainstPolicyId.startsWith('keynest.site.') ? 'Checked against the rules the site publishes.' : '';
   }
 
