@@ -9,6 +9,8 @@ Export creates a passphrase-protected `.keynest` file that a compatible Keynest 
 3. Enter your current account password and a separate export passphrase twice. Use 15 or more Unicode code points, up to 1,024 UTF-16 units.
 4. Select **Verify and download encrypted file**. Confirm your browser saved `keynest-vault.keynest`.
 
+If you may go back to an older Keynest release, tick **Leave out items’ own password rules** before **Review export**: the release before [items' own rules](vault.md#add-edit-rotate-or-delete) refuses a file that holds them. Those items keep their passwords and come back with their rules unavailable; rotate them to set the rules again. The review says how many items have their own rules. See [rolling back the browser companion build](../operators/companion-rollback.md).
+
 Review checks selection without revealing passwords. Opening the dialog conceals any revealed password. The API rechecks ownership, scope, and the snapshot before download. Credential inputs clear on submit, cancellation, tab hide, or session change. See the [export API](../api/vault-export.md) for request and error details.
 
 ## Using a `.keynest` file
