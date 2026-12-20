@@ -59,7 +59,10 @@ export async function verifyCspBuild(destination, { authenticated = false, reduc
       let data;
       try { data = await readFile(path); } catch { data = await readFile(join(root, 'index.html')); }
       if (path === root || extname(path) === '.html' || !extname(path)) {
-        if (!authenticated) data = data.toString().replace(policyMeta(policy), policyMeta(policy) + '<script src="/_probe.js"></script>');
+        // The probe, then one cross-origin script the policy must refuse (written by the parser, as Trusted Types stop a
+        // script from setting a script URL from a plain string).
+        if (!authenticated) data = data.toString().replace(policyMeta(policy), policyMeta(policy) + '<script src="/_probe.js"></script>'
+          + `<script src="http://localhost:${server.address().port}/_forbidden-script"></script>`);
         res.setHeader('Content-Type', 'text/html');
         for (const [name, value] of Object.entries(staticHeaders)) res.setHeader(name, value);
       } else res.setHeader('Content-Type', ({ '.js': 'application/javascript', '.css': 'text/css', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' })[extname(path)] ?? 'application/octet-stream');

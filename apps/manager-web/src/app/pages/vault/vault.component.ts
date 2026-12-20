@@ -406,7 +406,7 @@ export class VaultPageComponent implements OnDestroy {
       });
   }
 
-  ngOnDestroy(): void { this.exportDialog?.close();this.restoreDialog?.close();this.deleteDialog?.close();this.exportIds.set(new Set());this.cancelPage();this.deleteRequest?.unsubscribe();this.concealAll(); }
+  ngOnDestroy(): void { this.unlockDialog?.close();this.exportDialog?.close();this.restoreDialog?.close();this.deleteDialog?.close();this.exportIds.set(new Set());this.cancelPage();this.deleteRequest?.unsubscribe();this.concealAll(); }
 
   private syncRoute(): void {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { expiry: this.expiry() === 'all' ? null : this.expiry(), item: this.selectedItem() }, queryParamsHandling: 'merge', replaceUrl: true });

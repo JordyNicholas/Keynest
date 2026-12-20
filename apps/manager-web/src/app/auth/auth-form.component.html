@@ -1,5 +1,6 @@
 <kn-inline-error [(message)]="error" />
 @if (notice()) { <p role="status" id="signup-notice">{{ notice() }}</p> }
+@if (insecure) { <p role="alert" id="insecure-page">{{ insecureMessage }}</p> }
 @if (browserUnsupported) { <p role="status" id="browser-session-unsupported">{{ unsupportedMessage }}</p> }
 <form (ngSubmit)="submit()" [attr.aria-busy]="pending()">
   @if (step() === 'code') {

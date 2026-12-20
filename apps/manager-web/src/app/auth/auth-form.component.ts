@@ -14,6 +14,9 @@ export type AuthMode = 'signin' | 'signup';
 type SessionResponse = { userId: string; email: string; token: string; expiresAt: string };
 type AuthResponse = SessionResponse | { secondFactorRequired: true; challenge: string; expiresAt: string };
 
+/** Shown when a cookie build is served without HTTPS (ADR-0033 §1). */
+export const INSECURE_PAGE = 'This page must be served over HTTPS. Ask whoever runs your Keynest to serve it at an https:// address.';
+
 @Component({
   selector: 'kn-auth-form',
   imports: [FormsModule, MatButtonModule, InlineErrorComponent],
@@ -27,6 +30,10 @@ export class AuthFormComponent {
   private readonly browserSessions = inject(BrowserSessionService);
   /** Browser-cookie builds (#413): sign-in uses the cookie session; signup is not available there yet. */
   readonly browserCookie = this.browserSessions.enabled;
+  /** ADR-0033 §1: a cookie build served over plain HTTP (other than this machine) cannot keep a Secure cookie. */
+  readonly insecureMessage = INSECURE_PAGE;
+  readonly insecure = this.browserCookie && location.protocol !== 'https:'
+    && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   readonly browserUnsupported = this.browserCookie && !this.browserSessions.supported();
   readonly unsupportedMessage = BROWSER_SESSION_UNSUPPORTED;
   readonly unavailableMessage = BROWSER_SESSION_UNAVAILABLE;
@@ -69,6 +76,7 @@ export class AuthFormComponent {
 
   submit(): void {
     if (this.pending()) return;
+    if (this.insecure) { this.error.set(INSECURE_PAGE);return; }
     if (this.step() === 'code') { this.submitCode();return; }
     this.error.set('');this.notice.set('');
     const email = this.email().trim();

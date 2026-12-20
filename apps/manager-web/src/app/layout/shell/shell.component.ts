@@ -1,4 +1,4 @@
-import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, effect, HostListener, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -31,9 +31,29 @@ export class ShellComponent {
   readonly signOutError = signal('');
   private transition?: Animation;
 
+  /** ADR-0033 §2: the server ends a browser session after 30 minutes without an owner request. */
+  static readonly IDLE_MS = 30 * 60_000;
+  /** After that, how often this page asks the server whether the session still lives. */
+  static readonly RECHECK_MS = 5 * 60_000;
+  private lastActivity = Date.now();
+  private lastCheck = 0;
+
   constructor() {
     this.destroyRef.onDestroy(() => this.transition?.cancel());
+    // Once the owner has been idle as long as the server allows, ask whether the session still lives, so a page left
+    // open stops showing Vault details when the server has ended it. Discovery does not extend the session.
+    const idle = setInterval(() => this.checkIdle(), 60_000);
+    this.destroyRef.onDestroy(() => clearInterval(idle));
     effect(() => { if (!this.signedIn()) void this.router.navigateByUrl('/', { replaceUrl: true }); });
+  }
+
+  @HostListener('document:pointerdown') @HostListener('document:keydown') active(): void { this.lastActivity = Date.now(); }
+
+  @HostListener('document:visibilitychange') checkIdle(now = Date.now()): void {
+    if (!this.auth.browserCookie || !this.signedIn() || document.visibilityState === 'hidden') return;
+    if (now - this.lastActivity < ShellComponent.IDLE_MS || now - this.lastCheck < ShellComponent.RECHECK_MS) return;
+    this.lastCheck = now;
+    void this.browserSessions.refreshPresentation();
   }
 
   keepActiveLinkVisible(link: HTMLElement, active: boolean): void {

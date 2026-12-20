@@ -19,6 +19,11 @@ const LABELS: Record<string, string> = {
   SECOND_FACTOR_DISABLE: 'Turned off two-step sign-in', SECOND_FACTOR_RECOVERY_CODES: 'Made new recovery codes',
 };
 
+/** Why an entry did not succeed: refused by Keynest, or failed on its side. */
+export function outcomeNote(outcome: string): string {
+  return outcome === 'SUCCESS' ? '' : outcome === 'REJECTED' ? 'refused' : outcome === 'ERROR' ? 'failed' : 'unclear';
+}
+
 /** A readable name for a security event's action; unknown actions keep their name in plain words. */
 export function activityLabel(action: string): string {
   return LABELS[action] ?? action.toLowerCase().replace(/_/g, ' ').replace(/^./, first => first.toUpperCase());
@@ -33,14 +38,17 @@ export function activityLabel(action: string): string {
   imports: [DatePipe],
   template: `@if (state() === 'loading') { <p role="status">Loading recent activity…</p> }
     @else if (state() === 'failed') { <p role="alert">Recent activity is unavailable right now.</p> }
-    @else if (!events().length) { <p>No activity in the last seven days.</p> }
     @else {
+      <p>{{ reveals() === 1 ? '1 password was' : reveals() + ' passwords were' }} revealed on this account in the last seven days.</p>
+    }
+    @if (state() === 'ready' && !events().length) { <p>No activity in the last seven days.</p> }
+    @else if (state() === 'ready') {
       <p>The last seven days, newest first. The newest action can take a moment to appear. If you see something you did not do,
         change your password and sign out everywhere.</p>
       <ul class="activity">
         @for (event of events(); track $index) {
           <li><time [attr.datetime]="event.occurredAt">{{ event.occurredAt | date: 'medium' }}</time>:
-            {{ label(event.action) }}@if (event.outcome !== 'SUCCESS') { <span> (refused)</span> }</li>
+            {{ label(event.action) }}@if (outcomeNote(event.outcome)) { <span> ({{ outcomeNote(event.outcome) }})</span> }</li>
         }
       </ul>
     }`,
@@ -52,15 +60,19 @@ export class RecentActivityComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   readonly state = signal<'loading' | 'ready' | 'failed'>('loading');
   readonly events = signal<ActivityEvent[]>([]);
+  readonly reveals = signal(0);
+  readonly outcomeNote = outcomeNote;
   readonly label = activityLabel;
 
   ngOnInit(): void {
-    this.http.get<{ events?: unknown }>(`${this.api}/account/activity`, { headers: this.auth.authHeaders() })
+    this.http.get<{ events?: unknown; reveals?: unknown }>(`${this.api}/account/activity`, { headers: this.auth.authHeaders() })
       .pipe(timeout(15000), takeUntilDestroyed(this.destroyRef)).subscribe({
         next: body => {
           const events = Array.isArray(body?.events) ? body.events.filter((event): event is ActivityEvent =>
             typeof event?.occurredAt === 'string' && typeof event?.action === 'string' && typeof event?.outcome === 'string')
             : [];
+          const reveals = (body as { reveals?: unknown })?.reveals;
+          this.reveals.set(typeof reveals === 'number' && Number.isInteger(reveals) && reveals >= 0 ? reveals : 0);
           this.events.set(events.slice(0, 50));this.state.set('ready');
         },
         error: () => this.state.set('failed'),

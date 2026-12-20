@@ -248,10 +248,11 @@ export class BrowserSessionService implements OnDestroy {
    * Prove the password again (and a code with two-step sign-in on) to reveal more passwords in this session
    * (`POST /browser/unlock`, ADR-0033 §2). Only a 204 confirms it; nothing else about the session changes.
    */
-  unlockReveals(currentPassword: string, code?: string): Promise<BrowserOwnerOperation> {
+  unlockReveals(currentPassword: string, proof: { code?: string; recoveryCode?: string } = {}): Promise<BrowserOwnerOperation> {
+    const body = proof.code ? { currentPassword, code: proof.code }
+      : proof.recoveryCode ? { currentPassword, recoveryCode: proof.recoveryCode } : { currentPassword };
     return this.ownerOperation(async headers => {
-      await firstValueFrom(this.http.post(`${this.api}/browser/unlock`, code ? { currentPassword, code } : { currentPassword },
-        { headers }).pipe(timeout(15000)));
+      await firstValueFrom(this.http.post(`${this.api}/browser/unlock`, body, { headers }).pipe(timeout(15000)));
     });
   }
 

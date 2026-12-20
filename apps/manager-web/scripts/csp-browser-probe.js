@@ -3,8 +3,9 @@
   const violations = [];
   let remoteScriptBlocked = false;
   document.addEventListener('securitypolicyviolation', event => {
+    // The fixture's HTML carries one cross-origin script after this probe; its refusal is expected, not an app violation.
+    if (event.effectiveDirective === 'script-src-elem' && event.blockedURI.includes('/_forbidden-script')) { remoteScriptBlocked = true;return; }
     violations.push(event.effectiveDirective);
-    if (event.effectiveDirective === 'script-src-elem' && event.blockedURI.includes('/_forbidden-script')) remoteScriptBlocked = true;
   });
   const pause = () => new Promise(resolve => setTimeout(resolve, 50));
   const wait = async predicate => {
@@ -41,16 +42,20 @@
     require(violations.length === 0);
     stage = 'NEGATIVE_PROBES';
     require((await fetch('/_allowed')).ok);
-    const inline = document.createElement('script');inline.textContent = 'window.__cspInjected = true';document.head.append(inline);
+    // ADR-0033 §2: Trusted Types refuse script text from a plain string before the element is even inserted.
+    let trustedTypesBlocked = false;
+    try {
+      const inline = document.createElement('script');inline.textContent = 'window.__cspInjected = true';document.head.append(inline);
+    } catch { trustedTypesBlocked = true; }
     let evalBlocked = false;
     try { new Function('return 1')(); } catch { evalBlocked = true; }
-    require(evalBlocked && !window.__cspInjected);
-    const remote = document.createElement('script');remote.src = `http://localhost:${location.port}/_forbidden-script`;document.head.append(remote);
+    require(trustedTypesBlocked && evalBlocked && !window.__cspInjected);
     let connectBlocked = false;
     try { await fetch(`http://localhost:${location.port}/_forbidden-fetch`); } catch { connectBlocked = true; }
     await pause();
     require(connectBlocked && remoteScriptBlocked && !window.__cspInjected);
-    require(violations.includes('script-src-elem') && violations.includes('script-src') && violations.includes('connect-src'));
+    require(violations.includes('require-trusted-types-for') && violations.includes('connect-src')
+      && (violations.includes('script-src') || violations.includes('trusted-types')));
     passed = true;
   } catch { /* Only fixed success/failure markers leave this isolated browser. */ }
   finally {
