@@ -75,4 +75,4 @@ Policy documents are stored data too, and these promises hold in every release.
 
 ## Publishing
 
-The libraries are distributed as source today ([v0.1.1](../releases/0.1.1.md)); the [standalone example](../../examples/external-consumer/README.md) shows how to build and use them. Publishing to Maven Central waits for the Seal v2 container evidence (#449) and for signing credentials the owner holds (D6). The artifact coordinates and this policy stay the same when publishing starts.
+The libraries are distributed as source today ([v0.1.1](../releases/0.1.1.md)); the [standalone example](../../examples/external-consumer/README.md) shows how to build and use them. Publishing to Maven Central is deferred by the owner (D29, December 20): the `dev.keynest` group ID needs the `keynest.dev` domain, which Keynest does not hold yet. The artifact coordinates and this policy stay the same if publishing starts later.
