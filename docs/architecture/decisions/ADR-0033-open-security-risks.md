@@ -99,7 +99,7 @@ Each row says what is left today, what this ADR proposes, and when. "Build" item
 | T25 | Medium, open | The code can be phished | Passkeys, as for T01 | Next ADR (passkeys) |
 | T26 | Low, accepted | Items under a site's rules get expiry reminders only from their own date | **Build** (bugfix): such items also get the reminder the account rules would give them | After T02 |
 | T28 | Low, accepted | The extension is installed by hand, unsigned; the Firefox hand-off needed a manual check | The manual check passed on December 20 (owner's Firefox walkthrough, #278): update the row. Store signing (Mozilla's free unlisted signing, the Chrome Web Store) waits on the owner's developer accounts, as D28 says | Docs now; signing on his decision |
-| #381 | 4 development-package findings accepted until January 15, 2027 | tar 7 in the Web build tools | `node-gyp` 13.2.0 now uses tar 8; `pacote` 22.0.2 (through Angular CLI) still uses tar 7. **Build:** move `node-gyp` now; check `pacote` again before January 15 and bring the owner either the move or a renewal | Before January 15 |
+| #381 | 4 development-package findings accepted until January 15, 2027 | tar 7 in the Web build tools | `node-gyp` 13.2.0 now uses tar 8; `pacote` 22.0.2 (through Angular CLI) still uses tar 7. **Done (D31, December 20, 2026):** Manager Web moved to Angular 22, whose CLI no longer uses `pacote`; the lockfile holds no `tar` and the acceptances are removed | Done |
 
 Running more than one API instance with the keyring on stays refused by design (D23); it is a missing feature, not an open risk.
 
