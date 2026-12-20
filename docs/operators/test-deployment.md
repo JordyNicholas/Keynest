@@ -80,7 +80,7 @@ This test needs its **own** Vercel project, deployed only from the command line.
    - change the detected settings: **no**, because `vercel.json` provides them.
 
    Don't connect the project to Git.
-3. In the Vercel dashboard, open the new project, then **Settings → Environment Variables**. Add `KEYNEST_SESSION_TRANSPORT` = `bearer` and `KEYNEST_BEARER_BUILD` = `script-readable-session` for **Production** (since ADR-0033 a bearer production build needs this acknowledgement; the pages show a note that the session is script-readable). There must be **no** `KEYNEST_API_BASE_URL`, so the build uses the same-origin `/api/v1`.
+3. In the Vercel dashboard, open the new project, then **Settings → Environment Variables**. There must be **no** `KEYNEST_API_BASE_URL`, `KEYNEST_SESSION_TRANSPORT` or `KEYNEST_BEARER_BUILD`: the build then uses the same-origin `/api/v1` and the cookie session (browser sessions, ADR-0033). The bearer is only for the rollback in step 9. Under **Settings → General → Node.js Version**, choose 22.x or later: Manager Web needs Node 22.22.3 or later.
 4. **Deploy**, still inside the folder:
 
    ```powershell
@@ -115,6 +115,7 @@ This test needs its **own** Vercel project, deployed only from the command line.
    | `KEYNEST_VAULT_KEY_ID` | `vault-v1` |
    | `KEYNEST_KEYRING_ENABLED` | `false` |
    | `KEYNEST_CORS_ALLOWED_ORIGINS` | `WEB_ORIGIN` from step 2 |
+   | `KEYNEST_BROWSER_ORIGIN` | `WEB_ORIGIN` from step 2 |
    | `KEYNEST_PASSWORD_HASHING_MAX_CONCURRENT` | `1` (each password hash uses 64 MiB) |
    | `JAVA_TOOL_OPTIONS` | `-XX:-HeapDumpOnOutOfMemoryError -XX:-CreateCoredumpOnCrash -XX:+DisableAttachMechanism -XX:ErrorFile=/dev/null -XX:MaxRAMPercentage=40` |
 
@@ -124,6 +125,7 @@ This test needs its **own** Vercel project, deployed only from the command line.
    - **`KEYNEST_KEYRING_ENABLED=false`** keeps the vault key in the environment. Render's free instance has no persistent disk, so a keyring file would be lost at the next deploy ([keyring](keyring.md)). The keyring is on by default since the last step of ADR-0026's first slice, so this setting is required: without it, the API would create a keyring file that the next restart loses, and once anyone saves an item every later start refuses. A service created before this line existed must get the variable before it deploys a newer commit ([Hosts without a persistent disk](keyring.md#hosts-without-a-persistent-disk)).
    - **`JAVA_TOOL_OPTIONS`** replaces the Dockerfile value, so the flags it already sets are repeated.
    - **`sslmode=require`** encrypts the database connection but doesn't verify Supabase's certificate. That is acceptable for synthetic data only; see the known limits.
+   - **`KEYNEST_BROWSER_ORIGIN`** turns browser sessions on, because `KEYNEST_BROWSER_SESSION_ENABLED` defaults to `auto`. Don't add `KEYNEST_BROWSER_SESSION_ENABLED` = `false`: the cookie build can't sign in against an API with browser sessions off.
    - **`KEYNEST_CORS_ALLOWED_ORIGINS`** is needed even though the browser sees one origin. Vercel forwards the browser's `Origin` to Render, where it looks like a cross-origin call.
 3. Create the service. Render starts a deploy of the latest `main` commit. In the service's **Events**, check that the deployed commit is `REVISION`. If it isn't, use **Manual Deploy → Deploy a specific commit** and choose `REVISION`.
 4. The service URL at the top of the page, for example `https://keynest-api-test.onrender.com`, is `API_ORIGIN`. Wait until `API_ORIGIN/actuator/health/readiness` shows `{"status":"UP"}` in a browser. The first start on the free instance can take several minutes.
@@ -191,47 +193,45 @@ This is the deploy you test. Later steps call it **redeploy the Web**.
 1. Within 60 minutes of the API's latest start, open the Render logs and find the line with `KEYNEST SETUP TOKEN`. If more than an hour has passed, restart the service and look again.
 2. Open `WEB_ORIGIN/setup`, paste the token and create the owner with a test email address and a new test password.
 
-## 6. Ingress evidence, bearer mode
+## 6. Ingress evidence, browser-session mode
 
 Build the same Web locally so the checker can compare it with what Vercel serves:
 
 ```powershell
 git checkout REVISION
 npm ci --prefix apps/manager-web
-$env:KEYNEST_SESSION_TRANSPORT = "bearer"
-$env:KEYNEST_BEARER_BUILD = "script-readable-session"
+Remove-Item Env:KEYNEST_SESSION_TRANSPORT, Env:KEYNEST_BEARER_BUILD -ErrorAction SilentlyContinue
 npm run build --prefix apps/manager-web
 python scripts/check_https_ingress.py --probe --web-url WEB_ORIGIN/ --api-url WEB_ORIGIN/api/v1 --web-build apps/manager-web/dist/manager-web/browser --revision REVISION
 ```
 
-On macOS or Linux, use `KEYNEST_SESSION_TRANSPORT=bearer KEYNEST_BEARER_BUILD=script-readable-session npm run build --prefix apps/manager-web` and `python3`. Save the checker's report.
+On macOS or Linux, use `unset KEYNEST_SESSION_TRANSPORT KEYNEST_BEARER_BUILD` before the build, and `python3`. Save the checker's report.
 
-## 7. Walkthrough, bearer mode (Chrome, then Firefox or Edge)
+## 7. Walkthrough, browser-session mode (Chrome, then Firefox or Edge)
 
 Use the [walkthrough checklist](#walkthrough-checklist) below, in a normal window, in each browser.
 
-## 8. Switch to browser sessions
+## 8. Moving a deployment made with an earlier version of this guide
 
-This follows the [single-instance switch procedure](browser-sessions.md#switch-and-rollback-single-instance).
+Before ADR-0033, this guide deployed the Web in bearer mode. Since then, a production bearer build fails unless it is acknowledged, so move such a deployment to the cookie session. This follows the [switch procedure](browser-sessions.md#switch-and-rollback-single-instance): the API first, then the Web.
 
-1. On Render, add `KEYNEST_BROWSER_ORIGIN` = `WEB_ORIGIN`, and set `KEYNEST_BROWSER_SESSION_ENABLED` = `true` (or delete it, since its default `auto` turns browser sessions on once the origin is set). A `false` left from an earlier rollback must not stay.
+1. Pick a new `REVISION` (step 0), and on Render deploy that commit with **Manual Deploy → Deploy a specific commit**. Wait as described under [Render overlaps deploys](#3-render-api-gives-api_origin).
+2. On Render, under **Environment**: set `KEYNEST_BROWSER_ORIGIN` = `WEB_ORIGIN` if it isn't there, and delete `KEYNEST_BROWSER_SESSION_ENABLED` (or set it to `true`). Keep `KEYNEST_CORS_ALLOWED_ORIGINS`. Choose **Save and deploy**, then wait again.
+3. On Vercel, under **Settings → Environment Variables**, delete `KEYNEST_SESSION_TRANSPORT` and, if present, `KEYNEST_BEARER_BUILD`. Under **Settings → General**, check that the Node.js version is 22.x or later.
+4. Redeploy the Web at the new `REVISION` (step 4.1 and 4.2), then sign in again: sessions from the bearer build don't carry over.
+5. Run the checker (step 6) and the [walkthrough checklist](#walkthrough-checklist), including the browser-session lines.
 
-   Keep `KEYNEST_CORS_ALLOWED_ORIGINS` as it is. Choose **Save and deploy**, then wait as described under [Render overlaps deploys](#3-render-api-gives-api_origin).
-2. On Vercel, set `KEYNEST_SESSION_TRANSPORT` = `browser-cookie` and redeploy the Web (step 4.1 and 4.2).
-3. Run the checker again (step 6) with `KEYNEST_SESSION_TRANSPORT` set to `browser-cookie` for the local build, and save the report.
-4. Run the [walkthrough checklist](#walkthrough-checklist) again in both browsers, including the browser-session lines.
-
-## 9. Roll back, and check the rollback
+## 9. Roll back to the bearer, and check the rollback
 
 This follows the [rollback procedure](browser-sessions.md#switch-and-rollback-single-instance): the API first, then the Web.
 
 1. Keep one browser **signed in** with the browser-session build. Don't close it, don't clear its cookies, and don't use that tab again until step 9.6.
 2. On Render, set `KEYNEST_BROWSER_SESSION_ENABLED` = `false`. Keep `KEYNEST_BROWSER_ORIGIN` and `KEYNEST_CORS_ALLOWED_ORIGINS`. Choose **Save and deploy**. When the new instance starts, its log should show `Browser sessions are disabled: revoked N browser sessions and M bootstrap bindings.`, with N of at least 1.
-3. Right away, on Vercel, set `KEYNEST_SESSION_TRANSPORT` = `bearer` and redeploy the Web (step 4.1 and 4.2). Until this deploy is live, the browser-session build can't sign in. That is expected.
+3. Right away, on Vercel, set `KEYNEST_SESSION_TRANSPORT` = `bearer` and `KEYNEST_BEARER_BUILD` = `script-readable-session` (a production bearer build needs this acknowledgement since ADR-0033, and its pages show a note), and redeploy the Web (step 4.1 and 4.2). Until this deploy is live, the browser-session build can't sign in. That is expected.
 4. When the Render deploy from step 9.2 has been **Live** for two minutes, use **Manual Deploy → Restart service** once. Any browser session the old instance created during the overlap is revoked by this second flag-off start.
 5. In a fresh window, sign in with the bearer build. Check that your items are intact.
-6. Switch on again: repeat steps 8.1 and 8.2. Then, in the browser you kept from step 9.1, open DevTools → **Application** → **Cookies** and confirm that `__Host-keynest-session` is still there. If it is gone, the check proves nothing; start step 9 again. Reload that tab **without signing in**. It must ask you to sign in, because its old cookie was revoked.
-7. Roll back again (steps 9.2 to 9.4) to finish in bearer mode, or stay in browser-session mode if you prefer.
+6. Switch on again: on Render, delete `KEYNEST_BROWSER_SESSION_ENABLED` (or set it to `true`), **Save and deploy** and wait; then on Vercel, delete `KEYNEST_SESSION_TRANSPORT` and `KEYNEST_BEARER_BUILD`, and redeploy the Web. Then, in the browser you kept from step 9.1, open DevTools → **Application** → **Cookies** and confirm that `__Host-keynest-session` is still there. If it is gone, the check proves nothing; start step 9 again. Reload that tab **without signing in**. It must ask you to sign in, because its old cookie was revoked.
+7. Stay in browser-session mode, which is the default.
 
 ## 10. Record the evidence in #278
 

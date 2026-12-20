@@ -32,7 +32,7 @@ Use synthetic data only, as in the guide. Never write down or post a password, p
 - For cases 3 and 4 you need two windows that **don't** share cookies: two different browsers, or a normal window and a private window of the same browser.
 - Keep DevTools at hand: **F12**, or **Ctrl+Shift+I** (**Cmd+Option+I** on macOS).
 
-**Modes.** Run cases 1 to 3 twice: in bearer mode (after step 7 of the guide), then in browser-session mode (after step 8). Run case 4 in browser-session mode only, and case 5 once.
+**Modes.** Run cases 1 to 3 twice: in browser-session mode (after step 7 of the guide), then in bearer mode (after step 9.3, before switching on again). Run case 4 in browser-session mode only, and case 5 once.
 
 ## How to record a result
 
