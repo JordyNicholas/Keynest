@@ -413,7 +413,7 @@ class SourceReleaseTest(unittest.TestCase):
 
   def test_companion_source_version_must_match_the_release(self):
     (self.root / 'apps/browser-companion/static/manifest.json').write_text(json.dumps({'version': '0.1.0'}))
-    self.git('commit', '-qam', 'stale companion')
+    self.git('-c', 'user.name=Release fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qam', 'stale companion')
     self.sha = self.git('rev-parse', 'HEAD').strip()
     with self.assertRaises(ValueError):
       self.prepare()
