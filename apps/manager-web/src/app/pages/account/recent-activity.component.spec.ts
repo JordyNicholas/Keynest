@@ -8,7 +8,7 @@ describe('activityLabel', () => {
   });
 
   it('keeps unknown actions readable', () => {
-    expect(activityLabel('OWNER_VERIFICATION_REQUEST')).toBe('Owner verification request');
+    expect(activityLabel('SOMETHING_ADDED_LATER')).toBe('Something added later');
   });
 
   it('says why an entry did not succeed', () => {
