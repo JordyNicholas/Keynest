@@ -8,6 +8,7 @@ import { installPolicy, policyFile, policyMeta, productionOutput, securityPolicy
 test('build destination produces a strict, bounded connection policy', () => {
   const local = securityPolicy();
   assert.match(local.document, /script-src 'self';/);
+  assert.match(local.document, /; require-trusted-types-for 'script'; trusted-types angular angular#bundler$/);
   assert.match(local.document, /connect-src 'self';/);
   assert.doesNotMatch(local.document, /unsafe-eval|frame-ancestors|report-uri/);
   const split = securityPolicy('https://api.example.invalid/keynest/api/v1');

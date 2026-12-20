@@ -27,6 +27,10 @@ Desktop navigation uses the sidebar. On phones, scroll the top navigation horizo
 
 Owner-wide sign-out and password change are available on unreleased `main`. Vault item passwords are managed independently in [Vault](vault.md).
 
+## Recent activity
+
+**Recent activity** in Account settings lists what happened on your account in the last seven days, newest first: the time, what was done (for example *Revealed a password* or *Changed the password*) and whether it was refused or failed. Above the list it says how many passwords were revealed on the account in those seven days. It shows at most 50 entries and nothing else: no address, item or password. Sign-ins don't appear yet, because Keynest records them before it knows the account. The newest action can take a moment to appear. If you see something you did not do, change your password and use **Sign out all devices**.
+
 ## Two-step sign-in
 
 Two-step sign-in is optional. With it on, your password alone no longer signs in: Keynest also asks for a 6-digit code from an authenticator app on your phone (any app that supports time-based codes, for example Google Authenticator, Microsoft Authenticator, 1Password or Aegis). Someone who learns your password still can't sign in without your phone. It doesn't protect a device that is already signed in, and it can't stop a fake site that tricks you into typing a code.

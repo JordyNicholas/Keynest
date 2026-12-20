@@ -293,6 +293,39 @@ describe('Bounded Vault browsing', () => {
     http.expectOne(endpoint).flush(page());expect(component.items()).toEqual([]);expect(component.counts()?.total).toBe(0);expect(component.pending()).toBe(false);
   });
 
+  it('asks for the password in a cookie build after the reveal budget, then reveals again (ADR-0033 §2)', () => {
+    Object.defineProperty(TestBed.inject(AuthService), 'browserCookie', { value: true });
+    const closed = new Subject<boolean>();const close = vi.fn();
+    const dialogs = vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue({ afterClosed: () => closed, close } as never);
+    load();open();component.reveal(sample.id);
+    http.expectOne(`/api/v1/vault/items/${sample.id}/reveal`)
+      .flush({ error: 'reveal_unlock_required' }, { status: 403, statusText: 'Forbidden' });
+    expect(dialogs).toHaveBeenCalledTimes(1);expect(component.error()).toBe('');
+    closed.next(true);closed.complete();
+    http.expectOne(`/api/v1/vault/items/${sample.id}/reveal`).flush({ password: 'synthetic secret' });fixture.detectChanges();
+    expect(component.revealed()[sample.id]).toBe('synthetic secret');
+  });
+
+  it('closes an open unlock prompt when the Vault page goes away (ADR-0033 §2)', () => {
+    Object.defineProperty(TestBed.inject(AuthService), 'browserCookie', { value: true });
+    const close = vi.fn();
+    vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue({ afterClosed: () => new Subject<boolean>(), close } as never);
+    load();open();component.reveal(sample.id);
+    http.expectOne(`/api/v1/vault/items/${sample.id}/reveal`)
+      .flush({ error: 'reveal_unlock_required' }, { status: 403, statusText: 'Forbidden' });
+    fixture.destroy();expect(close).toHaveBeenCalled();
+  });
+
+  it('shows an unlock refusal as an error in a bearer build, without asking for the password (ADR-0033)', () => {
+    const dialogs = vi.spyOn(TestBed.inject(MatDialog), 'open');
+    load();open();component.reveal(sample.id);
+    http.expectOne(`/api/v1/vault/items/${sample.id}/reveal`)
+      .flush({ error: 'reveal_unlock_required' }, { status: 403, statusText: 'Forbidden' });
+    fixture.detectChanges();
+    expect(dialogs).not.toHaveBeenCalled();expect(component.error()).not.toBe('');
+    expect(component.revealed()[sample.id]).toBeUndefined();
+  });
+
   it('warns when a reveal comes back older than this browser revealed, without repairing or hiding it (ADR-0025 §3)', () => {
     load();open();reveal(3);expect(component.rollbackWarning()).toBe('');expect(recorded()).toEqual({ [sample.id]: 3 });
     // Only item IDs and generations reach storage: no label, account or secret.

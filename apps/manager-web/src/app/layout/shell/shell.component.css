@@ -205,3 +205,6 @@
     transition: background-color 160ms ease-out, color 160ms ease-out;
   }
 }
+
+/* ADR-0033 §1: a bearer build says so on every page. */
+.transport-warning { margin: 0 0 1rem; padding: .5rem .75rem; border-left: 4px solid var(--kn-color-warning); }

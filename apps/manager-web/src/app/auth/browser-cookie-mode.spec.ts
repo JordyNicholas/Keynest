@@ -30,15 +30,16 @@ describe('Browser-cookie builds', () => {
   let signOut: Mock;
   let completeSignIn: Mock;
   let cancelCodeStep: Mock;
+  let refreshPresentation: Mock;
 
   beforeEach(() => {
     sessionStorage.clear();localStorage.clear();supported = true;
     signIn = vi.fn();
     signOut = vi.fn().mockResolvedValue('signed-out');
-    completeSignIn = vi.fn();cancelCodeStep = vi.fn();
+    completeSignIn = vi.fn();cancelCodeStep = vi.fn();refreshPresentation = vi.fn().mockResolvedValue(undefined);
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
-      { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut, completeSignIn, cancelCodeStep } }] });
+      { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut, completeSignIn, cancelCodeStep, refreshPresentation } }] });
   });
   afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).match('/api/v1/vault/site-rules');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
@@ -275,6 +276,21 @@ describe('Browser-cookie builds', () => {
     expect(signIn).toHaveBeenCalledExactlyOnceWith('owner@example.invalid', 'Synthetic owner password!42');
     http.expectNone('/api/v1/auth/login');
     expect(router.navigateByUrl).toHaveBeenCalledWith('/overview');
+  });
+
+  it('asks every few minutes whether the session still lives, never while the page is hidden (ADR-0033 §2)', () => {
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const shell = TestBed.createComponent(ShellComponent);shell.detectChanges();
+    const start = Date.now();
+    shell.componentInstance.checkIdle(start + 60_000);expect(refreshPresentation).not.toHaveBeenCalled();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    shell.componentInstance.checkIdle(start + ShellComponent.RECHECK_MS + 1);expect(refreshPresentation).not.toHaveBeenCalled();
+    visibility.mockReturnValue('visible');
+    shell.componentInstance.checkIdle(start + ShellComponent.RECHECK_MS + 1);expect(refreshPresentation).toHaveBeenCalledTimes(1);
+    shell.componentInstance.checkIdle(start + ShellComponent.RECHECK_MS + 60_000);expect(refreshPresentation).toHaveBeenCalledTimes(1);
+    shell.componentInstance.checkIdle(start + 2 * ShellComponent.RECHECK_MS + 2);expect(refreshPresentation).toHaveBeenCalledTimes(2);
+    visibility.mockRestore();shell.destroy();
   });
 
   it('says so and stays in the workspace when sign-out is not confirmed', async () => {

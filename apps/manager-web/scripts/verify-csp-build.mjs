@@ -59,7 +59,11 @@ export async function verifyCspBuild(destination, { authenticated = false, reduc
       let data;
       try { data = await readFile(path); } catch { data = await readFile(join(root, 'index.html')); }
       if (path === root || extname(path) === '.html' || !extname(path)) {
-        if (!authenticated) data = data.toString().replace(policyMeta(policy), policyMeta(policy) + '<script src="/_probe.js"></script>');
+        // The probe, then a cross-origin script and an inline script the policy must refuse. They are written by the
+        // parser: Trusted Types stop a page script from setting either from a plain string, before script-src is asked.
+        if (!authenticated) data = data.toString().replace(policyMeta(policy), policyMeta(policy) + '<script src="/_probe.js"></script>'
+          + `<script src="http://localhost:${server.address().port}/_forbidden-script"></script>`
+          + '<script>window.__cspParserInline = true</script>');
         res.setHeader('Content-Type', 'text/html');
         for (const [name, value] of Object.entries(staticHeaders)) res.setHeader(name, value);
       } else res.setHeader('Content-Type', ({ '.js': 'application/javascript', '.css': 'text/css', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' })[extname(path)] ?? 'application/octet-stream');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { sessionTransport } from './session-transport.mjs';
+import { BEARER_BUILD_ACKNOWLEDGEMENT, productionTransport, sessionTransport } from './session-transport.mjs';
 
 test('defaults to browser cookies for a same-origin API path (D20)', () => {
   for (const value of [undefined, '']) {
@@ -41,4 +41,24 @@ test('build refuses an invalid transport before compiling', () => {
   });
   assert.equal(result.status, 1);
   assert.ok(result.stderr.includes('needs a same-origin KEYNEST_API_BASE_URL'));
+});
+
+test('a production build refuses the bearer without the acknowledgement (ADR-0033)', () => {
+  assert.equal(productionTransport('browser-cookie', true, undefined), 'browser-cookie');
+  assert.equal(productionTransport('bearer', false, undefined), 'bearer');
+  for (const value of [undefined, '', 'yes', 'script-readable-session '])
+    assert.throws(() => productionTransport('bearer', true, value), /only the cookie session/);
+  assert.equal(productionTransport('bearer', true, BEARER_BUILD_ACKNOWLEDGEMENT), 'bearer');
+});
+
+test('build refuses a bearer production build before compiling', () => {
+  for (const env of [{ KEYNEST_API_BASE_URL: 'https://api.example.com/api/v1' }, { KEYNEST_SESSION_TRANSPORT: 'bearer' }]) {
+    const clean = { ...process.env };
+    delete clean.KEYNEST_API_BASE_URL;delete clean.KEYNEST_SESSION_TRANSPORT;delete clean.KEYNEST_BEARER_BUILD;
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL('./build.mjs', import.meta.url))], {
+      env: { ...clean, ...env }, encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /only the cookie session/);
+  }
 });

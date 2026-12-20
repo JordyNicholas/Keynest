@@ -23,6 +23,16 @@
     <kn-two-step-sign-in />
   </section>
 
+  <section class="panel" aria-labelledby="recent-activity-heading">
+    <h2 id="recent-activity-heading">Recent activity</h2>
+    <details #activitySetup (toggle)="activityOpen.set(activitySetup.open)">
+      <summary>What happened on this account in the last seven days</summary>
+      <div [knPreserveDisclosureSize]="activityOpen()">
+        @if (activityOpen()) { <kn-recent-activity /> }
+      </div>
+    </details>
+  </section>
+
   <section class="panel" aria-labelledby="password-policy-heading">
     <h2 id="password-policy-heading">Password policy</h2>
     <details #policySetup (toggle)="policyOpen.set(policySetup.open)">
