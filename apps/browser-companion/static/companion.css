@@ -1,0 +1,6 @@
+body { font: 14px/1.45 system-ui, sans-serif; margin: 1rem; max-width: 40rem; color: #1d1d1f; }
+body.popup { width: 20rem; margin: 0.75rem; }
+h1 { font-size: 1.1rem; margin: 0 0 0.5rem; }
+label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
+input { width: 100%; box-sizing: border-box; padding: 0.4rem; margin-bottom: 0.5rem; }
+button { padding: 0.35rem 0.8rem; }

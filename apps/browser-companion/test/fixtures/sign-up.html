@@ -1,0 +1,12 @@
+<form name="signup" action="/register" method="post">
+  <label>Email <input type="email" name="email" passwordrules="minlength: 99;" /></label>
+  <label>Password
+    <input type="password" name="password" value="typed-secret-1" passwordrules="minlength: 12; required: lower; required: upper; required: digit; allowed: ascii-printable;" />
+  </label>
+  <label>Repeat password
+    <input type="password" name="password2" passwordrules="minlength: 12; required: lower; required: upper; required: digit; allowed: ascii-printable;" />
+  </label>
+  <input type="password" name="trap-hidden" style="display: none" passwordrules="maxlength: 4;" />
+  <input type="password" name="trap-invisible" style="visibility: hidden" passwordrules="maxlength: 5;" />
+  <input type="hidden" name="token" value="typed-secret-hidden" />
+</form>

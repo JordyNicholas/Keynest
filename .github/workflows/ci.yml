@@ -138,6 +138,40 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+  companion:
+    name: Browser companion
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.24.0"  # exact: the zip digest depends on the zlib Node ships (and on the locked TypeScript)
+          cache: npm
+          cache-dependency-path: apps/browser-companion/package-lock.json
+
+      - name: Type-check, test against fixture pages and package the browser companion (ADR-0032)
+        working-directory: apps/browser-companion
+        env:
+          # Vitest's Playwright provider runs the fixture-page tests in the runner's own Chrome.
+          CHROME_BIN: /usr/bin/google-chrome
+        run: |
+          npm ci
+          npm run check
+          npm run package
+          cat release/*.sha256
+
+      - name: Keep the companion zip and its SHA-256
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-companion
+          path: apps/browser-companion/release/
+          if-no-files-found: error
+          retention-days: 7
+
   consumer:
     name: External consumer (Java ${{ matrix.java }})
     needs: java
