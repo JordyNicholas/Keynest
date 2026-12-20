@@ -1656,6 +1656,9 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(read(() -> post(reveal), session, session.csrf()).getStatus()).isEqualTo(200);
     assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + stranger.token())).getStatus())
       .isEqualTo(200);
+    assertThat(send(post(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + stranger.token())
+      .contentType("application/json").content("{\"label\":\"Stranger item\",\"generate\":true}")).getStatus())
+      .isEqualTo(200);
     context.getBean(dev.keynest.manager.security.SecurityEventStore.class).flush();
     var activity = read(() -> get(ApiPaths.ACCOUNT_ACTIVITY), session, session.csrf());
     assertThat(activity.getStatus()).isEqualTo(200);
@@ -1668,9 +1671,11 @@ abstract class BrowserLifecycleHttpContract {
     });
     assertThat(actions).as("owner-facing actions only").contains("VAULT_REVEAL", "VAULT_CREATE")
       .doesNotContain("VAULT_LIST", "AUTH_ME");
+    assertThat(actions.stream().filter("VAULT_CREATE"::equals)).as("not the stranger's item").hasSize(1);
     assertThat(body(activity).path("reveals").asLong()).isEqualTo(1);
     var strangers = body(send(get(ApiPaths.ACCOUNT_ACTIVITY).header("Authorization", "Bearer " + stranger.token())));
-    assertThat(strangers.path("events").toString()).doesNotContain("VAULT_REVEAL").doesNotContain("VAULT_LIST");
+    assertThat(strangers.path("events").toString()).contains("VAULT_CREATE").doesNotContain("VAULT_REVEAL")
+      .doesNotContain("VAULT_LIST");
     assertThat(strangers.path("reveals").asLong()).isZero();
     assertThat(read(() -> get(ApiPaths.ACCOUNT_ACTIVITY), session, null).getStatus()).as("no CSRF").isEqualTo(403);
     assertThat(send(get(ApiPaths.ACCOUNT_ACTIVITY)).getStatus()).isEqualTo(401);
