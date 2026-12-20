@@ -1,0 +1,4 @@
+# The Manager API checks these bundled site lists byte for byte against the SHA-256 digests in
+# source.properties (SiteRulesCatalog), so Git must never change their line endings. Without this,
+# a Windows checkout with core.autocrlf=true writes CRLF and the API refuses to start.
+apps/manager-api/src/main/resources/site-rules/*.json -text
