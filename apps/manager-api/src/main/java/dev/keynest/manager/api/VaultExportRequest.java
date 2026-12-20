@@ -24,9 +24,9 @@ final class VaultExportRequest implements AutoCloseable {
       StreamReadConstraints.builder().maxNestingDepth(4).maxStringLength(32768).maxNumberLength(10).build())
     .build()).enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
     .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-  private static final Set<String> PREVIEW = Set.of("destination", "scope", "itemIds");
-  private static final Set<String> DOWNLOAD = Set.of("destination", "scope", "itemIds", "snapshot", "accountPassword",
-    "backupPassphrase");
+  private static final Set<String> PREVIEW = Set.of("destination", "scope", "itemIds", "withoutItemRules");
+  private static final Set<String> DOWNLOAD = Set.of("destination", "scope", "itemIds", "withoutItemRules", "snapshot",
+    "accountPassword", "backupPassphrase");
   final VaultExportSelection selection;
   final String snapshot;
   final char[] accountPassword;
@@ -83,7 +83,14 @@ final class VaultExportRequest implements AutoCloseable {
           ids.add(id);
         }
       }
-      var selection = new VaultExportSelection(scope, ids);
+      // ADR-0032 rollback plan: a file a release from before items' own rules can restore.
+      boolean withoutItemRules = false;
+      if (body.has("withoutItemRules")) {
+        if (!body.get("withoutItemRules").isBoolean())
+          throw invalid();
+        withoutItemRules = body.get("withoutItemRules").booleanValue();
+      }
+      var selection = new VaultExportSelection(scope, ids, withoutItemRules);
       String snapshot = null;
       if (download) {
         snapshot = text(body, "snapshot");

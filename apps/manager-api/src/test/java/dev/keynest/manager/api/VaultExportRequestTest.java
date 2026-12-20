@@ -26,6 +26,28 @@ class VaultExportRequestTest {
   }
 
   @Test
+  void leavingOutItemRulesIsAnOptionalBoolean() {
+    assertThat(VaultExportRequest.read(json("{\"destination\":\"keynest\",\"scope\":\"all\"}"), false).selection
+      .withoutItemRules()).isFalse();
+    assertThat(
+      VaultExportRequest.read(json("{\"destination\":\"keynest\",\"scope\":\"all\",\"withoutItemRules\":true}"),
+        false).selection.withoutItemRules())
+      .isTrue();
+    for (String value : new String[]{"\"true\"", "1", "null"})
+      assertThatThrownBy(() -> VaultExportRequest
+        .read(json("{\"destination\":\"keynest\",\"scope\":\"all\",\"withoutItemRules\":" + value + "}"), false))
+        .isInstanceOfSatisfying(VaultExportFailure.class,
+          failure -> assertThat(failure.code()).isEqualTo(VaultExportFailure.Code.EXPORT_INVALID_REQUEST));
+  }
+
+  private static MockHttpServletRequest json(String body) {
+    var request = new MockHttpServletRequest();
+    request.setContentType("application/json");
+    request.setContent(body.getBytes(StandardCharsets.UTF_8));
+    return request;
+  }
+
+  @Test
   void ownedCredentialsAreRedactedAndClearedOnClose() {
     var request = new MockHttpServletRequest();
     request.setContentType("application/json");
