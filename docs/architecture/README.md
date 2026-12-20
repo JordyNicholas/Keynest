@@ -46,7 +46,7 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0030 Policy interoperability: site password rules, change-password links and a length-and-blocklist preset](decisions/ADR-0030-policy-interoperability.md) was **accepted** on December 16, 2026 (#541, roadmap C3, M2 Track C; owner decision D26). It adds a version 2 policy schema with character sets and runs, reading and writing the Password Rules language, a pinned copy of the shared site rules and change-password pages used for Vault items, and a NIST-style length-and-blocklist preset.
 
-[0031 Credential kinds and factor separation](decisions/ADR-0031-credential-kinds.md) was **accepted** on December 19, 2026 (#548, roadmap C4, M2 Track C; owner decision D27). It adds five kinds of Vault item (website password, backup passphrase, API token, authenticator key and recovery codes), each checked against its own rules, binds the kind to the envelope through the policy ID already in the item AAD, and keeps a website's authenticator key and recovery codes in items of their own.
+[0031 Credential kinds and factor separation](decisions/ADR-0031-credential-kinds.md) was **accepted** on December 19, 2026 (#548, roadmap C4, M2 Track C; owner decision D27). It adds five kinds of Vault item (website password, backup passphrase, API token, authenticator key and recovery codes), each checked against its own rules, binds the kind to the envelope through the policy ID already in the item AAD, and keeps a website's authenticator key and recovery codes in items of their own. It was built on December 19 (#549, #550, #551 and the docs).
 
 ## Proposed decisions
 
