@@ -9,7 +9,9 @@
  *
  * Steps: sign-in from the home page; the session cookie's attributes as Safari stores them; reveal; the reveal
  * budget and the password prompt that lifts it; add an item; a second tab that shares the session; sign-out in one
- * tab ending the other. Output is a fixed stage name only: never cookies, tokens, responses, DOM or credentials.
+ * tab ending the other; and that a bearer sent from the page is refused. Output is a stage name, plus on failure the
+ * page's origin, path and title, element counts, the app's alert and status text, cookie names and the API paths,
+ * statuses and error codes it forwarded: never cookie values, tokens, response bodies or credentials.
  *
  * Usage: node scripts/verify-safari-session.mjs --disposable
  * Environment: KEYNEST_SAFARI_CERT, KEYNEST_SAFARI_KEY (PEM paths), KEYNEST_SAFARI_API_LOG (API log path, for the
@@ -204,6 +206,13 @@ async function main() {
     assert.equal(cookie[0].sameSite, 'Lax', 'SameSite Lax');
     assert.equal(cookie[0].path, '/', 'Path /');
     assert.equal(cookie[0].expiry, undefined, 'a session cookie, with no Max-Age');
+
+    // ADR-0033 §1: Safari's own Fetch Metadata must mark a page's bearer request, so the API refuses it.
+    stage = 'BEARER_FROM_PAGE';
+    const refused = await command('POST', '/execute/async', { args: [], script: `const done = arguments[arguments.length - 1];
+      fetch('/api/v1/vault/items', { headers: { Authorization: 'Bearer fixture-not-a-token' } })
+        .then(r => r.json().then(j => done([r.status, j.error]), () => done([r.status, ''])), () => done([0, 'network']));` });
+    assert.deepEqual(refused, [403, 'bearer_from_browser'], 'a bearer from the page is refused');
 
     stage = 'REVEAL';
     await click('nav a[href="/vault"]');

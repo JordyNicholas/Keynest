@@ -8,6 +8,9 @@ on:
     paths:
       - "apps/manager-api/src/main/java/dev/keynest/manager/api/**"
       - "apps/manager-api/src/main/java/dev/keynest/manager/auth/**"
+      - "apps/manager-api/src/main/java/dev/keynest/manager/config/**"
+      - "apps/manager-api/src/main/java/dev/keynest/manager/http/**"
+      - "apps/manager-api/src/main/java/dev/keynest/manager/security/**"
       - "apps/manager-api/src/main/resources/**"
       - "apps/manager-web/**"
       - ".github/workflows/safari.yml"
@@ -52,7 +55,8 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/safari-tls"; mkdir -p "$dir"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
-            -addext subjectAltName=DNS:localhost -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
+            -addext subjectAltName=DNS:localhost -addext basicConstraints=critical,CA:FALSE -addext extendedKeyUsage=serverAuth \
+            -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
           sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$dir/cert.pem"
           sudo safaridriver --enable
           defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString
@@ -85,4 +89,10 @@ jobs:
 
       - name: Remove the certificate from the keychain
         if: always()
-        run: sudo security delete-certificate -c localhost /Library/Keychains/System.keychain || true
+        run: |
+          dir="$RUNNER_TEMP/safari-tls"
+          if [ -f "$dir/cert.pem" ]; then
+            sha1="$(openssl x509 -in "$dir/cert.pem" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)"
+            sudo security delete-certificate -Z "$sha1" /Library/Keychains/System.keychain || true
+          fi
+          rm -rf "$dir"
