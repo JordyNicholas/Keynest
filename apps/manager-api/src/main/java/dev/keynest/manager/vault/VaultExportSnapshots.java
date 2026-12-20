@@ -99,7 +99,7 @@ public class VaultExportSnapshots {
             row.put("codesLeft", item.getCodesLeft());
         }
         // ADR-0032 §5: an item's own rules in force travel with it; a backup without any reads as before.
-        String itemRules = VaultItemRules.active(item);
+        String itemRules = VaultItemRules.forBackup(item);
         if (itemRules != null)
           row.put("itemRules", itemRules);
       }
@@ -183,7 +183,7 @@ public class VaultExportSnapshots {
         add(digest, row.getForItem());
       }
       // ADR-0032 §5: written to the file when in force, so a change between preview and download is seen.
-      add(digest, VaultItemRules.active(row));
+      add(digest, VaultItemRules.forBackup(row));
       bytes(digest, row.getEnvelopeBytes());
     }
     return new State(rows, policy, HexFormat.of().formatHex(digest.digest()));

@@ -40,6 +40,8 @@ class VaultItemRulesRestoreIntegrationTest {
   VaultItemRepository items;
   @Autowired
   EncryptedVaultBackup backups;
+  @Autowired
+  org.springframework.jdbc.core.JdbcTemplate jdbc;
 
   @Test
   void anItemsOwnRulesSurviveABackupAndRestore() {
@@ -108,6 +110,20 @@ class VaultItemRulesRestoreIntegrationTest {
     assertThat(shop.getPolicyId()).isEqualTo(ItemRulesText.policyId(RULES));
     assertThat(vault.get(receiver, shop.getId()).itemRulesUnavailable()).isTrue();
     assertThat(vault.reveal(receiver, shop.getId()).password()).isEqualTo(SHORT);
+  }
+
+  @Test
+  void anItemEditedInTheDatabaseIsExportedAndRestoredAsUnavailable() {
+    UserAccount source = owner();
+    UserAccount receiver = owner();
+    UUID id = vault.create(source, request("Shop", SHORT, RULES)).id();
+    jdbc.update("UPDATE vault_items SET item_rules = ? WHERE id = ?", "minlength: 1; maxlength: 12;", id);
+    ObjectNode payload = payload(source);
+    assertThat(payload.get("items").get(0).has("itemRules")).isFalse();
+    restoreAll(receiver, payload);
+    VaultItem shop = items.findByUserIdOrderByUpdatedAtDesc(receiver.getId()).getFirst();
+    assertThat(shop.getItemRules()).isNull();
+    assertThat(vault.get(receiver, shop.getId()).itemRulesUnavailable()).isTrue();
   }
 
   private void restoreAll(UserAccount receiver, ObjectNode payload) {
