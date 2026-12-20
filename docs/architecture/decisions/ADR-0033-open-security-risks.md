@@ -2,7 +2,13 @@
 
 ## Status
 
-**Proposed** — December 20, 2026 (America/Sao_Paulo). Roadmap M1 closeout (T02, [roadmap §4A](../../contributing/project/roadmap.md#m1--hardening)) and the 1.0 definition of "solid" ("every High and Medium threat-model item is fixed or explicitly accepted in an ADR"). Asked whether to accept T02's remaining risks to close milestone 1, the owner answered on December 20: "I believe we must address these topics and any other risks related to security." This ADR answers that: §1 to §4 address T02, §5 gives a plan for every other open or accepted-with-gaps risk in the [threat model](../../security/threat-model.md#threat-register), and §7 asks the owner four questions. Nothing is built before the owner accepts it. Security updates and new features each need the owner's yes before merging (D17).
+**Accepted** — December 20, 2026 (America/Sao_Paulo), #562, owner decision D30 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. Roadmap M1 closeout (T02, [roadmap §4A](../../contributing/project/roadmap.md#m1--hardening)) and the 1.0 definition of "solid" ("every High and Medium threat-model item is fixed or explicitly accepted in an ADR"). Asked whether to accept T02's remaining risks to close milestone 1, the owner answered on December 20: "I believe we must address these topics and any other risks related to security." This ADR answers that: §1 to §4 address T02, §5 gives a plan for every other open or accepted-with-gaps risk in the [threat model](../../security/threat-model.md#threat-register), and §7 asks the owner four questions. Security updates and new features each need the owner's yes before merging (D17).
+
+**Owner decision, December 20, 2026 (D30).** Asked whether to accept this ADR with the maintainer's four suggestions in §7, the owner answered: "Accept ADR-0033". So:
+1. Production builds of Manager Web use only the cookie session; setups with Manager Web and the API on separate addresses move behind one address.
+2. Browser sessions end after 30 idle minutes and 12 hours in all, and 10 reveals in 5 minutes ask for the password again, as operator-changeable defaults within the stated bounds.
+3. Real Safari on a GitHub Mac runner counts as the Safari check for M1; a hand walkthrough in Safari stays recorded as untested.
+4. The §5 plan stands: the listed fixes are built after T02, the next ADRs are passkeys, metadata sealing, recently deleted and the zero-knowledge study, and T09/T13 (application part), T18 and T19 are accepted as stated.
 
 ## Context
 
@@ -108,7 +114,7 @@ T02 first, because it closes M1. Each step is its own PR, reviewed by the review
 
 After that, the "Build" items of §5 in this order, each its own PR: T11 canary and debug-log refusal; T15 attestations, SBOM and image scan; T05 automatic floors; T10 tools setting; T12 backup warning; T08 and T22 checker additions; T26 reminder fix; T18 export hint; #381. Bugfix and docs items merge under D17 with a brief; security updates and features wait for his yes. The "next ADR" items (passkeys, metadata sealing, recently deleted, the zero-knowledge study) are proposed one at a time for his acceptance, in that order unless he picks another.
 
-### 7. Questions for the owner, with the maintainer's suggestions
+### 7. Questions for the owner, with the maintainer's suggestions (answered: all four accepted, D30)
 
 1. **Manager Web uses only the cookie session in production builds**; a setup with Manager Web and the API on separate addresses must put them behind one address (as the Vercel test deployment already does). Suggestion: yes.
 2. **Browser sessions end after 30 idle minutes and 12 hours in all, and 10 reveals in 5 minutes ask for the password again.** Suggestion: yes, with these numbers as defaults an operator can change within the stated bounds.
