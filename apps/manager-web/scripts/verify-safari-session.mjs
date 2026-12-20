@@ -244,7 +244,15 @@ async function where() {
   if (!session) return '';
   try {
     const url = new URL(await command('GET', '/url'));
-    return `${url.origin}${url.pathname} "${String(await command('GET', '/title')).slice(0, 80)}"`;
+    const counts = [];
+    for (const css of ['body *', 'app-root *', 'kn-public-header', '#home-heading', 'router-outlet'])
+      counts.push(`${css}=${(await elements(css).catch(() => [])).length}`);
+    let script;
+    try {
+      script = JSON.stringify(await command('POST', '/execute/sync', { script:
+        'return [document.readyState, typeof trustedTypes, document.body ? document.body.children.length : -1];', args: [] }));
+    } catch (failure) { script = String(failure.message).slice(0, 60); }
+    return `${url.origin}${url.pathname} "${String(await command('GET', '/title')).slice(0, 80)}" ${counts.join(' ')} script=${script}`;
   } catch { return 'unknown'; }
 }
 
