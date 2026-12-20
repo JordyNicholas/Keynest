@@ -177,6 +177,7 @@ export class VaultCreatePageComponent {
     const secretName = kindText[kind].secret.toLowerCase();
     // ADR-0032 §4: confirmed rules go only with the server's answer for them, so they are never dropped unseen.
     if (kind === 'login' && this.itemRules() && !this.siteRules()) {
+      if (!this.loadingPolicy()) this.loadPolicy();
       this.error.set('Wait until Keynest has checked these password rules, then save again.');
       return;
     }

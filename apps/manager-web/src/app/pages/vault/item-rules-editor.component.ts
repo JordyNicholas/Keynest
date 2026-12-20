@@ -107,9 +107,9 @@ export class ItemRulesEditorComponent {
     const url = this.url().trim();
     if (!page || !url) return false;
     try {
-      return new URL(url).origin !== page.origin;
+      return new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`).origin !== page.origin;
     } catch {
-      return true;
+      return false;
     }
   });
   readonly normalized = computed(() => normalizeItemRules(this.text()));

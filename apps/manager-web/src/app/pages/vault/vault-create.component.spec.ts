@@ -285,5 +285,9 @@ describe('VaultCreatePageComponent', () => {
     fixture.detectChanges();
     expect(component.itemRules()).toBeNull();
     expect(fixture.nativeElement.querySelector('kn-item-rules-editor').textContent).toContain('could not read these rules');
+    // The lookup that follows, without the refused rules, keeps the message shown.
+    (await vi.waitFor(() => http.expectOne(siteRules))).flush(lookup({ host: 'shop.example.test' }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('kn-item-rules-editor').textContent).toContain('could not read these rules');
   });
 });

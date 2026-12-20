@@ -305,6 +305,7 @@ describe('Vault update routes', () => {
     password.value = 'Kq7#Zt9!mW2$';
     save();
     http.expectNone(endpoint);
+    harness.detectChanges();
     expect(content.textContent).toContain('Stop using these rules, before saving');
 
     // Confirm the stored rules again, then stop them: only then does the save remove them.

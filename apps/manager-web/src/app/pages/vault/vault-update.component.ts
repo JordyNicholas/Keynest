@@ -317,7 +317,13 @@ export class VaultUpdatePageComponent {
           return;
         }
         if (rules !== null && !this.currentRules()) {
+          // The check may have failed for another reason: ask again.
+          if (!this.loadingPolicy()) this.loadPolicy();
           this.error.set('Wait until Keynest has checked these password rules, then save again.');
+          return;
+        }
+        if (rules !== null && this.currentRules()?.status !== 'ITEM_RULES') {
+          this.error.set('Keynest can’t use these rules for this item. Choose Stop using these rules, or change them.');
           return;
         }
         if (rules === null) itemRules = '';
