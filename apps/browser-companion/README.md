@@ -15,7 +15,8 @@ ADR-0032 build step 2 (#556).
 
 ## Install (by hand)
 
-Download `keynest-companion-<version>.zip` and check it against its `.sha256` file, then unzip it.
+Download `keynest-companion-<version>.zip` from the Keynest release on GitHub, check it against its line in the
+release's `SHA256SUMS.txt`, then unzip it.
 
 - **Chrome or Edge:** open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, choose
   **Load unpacked** and pick the unzipped folder.

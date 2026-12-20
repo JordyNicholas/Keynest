@@ -10,6 +10,9 @@ on:
       - 'scripts/dependency_inventory.py'
       - 'scripts/tests/test_source_release.py'
       - 'docs/contributing/source-releases.md'
+      - '.github/workflows/ci.yml'
+      - 'apps/browser-companion/scripts/package.mjs'
+      - 'apps/browser-companion/static/**'
   workflow_dispatch:
     inputs:
       version:
@@ -83,6 +86,7 @@ jobs:
             ${{ runner.temp }}/source-release-bundle/web.cdx.json
             ${{ runner.temp }}/source-release-bundle/manifest.json
             ${{ runner.temp }}/source-release-bundle/osv.json
+            ${{ runner.temp }}/source-release-bundle/keynest-companion-*.zip
             ${{ runner.temp }}/source-release-bundle/SHA256SUMS.txt
             ${{ runner.temp }}/source-release-bundle/release-notes.md
             ${{ runner.temp }}/source-release-bundle/release.json
