@@ -42,6 +42,8 @@ assert.ok(Number.isInteger(budget) && budget >= 1 && budget <= 5, 'a small revea
 
 let stage = 'START';
 let session;
+/** API paths and statuses the front forwarded, for failure reports (no bodies, headers or values). */
+const forwarded = [];
 
 /** One W3C WebDriver call; an error answer throws with its error code only (never the page's text). */
 async function wd(method, path, body) {
@@ -119,6 +121,7 @@ async function front() {
         const headers = {};
         for (const name of FORWARDED) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
         const upstream = httpRequest(API + req.url, { method: req.method, headers, timeout: 30_000 }, reply => {
+          forwarded.push(`${req.method} ${route} ${reply.statusCode}`);
           res.writeHead(reply.statusCode, reply.headers);reply.pipe(res);
         });
         upstream.on('timeout', () => upstream.destroy());
@@ -252,6 +255,7 @@ async function where() {
     for (const id of await elements('[role="alert"], [role="status"]').catch(() => []))
       notes.push(String(await command('GET', `/element/${id}/text`).catch(() => '')).slice(0, 100));
     counts.push(`notes=${JSON.stringify(notes.filter(Boolean))}`);
+    counts.push(`api=${JSON.stringify(forwarded.slice(-12))}`);
     counts.push(`cookies=${(await command('GET', '/cookie').catch(() => [])).map(cookie => cookie.name).join(',')}`);
     let script;
     try {
