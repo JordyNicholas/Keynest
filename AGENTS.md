@@ -15,7 +15,7 @@ These instructions apply to the repository. Read them before planning, editing, 
 ## Product invariants
 
 - Security-first, AI-native, BYOK-first, provider-neutral, infrastructure-agnostic.
-- Java 21 / Spring Boot 4 backend, Angular 21 / Material frontend, reusable Java libraries, PostgreSQL production path, Docker deployment. Stack changes require an ADR.
+- Java 21 / Spring Boot 4 backend, Angular 22 / Material frontend, reusable Java libraries, PostgreSQL production path, Docker deployment. Stack changes require an ADR.
 - Core tools and vault must work with AI disabled and without cloud-specific services.
 - A meaningful AI differentiation is required, but not at the cost of safe key custody, correctness, or a credible release.
 - Release scope follows the canonical roadmap and recorded acceptance gates.

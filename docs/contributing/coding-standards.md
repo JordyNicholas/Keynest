@@ -21,7 +21,7 @@ Root [`.editorconfig`](../../.editorconfig) is authoritative. `apps/manager-web/
 ## TypeScript / Angular
 
 - Single quotes (EditorConfig `quote_type = single`).
-- Node 20+; Angular major per [ADR-0005](../architecture/decisions/ADR-0005-java-and-toolchain-policy.md).
+- Node 22.22.3+ (or 24.15+, or 26+); Angular major per [ADR-0005](../architecture/decisions/ADR-0005-java-and-toolchain-policy.md).
 
 ## Misc
 

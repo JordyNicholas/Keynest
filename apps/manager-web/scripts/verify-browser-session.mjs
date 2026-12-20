@@ -229,7 +229,8 @@ async function main() {
   const root = resolve(fileURLToPath(new URL('../dist/manager-web-browser-cookie/browser/', import.meta.url)));
   const policy = validatePolicy(JSON.parse(await readFile(join(root, policyFile), 'utf8')));
   assert.equal(policy.apiBaseUrl, '/api/v1');
-  const bundles = execFileSync('grep', ['-rl', 'sessionTransport:"browser-cookie"', root]).toString();
+  // The minifier may quote strings with ", ' or ` (Angular 22's uses backticks).
+  const bundles = execFileSync('grep', ['-rlE', 'sessionTransport:["\'`]browser-cookie["\'`]', root]).toString();
   assert.ok(bundles.length > 0, 'browser-cookie build expected');
 
   stage = 'TLS';

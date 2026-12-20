@@ -1,5 +1,7 @@
 # December 2 source dependency findings — partial remediation candidate
 
+> **Update, December 20, 2026 (D31):** resolved by moving Manager Web to Angular 22. Its command-line tool no longer depends on `pacote`, so the lockfile holds no `tar`, and ADR-0005 now sets Node 22.22.3+. The rest of this page is the December 2 record.
+
 ## Verified baseline and scope
 
 Approved #379 merged at `7ecb8f645bf2a78ac2301a8302c62374aa72788c`. [Application CI 46842573493](https://github.com/JordyNicholas/Keynest/actions/runs/46842573493) passed, but [dependency matching 46842573507](https://github.com/JordyNicholas/Keynest/actions/runs/46842573507) failed with four affected Web development-package versions. Inventory generation and the unavailable-matcher negative control succeeded; the real OSV scan returned findings (exit 1). Java had no matches in that report. These are confirmed affected-version matches, not proof of an exploited Keynest installation or a complete reachability analysis.
