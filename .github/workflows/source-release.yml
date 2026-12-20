@@ -83,6 +83,7 @@ jobs:
             ${{ runner.temp }}/source-release-bundle/web.cdx.json
             ${{ runner.temp }}/source-release-bundle/manifest.json
             ${{ runner.temp }}/source-release-bundle/osv.json
+            ${{ runner.temp }}/source-release-bundle/keynest-companion-*.zip
             ${{ runner.temp }}/source-release-bundle/SHA256SUMS.txt
             ${{ runner.temp }}/source-release-bundle/release-notes.md
             ${{ runner.temp }}/source-release-bundle/release.json

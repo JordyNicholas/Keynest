@@ -19,13 +19,18 @@ import publish_source_release as publisher
 class FakeGitHub:
   repo = 'owner/Keynest'
 
-  def __init__(self, sha, files):
-    self.sha, self.files = sha, files
+  def __init__(self, sha, files, companion):
+    self.sha, self.files, self.companion = sha, files, companion
+    self.companion_artifacts = None
     self.calls, self.tag, self.release = [], None, None
     self.ci_state = 'success'
     self.collision, self.bad_upload, self.lost_ack = False, False, False
 
-  def artifact(self, artifact):
+  def artifact(self, artifact, names=release.ASSETS):
+    if artifact['name'] == release.COMPANION_ARTIFACT:
+      assert tuple(names) == tuple(self.companion)
+      return self.companion.copy()
+    assert tuple(names) == release.ASSETS
     return self.files.copy()
 
   def request(self, method, path, data=None, upload=False, missing=False):
@@ -38,6 +43,11 @@ class FakeGitHub:
     if path.startswith('actions/runs/') and '/jobs?' in path:
       names = release.REQUIRED_JOBS if '/10/' in path else {'Source dependency inventory and OSV'}
       return {'jobs': [{'name': name, 'status': 'completed', 'conclusion': 'success'} for name in names]}
+    if path.startswith('actions/runs/10/artifacts?'):
+      if self.companion_artifacts is not None:
+        return {'artifacts': self.companion_artifacts}
+      return {'artifacts': [{'id': 31, 'name': release.COMPANION_ARTIFACT,
+        'workflow_run': {'id': 10, 'head_sha': self.sha}}]}
     if path.startswith('actions/runs/') and '/artifacts?' in path:
       return {'artifacts': [{'id': 30, 'name': 'dependency-security-' + self.sha,
         'workflow_run': {'id': 20, 'head_sha': self.sha}}]}
@@ -88,6 +98,9 @@ class SourceReleaseTest(unittest.TestCase):
       'apps/manager-web/package.json': json.dumps({'version': '0.1.1'}),
       'apps/manager-web/package-lock.json': json.dumps({'version': '0.1.1', 'packages': {
         '': {'version': '0.1.1'}, 'node_modules/example': {'version': '1.0.0', 'dev': True}}}),
+      'apps/browser-companion/package.json': json.dumps({'version': '0.1.1'}),
+      'apps/browser-companion/package-lock.json': json.dumps({'version': '0.1.1', 'packages': {'': {'version': '0.1.1'}}}),
+      'apps/browser-companion/static/manifest.json': json.dumps({'version': '0.1.1'}),
       'deploy/Dockerfile.api': 'COPY --from=build /src/apps/manager-api/target/manager-api-0.1.1.jar app.jar',
       'CHANGELOG.md': '## 0.1.1 — 2026-11-24\n', 'docs/releases/0.1.1.md': '# Keynest 0.1.1\n',
       'scripts/dependency_inventory.py': '\n'.join(name + ' = ' + repr(getattr(inventory, name))
@@ -122,10 +135,26 @@ class SourceReleaseTest(unittest.TestCase):
     self.files['osv.json'] = json.dumps({'results': [{'source': {'path': name, 'type': 'sbom'},
       'packages': [{'package': {'purl': p}} for p in coordinates]} for name, coordinates in
       [('java.cdx.json', java), ('web.cdx.json', web)]]}).encode()
-    self.api = FakeGitHub(self.sha, self.files)
+    self.companion = self.companion_files()
+    self.api = FakeGitHub(self.sha, self.files, self.companion)
     self.environment = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
       'GITHUB_SHA': self.sha, 'GITHUB_ACTOR': 'owner', 'GITHUB_TRIGGERING_ACTOR': 'owner',
       'GITHUB_REPOSITORY': self.api.repo, 'PUBLISH_REQUESTED': 'true'}
+
+  @staticmethod
+  def companion_zip_bytes(manifest=None, names=release.COMPANION_FILES):
+    manifest = manifest or {'manifest_version': 3, 'version': '0.1.1', 'permissions': release.COMPANION_PERMISSIONS,
+                            'optional_host_permissions': release.COMPANION_HOSTS}
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as archive:
+      for name in names:
+        archive.writestr(name, json.dumps(manifest) if name == 'manifest.json' else '// ' + name)
+    return buffer.getvalue()
+
+  def companion_files(self, data=None):
+    data = data if data is not None else self.companion_zip_bytes()
+    name = release.companion_zip('0.1.1')
+    return {name: data, name + '.sha256': (release.digest(data) + '  ' + name + '\n').encode()}
 
   def git(self, *args):
     return subprocess.check_output(['git', *args], cwd=self.root, text=True, stderr=subprocess.DEVNULL)
@@ -142,11 +171,14 @@ class SourceReleaseTest(unittest.TestCase):
   def test_preparation_is_read_only_and_complete_then_owner_publication_succeeds(self):
     self.prepare()
     self.assertEqual(self.writes(), [])
-    self.assertEqual({p.name for p in self.output.iterdir()}, set(release.BUNDLE_FILES))
+    self.assertEqual({p.name for p in self.output.iterdir()}, set(release.bundle_files(self.version)))
+    sums = (self.output / 'SHA256SUMS.txt').read_text()
+    self.assertIn('  keynest-companion-0.1.1.zip\n', sums)
+    self.assertIn('keynest-companion-0.1.1.zip', (self.output / 'release-notes.md').read_text())
     result = self.publish()
     self.assertEqual(result['sourceCommit'], self.sha)
     self.assertFalse(self.api.release['draft'])
-    self.assertEqual({a['name'] for a in self.api.release['assets']}, set(release.PUBLIC_FILES))
+    self.assertEqual({a['name'] for a in self.api.release['assets']}, set(release.public_files(self.version)))
     self.assertEqual(self.api.tag['object']['sha'], self.sha)
 
   def test_pr_branch_nonowner_rerun_dryrun_and_stale_source_cannot_publish(self):
@@ -328,6 +360,50 @@ class SourceReleaseTest(unittest.TestCase):
       api.request('POST', 'git/refs', {'ref': 'refs/tags/v0.1.1', 'sha': self.sha})
     self.assertEqual(api.opener.calls, 1)
 
+  def test_companion_zip_must_be_the_ci_build_at_this_version_with_its_permissions(self):
+    name = release.companion_zip('0.1.1')
+    base = {'manifest_version': 3, 'version': '0.1.1', 'permissions': release.COMPANION_PERMISSIONS,
+            'optional_host_permissions': release.COMPANION_HOSTS}
+    cases = {
+      'checksum': {**self.companion, name + '.sha256': ('0' * 64 + '  ' + name + '\n').encode()},
+      'version': self.companion_files(self.companion_zip_bytes({**base, 'version': '0.1.0'})),
+      'permission': self.companion_files(self.companion_zip_bytes({**base, 'permissions': [*base['permissions'], 'tabs']})),
+      'hosts': self.companion_files(self.companion_zip_bytes({**base, 'host_permissions': ['https://*/*']})),
+      'content script': self.companion_files(self.companion_zip_bytes({**base, 'content_scripts': []})),
+      'extra file': self.companion_files(self.companion_zip_bytes(names=(*release.COMPANION_FILES, 'extra.js'))),
+      'missing file': self.companion_files(self.companion_zip_bytes(names=release.COMPANION_FILES[1:])),
+    }
+    for label, files in cases.items():
+      with self.subTest(label):
+        self.api.companion = files
+        with self.assertRaises(ValueError):
+          self.prepare()
+        self.assertFalse(self.output.exists())
+
+  def test_companion_artifact_must_come_from_the_same_source_ci_run(self):
+    for artifacts in ([], [{'id': 31, 'name': release.COMPANION_ARTIFACT, 'workflow_run': {'id': 11, 'head_sha': self.sha}}],
+                      [{'id': 31, 'name': release.COMPANION_ARTIFACT, 'workflow_run': {'id': 10, 'head_sha': '0' * 40}}],
+                      [{'id': 31, 'name': release.COMPANION_ARTIFACT, 'workflow_run': {'id': 10, 'head_sha': self.sha}}] * 2):
+      with self.subTest(artifacts=artifacts):
+        self.api.companion_artifacts = artifacts
+        with self.assertRaises(ValueError):
+          self.prepare()
+
+  def test_companion_source_version_must_match_the_release(self):
+    (self.root / 'apps/browser-companion/static/manifest.json').write_text(json.dumps({'version': '0.1.0'}))
+    self.git('commit', '-qam', 'stale companion')
+    self.sha = self.git('rev-parse', 'HEAD').strip()
+    with self.assertRaises(ValueError):
+      self.prepare()
+    self.assertEqual(self.api.calls, [])
+
+  def test_tampered_companion_zip_in_bundle_is_not_uploaded(self):
+    self.prepare()
+    name = release.companion_zip(self.version)
+    (self.output / name).write_bytes(self.companion_zip_bytes(names=release.COMPANION_FILES[1:]))
+    with self.assertRaises(ValueError):
+      self.publish()
+    self.assertEqual(self.writes(), [])
 
 if __name__ == '__main__':
   unittest.main()
