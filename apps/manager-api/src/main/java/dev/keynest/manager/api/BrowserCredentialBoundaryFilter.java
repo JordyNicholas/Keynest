@@ -20,13 +20,18 @@ import org.springframework.web.util.pattern.PathPatternParser;
  * a recognized cookie together with an Authorization header, or a recognized cookie on the bearer {@code /auth}
  * issuance and session routes are refused with a fixed HTTP 400 before authentication or any handler. Cookie authority
  * outside {@code /api/v1/browser} exists only on the routes {@link RouteAccessCatalog} marks cookie-eligible, and only
- * with a CSRF header; a lone cookie elsewhere is simply not a credential.
+ * with a CSRF header; a lone cookie elsewhere is simply not a credential. A bearer used or requested from a browser
+ * page is refused with a fixed HTTP 403 (ADR-0033 §1).
  */
 final class BrowserCredentialBoundaryFilter extends OncePerRequestFilter {
   // Matched like routing does (decoded, path parameters ignored), so encoded or ";x" variants cannot slip past.
   private static final PathPattern API = PathPatternParser.defaultInstance.parse(ApiPaths.API_V1 + "/**");
   private static final PathPattern BROWSER = PathPatternParser.defaultInstance.parse(ApiPaths.BROWSER + "/**");
   private static final PathPattern AUTH = PathPatternParser.defaultInstance.parse(ApiPaths.AUTH + "/**");
+  /** The routes that return a new bearer to an anonymous caller (ADR-0033 §1). */
+  private static final List<PathPattern> BEARER_ISSUANCE = List.of(
+    PathPatternParser.defaultInstance.parse(ApiPaths.AUTH_LOGIN),
+    PathPatternParser.defaultInstance.parse(ApiPaths.AUTH_LOGIN_SECOND_FACTOR));
 
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -52,11 +57,34 @@ final class BrowserCredentialBoundaryFilter extends OncePerRequestFilter {
       return;
     }
     PathContainer path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication();
-    if (recognized && (request.getHeaders("Authorization").hasMoreElements() || AUTH.matches(path))) {
+    boolean bearer = request.getHeaders("Authorization").hasMoreElements();
+    if (recognized && (bearer || AUTH.matches(path))) {
       refuse(response);
       return;
     }
+    // ADR-0033 §1: with browser sessions on, a page uses the HttpOnly cookie only. A request that carries a bearer, or
+    // asks for one, from a browser page (Origin or Fetch Metadata, which a page's script cannot remove) is refused, so
+    // an injected script cannot turn a password it reads into a token it carries away. Scripts and other non-browser
+    // clients send neither header and keep the bearer.
+    if ((bearer || BEARER_ISSUANCE.stream().anyMatch(pattern -> pattern.matches(path))) && fromBrowserPage(request)) {
+      response.setStatus(403);
+      response.setHeader("Cache-Control", "no-store");
+      response.setContentType("application/json");
+      response.getWriter().write("{\"error\":\"bearer_from_browser\"}");
+      return;
+    }
     chain.doFilter(request, response);
+  }
+
+  /** Every current browser sends Origin or Fetch Metadata on a script's request; scripts and curl send neither. */
+  private static boolean fromBrowserPage(HttpServletRequest request) {
+    if (request.getHeaders("Origin").hasMoreElements())
+      return true;
+    var names = request.getHeaderNames();
+    while (names != null && names.hasMoreElements())
+      if (names.nextElement().regionMatches(true, 0, "Sec-Fetch-", 0, 10))
+        return true;
+    return false;
   }
 
   private static void refuse(HttpServletResponse response) throws IOException {

@@ -19,6 +19,9 @@ final class BrowserHttpInput implements AutoCloseable {
   enum Shape {
     EMPTY(Set.of(), 256), LOGIN(Set.of("email", "password"), 400 * 1024), REVOKE(Set.of("currentPassword"),
       400 * 1024), PASSWORD(Set.of("currentPassword", "newPassword"), 400 * 1024),
+    /** ADR-0033 §2: the current password, with at most one of a code and a recovery code. */
+    UNLOCK(Set.of("currentPassword", "code", "recoveryCode"), 400 * 1024, Set.of("currentPassword"),
+      Set.of("currentPassword", "code"), Set.of("currentPassword", "recoveryCode")),
     /** The sign-in code step (ADR-0029): the challenge with exactly one of a code and a recovery code. */
     SECOND_FACTOR(Set.of("challenge", "code", "recoveryCode"), 1024, Set.of("challenge", "code"),
       Set.of("challenge", "recoveryCode"));

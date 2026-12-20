@@ -14,6 +14,9 @@ What is on by default:
 | --- | --- | --- | --- |
 | `KEYNEST_BROWSER_SESSION_ENABLED` | `keynest.browser-session.enabled` | `auto` (must be exactly `auto`, `true` or `false`; any other value, including an empty one, fails startup) | Registers the browser lifecycle routes below. `auto` means `true` when `KEYNEST_BROWSER_ORIGIN` is set and `false` when it isn't. While it is `false`, those paths do not exist and behave like any unknown route (they stay in the edge rate-limited set, so a flood can still get `429`). An explicit `true` or `false` wins over the origin. Both Compose files turn an unset or empty variable into `auto`; the API itself refuses an empty value. |
 | `KEYNEST_BROWSER_ORIGIN` | `keynest.browser-session.origin` | empty | The single external origin of Manager Web, for example `https://keynest.example`. With the flag at `auto`, setting it turns browser sessions on. Kept while the flag is explicitly `false`, it serves only the [clear route](#clearing-browser-cookies-and-rollback). |
+| `KEYNEST_BROWSER_SESSION_IDLE_TIMEOUT` | `keynest.browser-session.idle-timeout` | `30m` | A browser session ends after this long without an owner request ([ADR-0033](../architecture/decisions/ADR-0033-open-security-risks.md) §2). From 5 minutes to 8 hours (`5m` to `8h`); anything else stops the start. Session discovery and bootstrap do not count as owner requests. |
+| `KEYNEST_BROWSER_SESSION_LIFETIME` | `keynest.browser-session.lifetime` | `12h` | And after this long in all, however active. From 1 hour to 7 days, never shorter than the idle timeout. Bearer sessions for scripts keep their seven days. |
+| `KEYNEST_BROWSER_REVEAL_BUDGET` | `keynest.browser-session.reveal-budget` | `10` | Passwords one browser session may reveal in any five minutes before the next reveal answers `403` `reveal_unlock_required` and the owner enters the account password again at [`/browser/unlock`](#routes-only-when-enabled). `0` turns it off; at most `100`. Bearer clients are not counted. |
 | `KEYNEST_BROWSER_SESSION_MAINTENANCE_DELAY` | `keynest.browser-session.maintenance-delay` | `PT30S` | Delay between [maintenance](#maintenance) batches: an ISO-8601 duration from `PT1S` to `PT1H` (a bare number is refused at startup). |
 
 The origin rules apply when the flag is enabled or an origin is configured; if any is broken, the API refuses to start:
@@ -53,6 +56,7 @@ Only after admission do CSRF comparison, the bounded body reader and the use cas
 | POST | `/api/v1/browser/logout` | Needs the session cookie, its CSRF header and an empty JSON body. Revokes that session and its CSRF binding, then expires both cookies and returns `204`. |
 | POST | `/api/v1/browser/logout-all` | Needs the session cookie, its CSRF header and `{"currentPassword":…}`. Proves the password for this session, then revokes **every** session of the owner (browser and bearer) under fresh owner-locked checks, expires this browser's cookies and returns `204`. A wrong password gets `403` with `{"error":"browser_password_incorrect"}`, exhausted password-hashing capacity `503` `browser_password_busy` (refused before any work, nothing changed), and a malformed body `400`. Any other `503` (`browser_unavailable`) may follow a committed sign-out; the client treats it as uncertain and recovers by discovery. CSRF and Origin refusals keep their own bodies (`browser_csrf_required`, `browser_request_forbidden`). An uncertain answer is never replayed automatically. |
 | POST | `/api/v1/browser/password` | Needs the session cookie, its CSRF header and `{"currentPassword":…,"newPassword":…}`. The new password follows the same rules as `/auth/password`. Atomically replaces the hash, revokes every prior session and CSRF binding, sets a fresh `__Host-keynest-session` cookie and returns identity, expiry and a new masked CSRF value (never a bearer). A wrong current password gets `403` `browser_password_incorrect`; an invalid new password `400`; exhausted password-hashing capacity `503` `browser_password_busy` (refused before any work, nothing changed). Only that capacity refusal is reported as busy; any other `503` (`browser_unavailable`), including a failure during or after the commit, may follow a committed change and is recovered by discovery. |
+| POST | `/api/v1/browser/unlock` | Needs the session cookie, its CSRF header and `{"currentPassword":…}`, plus `"code"` (a current authenticator code) or `"recoveryCode"` when two-step sign-in is on (neither otherwise). Starts the session's [reveal count](#settings) over and returns `204` (ADR-0033 §2). A wrong password gets `403` `browser_password_incorrect`; a missing or wrong code `403` `browser_code_incorrect`; a code sent without two-step sign-in, or any other field, `400`; exhausted password-hashing capacity `503` `browser_password_busy`. Nothing else changes. |
 | POST | `/api/v1/browser/clear` | Empty JSON body and `X-Keynest-Browser: 1`; no CSRF value. Revokes a presented bootstrap, expires both cookie tuples and returns `204`, without allocating state or granting identity. A live session gets `409`: it must use logout. A database failure gets `503`. |
 
 Refusal codes:
@@ -60,7 +64,7 @@ Refusal codes:
 - `403`: CSRF, Origin or browser-marker refusal.
 - `404`: an unknown browser route.
 
-Cookies use `Secure; HttpOnly; Path=/; SameSite=Lax` with no `Domain`. The session cookie has no persistent lifetime. The server-side expiry is the existing seven days.
+Cookies use `Secure; HttpOnly; Path=/; SameSite=Lax` with no `Domain`. The session cookie has no persistent lifetime. On the server a session ends after 30 minutes without an owner request and after 12 hours in all, whichever comes first ([settings](#settings)): each owner request through the cookie moves the expiry to 30 minutes from then, never past the 12 hours, and writes at most once a minute. The expiry in an identity response is the one at that moment.
 
 ## Vault items with a browser session
 
@@ -81,6 +85,7 @@ When enabled, these owner routes also accept the session cookie instead of `Auth
 | GET, PUT | `/api/v1/account/password-policy` | slice 8a |
 | POST | `/api/v1/ai/policy/explain` | slice 8a |
 | POST | `/api/v1/account/email-verification/request` and `/confirm` | slice 8b |
+| GET | `/api/v1/account/activity` | ADR-0033 |
 
 Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` header. It must also come from the configured origin: `Origin` is required on every method other than `GET` and `HEAD` (`POST`, `PUT`, `DELETE`) and, when present, must match on `GET`; when the browser sends Fetch Metadata it must describe a same-origin `fetch` (`Sec-Fetch-Site: same-origin`, mode `cors` or `same-origin`, destination `empty`, no `Sec-Fetch-User`). Central authentication resolves the session fresh on every request, so sign-out, `logout-all`, password change and expiry take effect on the next request. Results:
 - a missing or foreign `Origin`, or cross-site Fetch Metadata: `403`, before the session is looked up;
@@ -89,7 +94,7 @@ Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` head
 - a missing, expired or revoked session, or a bootstrap cookie: `401`;
 - an item of another owner: `404`, as with a bearer.
 
-Ownership and responses are the same as with a bearer; reveal stays `no-store`. Bearer requests to these routes behave exactly as before.
+Ownership and responses are the same as with a bearer; reveal stays `no-store`. A browser session may reveal 10 passwords in any five minutes ([setting](#settings)); the next reveal gets `403` `{"error":"reveal_unlock_required"}` until the owner proves the password at `/api/v1/browser/unlock`, and a counting store that cannot answer gets `503` `{"error":"reveal_unavailable"}`, never an uncounted reveal. Each session has its own count, which is removed with the session. Bearer requests to these routes behave exactly as before.
 
 ### Export and restore
 
@@ -150,7 +155,7 @@ First-owner setup still works: after the owner is created, the page signs in thr
   - a recognized cookie together with an `Authorization` header;
   - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
-  Bearer-only requests behave exactly as before. A lone browser cookie on any other authenticated route is no credential, so it gets `401`. The bearer `/api/v1/auth/password` and `/auth/logout-all` keep refusing the cookie with `400` as above; the browser equivalents are the `/api/v1/browser` routes.
+  A request from a browser page that carries a bearer (`Authorization`) or asks for one (`/api/v1/auth/login` and its second-factor step) gets `403` `{"error":"bearer_from_browser"}` (ADR-0033 §1). A browser page is one whose request carries `Origin` or any `Sec-Fetch-*` header, which every current browser adds to a script's request and a script cannot remove. Scripts, `curl` and other non-browser clients send neither, so their bearer requests behave exactly as before. Anonymous `/api/v1/auth` routes a page uses (signup and its activation, first-owner setup) are not affected. A lone browser cookie on any other authenticated route is no credential, so it gets `401`. The bearer `/api/v1/auth/password` and `/auth/logout-all` keep refusing the cookie with `400` as above; the browser equivalents are the `/api/v1/browser` routes.
 - **Web client:** a same-origin build uses browser sessions unless it is made with `KEYNEST_SESSION_TRANSPORT=bearer`, and it offers every owner operation except account creation (see above). A build for a separate API origin, and an explicit bearer build, keep bearer sessions.
 - **Real-deployment evidence:** on December 9, 2026 the [switch and rollback procedure](#switch-and-rollback-single-instance) passed on a private real-HTTPS [test deployment](test-deployment.md), with one API instance, in Chrome and Edge on Windows ([#278 evidence](https://github.com/JordyNicholas/Keynest/issues/278#issuecomment-7540772315)). The CI fixture also runs in Firefox (D20); the owner's Firefox walkthrough is tracked on #278. Safari and more than one API instance (M2) are not verified.
 
@@ -191,7 +196,7 @@ Run one API instance against the database. An instance started with the flag off
    - that origin in `KEYNEST_CORS_ALLOWED_ORIGINS` (needed behind a TLS-terminating proxy, see [Settings](#settings)).
 2. Restart the API. It refuses to start if the origin breaks the rules above.
 3. Build Manager Web with the default same-origin API path, without `KEYNEST_SESSION_TRANSPORT` (or with `browser-cookie`), then deploy it. The bearer build keeps working against the enabled API until this deploy finishes.
-4. Users sign in again. The new build discards any bearer an older build stored in the browser. The bearer sessions themselves stay valid on the server until they expire or are revoked, because bearer sign-in stays supported.
+4. Users sign in again. The new build discards any bearer an older build stored in the browser. A page of the old bearer build still open gets `403` `bearer_from_browser` once the flag is on (ADR-0033 §1) and must be reloaded. Bearer sessions of scripts stay valid on the server until they expire or are revoked, because bearer sign-in stays supported for non-browser clients.
 
 **Roll back.** Do steps 1 and 2 back to back, in a short maintenance window:
 1. On the API, set `KEYNEST_BROWSER_SESSION_ENABLED=false`. Keep `KEYNEST_BROWSER_ORIGIN`, so the clear route stays available, and keep the Web origin in `KEYNEST_CORS_ALLOWED_ORIGINS`, which a bearer build behind a TLS-terminating proxy needs too. Restart. The startup log reports how many browser sessions were revoked.

@@ -15,7 +15,9 @@ final class BrowserHttpAdmission {
   enum Operation {
     BOOTSTRAP("POST", "bootstrap"), LOGIN("POST", "login"), LOGIN_SECOND_FACTOR("POST", "login/second-factor"), SESSION(
       "GET", "session"), LOGOUT("POST",
-        "logout"), LOGOUT_ALL("POST", "logout-all"), PASSWORD("POST", "password"), CLEAR("POST", "clear");
+        "logout"), LOGOUT_ALL("POST", "logout-all"), PASSWORD("POST", "password"), CLEAR("POST", "clear"),
+    /** ADR-0033 §2 */
+    UNLOCK("POST", "unlock");
     final String method;
     final String path;
     Operation(String method, String suffix) {

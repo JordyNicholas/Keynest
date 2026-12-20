@@ -202,7 +202,7 @@ abstract class BrowserOwnerVerificationHttpContract {
       assertThat(refused.getStatus()).isEqualTo(400);
       assertThat(body(refused).path("code").asText()).isEqualTo("VERIFICATION_LINK_INVALID");
     }
-    assertThat(send(post(ApiPaths.OWNER_VERIFICATION_CONFIRM).contentType("application/json").header("Origin", ORIGIN)
+    assertThat(send(post(ApiPaths.OWNER_VERIFICATION_CONFIRM).contentType("application/json")
       .header("Authorization", bearer).content(JSON.createObjectNode().put("token", token).toString())).getStatus())
       .as("bearer of the same owner").isEqualTo(400);
     assertThat(verified(session)).as("refusals do not consume or confirm").isFalse();
@@ -277,15 +277,14 @@ abstract class BrowserOwnerVerificationHttpContract {
     String email = unverifiedOwner();
     var session = signIn(email);
     String bearer = "Bearer " + auth.login(email, PASSWORD).token();
-    var byBearer = send(
-      post(ApiPaths.OWNER_VERIFICATION_REQUEST).contentType("application/json").header("Origin", ORIGIN)
-        .header("Authorization", bearer).content(JSON.createObjectNode().put("currentPassword", PASSWORD).toString()));
+    var byBearer = send(post(ApiPaths.OWNER_VERIFICATION_REQUEST).contentType("application/json")
+      .header("Authorization", bearer).content(JSON.createObjectNode().put("currentPassword", PASSWORD).toString()));
     assertThat(byBearer.getStatus()).as("bearer request with the flag on").isEqualTo(202);
     String token = claimedToken();
     var crossed = confirm(session, session.csrf(), token);
     assertThat(crossed.getStatus()).isEqualTo(400);
     assertThat(body(crossed).path("code").asText()).isEqualTo("VERIFICATION_LINK_INVALID");
-    assertThat(send(post(ApiPaths.OWNER_VERIFICATION_CONFIRM).contentType("application/json").header("Origin", ORIGIN)
+    assertThat(send(post(ApiPaths.OWNER_VERIFICATION_CONFIRM).contentType("application/json")
       .header("Authorization", bearer).content(JSON.createObjectNode().put("token", token).toString())).getStatus())
       .as("the initiating bearer still confirms").isEqualTo(204);
     assertThat(verified(session)).isTrue();

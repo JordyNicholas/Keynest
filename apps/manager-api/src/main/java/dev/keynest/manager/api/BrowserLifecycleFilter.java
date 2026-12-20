@@ -6,6 +6,8 @@ import dev.keynest.manager.auth.PasswordChangeService;
 import dev.keynest.manager.auth.SessionRevocationService;
 import dev.keynest.manager.auth.AuthenticatedSession;
 import dev.keynest.manager.auth.AuthenticatedSessionResolver;
+import dev.keynest.manager.auth.BrowserUnlockService;
+import dev.keynest.manager.auth.secondfactor.SecondFactorFailure;
 import dev.keynest.manager.auth.SessionTokenDigest;
 import dev.keynest.manager.auth.csrf.BrowserCsrfState;
 import dev.keynest.manager.http.ClientIpResolver;
@@ -48,16 +50,24 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
   private final ClientIpResolver clients;
   private final PasswordChangeService passwords;
   private final SessionRevocationService revocations;
+  private final BrowserUnlockService unlocks;
 
   BrowserLifecycleFilter(BrowserHttpAdmission admission, BrowserCsrfComponents csrf, BrowserSignInComponents signIns,
     AuthenticatedSessionResolver sessions, AuthService accounts, ClientIpResolver clients) {
-    this(admission, csrf, signIns, sessions, accounts, clients, null, null);
+    this(admission, csrf, signIns, sessions, accounts, clients, null, null, null);
   }
 
-  /** Full lifecycle (#413 slice 8c): also password replacement and sign-out of every session. */
   BrowserLifecycleFilter(BrowserHttpAdmission admission, BrowserCsrfComponents csrf, BrowserSignInComponents signIns,
     AuthenticatedSessionResolver sessions, AuthService accounts, ClientIpResolver clients,
     PasswordChangeService passwords, SessionRevocationService revocations) {
+    this(admission, csrf, signIns, sessions, accounts, clients, passwords, revocations, null);
+  }
+
+  /** Full lifecycle (#413 slice 8c, ADR-0033 §2): also password replacement, sign-out of every session and unlock. */
+  BrowserLifecycleFilter(BrowserHttpAdmission admission, BrowserCsrfComponents csrf, BrowserSignInComponents signIns,
+    AuthenticatedSessionResolver sessions, AuthService accounts, ClientIpResolver clients,
+    PasswordChangeService passwords, SessionRevocationService revocations, BrowserUnlockService unlocks) {
+    this.unlocks = unlocks;
     this.passwords = passwords;
     this.revocations = revocations;
     this.admission = admission;
@@ -97,6 +107,12 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
             refuse(response, 404);
           else
             logoutAll(request, response, admitted.credential().orElseThrow());
+        }
+        case UNLOCK -> {
+          if (unlocks == null)
+            refuse(response, 404);
+          else
+            unlock(request, response, admitted.credential().orElseThrow());
         }
         case PASSWORD -> {
           if (passwords == null)
@@ -344,6 +360,40 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
       return;
     }
     identity(response, issued, masked.orElseThrow());
+  }
+
+  /**
+   * ADR-0033 §2: the session, CSRF, exact Origin and the current password (and a code with two-step sign-in on) start
+   * this session's reveal count over. Answers 204; a wrong password 403 {@code browser_password_incorrect}, a missing or
+   * wrong code 403 {@code browser_code_incorrect}; nothing else changes.
+   */
+  private void unlock(HttpServletRequest request, HttpServletResponse response,
+    BrowserCredentialParser.Candidate credential) throws IOException {
+    var live = BrowserSessionResolver.resolve(credential, sessions);
+    if (live.isEmpty()) {
+      refuse(response, 401);
+      return;
+    }
+    if (!csrf.verify(request, response, credential))
+      return;
+    signedIn(request, live.orElseThrow());
+    try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.UNLOCK)) {
+      unlocks.unlock(live.orElseThrow(), input.value("currentPassword"), input.optional("code"),
+        input.optional("recoveryCode"));
+    } catch (ResponseStatusException refused) {
+      if (passwordRefused(response, refused))
+        return;
+      throw refused;
+    } catch (SecondFactorFailure failure) {
+      switch (failure.code()) {
+        case SECOND_FACTOR_CODE_INVALID -> write(response, 403, Map.of("error", "browser_code_incorrect"));
+        case SECOND_FACTOR_INVALID_REQUEST -> refuse(response, 400);
+        case SECOND_FACTOR_SESSION_REQUIRED -> refuse(response, 401);
+        default -> refuse(response, 503);
+      }
+      return;
+    }
+    response.setStatus(204);
   }
 
   /**

@@ -29,12 +29,23 @@ public final class BrowserSessionTransactions {
   private final TransactionTemplate transactions;
   private final OwnerSessionProof proof;
   private final SecondFactorService secondFactors;
+  private final BrowserSessionLimits limits;
   /** The bootstrap's lifetime (BrowserLifecycleFilter), and that of a second-factor challenge (ADR-0029 §3). */
   static final int BOOTSTRAP_SECONDS = 300;
 
+  /** With the default browser session limits (30 minutes idle, 12 hours in all). */
   public BrowserSessionTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
     BrowserCsrfState csrf, Clock clock, PlatformTransactionManager manager, OwnerSessionProof proof,
     SecondFactorService secondFactors) {
+    this(users, sessions, em, csrf, clock, manager, proof, secondFactors,
+      new BrowserSessionLimits(java.time.Duration.ofMinutes(30), java.time.Duration.ofHours(12)));
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public BrowserSessionTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
+    BrowserCsrfState csrf, Clock clock, PlatformTransactionManager manager, OwnerSessionProof proof,
+    SecondFactorService secondFactors, BrowserSessionLimits limits) {
+    this.limits = java.util.Objects.requireNonNull(limits, "limits");
     this.secondFactors = java.util.Objects.requireNonNull(secondFactors, "secondFactors");
     this.users = users;
     this.sessions = sessions;
@@ -175,11 +186,13 @@ public final class BrowserSessionTransactions {
 
   private BrowserSessionGrant create(UUID ownerId, Supplier<char[]> generateNonce,
     AtomicReference<BrowserSessionGrant> pending) {
-    var grant = BrowserSessionGrant.create(ownerId, clock);
+    // ADR-0033 §2: a new browser session starts with the idle limit, capped by the total lifetime.
+    var created = clock.instant().truncatedTo(ChronoUnit.SECONDS);
+    var grant = BrowserSessionGrant.create(ownerId, clock, limits.expiry(created, created));
     pending.set(grant);
     var binding = grant.binding();
-    sessions.saveAndFlush(AuthSession.browserCookie(UUID.randomUUID(), ownerId, binding.digest(), binding.expiresAt(),
-      binding.expiresAt().minus(7, ChronoUnit.DAYS)));
+    sessions.saveAndFlush(
+      AuthSession.browserCookie(UUID.randomUUID(), ownerId, binding.digest(), binding.expiresAt(), created));
     char[] expected = null;
     try {
       expected = generateNonce.get();

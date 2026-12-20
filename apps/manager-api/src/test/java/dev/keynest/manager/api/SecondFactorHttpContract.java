@@ -231,12 +231,12 @@ abstract class SecondFactorHttpContract {
   void malformedSecondStepsAreRefusedWithoutDetail() throws Exception {
     Owner owner = enabledOwner();
     String challenge = challenge(owner);
-    assertThat(send(control(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR)).content("{\"challenge\":\"" + challenge + "\"}"))
-      .getStatus()).isEqualTo(400);
-    assertThat(send(control(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR))
+    assertThat(send(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR).contentType("application/json")
+      .content("{\"challenge\":\"" + challenge + "\"}")).getStatus()).isEqualTo(400);
+    assertThat(send(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR).contentType("application/json")
       .content("{\"challenge\":\"" + challenge + "\",\"code\":\"123456\",\"recoveryCode\":\"ABCD-EFGH-JKMN-PQRS\"}"))
       .getStatus()).isEqualTo(400);
-    assertThat(send(control(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR))
+    assertThat(send(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR).contentType("application/json")
       .content("{\"challenge\":\"" + challenge + "\",\"code\":\"123456\",\"extra\":\"x\"}")).getStatus())
       .isEqualTo(400);
     assertThat(secondStep("not-a-challenge", "code", "123456").getStatus()).isEqualTo(401);
@@ -634,12 +634,13 @@ abstract class SecondFactorHttpContract {
   }
 
   private MockHttpServletResponse secondStep(String challenge, String field, String value) throws Exception {
-    return send(control(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR))
+    return send(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR).contentType("application/json")
       .content(JSON.createObjectNode().put("challenge", challenge).put(field, value).toString()));
   }
 
   private MockHttpServletResponse login(String email, String password) throws Exception {
-    return send(control(post(ApiPaths.AUTH_LOGIN))
+    // A script's bearer sign-in: no Origin or Fetch Metadata, which the API refuses from a page (ADR-0033 §1).
+    return send(post(ApiPaths.AUTH_LOGIN).contentType("application/json")
       .content(JSON.createObjectNode().put("email", email).put("password", password).toString()));
   }
 

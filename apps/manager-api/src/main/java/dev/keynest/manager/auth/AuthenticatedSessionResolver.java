@@ -2,25 +2,43 @@ package dev.keynest.manager.auth;
 
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Fresh internal entry lookup only; current HTTP authentication does not call this foundation. */
+/** Fresh internal entry lookup and, for browser sessions, the sliding expiry of ADR-0033 §2. */
 @Service
 public final class AuthenticatedSessionResolver {
   private final DataSource source;
   private final TransactionTemplate reads;
   private final Clock clock;
+  private final TransactionTemplate writes;
+  private final BrowserSessionLimits limits;
 
+  /** With the default browser session limits (30 minutes idle, 12 hours in all). */
   public AuthenticatedSessionResolver(DataSource source, PlatformTransactionManager manager, Clock clock) {
+    this(source, manager, clock, new BrowserSessionLimits(Duration.ofMinutes(30), Duration.ofHours(12)));
+  }
+
+  @Autowired
+  public AuthenticatedSessionResolver(DataSource source, PlatformTransactionManager manager, Clock clock,
+    BrowserSessionLimits limits) {
     this.source = source;
+    this.limits = java.util.Objects.requireNonNull(limits, "limits");
+    writes = new TransactionTemplate(manager);
+    writes.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    writes.setTimeout(10);
     reads = new TransactionTemplate(manager);
     reads.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -47,6 +65,71 @@ public final class AuthenticatedSessionResolver {
     } catch (RuntimeException failure) {
       // Includes acquisition, SQL, suspension/resume and commit failures; never propagate row/parameter diagnostics.
       throw new Unavailable();
+    }
+  }
+
+  /**
+   * ADR-0033 §2: an owner request through browser-session authority moves a live browser session's expiry to the
+   * idle limit from now, never past its total lifetime and never earlier than it is. Only a gain of at least a minute is
+   * written. Returns whether the session is still live; a database failure throws {@link Unavailable}.
+   */
+  public boolean extend(AuthenticatedSession session) {
+    if (session == null || session.transport() != SessionTransport.BROWSER_COOKIE
+      || !session.digest().matches("[0-9a-f]{64}"))
+      throw new IllegalArgumentException("Invalid session extension");
+    try {
+      Boolean live = writes.execute(status -> {
+        try {
+          return touch(session.digest());
+        } catch (SQLException | RuntimeException failure) {
+          throw new Unavailable();
+        }
+      });
+      return Boolean.TRUE.equals(live);
+    } catch (RuntimeException failure) {
+      throw new Unavailable();
+    }
+  }
+
+  private boolean touch(String digest) throws SQLException {
+    var db = DataSourceUtils.getConnection(source);
+    try {
+      Instant now = clock.instant();
+      Instant created;
+      Instant expires;
+      try (var query = db.prepareStatement(
+        "SELECT created_at, expires_at FROM auth_sessions WHERE token_digest = ? AND transport_kind = ? FOR UPDATE")) {
+        DataSourceUtils.applyTimeout(query, source, 5);
+        query.setMaxRows(2);
+        // Bind directly: Spring JDBC parameter TRACE logging must not print the session digest.
+        query.setString(1, digest);
+        query.setString(2, SessionTransport.BROWSER_COOKIE.name());
+        try (var row = query.executeQuery()) {
+          if (!row.next())
+            return false;
+          created = row.getObject("created_at", OffsetDateTime.class).toInstant();
+          expires = row.getObject("expires_at", OffsetDateTime.class).toInstant();
+          if (row.next())
+            throw new Unavailable();
+        }
+      }
+      if (!expires.isAfter(now))
+        return false;
+      var target = limits.expiry(created, now);
+      if (target.compareTo(expires.plus(BrowserSessionLimits.EXTEND_STEP)) < 0)
+        return true;
+      try (var update = db.prepareStatement(
+        "UPDATE auth_sessions SET expires_at = ? WHERE token_digest = ? AND transport_kind = ? AND expires_at = ?")) {
+        DataSourceUtils.applyTimeout(update, source, 5);
+        update.setObject(1, OffsetDateTime.ofInstant(target, ZoneOffset.UTC));
+        update.setString(2, digest);
+        update.setString(3, SessionTransport.BROWSER_COOKIE.name());
+        update.setObject(4, OffsetDateTime.ofInstant(expires, ZoneOffset.UTC));
+        update.executeUpdate();
+      }
+      return true;
+    } finally {
+      DataSourceUtils.releaseConnection(db, source);
     }
   }
 
