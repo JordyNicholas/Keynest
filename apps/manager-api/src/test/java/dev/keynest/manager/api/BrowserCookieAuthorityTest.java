@@ -82,4 +82,28 @@ class BrowserCookieAuthorityTest {
       assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
     }
   }
+
+  /** ADR-0033 §2: a failure while keeping the session alive is the same fixed 503; an expired one is no credential. */
+  @Test
+  void extendingTheSessionFailsClosed() throws Exception {
+    var session = org.mockito.Mockito.mock(dev.keynest.manager.auth.AuthenticatedSession.class);
+    var owner = org.mockito.Mockito.mock(dev.keynest.manager.auth.UserAccount.class);
+    when(session.ownerId()).thenReturn(java.util.UUID.randomUUID());
+    when(sessions.resolve(any(), any())).thenReturn(java.util.Optional.of(session));
+    when(csrf.verify(any(), any(), any())).thenReturn(true);
+    when(owner.isActivationEligible()).thenReturn(true);
+    when(accounts.account(any())).thenReturn(java.util.Optional.of(owner));
+    when(sessions.extend(session)).thenThrow(new IllegalStateException("synthetic SQL detail digest=abc"));
+    var response = new MockHttpServletResponse();
+    var result = authority.authenticate(read(), response);
+    assertThat(result.outcome()).isEqualTo(BrowserCookieAuthority.Outcome.REFUSED);
+    assertThat(response.getStatus()).isEqualTo(503);
+    assertThat(response.getContentAsString()).isEqualTo("{\"error\":\"browser_unavailable\"}");
+
+    org.mockito.Mockito.reset(sessions);
+    when(sessions.resolve(any(), any())).thenReturn(java.util.Optional.of(session));
+    when(sessions.extend(session)).thenReturn(false);
+    assertThat(authority.authenticate(read(), new MockHttpServletResponse()).outcome())
+      .isEqualTo(BrowserCookieAuthority.Outcome.NONE);
+  }
 }

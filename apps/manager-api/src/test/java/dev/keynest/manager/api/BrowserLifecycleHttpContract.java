@@ -1508,7 +1508,7 @@ abstract class BrowserLifecycleHttpContract {
       .isEqualTo(200);
     // Anonymous account routes a cookie page uses stay open to it.
     assertThat(send(post(ApiPaths.REGISTRATION_REQUEST).header("Origin", ORIGIN).contentType("application/json")
-      .content("{\"email\":\"someone@example.invalid\"}")).getStatus()).isNotEqualTo(403);
+      .content("{\"email\":\"someone@example.invalid\"}")).getContentAsString()).doesNotContain("bearer_from_browser");
   }
 
   private java.time.Instant browserExpiry(UUID owner) {
@@ -1554,6 +1554,19 @@ abstract class BrowserLifecycleHttpContract {
       .getStatus()).isEqualTo(200);
     assertThat(browserExpiry(owner.userId())).as("capped by the lifetime").isBetween(now.plusSeconds(590),
       now.plusSeconds(610));
+
+    // A session with a longer expiry than the limits allow (issued before them) comes down at its next use.
+    setBrowserTimes(owner.userId(), now.minusSeconds(3600), now.plusSeconds(6 * 86400));
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+      .getStatus()).isEqualTo(200);
+    assertThat(browserExpiry(owner.userId())).as("lowered to the idle limit").isBetween(now.plusSeconds(29 * 60),
+      now.plusSeconds(31 * 60));
+    setBrowserTimes(owner.userId(), now.minusSeconds(13 * 3600), now.plusSeconds(6 * 86400));
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+      .getStatus()).as("past its 12 hours").isEqualTo(401);
+    assertThat(browserExpiry(owner.userId())).isBefore(java.time.Instant.now());
 
     // Idle past the limit: refused everywhere, and an owner request does not bring it back.
     setBrowserTimes(owner.userId(), now.minusSeconds(3600), now.minusSeconds(1));

@@ -94,7 +94,7 @@ Each use, reads included, needs the session cookie and its `X-Keynest-CSRF` head
 - a missing, expired or revoked session, or a bootstrap cookie: `401`;
 - an item of another owner: `404`, as with a bearer.
 
-Ownership and responses are the same as with a bearer; reveal stays `no-store`. A browser session may reveal 10 passwords in any five minutes ([setting](#settings)); the next reveal gets `403` `{"error":"reveal_unlock_required"}` until the owner proves the password at `/api/v1/browser/unlock`, and a counting store that cannot answer gets `503` `{"error":"reveal_unavailable"}`, never an uncounted reveal. Each session has its own count, which is removed with the session. Bearer requests to these routes behave exactly as before.
+Ownership and responses are the same as with a bearer; reveal stays `no-store`. A browser session may reveal 10 passwords in any five minutes ([setting](#settings)); the next reveal gets `403` `{"error":"reveal_unlock_required"}` until the owner proves the password at `/api/v1/browser/unlock`, and a counting store that cannot answer gets `503` `{"error":"reveal_unavailable"}`, never an uncounted reveal. Each session has its own count, which is removed with the session. A reveal of an item that turns out to be missing still counts, and a session that ends between its sign-in check and the count gets the same `403`; neither opens anything. Bearer requests to these routes behave exactly as before.
 
 ### Export and restore
 
@@ -156,7 +156,7 @@ First-owner setup still works: after the owner is created, the page signs in thr
   - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
   A request from a browser page that carries a bearer (`Authorization`) or asks for one (`/api/v1/auth/login` and its second-factor step) gets `403` `{"error":"bearer_from_browser"}` (ADR-0033 §1). A browser page is one whose request carries `Origin` or any `Sec-Fetch-*` header, which every current browser adds to a script's request and a script cannot remove. Scripts, `curl` and other non-browser clients send neither, so their bearer requests behave exactly as before. Anonymous `/api/v1/auth` routes a page uses (signup and its activation, first-owner setup) are not affected. A lone browser cookie on any other authenticated route is no credential, so it gets `401`. The bearer `/api/v1/auth/password` and `/auth/logout-all` keep refusing the cookie with `400` as above; the browser equivalents are the `/api/v1/browser` routes.
-- **Web client:** a same-origin build uses browser sessions unless it is made with `KEYNEST_SESSION_TRANSPORT=bearer`, and it offers every owner operation except account creation (see above). A build for a separate API origin, and an explicit bearer build, keep bearer sessions.
+- **Web client:** a same-origin build uses browser sessions unless it is made with `KEYNEST_SESSION_TRANSPORT=bearer`, and it offers every owner operation except account creation (see above). A build for a separate API origin, and an explicit bearer build, keep bearer sessions, so they work only while the API has browser sessions off (ADR-0033 §1).
 - **Real-deployment evidence:** on December 9, 2026 the [switch and rollback procedure](#switch-and-rollback-single-instance) passed on a private real-HTTPS [test deployment](test-deployment.md), with one API instance, in Chrome and Edge on Windows ([#278 evidence](https://github.com/JordyNicholas/Keynest/issues/278#issuecomment-7540772315)). The CI fixture also runs in Firefox (D20); the owner's Firefox walkthrough is tracked on #278. Safari and more than one API instance (M2) are not verified.
 
 ## Maintenance
@@ -195,7 +195,7 @@ Run one API instance against the database. An instance started with the flag off
    - `KEYNEST_BROWSER_SESSION_ENABLED` left unset (`auto`) or `true`; a value of `false` left from an earlier rollback must be removed or changed;
    - that origin in `KEYNEST_CORS_ALLOWED_ORIGINS` (needed behind a TLS-terminating proxy, see [Settings](#settings)).
 2. Restart the API. It refuses to start if the origin breaks the rules above.
-3. Build Manager Web with the default same-origin API path, without `KEYNEST_SESSION_TRANSPORT` (or with `browser-cookie`), then deploy it. The bearer build keeps working against the enabled API until this deploy finishes.
+3. Build Manager Web with the default same-origin API path, without `KEYNEST_SESSION_TRANSPORT` (or with `browser-cookie`), then deploy it. Do steps 2 and 3 back to back: from the API restart until this deploy finishes, the bearer build's pages are refused (`403 bearer_from_browser`, ADR-0033 §1), because a proxy passes the browser's `Origin` and `Fetch Metadata` through.
 4. Users sign in again. The new build discards any bearer an older build stored in the browser. A page of the old bearer build still open gets `403` `bearer_from_browser` once the flag is on (ADR-0033 §1) and must be reloaded. Bearer sessions of scripts stay valid on the server until they expire or are revoked, because bearer sign-in stays supported for non-browser clients.
 
 **Roll back.** Do steps 1 and 2 back to back, in a short maintenance window:

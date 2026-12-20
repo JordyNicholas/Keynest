@@ -277,7 +277,8 @@ jobs:
           "$FIREFOX_BIN" --version
           FIREFOX_BIN="$FIREFOX_BIN" KEYNEST_FIXTURE_BROWSER=firefox \
             node apps/manager-web/scripts/verify-browser-session.mjs --disposable
-          node apps/manager-web/scripts/verify-authenticated-csp.mjs --disposable
+          # ADR-0033 §1: with the mode on, a split-address bearer page is refused, so only the same-origin build runs.
+          node apps/manager-web/scripts/verify-authenticated-csp.mjs --disposable --same-origin-only
 
       - name: Browser-session rollback mode, then bearer paths again (#413)
         env:

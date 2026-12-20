@@ -148,7 +148,7 @@ public final class RevealBudget {
 
   public static final class Unavailable extends RuntimeException {
     private static final long serialVersionUID = 1L;
-    private Unavailable() {
+    public Unavailable() {
       super("Reveal budget unavailable");
     }
   }

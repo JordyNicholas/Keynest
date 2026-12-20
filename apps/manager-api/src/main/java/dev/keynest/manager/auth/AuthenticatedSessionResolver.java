@@ -70,8 +70,8 @@ public final class AuthenticatedSessionResolver {
 
   /**
    * ADR-0033 §2: an owner request through browser-session authority moves a live browser session's expiry to the
-   * idle limit from now, never past its total lifetime and never earlier than it is. Only a gain of at least a minute is
-   * written. Returns whether the session is still live; a database failure throws {@link Unavailable}.
+   * idle limit from now, never past its total lifetime. An expiry beyond what the limits allow is lowered at once; a
+   * gain is written only when it is worth at least a minute. Returns whether the session is still live; a database failure throws {@link Unavailable}.
    */
   public boolean extend(AuthenticatedSession session) {
     if (session == null || session.transport() != SessionTransport.BROWSER_COOKIE
@@ -98,7 +98,7 @@ public final class AuthenticatedSessionResolver {
       Instant created;
       Instant expires;
       try (var query = db.prepareStatement(
-        "SELECT created_at, expires_at FROM auth_sessions WHERE token_digest = ? AND transport_kind = ? FOR UPDATE")) {
+        "SELECT created_at, expires_at FROM auth_sessions WHERE token_digest = ? AND transport_kind = ?")) {
         DataSourceUtils.applyTimeout(query, source, 5);
         query.setMaxRows(2);
         // Bind directly: Spring JDBC parameter TRACE logging must not print the session digest.
@@ -116,7 +116,9 @@ public final class AuthenticatedSessionResolver {
       if (!expires.isAfter(now))
         return false;
       var target = limits.expiry(created, now);
-      if (target.compareTo(expires.plus(BrowserSessionLimits.EXTEND_STEP)) < 0)
+      // A later expiry than the limits allow (a session from before them, or limits lowered since) comes down at once;
+      // a gain is written only when it is worth at least a minute.
+      if (!target.isBefore(expires) && target.compareTo(expires.plus(BrowserSessionLimits.EXTEND_STEP)) < 0)
         return true;
       try (var update = db.prepareStatement(
         "UPDATE auth_sessions SET expires_at = ? WHERE token_digest = ? AND transport_kind = ? AND expires_at = ?")) {
@@ -125,9 +127,10 @@ public final class AuthenticatedSessionResolver {
         update.setString(2, digest);
         update.setString(3, SessionTransport.BROWSER_COOKIE.name());
         update.setObject(4, OffsetDateTime.ofInstant(expires, ZoneOffset.UTC));
+        // Guarded by the expiry read above: a concurrent request that already moved it wins, and this one changes nothing.
         update.executeUpdate();
       }
-      return true;
+      return target.isAfter(now);
     } finally {
       DataSourceUtils.releaseConnection(db, source);
     }

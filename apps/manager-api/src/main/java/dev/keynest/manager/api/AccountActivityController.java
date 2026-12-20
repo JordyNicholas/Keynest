@@ -9,7 +9,9 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import javax.sql.DataSource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -40,15 +42,26 @@ public class AccountActivityController {
   @GetMapping(path = ApiPaths.ACCOUNT_ACTIVITY, produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<Map<String, Object>> activity(HttpServletRequest request) {
     var owner = RequestOwner.require(request);
+    List<Map<String, Object>> events;
+    try {
+      events = read(owner.getId());
+    } catch (DataAccessException unavailable) {
+      // No SQL, row or account detail leaves this boundary.
+      return ResponseEntity.status(503).cacheControl(CacheControl.noStore())
+        .body(Map.of("error", "activity_unavailable"));
+    }
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+      .body(Map.of("events", events, "windowDays", WINDOW.toDays()));
+  }
+
+  private List<Map<String, Object>> read(UUID owner) {
     var since = OffsetDateTime.ofInstant(clock.instant().minus(WINDOW), ZoneOffset.UTC);
-    List<Map<String, Object>> events = jdbc.query("""
+    return jdbc.query("""
       SELECT occurred_at, action, outcome FROM security_events WHERE account_id = ? AND occurred_at > ?
-      ORDER BY occurred_at DESC
+      ORDER BY occurred_at DESC FETCH FIRST 50 ROWS ONLY
       """,
       (row, index) -> Map.of("occurredAt", row.getObject("occurred_at", OffsetDateTime.class).toInstant().toString(),
         "action", row.getString("action"), "outcome", row.getString("outcome")),
-      owner.getId(), since);
-    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-      .body(Map.of("events", events, "windowDays", WINDOW.toDays()));
+      owner, since);
   }
 }
