@@ -48,6 +48,8 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0031 Credential kinds and factor separation](decisions/ADR-0031-credential-kinds.md) was **accepted** on December 19, 2026 (#548, roadmap C4, M2 Track C; owner decision D27). It adds five kinds of Vault item (website password, backup passphrase, API token, authenticator key and recovery codes), each checked against its own rules, binds the kind to the envelope through the policy ID already in the item AAD, and keeps a website's authenticator key and recovery codes in items of their own. It was built on December 19 (#549, #550, #551 and the docs).
 
+[0032 Browser companion: read a page's password rules and hand them to the Manager](decisions/ADR-0032-browser-companion.md) was **accepted** on December 20, 2026 (#553, roadmap C7, M2 Track C; owner decision D28). It adds a button-only browser extension for Chrome, Edge and Firefox that reads the password rules a page declares on its password fields, never their values, and hands them to Manager Web in the same browser, where the owner confirms them as rules for one unlisted item. The rules string is bound to the envelope through a digest in the policy ID. No autofill, no network calls from the extension and no new token type.
+
 ## Proposed decisions
 
 None is open.
