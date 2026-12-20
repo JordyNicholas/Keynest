@@ -1,4 +1,10 @@
-# The Manager API checks these bundled site lists byte for byte against the SHA-256 digests in
-# source.properties (SiteRulesCatalog), so Git must never change their line endings. Without this,
-# a Windows checkout with core.autocrlf=true writes CRLF and the API refuses to start.
+# Files whose bytes are checked or parsed byte for byte. Git must never change their line endings:
+# a Windows checkout with core.autocrlf=true (Git for Windows' usual setting) would write CRLF.
+#
+# The Manager API checks the bundled site lists against the SHA-256 digests in source.properties
+# (SiteRulesCatalog) and refuses to start when they differ.
 apps/manager-api/src/main/resources/site-rules/*.json -text
+# Known-answer test vectors, split on "\n" by their tests.
+*-known-answers.txt -text
+# Shell scripts run under bash.
+*.sh text eol=lf
