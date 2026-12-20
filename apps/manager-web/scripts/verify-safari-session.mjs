@@ -228,6 +228,9 @@ async function main() {
     await command('POST', '/window', { handle });
     await command('POST', '/refresh', {});
     await gone('.shell.authenticated');
+  } catch (failure) {
+    lastPage = await where();
+    throw failure;
   } finally {
     if (session) await wd('DELETE', `/session/${session}`).catch(() => {});
     server.close();server.closeAllConnections?.();
@@ -235,7 +238,21 @@ async function main() {
   return 'KEYNEST_SAFARI_SESSION_PASS';
 }
 
-main().then(marker => console.log(marker), () => {
+/** Where the page was when a step failed: origin, path and title only (no query, DOM, cookie or value). */
+let lastPage = '';
+async function where() {
+  if (!session) return '';
+  try {
+    const url = new URL(await command('GET', '/url'));
+    return `${url.origin}${url.pathname} "${String(await command('GET', '/title')).slice(0, 80)}"`;
+  } catch { return 'unknown'; }
+}
+
+main().then(marker => console.log(marker), async failure => {
+  // The failure's own message is the fixture's assertion text or a WebDriver error code, never page content.
+  const reason = failure?.code === 'ERR_ASSERTION' || String(failure?.message).startsWith('webdriver ')
+    ? String(failure.message).split('\n')[0].slice(0, 120) : failure?.name ?? 'error';
   console.log(`KEYNEST_SAFARI_SESSION_FAIL_${stage}`);
+  console.log(`detail: ${reason}; page: ${lastPage}`);
   process.exitCode = 1;
 });
