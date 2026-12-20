@@ -183,8 +183,7 @@ public class VaultExportSnapshots {
         add(digest, row.getForItem());
       }
       // ADR-0032 §5: written to the file when in force, so a change between preview and download is seen.
-      if (row.getItemRules() != null)
-        add(digest, row.getItemRules());
+      add(digest, VaultItemRules.active(row));
       bytes(digest, row.getEnvelopeBytes());
     }
     return new State(rows, policy, HexFormat.of().formatHex(digest.digest()));

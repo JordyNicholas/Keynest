@@ -77,10 +77,6 @@ class VaultItemRulesRestoreIntegrationTest {
     ((ObjectNode) edited.get("items").get(0)).put("itemRules", "minlength: 1; maxlength: 12;");
     assertInvalid(receiver, edited);
 
-    ObjectNode dropped = good.deepCopy();
-    ((ObjectNode) dropped.get("items").get(0)).remove("itemRules");
-    assertInvalid(receiver, dropped);
-
     ObjectNode padded = good.deepCopy();
     ((ObjectNode) padded.get("items").get(0)).put("itemRules", RULES + " ");
     assertInvalid(receiver, padded);
@@ -96,6 +92,22 @@ class VaultItemRulesRestoreIntegrationTest {
       ItemRulesText.policyId(malformed));
     assertInvalid(receiver, unparsable);
     assertThat(items.findByUserIdOrderByUpdatedAtDesc(receiver.getId())).isEmpty();
+  }
+
+  @Test
+  void aRowExportedWhileItsRulesWereUnavailableRestoresAsUnavailable() {
+    UserAccount source = owner();
+    UserAccount receiver = owner();
+    vault.create(source, request("Shop", SHORT, RULES));
+    // The file an export writes for an item whose stored string no longer matched: the policy ID, but no rules.
+    ObjectNode payload = payload(source);
+    ((ObjectNode) payload.get("items").get(0)).remove("itemRules");
+    restoreAll(receiver, payload);
+    VaultItem shop = items.findByUserIdOrderByUpdatedAtDesc(receiver.getId()).getFirst();
+    assertThat(shop.getItemRules()).isNull();
+    assertThat(shop.getPolicyId()).isEqualTo(ItemRulesText.policyId(RULES));
+    assertThat(vault.get(receiver, shop.getId()).itemRulesUnavailable()).isTrue();
+    assertThat(vault.reveal(receiver, shop.getId()).password()).isEqualTo(SHORT);
   }
 
   private void restoreAll(UserAccount receiver, ObjectNode payload) {

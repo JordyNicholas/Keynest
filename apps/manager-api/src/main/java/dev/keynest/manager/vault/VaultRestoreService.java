@@ -229,16 +229,14 @@ public class VaultRestoreService {
   }
 
   /**
-   * ADR-0032 §5: an item's own rules belong to a login, must parse, and must be the string its policy ID names; a row
-   * whose policy ID names item rules must carry them.
+   * ADR-0032 §5: an item's own rules belong to a login, must parse, and must be the string its policy ID names. A row
+   * whose policy ID names item rules but carries none was exported while its stored string no longer matched; it is
+   * restored without them and reads as it did at the source, with its rules unavailable.
    */
   private static void requireItemRules(JsonNode row, CredentialKind kind, String policyId) {
     JsonNode value = row.path("itemRules");
-    if (value.isMissingNode()) {
-      if (ItemRulesText.isItemRulesId(policyId))
-        throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+    if (value.isMissingNode())
       return;
-    }
     if (kind != CredentialKind.LOGIN || !value.isTextual())
       throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
     try {

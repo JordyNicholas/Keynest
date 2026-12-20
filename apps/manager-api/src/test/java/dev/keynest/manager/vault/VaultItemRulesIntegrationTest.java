@@ -88,6 +88,9 @@ class VaultItemRulesIntegrationTest {
       .andExpect(status().isOk()).andExpect(jsonPath("$.policyId", is(PAGE_ID)));
     update(owner, id, JSON.createObjectNode().put("url", "https://unlisted-example.org/account"))
       .andExpect(status().isOk()).andExpect(jsonPath("$.itemRules", is(RULES)));
+    // Sending the item's own rules back unchanged, for example with a label edit, changes nothing.
+    update(owner, id, JSON.createObjectNode().put("label", "Shop account").put("itemRules", RULES))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.itemRules", is(RULES)));
     update(owner, id, JSON.createObjectNode().put("itemRules", "")).andExpect(status().isBadRequest())
       .andExpect(jsonPath("$.code", is("VAULT_ITEM_RULES")))
       .andExpect(jsonPath("$.violations[0]", is("item_rules.needs_new_password")));
@@ -124,6 +127,23 @@ class VaultItemRulesIntegrationTest {
       "item_rules.not_ascii");
     refused(item(owner, body("Bad", UNLISTED).put("password", SHORT).put("itemRules", "x".repeat(2_049))),
       "rules.too_long");
+    String impossible = "maxlength: 3; required: upper; required: lower; required: digit; required: special;";
+    lookup(owner, UNLISTED, impossible).andExpect(jsonPath("$.status", is("CANNOT_APPLY")))
+      .andExpect(jsonPath("$.policy.id", is("keynest.default.v1")));
+    refused(item(owner, body("Bad", UNLISTED).put("password", SHORT).put("itemRules", impossible)),
+      "item_rules.cannot_apply");
+    // Keynest does not generate under 8 characters, though the owner may save such a password by hand.
+    String six = "maxlength: 6; allowed: ascii-printable;";
+    refused(item(owner, body("Short", UNLISTED).put("generate", true).put("itemRules", six)),
+      "item_rules.too_short_to_generate");
+    item(owner, body("Short", UNLISTED).put("password", "Kq7#Zt").put("itemRules", six)).andExpect(status().isOk());
+    // Replacing rules goes through the same checks: not for a listed site.
+    String listed = JsonPath.read(item(owner, body("Shop", UNLISTED).put("password", SHORT).put("itemRules", RULES))
+      .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+    refused(
+      update(owner, listed,
+        JSON.createObjectNode().put("url", "https://devstore.cn").put("password", SHORT).put("itemRules", RULES)),
+      "item_rules.listed_site");
     lookup(owner, UNLISTED, "minlength 8").andExpect(status().isBadRequest())
       .andExpect(jsonPath("$.violations[0]", is("rules.expected_colon")));
     // With site rules off, an owner's own rules are off too.
@@ -133,6 +153,25 @@ class VaultItemRulesIntegrationTest {
       .andExpect(jsonPath("$.policy.id", is("keynest.default.v1")));
     refused(item(owner, body("Off", UNLISTED).put("password", SHORT).put("itemRules", RULES)),
       "item_rules.switched_off");
+    // Saved rules stay stored, but with the switch off the report and the next password use the account rules.
+    health(owner).andExpect(jsonPath("$.failsCurrentRules[0].checkedAgainstPolicyId", is("keynest.default.v1")));
+    update(owner, listed, JSON.createObjectNode().put("password", "Hn4@Vb8%xP3&")).andExpect(status().isBadRequest())
+      .andExpect(jsonPath("$.code", is("VAULT_PASSWORD_POLICY")));
+    update(owner, listed, JSON.createObjectNode().put("password", LONG)).andExpect(status().isOk())
+      .andExpect(jsonPath("$.policyId", is("keynest.default.v1"))).andExpect(jsonPath("$.itemRules", nullValue()));
+  }
+
+  @Test
+  void theDatabaseRefusesRulesOnAnyKindButAWebsitePassword() throws Exception {
+    String owner = session();
+    String token = JsonPath.read(
+      item(owner, body("Token", null).put("kind", "api-token").put("password", "ghp_SyntheticToken1234567890abcdEFGH"))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+      "$.id");
+    org.assertj.core.api.Assertions
+      .assertThatThrownBy(
+        () -> jdbc.update("UPDATE vault_items SET item_rules = ? WHERE id = ?", RULES, UUID.fromString(token)))
+      .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
   }
 
   @Test

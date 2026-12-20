@@ -2,6 +2,7 @@ package dev.keynest.manager.vault;
 
 import dev.keynest.policy.kind.CredentialKind;
 import dev.keynest.policy.kind.CredentialKinds;
+import dev.keynest.policy.rules.PasswordRulesException;
 import java.util.EnumSet;
 import java.util.Set;
 
@@ -213,8 +214,14 @@ public class VaultHealthService {
   /** The item's own rules where they still apply, else the rules its URL resolves to (ADR-0032 §5). */
   private ItemPasswordPolicies.ItemRules itemRulesOrUrl(AccountPasswordPolicyService.AccountRules account, String url,
     String itemRules, Map<String, ItemPasswordPolicies.ItemRules> byUrl) {
-    ItemPasswordPolicies.ItemRules own = itemPolicies.resolve(account, url, itemRules);
-    return own.itemRulesApply()
+    ItemPasswordPolicies.ItemRules own;
+    try {
+      own = itemPolicies.resolve(account, url, itemRules);
+    } catch (PasswordRulesException unreadable) {
+      // A stored string that a later, stricter parser refuses: the URL's rules, as for rules that no longer apply.
+      own = null;
+    }
+    return own != null && own.itemRulesApply()
       ? own
       : byUrl.computeIfAbsent(String.valueOf(url), ignored -> itemPolicies.resolve(account, url));
   }

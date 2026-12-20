@@ -217,7 +217,9 @@ public class VaultService {
     // ADR-0032 §5: null keeps the item's own rules, empty removes them, a string replaces them. They change only with a
     // new password, which is sealed under the policy ID that names them.
     String offeredRules = request.itemRules() == null ? null : itemRulesOf(request.itemRules());
-    if (request.itemRules() != null && !newSecret)
+    // A client that sends the item's own rules back unchanged, for example with a label edit, changes nothing.
+    boolean sameRules = request.itemRules() != null && Objects.equals(offeredRules, VaultItemRules.active(item));
+    if (request.itemRules() != null && !newSecret && !sameRules)
       throw new ItemRulesRefused("item_rules.needs_new_password");
     if (offeredRules != null && kind != CredentialKind.LOGIN)
       throw new ItemRulesRefused("item_rules.not_login");
@@ -298,7 +300,11 @@ public class VaultService {
     try {
       resolved = itemPolicies.resolve(account, url, itemRules);
     } catch (PasswordRulesException malformed) {
-      throw new ItemRulesRefused(malformed.code());
+      // Kept rules that a later, stricter parser refuses give way to what the URL finds, like rules that no longer
+      // apply; offered rules are refused with the parser's code.
+      if (required)
+        throw new ItemRulesRefused(malformed.code());
+      resolved = itemPolicies.resolve(account, url);
     }
     if (itemRules != null && !resolved.itemRulesApply()) {
       if (required)
@@ -311,6 +317,9 @@ public class VaultService {
     }
     return new ItemCheck(policy, account.policy(), null, resolved.itemRulesApply() ? itemRules : null);
   }
+
+  /** The shortest password Keynest generates under an item's own rules (ADR-0032 §4). */
+  static final int MIN_GENERATED_FOR_ITEM_RULES = 8;
 
   /** The violation code for offered item rules that do not apply (ADR-0032 §4). */
   private static String refusal(ItemPasswordPolicies.Status status) {
@@ -462,6 +471,9 @@ public class VaultService {
 
   private String resolvePassword(CreateVaultItemRequest request, ItemCheck check, String username) {
     if (Boolean.TRUE.equals(request.generate())) {
+      // ADR-0032 threat model: under an item's own rules Keynest generates no password shorter than 8 characters.
+      if (check.itemRules() != null && check.policy().maxLength() < MIN_GENERATED_FOR_ITEM_RULES)
+        throw new ItemRulesRefused("item_rules.too_short_to_generate");
       if (check.kind() != null && !check.kind().generated())
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Keynest does not generate this kind");
       for (int attempt = 0; attempt < 100; attempt++) {
