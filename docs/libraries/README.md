@@ -10,6 +10,8 @@ The latest published package is [v0.1.1](../releases/0.1.1.md), distributed as s
 
 ## Contracts
 
+The [compatibility policy](compatibility.md) says what stays stable between releases: the Java API, the Seal envelope bytes, password hashes, policy documents and violation codes.
+
 - [Password policy schema](../schemas/password-policy.schema.json) and [default policy](../policies/keynest.default.v1.json)
 - [Policy validation decision](../architecture/decisions/ADR-0004-password-policy-schema.md) and [generator category placement](generator-placement.md)
 - Policy schema version 2 ([ADR-0030](../architecture/decisions/ADR-0030-policy-interoperability.md) §1) adds `rules.characterSets` (an `allowed` set and up to 8 `required` groups, each made of the classes `upper`, `lower`, `digit`, `special` and `{"custom": "..."}` sets of printable ASCII) and `rules.maxConsecutive` (1 to 16). Version 1 documents cannot use them and behave as before. The validator reports `password.char_not_allowed`, `password.require_set` and `password.max_consecutive`; `PasswordGenerator.generate(policy, length)` picks a length inside the policy's limits. The Manager's account settings use it since ADR-0030 step 2. `PolicyDocumentWriter` writes a runtime policy back as a policy document (version 2 only when character sets or a run limit are set) and checks it by loading it again; `PasswordPolicyLoader.loadLengthBlocklist()` loads the bundled length and blocklist preset, and `PasswordPolicyLoader.characterRules(JsonNode)` reads a `characterSets` object through the schema. Shared test vectors (`libs/keynest-policy/src/test/resources/vectors/password-policy-checks.json`) pin the validator's answers for the browser copy of the checks.
