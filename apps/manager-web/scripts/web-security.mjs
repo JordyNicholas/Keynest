@@ -13,6 +13,11 @@ export const staticHeaders = Object.freeze({
   'Cache-Control': 'no-store',
 });
 
+/**
+ * ADR-0033 §2: Trusted Types make the browser refuse HTML or script URLs written into the page through an unsafe DOM API
+ * unless they pass Angular's own policies ('angular' for sanitized values, 'angular#bundler' for lazy-loaded chunks).
+ * Browsers without Trusted Types ignore both directives.
+ */
 export function securityPolicy(destination) {
   const api = apiBaseUrl(destination);
   const origin = api.startsWith('/') ? '' : new URL(api).origin;
@@ -24,7 +29,7 @@ export function securityPolicy(destination) {
       throw new Error('Production Web CSP requires a DNS API hostname or a same-origin proxy');
     }
   }
-  const document = `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'${origin ? ' ' + origin : ''}; base-uri 'self'; object-src 'none'; form-action 'self'`;
+  const document = `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'${origin ? ' ' + origin : ''}; base-uri 'self'; object-src 'none'; form-action 'self'; require-trusted-types-for 'script'; trusted-types angular angular#bundler`;
   return { schemaVersion: 1, apiBaseUrl: api, document,
     responseHeaders: { ...staticHeaders, 'Content-Security-Policy': document + "; frame-ancestors 'none'" } };
 }

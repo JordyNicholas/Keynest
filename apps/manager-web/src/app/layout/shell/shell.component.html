@@ -21,6 +21,10 @@
     }
   </aside>
   <main #page class="main" [class.wide]="wide()" id="workspace-content" tabindex="-1">
+    @if (!auth.browserCookie) {
+      <p class="transport-warning" role="note">This build keeps your sign-in where page scripts can read it. Use it only for
+        local development or a short rollback.</p>
+    }
     <router-outlet (activate)="activatePage(page)" />
   </main>
 </div>

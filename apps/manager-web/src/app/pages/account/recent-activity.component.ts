@@ -1,0 +1,69 @@
+import { DatePipe } from '@angular/common';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { timeout } from 'rxjs';
+import { API_BASE_URL } from '../../injectionTokens';
+import { AuthService } from '../../auth/auth.service';
+
+export type ActivityEvent = { occurredAt: string; action: string; outcome: string };
+
+const LABELS: Record<string, string> = {
+  VAULT_REVEAL: 'Revealed a password', VAULT_CREATE: 'Added an item', VAULT_UPDATE: 'Changed an item',
+  VAULT_DELETE: 'Deleted an item', VAULT_BATCH_DELETE: 'Deleted several items', VAULT_EXPORT_DOWNLOAD: 'Downloaded a backup',
+  VAULT_EXPORT_PREVIEW: 'Prepared a backup', VAULT_RESTORE_APPLY: 'Restored a backup', VAULT_RESTORE_PREVIEW: 'Checked a backup',
+  VAULT_HEALTH_CHECK: 'Checked password health', BROWSER_LOGIN: 'Signed in', AUTH_LOGIN: 'Signed in with a token',
+  AUTH_SECOND_FACTOR: 'Entered a two-step code', BROWSER_LOGOUT: 'Signed out', BROWSER_LOGOUT_ALL: 'Signed out everywhere',
+  AUTH_LOGOUT_ALL: 'Signed out everywhere', BROWSER_PASSWORD: 'Changed the password', AUTH_PASSWORD_CHANGE: 'Changed the password',
+  BROWSER_UNLOCK: 'Confirmed the password to reveal more', SECOND_FACTOR_ENABLE: 'Turned on two-step sign-in',
+  SECOND_FACTOR_DISABLE: 'Turned off two-step sign-in', SECOND_FACTOR_RECOVERY_CODES: 'Made new recovery codes',
+};
+
+/** A readable name for a security event's action; unknown actions keep their name in plain words. */
+export function activityLabel(action: string): string {
+  return LABELS[action] ?? action.toLowerCase().replace(/_/g, ' ').replace(/^./, first => first.toUpperCase());
+}
+
+/**
+ * ADR-0033 §2: this account's own security events of the last seven days, newest first, so the owner can spot reveals
+ * or changes they did not make. Only time, action and outcome are shown; the server keeps no more.
+ */
+@Component({
+  selector: 'kn-recent-activity',
+  imports: [DatePipe],
+  template: `@if (state() === 'loading') { <p role="status">Loading recent activity…</p> }
+    @else if (state() === 'failed') { <p role="alert">Recent activity is unavailable right now.</p> }
+    @else if (!events().length) { <p>No activity in the last seven days.</p> }
+    @else {
+      <p>The last seven days, newest first. The newest action can take a moment to appear. If you see something you did not do,
+        change your password and sign out everywhere.</p>
+      <ul class="activity">
+        @for (event of events(); track $index) {
+          <li><time [attr.datetime]="event.occurredAt">{{ event.occurredAt | date: 'medium' }}</time>:
+            {{ label(event.action) }}@if (event.outcome !== 'SUCCESS') { <span> (refused)</span> }</li>
+        }
+      </ul>
+    }`,
+})
+export class RecentActivityComponent implements OnInit {
+  private readonly http = inject(HttpClient);
+  private readonly api = inject(API_BASE_URL);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+  readonly state = signal<'loading' | 'ready' | 'failed'>('loading');
+  readonly events = signal<ActivityEvent[]>([]);
+  readonly label = activityLabel;
+
+  ngOnInit(): void {
+    this.http.get<{ events?: unknown }>(`${this.api}/account/activity`, { headers: this.auth.authHeaders() })
+      .pipe(timeout(15000), takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: body => {
+          const events = Array.isArray(body?.events) ? body.events.filter((event): event is ActivityEvent =>
+            typeof event?.occurredAt === 'string' && typeof event?.action === 'string' && typeof event?.outcome === 'string')
+            : [];
+          this.events.set(events.slice(0, 50));this.state.set('ready');
+        },
+        error: () => this.state.set('failed'),
+      });
+  }
+}

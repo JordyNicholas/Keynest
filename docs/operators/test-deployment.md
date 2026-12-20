@@ -80,7 +80,7 @@ This test needs its **own** Vercel project, deployed only from the command line.
    - change the detected settings: **no**, because `vercel.json` provides them.
 
    Don't connect the project to Git.
-3. In the Vercel dashboard, open the new project, then **Settings → Environment Variables**. Add `KEYNEST_SESSION_TRANSPORT` = `bearer` for **Production**. There must be **no** `KEYNEST_API_BASE_URL`, so the build uses the same-origin `/api/v1`.
+3. In the Vercel dashboard, open the new project, then **Settings → Environment Variables**. Add `KEYNEST_SESSION_TRANSPORT` = `bearer` and `KEYNEST_BEARER_BUILD` = `script-readable-session` for **Production** (since ADR-0033 a bearer production build needs this acknowledgement; the pages show a note that the session is script-readable). There must be **no** `KEYNEST_API_BASE_URL`, so the build uses the same-origin `/api/v1`.
 4. **Deploy**, still inside the folder:
 
    ```powershell
@@ -199,11 +199,12 @@ Build the same Web locally so the checker can compare it with what Vercel serves
 git checkout REVISION
 npm ci --prefix apps/manager-web
 $env:KEYNEST_SESSION_TRANSPORT = "bearer"
+$env:KEYNEST_BEARER_BUILD = "script-readable-session"
 npm run build --prefix apps/manager-web
 python scripts/check_https_ingress.py --probe --web-url WEB_ORIGIN/ --api-url WEB_ORIGIN/api/v1 --web-build apps/manager-web/dist/manager-web/browser --revision REVISION
 ```
 
-On macOS or Linux, use `KEYNEST_SESSION_TRANSPORT=bearer npm run build --prefix apps/manager-web` and `python3`. Save the checker's report.
+On macOS or Linux, use `KEYNEST_SESSION_TRANSPORT=bearer KEYNEST_BEARER_BUILD=script-readable-session npm run build --prefix apps/manager-web` and `python3`. Save the checker's report.
 
 ## 7. Walkthrough, bearer mode (Chrome, then Firefox or Edge)
 

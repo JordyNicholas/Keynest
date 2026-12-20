@@ -37,9 +37,9 @@ The Angular app reads `environment.apiBaseUrl`, provided as the `API_BASE_URL` i
 | Local `ng serve` | `src/environments/dev.ts` | `http://localhost:8080/api/v1` |
 | Compose (browser on host) | same as local | `http://localhost:8080/api/v1` when API is on host port 8080 |
 | Production, same origin | `npm run build` with no override | `/api/v1`; reverse proxy routes `/api/**` to Manager API |
-| Production, separate API origin | `KEYNEST_API_BASE_URL=https://api.example.com/api/v1 npm run build` | Validated HTTPS URL compiled into the bundle |
+| Production, separate API origin | Not supported for deployment since ADR-0033: serve the API at `/api/v1` on the Web origin through a proxy. For tests only, `KEYNEST_API_BASE_URL=https://api.example.com/api/v1 KEYNEST_BEARER_BUILD=script-readable-session npm run build` | Validated HTTPS URL compiled into the bundle |
 
-A build for the same-origin API path uses browser cookie sessions by default (#413, D20), and the API then needs `KEYNEST_BROWSER_ORIGIN`; set `KEYNEST_SESSION_TRANSPORT=bearer` to keep bearer sessions. A build for a separate API origin uses bearer sessions. See [browser sessions](browser-sessions.md#manager-web-in-browser-session-mode).
+A build for the same-origin API path uses browser cookie sessions by default (#413, D20), and the API then needs `KEYNEST_BROWSER_ORIGIN`; `KEYNEST_SESSION_TRANSPORT=bearer`, and a build for a separate API origin, keep bearer sessions that page scripts can read, so a production build of either fails unless `KEYNEST_BEARER_BUILD=script-readable-session` acknowledges it ([ADR-0033](../architecture/decisions/ADR-0033-open-security-risks.md) §1); use that only for a rollback, CI or local testing. See [browser sessions](browser-sessions.md#manager-web-in-browser-session-mode).
 
 `ng serve` → development build → `dev.ts`.\
 `npm run build` / Vercel → production build → `prod.ts`.

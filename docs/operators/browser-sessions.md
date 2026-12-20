@@ -125,8 +125,11 @@ A Manager Web build made for the same-origin API path uses browser sessions by d
 
 ```sh
 npm run build                                    # same origin: browser cookies
-KEYNEST_SESSION_TRANSPORT=bearer npm run build   # same origin, bearer kept on purpose
+# Rollback, CI or local testing only (ADR-0033 §1):
+KEYNEST_SESSION_TRANSPORT=bearer KEYNEST_BEARER_BUILD=script-readable-session npm run build
 ```
+
+- Since [ADR-0033](../architecture/decisions/ADR-0033-open-security-risks.md) §1, a **production** build that would keep the bearer (an absolute `KEYNEST_API_BASE_URL`, or `KEYNEST_SESSION_TRANSPORT=bearer`) fails unless `KEYNEST_BEARER_BUILD=script-readable-session` acknowledges that its pages keep the session where scripts can read it. Such a build prints a warning and shows a note on every page. Use it only for the [rollback](#switch-and-rollback-single-instance), CI fixtures or local testing against a loopback API; deploy Manager Web and the API on one address instead. Development builds (`ng serve`) are not checked.
 
 - `KEYNEST_SESSION_TRANSPORT` accepts `bearer` or `browser-cookie`. Unset or empty, it follows the API destination: `browser-cookie` for a same-origin path (the default `/api/v1` or a prefixed path such as `/keynest/api/v1`), `bearer` for an absolute `KEYNEST_API_BASE_URL`. Any other value fails the build.
 - An explicit `browser-cookie` with an absolute `KEYNEST_API_BASE_URL` fails the build, because the `__Host-` cookies and Origin checks never cross origins.
@@ -156,7 +159,7 @@ First-owner setup still works: after the owner is created, the page signs in thr
   - a recognized cookie on any `/api/v1/auth` route, matched as routing matches it (decoded, path parameters ignored), so bearer sign-in, setup, signup and session routes never see browser credentials.
 
   A request from a browser page that carries a bearer (`Authorization`) or asks for one (`/api/v1/auth/login` and its second-factor step) gets `403` `{"error":"bearer_from_browser"}` (ADR-0033 §1). A browser page is one whose request carries `Origin` or any `Sec-Fetch-*` header, which every current browser adds to a script's request and a script cannot remove (a same-origin `GET` may carry only `Sec-Fetch-*`). A proxy that strips both turns this refusal off, so pass them through to the API. Scripts, `curl` and other non-browser clients send neither, so their bearer requests behave exactly as before. Anonymous `/api/v1/auth` routes a page uses (signup and its activation, first-owner setup) are not affected. A lone browser cookie on any other authenticated route is no credential, so it gets `401`. The bearer `/api/v1/auth/password` and `/auth/logout-all` keep refusing the cookie with `400` as above; the browser equivalents are the `/api/v1/browser` routes.
-- **Web client:** a same-origin build uses browser sessions unless it is made with `KEYNEST_SESSION_TRANSPORT=bearer`, and it offers every owner operation except account creation (see above). A build for a separate API origin, and an explicit bearer build, keep bearer sessions, so they work only while the API has browser sessions off (ADR-0033 §1).
+- **Web client:** a same-origin build uses browser sessions unless it is made with `KEYNEST_SESSION_TRANSPORT=bearer`, and it offers every owner operation except account creation (see above). A production build for a separate API origin, or an explicit bearer build, needs `KEYNEST_BEARER_BUILD=script-readable-session` and works only while the API has browser sessions off (ADR-0033 §1).
 - **Real-deployment evidence:** on December 9, 2026 the [switch and rollback procedure](#switch-and-rollback-single-instance) passed on a private real-HTTPS [test deployment](test-deployment.md), with one API instance, in Chrome and Edge on Windows ([#278 evidence](https://github.com/JordyNicholas/Keynest/issues/278#issuecomment-7540772315)). The CI fixture also runs in Firefox (D20); the owner's Firefox walkthrough is tracked on #278. Safari and more than one API instance (M2) are not verified.
 
 ## Maintenance
@@ -200,7 +203,7 @@ Run one API instance against the database. An instance started with the flag off
 
 **Roll back.** Do steps 1 and 2 back to back, in a short maintenance window:
 1. On the API, set `KEYNEST_BROWSER_SESSION_ENABLED=false`. Keep `KEYNEST_BROWSER_ORIGIN`, so the clear route stays available, and keep the Web origin in `KEYNEST_CORS_ALLOWED_ORIGINS`, which a bearer build behind a TLS-terminating proxy needs too. Restart. The startup log reports how many browser sessions were revoked.
-2. Deploy the **bearer** Web build (`KEYNEST_SESSION_TRANSPORT=bearer`). Between steps 1 and 2, the browser-session build can't sign in, because its routes are gone.
+2. Deploy the **bearer** Web build (`KEYNEST_SESSION_TRANSPORT=bearer` with `KEYNEST_BEARER_BUILD=script-readable-session`). Between steps 1 and 2, the browser-session build can't sign in, because its routes are gone.
 
    Don't reverse the order. While the flag is on, the API answers `400` to any request that carries a Keynest cookie on a sign-in route, or a cookie together with a bearer. A browser still holding a cookie therefore can't sign in with the bearer build until the flag is off.
 3. Users sign in with the bearer build. With the flag off, leftover Keynest cookies are ignored. Browsers can drop them through **Clear Keynest sign-in cookies** on the setup page.

@@ -19,10 +19,10 @@ import { ApiHealthPageComponent } from '../tools/api-health.component';
 
 import { logoutSession } from '../../auth/logout-session';
 import { BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from '../../auth/browser-session.service';
-
+import { RecentActivityComponent } from './recent-activity.component';
 @Component({
   selector: 'kn-account-page',
-  imports: [InlineErrorComponent, MatButtonModule, MatDialogModule, PreserveDisclosureSizeDirective, PolicyExplanationComponent, PasswordPolicySettingsComponent, TwoStepSignInComponent, ApiHealthPageComponent],
+  imports: [InlineErrorComponent, MatButtonModule, MatDialogModule, PreserveDisclosureSizeDirective, PolicyExplanationComponent, PasswordPolicySettingsComponent, TwoStepSignInComponent, ApiHealthPageComponent, RecentActivityComponent],
   templateUrl: './account.component.html',
   styleUrls: ['../page-shared.css', './account.component.css'],
 })
@@ -39,6 +39,7 @@ export class AccountPageComponent {
   /** Browser-cookie builds (#413): the mailbox state comes from the session presentation, not /auth/me. */
   readonly browserCookie = this.auth.browserCookie;
   readonly policyOpen = signal(false);
+  readonly activityOpen = signal(false);
   readonly healthOpen = signal(false);
   readonly error = signal('');
   readonly loggingOut = signal(false);

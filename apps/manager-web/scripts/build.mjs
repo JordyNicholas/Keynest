@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { apiBaseUrl } from './api-base-url.mjs';
-import { sessionTransport } from './session-transport.mjs';
+import { productionTransport, sessionTransport } from './session-transport.mjs';
 import { readFile } from 'node:fs/promises';
 import { installPolicy, productionOutput } from './web-security.mjs';
 
@@ -16,9 +16,16 @@ if (ensurePolicy.status) {
 
 let destination;
 let transport;
+let production;
 try {
   destination = apiBaseUrl(process.env.KEYNEST_API_BASE_URL);
-  transport = sessionTransport(process.env.KEYNEST_SESSION_TRANSPORT, destination);
+  const angular = JSON.parse(await readFile(new URL('../angular.json', import.meta.url), 'utf8'));
+  production = productionOutput(fileURLToPath(new URL('..', import.meta.url)), angular, process.argv.slice(2)) !== null;
+  transport = productionTransport(sessionTransport(process.env.KEYNEST_SESSION_TRANSPORT, destination), production,
+    process.env.KEYNEST_BEARER_BUILD);
+  if (production && transport === 'bearer')
+    console.warn('WARNING: this production build keeps the session where page scripts can read it (T02). Use it only '
+      + 'for CI, local testing or the browser-session rollback.');
 } catch (error) {
   // Do not echo a rejected value, which could contain a mistakenly supplied credential.
   console.error(error.message);

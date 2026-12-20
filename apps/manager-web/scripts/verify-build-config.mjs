@@ -6,6 +6,7 @@ import { verifyCspBuild } from './verify-csp-build.mjs';
 import { validatePolicy } from './web-security.mjs';
 import { verifyRotationDiagnostics } from './verify-rotation-diagnostics.mjs';
 import { verifyHitTest } from './verify-hit-test.mjs';
+import { BEARER_BUILD_ACKNOWLEDGEMENT } from './session-transport.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const build = fileURLToPath(new URL('./build.mjs', import.meta.url));
@@ -16,6 +17,8 @@ function compile(destination, outputPath, transport) {
   const env = { ...process.env };
   delete env.KEYNEST_API_BASE_URL;
   delete env.KEYNEST_SESSION_TRANSPORT;
+  // ADR-0033 §1: the bearer builds below are CI fixtures, so they carry the explicit acknowledgement.
+  env.KEYNEST_BEARER_BUILD = BEARER_BUILD_ACKNOWLEDGEMENT;
   if (destination !== undefined) {
     env.KEYNEST_API_BASE_URL = destination;
   }

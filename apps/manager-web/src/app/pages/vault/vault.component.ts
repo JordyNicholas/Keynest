@@ -8,6 +8,7 @@ import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { VaultExportDialogComponent } from './vault-export-dialog.component';
 import { BatchDeleteResult, VaultBatchDeleteDialogComponent } from './vault-batch-delete-dialog.component';
 import { RestoreResult, VaultRestoreDialogComponent } from './vault-restore-dialog.component';
+import { UnlockRevealsDialogComponent } from './unlock-reveals-dialog.component';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { finalize, Subscription } from 'rxjs';
@@ -325,10 +326,29 @@ export class VaultPageComponent implements OnDestroy {
           }
         },
         error: failure => {
-          if (this.revealRequests.get(id) === request && this.auth.token() === token) this.error.set(this.failures.message(failure, 'reveal this password'));
+          if (this.revealRequests.get(id) !== request || this.auth.token() !== token) return;
+          // ADR-0033 §2: this session used its reveals; the owner confirms the password, then the reveal runs again.
+          if (failure?.status === 403 && failure.error?.error === 'reveal_unlock_required' && this.auth.browserCookie) { this.askToUnlock(id, token);return; }
+          this.error.set(this.failures.message(failure, 'reveal this password'));
         },
       });
     this.revealSubscriptions.set(id, subscription);
+  }
+
+  private unlockDialog?: MatDialogRef<UnlockRevealsDialogComponent, boolean>;
+
+  private askToUnlock(id: string, token: string | null): void {
+    if (this.unlockDialog) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const dialog = this.dialogs.open(UnlockRevealsDialogComponent, {
+      width: '32rem', maxWidth: 'calc(100vw - 2rem)', ariaLabelledBy: 'unlock-reveals-title', restoreFocus: true,
+      enterAnimationDuration: reduced ? 0 : 180, exitAnimationDuration: reduced ? 0 : 160,
+    });
+    this.unlockDialog = dialog;
+    dialog.afterClosed().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(confirmed => {
+      if (this.unlockDialog === dialog) this.unlockDialog = undefined;
+      if (confirmed === true && !this.destroyRef.destroyed && this.auth.token() === token && this.expandedId() === id) this.reveal(id);
+    });
   }
 
   /** Hides the browser check's warning; the record keeps the higher version, so the next reveal warns again. */

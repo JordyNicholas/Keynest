@@ -245,6 +245,17 @@ export class BrowserSessionService implements OnDestroy {
   }
 
   /**
+   * Prove the password again (and a code with two-step sign-in on) to reveal more passwords in this session
+   * (`POST /browser/unlock`, ADR-0033 §2). Only a 204 confirms it; nothing else about the session changes.
+   */
+  unlockReveals(currentPassword: string, code?: string): Promise<BrowserOwnerOperation> {
+    return this.ownerOperation(async headers => {
+      await firstValueFrom(this.http.post(`${this.api}/browser/unlock`, code ? { currentPassword, code } : { currentPassword },
+        { headers }).pipe(timeout(15000)));
+    });
+  }
+
+  /**
    * Replace the password (`POST /browser/password`). The server revokes every prior session and sets a fresh session
    * cookie; this tab adopts the returned identity and CSRF value as a new session, and other tabs reconcile.
    */

@@ -293,6 +293,15 @@ describe('Bounded Vault browsing', () => {
     http.expectOne(endpoint).flush(page());expect(component.items()).toEqual([]);expect(component.counts()?.total).toBe(0);expect(component.pending()).toBe(false);
   });
 
+  it('shows an unlock refusal as an error in a bearer build, without asking for the password (ADR-0033)', () => {
+    const dialogs = vi.spyOn(TestBed.inject(MatDialog), 'open');
+    load();open();component.reveal(sample.id);
+    http.expectOne(`/api/v1/vault/items/${sample.id}/reveal`)
+      .flush({ error: 'reveal_unlock_required' }, { status: 403, statusText: 'Forbidden' });
+    fixture.detectChanges();
+    expect(dialogs).not.toHaveBeenCalled();expect(component.error()).not.toBe('');
+    expect(component.revealed()[sample.id]).toBeUndefined();
+  });
   it('warns when a reveal comes back older than this browser revealed, without repairing or hiding it (ADR-0025 §3)', () => {
     load();open();reveal(3);expect(component.rollbackWarning()).toBe('');expect(recorded()).toEqual({ [sample.id]: 3 });
     // Only item IDs and generations reach storage: no label, account or secret.
