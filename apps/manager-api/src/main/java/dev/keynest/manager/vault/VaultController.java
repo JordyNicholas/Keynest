@@ -50,6 +50,16 @@ public class VaultController {
   record PolicyError(String code, List<String> violations) {
   }
 
+  /**
+   * ADR-0032 §4: the item's own rules cannot be used. The single violation code says why: a parser code
+   * ({@code rules.*}) or {@code item_rules.*}.
+   */
+  @ExceptionHandler(VaultService.ItemRulesRefused.class)
+  ResponseEntity<PolicyError> itemRulesRefused(VaultService.ItemRulesRefused refused) {
+    return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
+      .body(new PolicyError("VAULT_ITEM_RULES", List.of(refused.code())));
+  }
+
   /** ADR-0031 §2: the item's kind and policy ID disagree, so it is neither opened nor changed. */
   @ExceptionHandler(VaultItemKindMismatch.class)
   ResponseEntity<Map<String, String>> kindMismatch() {
@@ -142,7 +152,7 @@ public class VaultController {
     return vaultService.create(user,
       new VaultService.CreateVaultItemRequest(body.label(), body.url(), body.username(), body.password(),
         body.generate(), body.policyId(), body.expiresInDays(), body.notifyBeforeDays(), body.expiresAt(), body.kind(),
-        body.forItem()));
+        body.forItem(), body.itemRules()));
   }
 
   @PutMapping("/{id}")
@@ -151,7 +161,8 @@ public class VaultController {
     UserAccount user = RequestOwner.require(request);
     return vaultService.update(user, id,
       new VaultService.UpdateVaultItemRequest(body.label(), body.url(), body.username(), body.password(),
-        body.policyId(), body.expiresInDays(), body.notifyBeforeDays(), body.expiresAt(), body.kind(), body.forItem()));
+        body.policyId(), body.expiresInDays(), body.notifyBeforeDays(), body.expiresAt(), body.kind(), body.forItem(),
+        body.itemRules()));
   }
 
   /** ADR-0031 §5: removes one recovery code, named by its position and the generation from the reveal. */
@@ -172,12 +183,14 @@ public class VaultController {
 
   public record CreateBody(@NotBlank @Size(max = 200) String label, @Size(max = 2000) String url,
     @Size(max = 320) String username, String password, Boolean generate, String policyId, Integer expiresInDays,
-    Integer notifyBeforeDays, Instant expiresAt, @Size(max = 32) String kind, @Size(max = 36) String forItem) {
+    Integer notifyBeforeDays, Instant expiresAt, @Size(max = 32) String kind, @Size(max = 36) String forItem,
+    @Size(max = 4096) String itemRules) {
   }
 
   public record UpdateBody(@Size(max = 200) String label, @Size(max = 2000) String url,
     @Size(max = 320) String username, String password, String policyId, Integer expiresInDays, Integer notifyBeforeDays,
-    Instant expiresAt, @Size(max = 32) String kind, @Size(max = 36) String forItem) {
+    Instant expiresAt, @Size(max = 32) String kind, @Size(max = 36) String forItem,
+    @Size(max = 4096) String itemRules) {
   }
 
   /** {@code index} counts from 0 in the list as last revealed; {@code generation} is the one that reveal reported. */

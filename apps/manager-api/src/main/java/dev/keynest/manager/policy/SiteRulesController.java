@@ -4,6 +4,7 @@ import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.http.BoundedJsonBody;
+import dev.keynest.policy.rules.PasswordRulesException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
@@ -21,9 +22,13 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @RestController
 public class SiteRulesController {
-  /** The URL field is capped at {@link SiteRulesCatalog#MAX_URL_LENGTH}; JSON escaping can add a little. */
-  static final int MAX_BYTES = 8_192;
-  private static final Map<String, Integer> FIELDS = Map.of("url", SiteRulesCatalog.MAX_URL_LENGTH);
+  /**
+   * The URL field is capped at {@link SiteRulesCatalog#MAX_URL_LENGTH} and the item's own rules at twice the parser's
+   * limit before trimming; JSON escaping can add a little.
+   */
+  static final int MAX_BYTES = 16_384;
+  private static final Map<String, Integer> FIELDS = Map.of("url", SiteRulesCatalog.MAX_URL_LENGTH, "itemRules",
+    2 * ItemRulesText.MAX_LENGTH);
 
   private final AccountPasswordPolicyService accountPolicies;
   private final ItemPasswordPolicies itemPolicies;
@@ -37,7 +42,7 @@ public class SiteRulesController {
   }
 
   @PostMapping(ApiPaths.VAULT_SITE_RULES)
-  public ResponseEntity<Lookup> lookup(HttpServletRequest request) {
+  public ResponseEntity<?> lookup(HttpServletRequest request) {
     UserAccount owner = RequestOwner.require(request);
     Map<String, String> body;
     try {
@@ -49,7 +54,15 @@ public class SiteRulesController {
     }
     String url = body.get("url");
     AccountPasswordPolicyService.AccountRules account = accountPolicies.forItemsRead(owner.getId());
-    ItemPasswordPolicies.ItemRules rules = itemPolicies.resolve(account, url);
+    ItemPasswordPolicies.ItemRules rules;
+    try {
+      // ADR-0032 §7: with the item's own rules, the answer says whether they would apply; nothing is stored.
+      rules = itemPolicies.resolve(account, url, ItemRulesText.normalize(body.get("itemRules")));
+    } catch (PasswordRulesException malformed) {
+      return refused(malformed.code());
+    } catch (IllegalArgumentException refused) {
+      return refused(refused.getMessage());
+    }
     SiteRulesCatalog.Site site = rules.site();
     Lookup lookup = new Lookup(SiteRulesCatalog.httpsHost(url),
       site == null ? null : new Site(site.domain(), site.text(), catalog.dataset()), rules.status(),
@@ -57,6 +70,12 @@ public class SiteRulesController {
       new Policy(account.policy().id(), AccountPasswordPolicyService.Rules.from(account.policy())), rules.notKept(),
       rules.changePasswordUrl());
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(lookup);
+  }
+
+  /** The same error shape as a Vault save that refuses the item's own rules (ADR-0032 §4). */
+  private static ResponseEntity<Map<String, Object>> refused(String code) {
+    return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
+      .body(Map.of("code", "VAULT_ITEM_RULES", "violations", List.of(code)));
   }
 
   /**

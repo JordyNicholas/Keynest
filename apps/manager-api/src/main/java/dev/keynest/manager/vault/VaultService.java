@@ -10,11 +10,13 @@ import dev.keynest.manager.limits.RateLimitWindows;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
 import dev.keynest.manager.policy.PasswordChecks;
 import dev.keynest.manager.policy.ItemPasswordPolicies;
+import dev.keynest.manager.policy.ItemRulesText;
 import dev.keynest.manager.security.PasswordHashingService;
 import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.ValidationResult;
 import dev.keynest.policy.kind.CredentialKind;
 import dev.keynest.policy.kind.CredentialKinds;
+import dev.keynest.policy.rules.PasswordRulesException;
 import dev.keynest.seal.KeynestSeal;
 import dev.keynest.seal.SealFormat;
 import dev.keynest.seal.SealFormatException;
@@ -165,8 +167,11 @@ public class VaultService {
     Instant expiresAt = resolveExpiry(request.expiresInDays(), request.expiresAt(), now);
     String username = blankToNull(request.username());
     String url = blankToNull(request.url());
+    String itemRules = itemRulesOf(request.itemRules());
+    if (itemRules != null && kind != CredentialKind.LOGIN)
+      throw new ItemRulesRefused("item_rules.not_login");
     ItemCheck check = kind == CredentialKind.LOGIN
-      ? currentPolicy(user, url, request.policyId())
+      ? currentPolicy(user, url, itemRules, true, request.policyId())
       : kindPolicy(user, kind, request.policyId());
     String policyId = check.policy().id();
     String password = resolvePassword(request, check, username);
@@ -182,6 +187,7 @@ public class VaultService {
       request.notifyBeforeDays() == null ? Integer.valueOf(14) : request.notifyBeforeDays(), now, now);
     item.setKind(kind);
     item.setForItem(forItem);
+    item.setItemRules(check.itemRules());
     if (kind == CredentialKind.RECOVERY_CODES)
       item.setCodesLeft(CredentialKinds.recoveryCodes(password).size());
     requireGeneration(item, sealed);
@@ -208,6 +214,15 @@ public class VaultService {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An item's kind cannot be changed");
     if (request.forItem() != null)
       item.setForItem(request.forItem().isBlank() ? null : forItemOf(user, kind, request.forItem()));
+    // ADR-0032 §5: null keeps the item's own rules, empty removes them, a string replaces them. They change only with a
+    // new password, which is sealed under the policy ID that names them.
+    String offeredRules = request.itemRules() == null ? null : itemRulesOf(request.itemRules());
+    // A client that sends the item's own rules back unchanged, for example with a label edit, changes nothing.
+    boolean sameRules = request.itemRules() != null && Objects.equals(offeredRules, VaultItemRules.active(item));
+    if (request.itemRules() != null && !newSecret && !sameRules)
+      throw new ItemRulesRefused("item_rules.needs_new_password");
+    if (offeredRules != null && kind != CredentialKind.LOGIN)
+      throw new ItemRulesRefused("item_rules.not_login");
     Instant expiresAt = resolveExpiry(request.expiresInDays(), request.expiresAt(), Instant.now());
     if (request.label() != null && !request.label().isBlank()) {
       item.setLabel(request.label().trim());
@@ -220,12 +235,16 @@ public class VaultService {
     }
     if (newSecret) {
       // The item's URL as it will be saved: the site's rules come from it (ADR-0030 §3); other kinds use their own.
+      // The item's own rules stay when the request names none and they still apply; offered rules must apply.
       ItemCheck check = kind == CredentialKind.LOGIN
-        ? currentPolicy(user, item.getUrl(), request.policyId())
+        ? request.itemRules() == null
+          ? currentPolicy(user, item.getUrl(), VaultItemRules.active(item), false, request.policyId())
+          : currentPolicy(user, item.getUrl(), offeredRules, true, request.policyId())
         : kindPolicy(user, kind, request.policyId());
       String policyId = check.policy().id();
       assertValid(check, request.password(), item.getUsername());
       item.setPolicyId(policyId);
+      item.setItemRules(check.itemRules());
       store(item, sealPassword(request.password(), item.getUserId(), item.getId(), policyId, nextGeneration(item)));
       if (kind == CredentialKind.RECOVERY_CODES)
         item.setCodesLeft(CredentialKinds.recoveryCodes(request.password()).size());
@@ -269,25 +288,79 @@ public class VaultService {
   }
 
   /**
-   * The rules for an item with this URL, found on the server from the URL and the pinned site list (ADR-0030 §3). A
-   * client that sends a policy ID must name these rules, so it cannot choose weaker ones.
+   * The rules for an item with this URL, found on the server from the URL and the pinned site list (ADR-0030 §3), or
+   * the item's own rules where they apply (ADR-0032 §4). Offered rules ({@code required}) that do not apply refuse the
+   * save; kept rules that no longer apply give way to what the URL finds. A client that sends a policy ID must name
+   * these rules, so it cannot choose weaker ones.
    */
-  private ItemCheck currentPolicy(UserAccount user, String url, String requestedId) {
+  private ItemCheck currentPolicy(UserAccount user, String url, String itemRules, boolean required,
+    String requestedId) {
     AccountPasswordPolicyService.AccountRules account = accountPolicies.forItems(user);
-    PasswordPolicy policy = itemPolicies.resolve(account, url).policy();
+    ItemPasswordPolicies.ItemRules resolved;
+    try {
+      resolved = itemPolicies.resolve(account, url, itemRules);
+    } catch (PasswordRulesException malformed) {
+      // Kept rules that a later, stricter parser refuses give way to what the URL finds, like rules that no longer
+      // apply; offered rules are refused with the parser's code.
+      if (required)
+        throw new ItemRulesRefused(malformed.code());
+      resolved = itemPolicies.resolve(account, url);
+    }
+    if (itemRules != null && !resolved.itemRulesApply()) {
+      if (required)
+        throw new ItemRulesRefused(refusal(resolved.status()));
+      resolved = itemPolicies.resolve(account, url);
+    }
+    PasswordPolicy policy = resolved.policy();
     if (requestedId != null && !requestedId.isBlank() && !policy.id().equals(requestedId)) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "Password policy changed. Reload the form.");
     }
-    return new ItemCheck(policy, account.policy());
+    return new ItemCheck(policy, account.policy(), null, resolved.itemRulesApply() ? itemRules : null);
+  }
+
+  /** The shortest password Keynest generates under an item's own rules (ADR-0032 §4). */
+  static final int MIN_GENERATED_FOR_ITEM_RULES = 8;
+
+  /** The violation code for offered item rules that do not apply (ADR-0032 §4). */
+  private static String refusal(ItemPasswordPolicies.Status status) {
+    return switch (status) {
+      case LISTED_SITE_WINS -> "item_rules.listed_site";
+      case SWITCHED_OFF -> "item_rules.switched_off";
+      case NO_HTTPS_ADDRESS -> "item_rules.needs_https";
+      default -> "item_rules.cannot_apply";
+    };
+  }
+
+  /** A request's item rules as stored, or {@code null}. */
+  private static String itemRulesOf(String requested) {
+    try {
+      return ItemRulesText.normalize(requested);
+    } catch (IllegalArgumentException refused) {
+      throw new ItemRulesRefused(refused.getMessage());
+    }
+  }
+
+  /** ADR-0032 §4: the item's own rules cannot be used; {@code code} says why. */
+  static final class ItemRulesRefused extends RuntimeException {
+    private final String code;
+
+    ItemRulesRefused(String code) {
+      super("item rules refused");
+      this.code = code;
+    }
+
+    String code() {
+      return code;
+    }
   }
 
   /**
    * The rules an item resolved to, and the account's own rules beside them. {@code kind} is {@code null} for a login,
    * whose rules are the account's or the website's.
    */
-  private record ItemCheck(PasswordPolicy policy, PasswordPolicy account, CredentialKind kind) {
-    ItemCheck(PasswordPolicy policy, PasswordPolicy account) {
-      this(policy, account, null);
+  private record ItemCheck(PasswordPolicy policy, PasswordPolicy account, CredentialKind kind, String itemRules) {
+    ItemCheck(PasswordPolicy policy, PasswordPolicy account, CredentialKind kind) {
+      this(policy, account, kind, null);
     }
   }
 
@@ -398,6 +471,9 @@ public class VaultService {
 
   private String resolvePassword(CreateVaultItemRequest request, ItemCheck check, String username) {
     if (Boolean.TRUE.equals(request.generate())) {
+      // ADR-0032 threat model: under an item's own rules Keynest generates no password shorter than 8 characters.
+      if (check.itemRules() != null && check.policy().maxLength() < MIN_GENERATED_FOR_ITEM_RULES)
+        throw new ItemRulesRefused("item_rules.too_short_to_generate");
       if (check.kind() != null && !check.kind().generated())
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Keynest does not generate this kind");
       for (int attempt = 0; attempt < 100; attempt++) {
@@ -644,7 +720,8 @@ public class VaultService {
       return VaultItemView.kindMismatch(item.getId());
     return new VaultItemView(item.getId(), item.getLabel(), item.getUrl(), item.getUsername(), item.getPolicyId(),
       item.getExpiresAt(), item.getLastRotatedAt(), item.getNotifyBeforeDays(), item.getCreatedAt(),
-      item.getUpdatedAt(), false, item.getKind(), item.getCodesLeft(), item.getForItem(), null);
+      item.getUpdatedAt(), false, item.getKind(), item.getCodesLeft(), item.getForItem(), null,
+      VaultItemRules.active(item), VaultItemRules.unavailable(item) ? Boolean.TRUE : null);
   }
 
   private static String blankToNull(String value) {
@@ -656,7 +733,15 @@ public class VaultService {
    * login an authenticator key or recovery codes belong to (ADR-0031 §3).
    */
   public record CreateVaultItemRequest(String label, String url, String username, String password, Boolean generate,
-    String policyId, Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt, String kind, String forItem) {
+    String policyId, Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt, String kind, String forItem,
+    String itemRules) {
+    public CreateVaultItemRequest(String label, String url, String username, String password, Boolean generate,
+      String policyId, Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt, String kind,
+      String forItem) {
+      this(label, url, username, password, generate, policyId, expiresInDays, notifyBeforeDays, expiresAt, kind,
+        forItem, null);
+    }
+
     public CreateVaultItemRequest(String label, String url, String username, String password, Boolean generate,
       String policyId, Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt) {
       this(label, url, username, password, generate, policyId, expiresInDays, notifyBeforeDays, expiresAt, null, null);
@@ -670,10 +755,16 @@ public class VaultService {
 
   /**
    * {@code kind}, when sent, must be the item's own kind; {@code forItem} {@code null} keeps the link, empty clears it,
-   * an ID sets it (ADR-0031 §3).
+   * an ID sets it (ADR-0031 §3). {@code itemRules} {@code null} keeps the item's own rules, empty removes them, a
+   * string replaces them; either change needs a new password (ADR-0032 §5).
    */
   public record UpdateVaultItemRequest(String label, String url, String username, String password, String policyId,
-    Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt, String kind, String forItem) {
+    Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt, String kind, String forItem, String itemRules) {
+    public UpdateVaultItemRequest(String label, String url, String username, String password, String policyId,
+      Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt, String kind, String forItem) {
+      this(label, url, username, password, policyId, expiresInDays, notifyBeforeDays, expiresAt, kind, forItem, null);
+    }
+
     public UpdateVaultItemRequest(String label, String url, String username, String password, String policyId,
       Integer expiresInDays, Integer notifyBeforeDays, Instant expiresAt) {
       this(label, url, username, password, policyId, expiresInDays, notifyBeforeDays, expiresAt, null, null);
@@ -689,10 +780,21 @@ public class VaultService {
    * An item's details. {@code unavailable} marks an item that differs from the rollback anchor (ADR-0025) or whose kind
    * and policy ID disagree (ADR-0031 §2): only its ID and {@code unavailableReason} are shown. {@code codesLeft} is
    * set for recovery codes only, {@code forItem} for an authenticator key or recovery codes linked to a login.
+   * {@code itemRules} is the item's own rules string in force (ADR-0032 §5); {@code itemRulesUnavailable} is
+   * {@code true} when the policy ID names the item's own rules but the stored string does not match it, so the item is
+   * checked against the rules its URL finds.
    */
   public record VaultItemView(UUID id, String label, String url, String username, String policyId, Instant expiresAt,
     Instant lastRotatedAt, Integer notifyBeforeDays, Instant createdAt, Instant updatedAt, boolean unavailable,
-    String kind, Integer codesLeft, UUID forItem, String unavailableReason) {
+    String kind, Integer codesLeft, UUID forItem, String unavailableReason, String itemRules,
+    Boolean itemRulesUnavailable) {
+
+    public VaultItemView(UUID id, String label, String url, String username, String policyId, Instant expiresAt,
+      Instant lastRotatedAt, Integer notifyBeforeDays, Instant createdAt, Instant updatedAt, boolean unavailable,
+      String kind, Integer codesLeft, UUID forItem, String unavailableReason) {
+      this(id, label, url, username, policyId, expiresAt, lastRotatedAt, notifyBeforeDays, createdAt, updatedAt,
+        unavailable, kind, codesLeft, forItem, unavailableReason, null, null);
+    }
 
     /** Why an item is unavailable: it differs from the rollback anchor. */
     public static final String ROLLBACK_ANCHOR = "rollback_anchor";

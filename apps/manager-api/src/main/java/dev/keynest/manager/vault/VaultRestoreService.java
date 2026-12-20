@@ -2,6 +2,8 @@ package dev.keynest.manager.vault;
 
 import dev.keynest.policy.kind.CredentialKind;
 import dev.keynest.policy.kind.CredentialKinds;
+import dev.keynest.policy.rules.PasswordRulesParser;
+import dev.keynest.manager.policy.ItemRulesText;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -162,6 +164,7 @@ public class VaultRestoreService {
                 instant(row, "createdAt"), instant(row, "updatedAt"));
               created.setKind(kind);
               applyKindDetails(created, kind, row, restoredIds);
+              created.setItemRules(itemRulesOf(row));
               VaultService.requireGeneration(created, sealed);
               em.persist(created);
             } else {
@@ -173,6 +176,7 @@ public class VaultRestoreService {
                 throw new VaultRestoreFailure(RESTORE_CHANGED);
               target.setPolicyId(policyId);
               applyKindDetails(target, kind, row, restoredIds);
+              target.setItemRules(itemRulesOf(row));
               VaultService.store(target, sealed);
               target.setExpiresAt(instant(row, "expiresAt"));
               target.setLastRotatedAt(instant(row, "lastRotatedAt"));
@@ -210,6 +214,7 @@ public class VaultRestoreService {
     String policyId = row.path("policyId").textValue();
     if (!kind.agreesWith(policyId))
       throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+    requireItemRules(row, kind, policyId);
     if (kind == CredentialKind.LOGIN) {
       if (row.has("forItem") || row.has("codesLeft"))
         throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
@@ -221,6 +226,32 @@ public class VaultRestoreService {
       throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
     if (row.has("codesLeft") && kind != CredentialKind.RECOVERY_CODES)
       throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+  }
+
+  /**
+   * ADR-0032 §5: an item's own rules belong to a login, must parse, and must be the string its policy ID names. A row
+   * whose policy ID names item rules but carries none was exported while its stored string no longer matched; it is
+   * restored without them and reads as it did at the source, with its rules unavailable.
+   */
+  private static void requireItemRules(JsonNode row, CredentialKind kind, String policyId) {
+    JsonNode value = row.path("itemRules");
+    if (value.isMissingNode())
+      return;
+    if (kind != CredentialKind.LOGIN || !value.isTextual())
+      throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+    try {
+      String rules = ItemRulesText.normalize(value.textValue());
+      if (rules == null || !rules.equals(value.textValue()) || !ItemRulesText.matches(policyId, rules))
+        throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+      PasswordRulesParser.parse(rules);
+    } catch (IllegalArgumentException invalid) {
+      throw new VaultRestoreFailure(RESTORE_INVALID_FILE);
+    }
+  }
+
+  /** The row's own rules, already checked by {@link #requireItemRules}, or {@code null}. */
+  private static String itemRulesOf(JsonNode row) {
+    return row.path("itemRules").isTextual() ? row.path("itemRules").textValue() : null;
   }
 
   /**
