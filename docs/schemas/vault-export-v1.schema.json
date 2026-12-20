@@ -233,6 +233,13 @@
             "minimum": 1,
             "maximum": 50,
             "description": "ADR-0031 §5. Recovery codes left; restore recounts them from the list instead of trusting this value."
+          },
+          "itemRules": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[ -~]+$",
+            "description": "ADR-0032 §5. The owner's own Password Rules string for a website-password item, written only while in force. The item's policyId is keynest.page. and the first 32 hexadecimal characters of the string's SHA-256; restore refuses a row where they disagree."
           }
         }
       }

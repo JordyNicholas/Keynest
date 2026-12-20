@@ -156,7 +156,7 @@ class SiteRulesIntegrationTest {
     mvc.perform(post(ApiPaths.VAULT_SITE_RULES).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
       .content("{\"url\":\"https://devstore.cn\",\"rules\":\"minlength: 1;\"}")).andExpect(status().isBadRequest());
     mvc.perform(post(ApiPaths.VAULT_SITE_RULES).header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
-      .content("{\"url\":\"https://" + "a".repeat(9_000) + ".com\"}")).andExpect(status().isPayloadTooLarge());
+      .content("{\"url\":\"https://" + "a".repeat(17_000) + ".com\"}")).andExpect(status().isPayloadTooLarge());
     mvc.perform(post(ApiPaths.VAULT_SITE_RULES).contentType(MediaType.APPLICATION_JSON)
       .content("{\"url\":\"https://devstore.cn\"}")).andExpect(status().isUnauthorized());
   }

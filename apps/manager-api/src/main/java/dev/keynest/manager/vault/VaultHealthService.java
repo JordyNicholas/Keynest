@@ -134,10 +134,14 @@ public class VaultHealthService {
         CredentialKind kind = CredentialKind.fromWire(item.getKind());
         // ADR-0031 §6: a login is checked against the rules its URL resolves to; any other kind against its own rules,
         // and only logins get a change-password link.
-        ItemPasswordPolicies.ItemRules rules = kind == CredentialKind.LOGIN
-          ? byUrl.computeIfAbsent(String.valueOf(item.getUrl()),
-            ignored -> itemPolicies.resolve(account, item.getUrl()))
-          : null;
+        // ADR-0032 §5: a login under its own rules is checked against them while they still apply, with no cache.
+        String itemRules = kind == CredentialKind.LOGIN ? VaultItemRules.active(item) : null;
+        ItemPasswordPolicies.ItemRules rules = kind != CredentialKind.LOGIN
+          ? null
+          : itemRules == null
+            ? byUrl.computeIfAbsent(String.valueOf(item.getUrl()),
+              ignored -> itemPolicies.resolve(account, item.getUrl()))
+            : itemRulesOrUrl(account, item.getUrl(), itemRules, byUrl);
         String link = rules == null ? null : rules.changePasswordUrl();
         byte[] tag = null;
         try {
@@ -206,6 +210,15 @@ public class VaultHealthService {
       unchanged, unchecked, fewCodesLeft, tokensWithoutExpiry);
   }
 
+  /** The item's own rules where they still apply, else the rules its URL resolves to (ADR-0032 §5). */
+  private ItemPasswordPolicies.ItemRules itemRulesOrUrl(AccountPasswordPolicyService.AccountRules account, String url,
+    String itemRules, Map<String, ItemPasswordPolicies.ItemRules> byUrl) {
+    ItemPasswordPolicies.ItemRules own = itemPolicies.resolve(account, url, itemRules);
+    return own.itemRulesApply()
+      ? own
+      : byUrl.computeIfAbsent(String.valueOf(url), ignored -> itemPolicies.resolve(account, url));
+  }
+
   /** Re-keys the MAC with zeros, so its internal state no longer holds the request key. */
   private static void forget(Mac mac) {
     try {
@@ -243,7 +256,8 @@ public class VaultHealthService {
   /**
    * {@code savedUnderPolicyId} is provenance beside the verdict (IDEA-007), not the reason it fails;
    * {@code checkedAgainstPolicyId} names the rules the password was checked against now: the account's, or the item
-   * site's from the site list in force (ADR-0030 §3). {@code changePasswordUrl} is the item's change-password link, or
+   * site's from the site list in force (ADR-0030 §3), or the item's own rules (ADR-0032 §5, a {@code keynest.page.}
+   * ID). {@code changePasswordUrl} is the item's change-password link, or
    * {@code null} (ADR-0030 §4).
    */
   public record RuleFailure(UUID id, String label, String savedUnderPolicyId, String checkedAgainstPolicyId,

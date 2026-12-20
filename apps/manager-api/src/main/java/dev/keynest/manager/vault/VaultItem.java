@@ -81,6 +81,13 @@ public class VaultItem {
   @Column(name = "for_item")
   private UUID forItem;
 
+  /**
+   * ADR-0032 §5: the owner's own Password Rules string for this website-password item, or {@code null}. It is used only
+   * while the row's policy ID names its digest ({@link dev.keynest.manager.policy.ItemRulesText#matches}).
+   */
+  @Column(name = "item_rules", length = 2048)
+  private String itemRules;
+
   @Column(name = "created_at", nullable = false)
   private Instant createdAt;
 
@@ -259,5 +266,15 @@ public class VaultItem {
 
   void setForItem(UUID forItem) {
     this.forItem = forItem;
+  }
+
+  /** The stored rules string, whether or not it still matches the policy ID. */
+  public String getItemRules() {
+    return itemRules;
+  }
+
+  /** Set together with the policy ID that names its digest, or cleared (ADR-0032 §5). */
+  void setItemRules(String itemRules) {
+    this.itemRules = itemRules;
   }
 }
