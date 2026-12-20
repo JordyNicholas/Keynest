@@ -4,7 +4,7 @@ Open **Vault** to search, filter and manage your saved logins and other secrets.
 
 ## Add, edit, rotate, or delete
 
-- **Add Vault item** saves an existing password or generates one using your account policy. The label identifies the item. Username, website, and expiry are optional.
+- **Add Vault item** saves an existing password or generates one using your account policy (other [kinds](#kinds-of-item) use their own rules). The label identifies the item. Username, website, and expiry are optional.
 - Expand a card and choose **Reveal** to see its password for 15 seconds. **Conceal** hides it sooner. Closing the card, navigating away, or signing out clears the displayed value.
 - **Older password than expected.** Each browser remembers the highest version of every item it has revealed (ADR-0025 §3). The version rises when the password changes or the server re-encrypts it. If a later reveal comes back with a lower version, or with none for an item this browser has seen, Keynest still shows the password but warns that the server's data may have been rolled back. The warning stays on the page until you dismiss it, and the next reveal of that item warns again. Don't rely on that password until whoever runs your Keynest server has checked it. If they confirm the older version is the right one, for example after they restored a backup, choose **I’ve checked, keep this version** and that browser stops warning about it. The browser keeps only item IDs and versions in its local storage, never labels or passwords. Clearing the site's data clears them, items never revealed in this browser are not covered, items not yet on item AAD v2 (Seal v1 items, and older items until the operator runs the Seal migration) carry no version and are not checked, and deleting an item here drops its entry.
 - Use **Edit details** to change metadata. Use **Rotate** to save a replacement after changing the password at the external service.
@@ -18,10 +18,10 @@ Open **Vault** to search, filter and manage your saved logins and other secrets.
 
 Besides website passwords, the Vault keeps four other kinds of secret ([ADR-0031](../architecture/decisions/ADR-0031-credential-kinds.md)). Choose the kind first in **Add Vault item**. It can't be changed later: to change it, add a new item and delete the old one.
 
-| Kind | For | Rules |
+| Kind | Holds | Rules |
 | --- | --- | --- |
 | Website password | A login, as every item was before | Your account rules, or the website's own rules where Keynest knows them |
-| Backup passphrase | A passphrase for a backup, an encrypted disk or a password manager export | At least 20 characters, spaces allowed, no more than 4 identical characters in a row, your blocked strings, and never your Keynest account password. **Generate on save** makes 24 letters and digits |
+| Backup passphrase | A passphrase for a backup, an encrypted disk or a password manager export | At least 20 characters, spaces allowed, no more than 4 identical characters in a row, not containing the item's username or your blocked strings, and never your Keynest account password. **Generate on save** makes 24 letters and digits |
 | API token | A token or key a service issued | 8 to 1,024 printable ASCII characters, no spaces. Keynest doesn't generate tokens |
 | Authenticator key | A website's setup key for an authenticator app (the secret behind its six-digit codes) | The key (16 or more letters A–Z and digits 2–7, spaces and hyphens ignored) or the `otpauth://totp/` link from the website |
 | Recovery codes | A website's single-use recovery codes | One code per line, up to 50 codes, each 4 to 64 printable ASCII characters, no code twice |
@@ -29,7 +29,7 @@ Besides website passwords, the Vault keeps four other kinds of secret ([ADR-0031
 - **Each kind uses its own rules**, never your account rules or a website's rules, because those describe website passwords. The form checks the secret as you save and says what to fix.
 - **Keep second factors apart.** An authenticator key and recovery codes are always items of their own, never inside the login item. If both sat in one place, anyone who opened that item would have both steps of your sign-in. You can link them to their login with **For**, so the Vault shows them side by side; the link opens nothing and you can change or clear it with **Edit details**. Deleting the login clears the link.
 - **No sign-in codes.** Keynest keeps an authenticator key so you can move it to a new phone. It never shows the current six-digit code, so the Vault doesn't become a second authenticator app.
-- **Not your account password.** Keynest refuses a backup passphrase that is your Keynest account password. It compares the passphrase with the stored hash of your account password, so it allows only a few such comparisons a minute: if you see a message asking you to wait, try again a minute later.
+- **Not your account password.** Keynest refuses a backup passphrase that is your Keynest account password. It compares the passphrase with the stored hash of your account password, so it limits how many such comparisons it makes in a short time: if you see a message asking you to wait, try again a minute later.
 - **Recovery codes left.** The Vault card shows how many codes are left without opening the item. Reveal the list, then choose **Mark used** beside the code you just used: Keynest removes it and lowers the count. If the list changed since you revealed it, for example in another tab, nothing is removed and Keynest asks you to reveal it again. The last code can't be marked used; replace the list when the website gives you new codes.
 - **Changing the secret.** **Rotate** works for website passwords and backup passphrases, and can generate a new passphrase. A token or an authenticator key uses **Replace**, and recovery codes use **Replace the list**. Change it where it is used first, then save it here.
 - **Find items by kind** with the **Kind** filter beside the search. Each card shows the kind of anything that isn't a website password.
@@ -49,7 +49,7 @@ The result lists:
 - **API tokens with no expiry date**: for information only. Add the date the service gives a token so Keynest can remind you.
 - **Couldn't be checked**: items Keynest couldn't open, for example one that differs from the server's records (its name is hidden), one whose kind doesn't match the rules it was saved under, or one below a security floor your operator set. Such an item isn't listed under any other finding, even if its expiry date has passed. Ask whoever runs your Keynest server about it.
 
-Each row except the last links to that item's **Rotate** page. The result stays only in the page's memory: leaving the Overview, refreshing, signing out or switching accounts clears it. Breach exposure is not checked, and the check never calls an AI model. If a check is already running for your account, wait a few seconds and try again. See the [health report API](../api/vault-health.md).
+Each row links to that item's **Rotate** or **Replace** page, except API tokens with no expiry date, which link to **Edit details**, and **Couldn't be checked**, which has no link. The result stays only in the page's memory: leaving the Overview, refreshing, signing out or switching accounts clears it. Breach exposure is not checked, and the check never calls an AI model. If a check is already running for your account, wait a few seconds and try again. See the [health report API](../api/vault-health.md).
 
 ## Manager Web browsing
 
