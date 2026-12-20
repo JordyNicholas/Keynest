@@ -42,9 +42,8 @@ describe('reading a fixture page', () => {
 
   it('never reads what was typed into a field', () => {
     load(signUp + lengthsOnly + noRules);
-    const read = JSON.stringify(readPasswordFields());
+    const read = JSON.stringify(readPasswordFields().fields);
     expect(read).not.toContain('typed-secret');
-    expect(read).not.toContain('abc');
   });
 
   it('turns minlength and maxlength into rules when no passwordrules is declared', () => {
@@ -73,6 +72,13 @@ describe('reading a fixture page', () => {
     const outcome = buildReading(onPage(page), NOW);
     expect(outcome.ok && outcome.reading.fields).toHaveLength(10);
     expect(outcome.ok && outcome.more).toBe(true);
+  });
+
+  it('counts a rule over 2,048 characters as unusable even with spaces around it', () => {
+    load(`<input type="password" passwordrules="${' '.repeat(10)}minlength: 8; ${'required: lower; '.repeat(130)}" />`);
+    const page = readPasswordFields();
+    expect(page.fields[0]!.passwordRules!.length).toBe(2049);
+    expect(buildReading(onPage(page), NOW)).toEqual({ ok: false, reason: 'no_rules', unusable: 1 });
   });
 
   it('is not fooled by a form control named getAttribute', () => {

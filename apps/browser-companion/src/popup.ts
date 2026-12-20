@@ -1,6 +1,5 @@
 import { savedAddress, ensureBridge } from './bridge.js';
 import { RawPage, ReadOutcome, buildReading, readPasswordFields } from './reading.js';
-import { isAddItemPage } from './settings.js';
 
 /** Storage key for the one waiting reading, in the extension's session storage (memory only). */
 const READING_KEY = 'reading';
@@ -73,14 +72,8 @@ async function press(): Promise<void> {
   }
   await chrome.storage.session.set({ [READING_KEY]: outcome.reading });
   say(sentText(outcome));
-  const open = (await chrome.tabs.query({ url: address.matchPattern })).find((candidate) => isAddItemPage(candidate.url, address));
-  if (open?.id !== undefined) {
-    await chrome.tabs.update(open.id, { active: true });
-    await chrome.windows.update(open.windowId, { focused: true });
-    await chrome.tabs.sendMessage(open.id, { type: 'keynest-reading-available' }, { frameId: 0 }).catch(() => undefined);
-  } else {
-    await chrome.tabs.create({ url: address.addItemUrl, active: true });
-  }
+  // The background brings Keynest forward: that closes this popup, so the popup must not be the one doing it.
+  await chrome.runtime.sendMessage({ type: 'keynest-hand-off' });
 }
 
 press().catch(() => say('Something went wrong while reading this page. Press the button again.'));

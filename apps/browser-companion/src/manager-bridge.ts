@@ -30,11 +30,12 @@
     deliver();
   });
 
-  // A press while the add form is already open: the form announced itself before the reading existed.
-  chrome.runtime.onMessage.addListener((message, sender) => {
+  // A press while the add form is already open: the form announced itself before the reading existed. The answer tells
+  // the background whether this page can take it; if not, the background opens a new add form.
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id) return;
-    if (typeof message === 'object' && message !== null && (message as { type?: unknown }).type === 'keynest-reading-available' && ready) {
-      deliver();
-    }
+    if (typeof message !== 'object' || message === null || (message as { type?: unknown }).type !== 'keynest-reading-available') return;
+    sendResponse(ready);
+    if (ready) deliver();
   });
 })();

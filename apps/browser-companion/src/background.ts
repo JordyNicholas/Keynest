@@ -9,21 +9,52 @@
   const BRIDGE_ID = 'keynest-manager-bridge';
   const MAX_AGE_MS = 5 * 60 * 1000;
 
-  type Saved = { origin: string; matchPattern: string };
+  type Saved = { origin: string; matchPattern: string; addItemUrl: string };
 
   async function saved(): Promise<Saved | null> {
     const base = (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY];
     if (typeof base !== 'string') return null;
     try {
       const url = new URL(base);
-      return { origin: url.origin, matchPattern: `${url.protocol}//${url.hostname}/*` };
+      return { origin: url.origin, matchPattern: `${url.protocol}//${url.hostname}/*`, addItemUrl: `${base}vault/new` };
     } catch {
       return null;
     }
   }
 
-  function isTakeRequest(message: unknown): boolean {
-    return typeof message === 'object' && message !== null && (message as { type?: unknown }).type === 'keynest-take-reading';
+  function typeOf(message: unknown): unknown {
+    return typeof message === 'object' && message !== null ? (message as { type?: unknown }).type : undefined;
+  }
+
+  function isAddItemPage(tabUrl: string | undefined, settings: Saved): boolean {
+    if (!tabUrl) return false;
+    try {
+      const url = new URL(tabUrl);
+      return `${url.origin}${url.pathname}` === settings.addItemUrl;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * After a press: an add form already open at the saved address is told a reading waits, and brought forward only
+   * once it says it can take it (its hand-off script may be missing, for example when it was open before the address
+   * was saved). Otherwise a new add form opens. Done here because bringing a tab forward closes the popup.
+   */
+  async function handOff(): Promise<void> {
+    const settings = await saved();
+    if (!settings) return;
+    const tabs = await chrome.tabs.query({ url: settings.matchPattern });
+    for (const tab of tabs) {
+      if (tab.id === undefined || !isAddItemPage(tab.url, settings)) continue;
+      const taken = await chrome.tabs.sendMessage(tab.id, { type: 'keynest-reading-available' }, { frameId: 0 }).catch(() => false);
+      if (taken === true) {
+        await chrome.tabs.update(tab.id, { active: true });
+        await chrome.windows.update(tab.windowId, { focused: true });
+        return;
+      }
+    }
+    await chrome.tabs.create({ url: settings.addItemUrl, active: true });
   }
 
   /** The waiting reading for the Manager Web page that asks, once, and only within 5 minutes of the press. */
@@ -44,11 +75,18 @@
   }
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0 || !sender.url || !isTakeRequest(message)) {
-      return false;
+    if (sender.id !== chrome.runtime.id) return false;
+    const type = typeOf(message);
+    if (type === 'keynest-take-reading' && sender.tab && sender.frameId === 0 && sender.url) {
+      take(sender.url).then(sendResponse, () => sendResponse(null));
+      return true;
     }
-    take(sender.url).then(sendResponse, () => sendResponse(null));
-    return true;
+    // Only the extension's own popup asks for a hand-off: it has no tab and an extension address.
+    if (type === 'keynest-hand-off' && !sender.tab && sender.url?.startsWith(chrome.runtime.getURL(''))) {
+      handOff().then(() => sendResponse(true), () => sendResponse(false));
+      return true;
+    }
+    return false;
   });
 
   /** Firefox forgets registered scripts when it restarts, so registration is renewed at start-up. */

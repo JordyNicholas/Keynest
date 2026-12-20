@@ -40,7 +40,8 @@ export type ReadOutcome =
 export function readPasswordFields(): RawPage {
   const limit = 10;
   const attributeLimit = 2049;
-  const take = (value: string | null) => (value === null ? null : value.slice(0, attributeLimit));
+  // Trimmed before it is cut, so that a value over the limit still reads as too long, never as a shorter rule.
+  const take = (value: string | null) => (value === null ? null : value.trim().slice(0, attributeLimit));
   // Through the prototype, so that a form control named "getAttribute" cannot stand in for the method.
   const attribute = (element: Element, name: string) => Element.prototype.getAttribute.call(element, name);
   const fields: RawField[] = [];

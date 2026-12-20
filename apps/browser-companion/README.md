@@ -10,7 +10,8 @@ where you confirm them with **Use these rules for this item**.
 - It makes no network call and holds no Keynest token or password. All Keynest work happens in Manager Web.
 - It asks for `activeTab`, `scripting` and `storage`, and for your Manager Web address when you save it in the options.
 
-It works with Manager Web from the release that includes ADR-0032 build step 2 (#556).
+It needs Chrome or Edge 121, or Firefox 128, or later, and works with Manager Web from the release that includes
+ADR-0032 build step 2 (#556).
 
 ## Install (by hand)
 

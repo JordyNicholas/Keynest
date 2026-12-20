@@ -1,5 +1,6 @@
 // Packages the built companion as keynest-companion-<version>.zip with its SHA-256 (ADR-0032 §6). The zip is
-// reproducible: files in name order, one fixed timestamp, no extra metadata, so the same source gives the same digest.
+// reproducible: files in name order, one fixed timestamp, no extra metadata, so the same source built with the same
+// Node (its zlib) and the locked TypeScript gives the same digest. CI pins the exact Node version.
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { deflateRawSync, crc32 } from 'node:zlib';

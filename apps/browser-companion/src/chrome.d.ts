@@ -13,6 +13,7 @@ declare namespace chrome {
     }
     function sendMessage(message: unknown): Promise<unknown>;
     function openOptionsPage(): Promise<void>;
+    function getURL(path: string): string;
     const onMessage: {
       addListener(
         callback: (message: unknown, sender: MessageSender, sendResponse: (response?: unknown) => void) => boolean | void,
