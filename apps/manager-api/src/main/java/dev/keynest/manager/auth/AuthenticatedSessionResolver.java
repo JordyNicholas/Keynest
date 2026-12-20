@@ -116,9 +116,11 @@ public final class AuthenticatedSessionResolver {
       if (!expires.isAfter(now))
         return false;
       var target = limits.expiry(created, now);
-      // A later expiry than the limits allow (a session from before them, or limits lowered since) comes down at once;
-      // a gain is written only when it is worth at least a minute.
-      if (!target.isBefore(expires) && target.compareTo(expires.plus(BrowserSessionLimits.EXTEND_STEP)) < 0)
+      // A later expiry than the limits allow (a session from before them, or limits lowered since) comes down at once,
+      // and a gain is written; either only when it moves the expiry by at least a minute, so clock skew between
+      // instances does not write on every request. As target is never past the lifetime, neither is the expiry.
+      if (!target.isBefore(expires.minus(BrowserSessionLimits.EXTEND_STEP))
+        && target.compareTo(expires.plus(BrowserSessionLimits.EXTEND_STEP)) < 0)
         return true;
       try (var update = db.prepareStatement(
         "UPDATE auth_sessions SET expires_at = ? WHERE token_digest = ? AND transport_kind = ? AND expires_at = ?")) {
