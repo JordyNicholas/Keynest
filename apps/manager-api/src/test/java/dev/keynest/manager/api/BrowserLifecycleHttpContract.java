@@ -1666,9 +1666,12 @@ abstract class BrowserLifecycleHttpContract {
       actions.add(event.path("action").asText());
       assertThat(event.size()).as("time, action and outcome only").isEqualTo(3);
     });
-    assertThat(actions).contains("VAULT_REVEAL", "VAULT_CREATE").doesNotContain("VAULT_LIST");
-    assertThat(body(send(get(ApiPaths.ACCOUNT_ACTIVITY).header("Authorization", "Bearer " + stranger.token())))
-      .path("events").toString()).contains("VAULT_LIST").doesNotContain("VAULT_REVEAL");
+    assertThat(actions).as("owner-facing actions only").contains("VAULT_REVEAL", "VAULT_CREATE")
+      .doesNotContain("VAULT_LIST", "AUTH_ME");
+    assertThat(body(activity).path("reveals").asLong()).isEqualTo(1);
+    var strangers = body(send(get(ApiPaths.ACCOUNT_ACTIVITY).header("Authorization", "Bearer " + stranger.token())));
+    assertThat(strangers.path("events").toString()).doesNotContain("VAULT_REVEAL").doesNotContain("VAULT_LIST");
+    assertThat(strangers.path("reveals").asLong()).isZero();
     assertThat(read(() -> get(ApiPaths.ACCOUNT_ACTIVITY), session, null).getStatus()).as("no CSRF").isEqualTo(403);
     assertThat(send(get(ApiPaths.ACCOUNT_ACTIVITY)).getStatus()).isEqualTo(401);
   }
