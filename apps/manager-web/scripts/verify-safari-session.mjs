@@ -207,10 +207,11 @@ async function main() {
     assert.equal(cookie[0].path, '/', 'Path /');
     assert.equal(cookie[0].expiry, undefined, 'a session cookie, with no Max-Age');
 
-    // ADR-0033 §1: Safari's own Fetch Metadata must mark a page's bearer request, so the API refuses it.
+    // ADR-0033 §1: Safari's own Fetch Metadata must mark a page's bearer request, so the API refuses it. The cookie is
+    // left out, since a bearer beside the cookie is refused earlier as ambiguous.
     stage = 'BEARER_FROM_PAGE';
     const refused = await command('POST', '/execute/async', { args: [], script: `const done = arguments[arguments.length - 1];
-      fetch('/api/v1/vault/items', { headers: { Authorization: 'Bearer fixture-not-a-token' } })
+      fetch('/api/v1/vault/items', { credentials: 'omit', headers: { Authorization: 'Bearer fixture-not-a-token' } })
         .then(r => r.json().then(j => done([r.status, j.error]), () => done([r.status, ''])), () => done([0, 'network']));` });
     assert.deepEqual(refused, [403, 'bearer_from_browser'], 'a bearer from the page is refused');
 
