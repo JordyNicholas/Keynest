@@ -38,6 +38,23 @@ describe('Password health card (ADR-0028)', () => {
   });
   afterEach(() => { fixture.destroy();http.verify();auth.clearSession(); });
 
+  it('lists recovery codes running low, tokens without an expiry and items whose kind disagrees (ADR-0031)', () => {
+    const id = (n: number) => `00000000-0000-0000-0000-00000000001${n}`;
+    const request = check();
+    request.flush({ ...sampleReport(),
+      failsCurrentRules: [{ id: id(0), label: 'CI token', savedUnderPolicyId: 'keynest.kind.api-token.v1', checkedAgainstPolicyId: 'keynest.kind.api-token.v1', violations: ['password.whitespace_forbidden'] }],
+      unchecked: [{ id: id(1), label: null, reason: 'VAULT_ITEM_KIND_MISMATCH' }],
+      fewRecoveryCodesLeft: [{ id: id(2), label: 'Mail codes', codesLeft: 1 }],
+      tokensWithoutExpiry: [{ id: id(3), label: 'Deploy token' }] });
+    fixture.detectChanges();
+    expect(host.querySelector('[data-finding="rules"]')?.textContent).toContain('Checked against the rules for its kind of item.');
+    expect(host.querySelector('[data-finding="rules"]')?.textContent).not.toContain('Saved under');
+    expect(host.querySelector('[data-finding="codes"]')?.textContent).toContain('1 code left');
+    expect(host.querySelector('[data-finding="codes"] a')?.getAttribute('href')).toBe(`/vault/rotate/${id(2)}`);
+    expect(host.querySelector('[data-finding="tokens"] a')?.getAttribute('href')).toBe(`/vault/edit/${id(3)}`);
+    expect(host.querySelector('[data-finding="unchecked"]')?.textContent).toContain('kind doesn\'t match the rules it was saved under');
+  });
+
   it('checks only when asked, then lists each finding with a link to its guided rotation', () => {
     http.expectNone(endpoint);
     expect(button().textContent).toContain('Check my passwords');
@@ -58,7 +75,7 @@ describe('Password health card (ADR-0028)', () => {
     expect(host.querySelector('[data-finding="rules"]')?.textContent).toContain('Use a longer password. Add a symbol.');
     expect(host.querySelector('[data-finding="rules"]')?.textContent).toContain('Saved under an earlier custom account policy.');
     expect(host.querySelector('[data-finding="rules"] a')?.textContent?.replace(/\s+/g, ' ')).toContain('Weak mail');
-    expect(host.textContent).toContain('These 2 items share one password.');
+    expect(host.textContent).toContain('These 2 items share one password or secret.');
     expect(host.textContent).toContain('For your information only');
     // Unchecked items are named without a link; an anchor difference keeps its label withheld.
     expect(host.querySelectorAll('[data-finding="unchecked"] a').length).toBe(0);

@@ -1,10 +1,10 @@
-<h1 class="page-title">{{ rotating ? 'Rotate password' : 'Edit vault item' }}</h1>
+<h1 class="page-title">{{ title() }}</h1>
 <kn-inline-error [(message)]="error" [details]="details()" />
 
 @if (loading()) {
   <p role="status">Loading vault item…</p>
 } @else if (item(); as selected) {
-  <p class="page-lede">{{ selected.label }}</p>
+  <p class="page-lede">{{ selected.label }} · {{ kindText[kind()].name }}</p>
 
   <ng-template #expiryFields>
     <fieldset [disabled]="pending()">
@@ -27,7 +27,53 @@
     </div>
   </ng-template>
 
-  @if (rotating) {
+  @if (rotating && kind() !== 'login') {
+    <section class="panel">
+      <fieldset [disabled]="pending()">
+        <legend>New {{ kindText[kind()].secret.toLowerCase() }}</legend>
+        @switch (kind()) {
+          @case ('backup-passphrase') { <p>Change the passphrase where it is used (the backup, disk or export) before saving it here.</p> }
+          @case ('api-token') { <p>Create the new token at the service before saving it here. Saving replaces the old one in Keynest.</p> }
+          @case ('authenticator-key') { <p>Set up the new key in your authenticator app before saving it here. Keynest doesn’t show sign-in codes from it.</p> }
+          @case ('recovery-codes') { <p>Ask the website for new codes before saving them here. Saving replaces the whole list and resets the count.</p> }
+        }
+        <p class="kind-rules">{{ kindText[kind()].rules }}</p>
+        @if (kind() === 'recovery-codes') {
+          <label>New recovery codes, one per line
+            <textarea #replacementCodes id="rotation-codes" rows="8" form="replace-form" spellcheck="false" autocomplete="off"
+                      autocapitalize="none" autocorrect="off" required [disabled]="pending()"
+                      (input)="replacementChanged(replacementCodes)"></textarea>
+          </label>
+          <form id="replace-form" ngNativeValidate (submit)="save($event, replacementCodes)">
+            <ng-container [ngTemplateOutlet]="expiryFields" />
+            <ng-container [ngTemplateOutlet]="actions" />
+          </form>
+        } @else {
+          <label>New {{ kindText[kind()].secret.toLowerCase() }}
+            <input #replacementSecret id="rotation-secret" [type]="replacementVisible() ? 'text' : 'password'"
+                   form="replace-form" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore spellcheck="false"
+                   autocapitalize="none" autocorrect="off" required [disabled]="pending()"
+                   (input)="replacementChanged(replacementSecret)" />
+          </label>
+          <div class="replacement-actions">
+            <button mat-stroked-button type="button" aria-controls="rotation-secret"
+                    [disabled]="pending() || !hasReplacement()" (click)="replacementVisible.set(!replacementVisible())">
+              {{ replacementVisible() ? 'Hide' : 'Show' }}
+            </button>
+            @if (kind() === 'backup-passphrase') {
+              <button mat-stroked-button type="button" [disabled]="pending()" (click)="generatePassphrase(replacementSecret)">Generate passphrase</button>
+              <button mat-stroked-button type="button" [disabled]="pending() || !hasReplacement()" (click)="copyReplacement(replacementSecret)">Copy replacement</button>
+            }
+          </div>
+          <div role="status">{{ copyStatus() }}</div>
+          <form id="replace-form" ngNativeValidate (submit)="save($event, replacementSecret)">
+            <ng-container [ngTemplateOutlet]="expiryFields" />
+            <ng-container [ngTemplateOutlet]="actions" />
+          </form>
+        }
+      </fieldset>
+    </section>
+  } @else if (rotating) {
     <section class="panel">
       <fieldset [disabled]="pending()">
         <legend>Replacement password</legend>
@@ -93,7 +139,7 @@
   } @else {
     <form class="panel" ngNativeValidate (submit)="save($event)">
       <fieldset [disabled]="pending()">
-        <legend>Login details</legend>
+        <legend>{{ kind() === 'login' ? 'Login details' : 'Details' }}</legend>
         <label>Label
           <input type="text" required maxlength="200" name="label" [ngModel]="label()" (ngModelChange)="label.set($event)" />
         </label>
@@ -104,6 +150,12 @@
           <input type="text" inputmode="url" maxlength="2000" name="url" [ngModel]="url()" (ngModelChange)="url.set($event)" />
         </label>
       </fieldset>
+      @if (linksToLogin()) {
+        <fieldset [disabled]="pending()">
+          <legend>Which login is it for?</legend>
+          <kn-login-link-picker [(value)]="forItem" [disabled]="pending()" />
+        </fieldset>
+      }
       <ng-container [ngTemplateOutlet]="expiryFields" />
       <ng-container [ngTemplateOutlet]="actions" />
     </form>

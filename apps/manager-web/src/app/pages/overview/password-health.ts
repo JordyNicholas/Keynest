@@ -7,12 +7,16 @@ export type HealthRuleFailure = HealthItemRef & {
   checkedAgainstPolicyId?: string;
 };
 export type HealthDateFinding = HealthItemRef & { at: string };
-export type HealthUnchecked = { id: string; label: string | null; reason: 'VAULT_ITEM_UNAVAILABLE' | 'VAULT_ITEM_UNREADABLE' | string };
+export type HealthUnchecked = { id: string; label: string | null; reason: 'VAULT_ITEM_UNAVAILABLE' | 'VAULT_ITEM_UNREADABLE' | 'VAULT_ITEM_KIND_MISMATCH' | string };
+/** ADR-0031 §6: a recovery-codes item with two or fewer codes left, from the stored count. */
+export type HealthCodesLeft = { id: string; label: string; codesLeft: number };
 export type VaultHealthReport = {
   asOf: string; policyId: string; checkedCount: number; attentionCount: number;
   failsCurrentRules: HealthRuleFailure[]; reused: { items: HealthItemRef[] }[];
   expired: HealthDateFinding[]; expiresSoon: HealthDateFinding[]; notChangedInOverAYear: HealthDateFinding[];
   unchecked: HealthUnchecked[];
+  /** ADR-0031 §6; absent from servers before the item kinds. */
+  fewRecoveryCodesLeft?: HealthCodesLeft[]; tokensWithoutExpiry?: HealthItemRef[];
 };
 
 /** Local messages only; the server's body is never shown. */

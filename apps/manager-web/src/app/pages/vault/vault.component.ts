@@ -23,7 +23,8 @@ import { VaultItem } from './vault-item';
 import { VaultItemDetailsComponent } from './vault-item-details.component';
 import { SiteRulesLookup } from './site-rules';
 import { RevealedGenerations } from './revealed-generations';
-import { ExpiryCounts, ExpiryFilter, expiryFilters, expiryStatus, ITEM_UNAVAILABLE, missingItemsMessage, SearchField, VaultOrder, VaultPage } from './vault-metadata';
+import { ExpiryCounts, ExpiryFilter, expiryFilters, expiryStatus, missingItemsMessage, SearchField, unavailableMessage, VaultOrder, VaultPage } from './vault-metadata';
+import { CredentialKind, credentialKinds, kindOf, kindText } from './credential-kinds';
 
 @Component({
   selector: 'kn-vault-page',
@@ -76,7 +77,14 @@ export class VaultPageComponent implements OnDestroy {
   /** ADR-0025 §3 browser check: a reveal came back older than this browser saw it. Stays on this page until dismissed. */
   readonly rollbackWarning = signal('');
   private rollbackItem: { id: string; generation: number | null } | null = null;
-  readonly itemUnavailable = ITEM_UNAVAILABLE;
+  readonly unavailableMessage = unavailableMessage;
+  /** ADR-0031 §6: the kind filter; `all` sends no filter. */
+  readonly kind = signal<CredentialKind | 'all'>('all');
+  readonly kinds = credentialKinds;
+  readonly kindText = kindText;
+  readonly kindOf = kindOf;
+  /** The generation each revealed list came back at, for marking a recovery code used (ADR-0031 §5). */
+  readonly revealedGenerations = signal<Partial<Record<string, number | null>>>({});
   readonly asOf = signal<string | null>(null);
   readonly selectedItem = signal<string | null>(null);
   readonly expandedId = signal<string | null>(null);
@@ -100,7 +108,7 @@ export class VaultPageComponent implements OnDestroy {
       const token = this.auth.token();
       if (session !== token) {
         session = token;this.dismissRollback();this.exportIds.set(new Set());this.selectionError.set('');this.restoreStatus.set('');this.exportDialog?.close();this.restoreDialog?.close();this.deleteDialog?.close();this.cancelPage();this.deleteRequest?.unsubscribe();this.clearPage();this.query.set('');this.selectedItem.set(null);
-        this.expiry.set('all');this.page.set(0);this.loading.set(false);
+        this.expiry.set('all');this.kind.set('all');this.page.set(0);this.loading.set(false);
         this.loadFailure.set(token ? 'Your session changed. Refresh to load this account’s Vault.' : 'Your session ended. Sign in to load your Vault.');
       }
     });
@@ -110,7 +118,8 @@ export class VaultPageComponent implements OnDestroy {
       const item = params.get('item');
       if (initialized && filter === this.expiry() && item === this.selectedItem()) return;
       initialized = true;
-      this.expiry.set(filter);this.selectedItem.set(item);this.query.set('');this.page.set(0);
+      // A selected item is shown whatever its kind, so a kind filter never hides it (ADR-0031).
+      this.expiry.set(filter);this.selectedItem.set(item);this.query.set('');this.page.set(0);if (item) this.kind.set('all');
       if (item && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item)) {
         this.cancelPage();this.clearPage();this.loading.set(false);this.loadFailure.set('This selected-item link is invalid. Clear the selection to browse your Vault.');return;
       }
@@ -219,6 +228,10 @@ export class VaultPageComponent implements OnDestroy {
     this.field.set(['label', 'url', 'username'].includes(value) ? value as SearchField : 'all');this.page.set(0);this.refreshVault();
   }
 
+  setKind(value: string): void {
+    this.kind.set(credentialKinds.includes(value as CredentialKind) ? value as CredentialKind : 'all');this.page.set(0);this.clearSelectedItem();this.refreshVault();
+  }
+
   setOrder(value: string): void { this.order.set(value === 'expiry' ? 'expiry' : 'label');this.page.set(0);this.refreshVault(); }
   setSize(value: number): void { this.size.set([10, 25, 30, 50].includes(value) ? value : 10);this.page.set(0);this.refreshVault(); }
   goToPage(value: number): void {
@@ -233,7 +246,7 @@ export class VaultPageComponent implements OnDestroy {
   }
 
   clearFilters(): void {
-    this.query.set('');this.field.set('all');this.expiry.set('all');this.selectedItem.set(null);this.page.set(0);
+    this.query.set('');this.field.set('all');this.expiry.set('all');this.kind.set('all');this.selectedItem.set(null);this.page.set(0);
     this.syncRoute();this.refreshVault();
   }
 
@@ -246,6 +259,7 @@ export class VaultPageComponent implements OnDestroy {
     this.loading.set(true);
     this.pageRequest = this.http.post<VaultPage>(`${this.api}/vault/items/search`, {
       page: this.page(), size: this.size(), query: this.query(), field: this.field(), expiry: this.expiry(), sort: this.order(), itemId: this.selectedItem(),
+      ...(this.kind() === 'all' ? {} : { kind: this.kind() }),
     }, { headers: this.auth.authHeaders() }).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
       if (version === this.pageVersion) this.loading.set(false);
     })).subscribe({
@@ -268,7 +282,8 @@ export class VaultPageComponent implements OnDestroy {
   openItem(id: string): void {
     this.expandedId.set(id);
     const item = this.items().find(candidate => candidate.id === id);
-    if (!item?.url || item.unavailable || id in this.changeLinks() || this.linkRequests.has(id) || !this.auth.token()) return;
+    // Change-password links are for logins only (ADR-0031 §6).
+    if (!item?.url || item.unavailable || kindOf(item.kind) !== 'login' || id in this.changeLinks() || this.linkRequests.has(id) || !this.auth.token()) return;
     const request = this.http.post<SiteRulesLookup>(`${this.api}/vault/site-rules`, { url: item.url }, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.linkRequests.delete(id)))
       .subscribe({
@@ -296,6 +311,7 @@ export class VaultPageComponent implements OnDestroy {
         next: body => {
           if (this.revealRequests.get(id) !== request || this.auth.token() !== token || this.expandedId() !== id) return;
           this.conceal(id);this.revealed.update(current => ({ ...current, [id]: body.password }));
+          this.revealedGenerations.update(current => ({ ...current, [id]: typeof body.generation === 'number' ? body.generation : null }));
           const deadline = Date.now() + this.revealDurationSeconds * 1000;
           this.remainingSeconds.update(current => ({ ...current, [id]: this.revealDurationSeconds }));
           this.countdownTimers.set(id, setInterval(() => {
@@ -331,6 +347,32 @@ export class VaultPageComponent implements OnDestroy {
     clearTimeout(this.concealTimers.get(id));this.concealTimers.delete(id);
     this.remainingSeconds.update(current => { const next = { ...current };delete next[id];return next; });
     this.revealed.update(current => { const next = { ...current };delete next[id];return next; });
+    this.revealedGenerations.update(current => { const next = { ...current };delete next[id];return next; });
+  }
+
+  /**
+   * ADR-0031 §5: removes one recovery code, named by its position in the list as revealed and that reveal's generation.
+   * The list is concealed first; a list that changed since the reveal is refused, so the owner reveals it again.
+   */
+  useRecoveryCode(id: string, index: number): void {
+    const generation = this.revealedGenerations()[id];
+    const token = this.auth.token();
+    if (this.pending() || !token || typeof generation !== 'number' || !Number.isInteger(index) || index < 0 || !confirmVaultChange('use-code')) return;
+    this.pending.set(true);this.error.set('');this.restoreStatus.set('');this.conceal(id);
+    this.deleteRequest = this.http.post<VaultItem>(`${this.api}/vault/items/${id}/recovery-codes/use`, { index, generation }, { headers: this.auth.authHeaders() })
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.pending.set(false))).subscribe({
+        next: item => {
+          if (this.auth.token() !== token) return;
+          this.items.update(items => items.map(current => current.id === id ? { ...current, ...item } : current));
+          const left = item.codesLeft;
+          this.restoreStatus.set(typeof left === 'number' ? `Marked the code used. ${left === 1 ? '1 code is' : `${left} codes are`} left.` : 'Marked the code used.');
+        },
+        error: failure => {
+          if (this.auth.token() !== token) return;
+          if (failure.status === 409 && failure.error?.code === 'VAULT_ITEM_CHANGED') this.error.set('The list changed since you revealed it, so nothing was marked. Reveal it again and choose the code.');
+          else this.error.set(this.failures.message(failure, 'mark this code used'));
+        },
+      });
   }
 
   remove(id: string): void {
