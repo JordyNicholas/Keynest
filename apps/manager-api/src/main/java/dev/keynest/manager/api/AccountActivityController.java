@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import javax.sql.DataSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
@@ -40,14 +41,15 @@ public class AccountActivityController {
     "VAULT_UPDATE", "VAULT_DELETE", "VAULT_REVEAL", "VAULT_BATCH_DELETE", "VAULT_EXPORT_PREVIEW",
     "VAULT_EXPORT_DOWNLOAD", "VAULT_RESTORE_PREVIEW", "VAULT_RESTORE_APPLY", "VAULT_HEALTH_CHECK",
     "SECOND_FACTOR_SETUP", "SECOND_FACTOR_ENABLE", "SECOND_FACTOR_RECOVERY_CODES", "SECOND_FACTOR_DISABLE");
-  private static final String EVENTS = """
-    SELECT occurred_at, action, outcome FROM security_events WHERE account_id = ? AND occurred_at > ? AND action IN (%s)
-    ORDER BY occurred_at DESC FETCH FIRST %d ROWS ONLY
-    """.formatted(String.join(", ", Collections.nCopies(SHOWN.size(), "?")), LIMIT);
+  private static final String EVENTS = "SELECT occurred_at, action, outcome FROM security_events"
+    + " WHERE account_id = ? AND occurred_at > ? AND action IN ("
+    + String.join(", ", Collections.nCopies(SHOWN.size(), "?")) + ") ORDER BY occurred_at DESC FETCH FIRST " + LIMIT
+    + " ROWS ONLY";
   private static final String REVEALS = """
     SELECT COUNT(*) FROM security_events
     WHERE account_id = ? AND occurred_at > ? AND action = 'VAULT_REVEAL' AND outcome = 'SUCCESS'
     """;
+  private static final Long ZERO = 0L;
   private final JdbcTemplate jdbc;
   private final Clock clock;
 
@@ -77,7 +79,7 @@ public class AccountActivityController {
       return ResponseEntity.status(503).cacheControl(CacheControl.noStore())
         .body(Map.of("error", "activity_unavailable"));
     }
-    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-      .body(Map.of("events", events, "windowDays", WINDOW.toDays(), "reveals", reveals == null ? 0L : reveals));
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+      Map.of("events", events, "windowDays", WINDOW.toDays(), "reveals", Objects.requireNonNullElse(reveals, ZERO)));
   }
 }

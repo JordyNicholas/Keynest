@@ -147,7 +147,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.AuthenticatedSessionResolver",
-    "source_sha256": "2cbb43cf832220ecf66cbc8a8d4cd98e163cf616f3e39ae4bda3cae0228297af",
+    "source_sha256": "4194cc1da07512b83ddf4457b95aed8c542ca921c33d2229e033abf533f7261b",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -162,7 +162,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.BrowserSessionTransactions",
-    "source_sha256": "02f6a037c761f6ad834a3c4bc36953c0ae64d1c58d55822f076fef9a0f592b4e",
+    "source_sha256": "9907657ab4702d2c6fe1eb40bb9df64be13913ae1ebcc5841a64d2a419abf528",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -185,6 +185,21 @@
         "priority": 2,
         "method": "<init>",
         "field": "sessions",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.auth.BrowserUnlockService",
+    "source_sha256": "2f5f7d774af432753128cec107c8cfd240418144406ab7622ff660b89f28a122",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "secondFactors",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -571,7 +586,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultController",
-    "source_sha256": "27a79ab1e35a0a7d5803f59ce17ede99f2793ac54dfccfa174d65936ff2b22d4",
+    "source_sha256": "31691acd4d9def8419a40648fe13b882223d3da6f4ff24f976c63a27f719e918",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1167,7 +1182,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.security.SecurityEventLogger",
-    "source_sha256": "733b5a34920dfe094ead46e2ecbf2c22cf02c1aa24f0a165466c62000901e5d6",
+    "source_sha256": "081d5a85a38dc36b8b8e99a5d4a0aceee1cddc278dcd0ab7a1ec29d4062ba982",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
