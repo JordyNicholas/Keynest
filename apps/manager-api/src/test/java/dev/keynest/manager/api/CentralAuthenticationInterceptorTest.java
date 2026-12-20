@@ -26,7 +26,8 @@ class CentralAuthenticationInterceptorTest {
   private final AuthService auth = mock(AuthService.class);
   private final CentralAuthenticationInterceptor interceptor = new CentralAuthenticationInterceptor(auth,
     new RouteAccessCatalog());
-  private final VaultController controller = new VaultController(mock(VaultService.class));
+  private final VaultController controller = new VaultController(mock(VaultService.class),
+    mock(dev.keynest.manager.auth.RevealBudget.class));
 
   private HandlerMethod handler(String name) {
     for (var method : VaultController.class.getDeclaredMethods())

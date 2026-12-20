@@ -58,9 +58,13 @@ final class BrowserCookieAuthority {
         return new Result(Outcome.NONE, null, null);
       if (!csrf.verify(request, response, candidate.orElseThrow()))
         return new Result(Outcome.REFUSED, null, null);
-      return accounts.account(session.orElseThrow().ownerId()).filter(UserAccount::isActivationEligible)
-        .map(account -> new Result(Outcome.AUTHENTICATED, account, session.orElseThrow()))
-        .orElse(new Result(Outcome.NONE, null, null));
+      var account = accounts.account(session.orElseThrow().ownerId()).filter(UserAccount::isActivationEligible);
+      if (account.isEmpty())
+        return new Result(Outcome.NONE, null, null);
+      // ADR-0033 §2: an owner request keeps the session alive for the idle limit, never past its total lifetime.
+      if (!sessions.extend(session.orElseThrow()))
+        return new Result(Outcome.NONE, null, null);
+      return new Result(Outcome.AUTHENTICATED, account.orElseThrow(), session.orElseThrow());
     } catch (RuntimeException unavailable) {
       // No framework, SQL or credential diagnostic escapes this boundary.
       return refuse(response, 503);

@@ -1477,4 +1477,202 @@ abstract class BrowserLifecycleHttpContract {
     assertThat(duplicate.getStatus()).isEqualTo(400);
     assertThat(duplicate.getHeaders("Set-Cookie")).isEmpty();
   }
+
+  /** ADR-0033 §1: with browser sessions on, a page can neither ask for a bearer nor use one. */
+  @Test
+  void bearerIsRefusedToABrowserPage() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    String credentials = JSON.createObjectNode().put("email", owner.email()).put("password", PASSWORD).toString();
+    for (var page : List.<java.util.function.UnaryOperator<MockHttpServletRequestBuilder>>of(
+      request -> request.header("Origin", ORIGIN), request -> request.header("Sec-Fetch-Site", "same-origin"),
+      request -> request.header("sec-fetch-mode", "cors"))) {
+      var login = send(page.apply(post(ApiPaths.AUTH_LOGIN).contentType("application/json").content(credentials)));
+      assertThat(login.getStatus()).as("bearer sign-in from a page").isEqualTo(403);
+      assertThat(login.getContentAsString()).isEqualTo("{\"error\":\"bearer_from_browser\"}");
+      assertThat(login.getHeader("Cache-Control")).isEqualTo("no-store");
+      assertThat(send(page.apply(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR).contentType("application/json")
+        .content("{\"challenge\":\"x\",\"code\":\"123456\"}"))).getStatus()).as("code step from a page").isEqualTo(403);
+      assertThat(
+        send(page.apply(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token()))).getStatus())
+        .as("bearer use from a page").isEqualTo(403);
+      assertThat(
+        send(page.apply(post(ApiPaths.AUTH_ME).header("Authorization", "Bearer " + owner.token()))).getStatus())
+        .isEqualTo(403);
+    }
+    assertThat(send(post(ApiPaths.AUTH_LOGIN).header("Origin", "https://evil.example").contentType("application/json")
+      .content(credentials)).getStatus()).as("another site's page").isEqualTo(403);
+    // Scripts and other non-browser clients send neither header and keep the bearer.
+    assertThat(send(post(ApiPaths.AUTH_LOGIN).contentType("application/json").content(credentials)).getStatus())
+      .isEqualTo(200);
+    assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token())).getStatus())
+      .isEqualTo(200);
+    // Anonymous account routes a cookie page uses stay open to it.
+    assertThat(send(post(ApiPaths.REGISTRATION_REQUEST).header("Origin", ORIGIN).contentType("application/json")
+      .content("{\"email\":\"someone@example.invalid\"}")).getContentAsString()).doesNotContain("bearer_from_browser");
+  }
+
+  private java.time.Instant browserExpiry(UUID owner) {
+    return new org.springframework.jdbc.core.JdbcTemplate(data)
+      .queryForObject("SELECT expires_at FROM auth_sessions WHERE user_id = ? AND transport_kind = 'BROWSER_COOKIE'",
+        java.time.OffsetDateTime.class, owner)
+      .toInstant();
+  }
+
+  private void setBrowserTimes(UUID owner, java.time.Instant created, java.time.Instant expires) {
+    new org.springframework.jdbc.core.JdbcTemplate(data).update(
+      "UPDATE auth_sessions SET created_at = ?, expires_at = ? WHERE user_id = ? AND transport_kind = 'BROWSER_COOKIE'",
+      java.time.OffsetDateTime.ofInstant(created, java.time.ZoneOffset.UTC),
+      java.time.OffsetDateTime.ofInstant(expires, java.time.ZoneOffset.UTC), owner);
+  }
+
+  /** ADR-0033 §2: 30 minutes without an owner request ends a browser session, and 12 hours in all. */
+  @Test
+  void browserSessionsEndWhenIdleAndAfterTheirLifetime() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var now = java.time.Instant.now();
+    var session = signIn(owner.email(), PASSWORD);
+    assertThat(browserExpiry(owner.userId())).as("starts with the idle limit").isBetween(now.plusSeconds(29 * 60),
+      now.plusSeconds(31 * 60));
+    assertThat(send(get(ApiPaths.BROWSER + "/session").header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf())).getStatus()).isEqualTo(200);
+
+    // An owner request moves the expiry to 30 minutes from now; discovery does not.
+    setBrowserTimes(owner.userId(), now.minusSeconds(3600), now.plusSeconds(300));
+    assertThat(discover(session)).isEqualTo(200);
+    assertThat(browserExpiry(owner.userId())).as("discovery keeps the expiry").isBetween(now.plusSeconds(299),
+      now.plusSeconds(301));
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+      .getStatus()).isEqualTo(200);
+    assertThat(browserExpiry(owner.userId())).as("an owner request extends it").isBetween(now.plusSeconds(29 * 60),
+      now.plusSeconds(31 * 60));
+
+    // Never past 12 hours from creation.
+    setBrowserTimes(owner.userId(), now.minusSeconds(12 * 3600 - 600), now.plusSeconds(60));
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+      .getStatus()).isEqualTo(200);
+    assertThat(browserExpiry(owner.userId())).as("capped by the lifetime").isBetween(now.plusSeconds(590),
+      now.plusSeconds(610));
+
+    // A session with a longer expiry than the limits allow (issued before them) comes down at its next use.
+    setBrowserTimes(owner.userId(), now.minusSeconds(3600), now.plusSeconds(6 * 86400));
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+      .getStatus()).isEqualTo(200);
+    assertThat(browserExpiry(owner.userId())).as("lowered to the idle limit").isBetween(now.plusSeconds(29 * 60),
+      now.plusSeconds(31 * 60));
+    setBrowserTimes(owner.userId(), now.minusSeconds(13 * 3600), now.plusSeconds(6 * 86400));
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+      .getStatus()).as("past its 12 hours").isEqualTo(401);
+    assertThat(browserExpiry(owner.userId())).isBefore(java.time.Instant.now());
+
+    // Idle past the limit: refused everywhere, and an owner request does not bring it back.
+    setBrowserTimes(owner.userId(), now.minusSeconds(3600), now.minusSeconds(1));
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+      .getStatus()).isEqualTo(401);
+    assertThat(discover(session)).isEqualTo(401);
+    assertThat(browserExpiry(owner.userId())).isBefore(java.time.Instant.now());
+    assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token())).getStatus())
+      .as("bearer sessions keep their own seven days").isEqualTo(200);
+  }
+
+  /** ADR-0033 §2: ten reveals in five minutes per browser session, then the account password again. */
+  @Test
+  void browserRevealsNeedThePasswordAgainAfterTheBudget() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    String bearer = "Bearer " + owner.token();
+    var created = send(post(ApiPaths.VAULT_ITEMS).header("Authorization", bearer).contentType("application/json")
+      .content("{\"label\":\"Budget target\",\"username\":\"owner@example.invalid\",\"generate\":true}"));
+    assertThat(created.getStatus()).isEqualTo(200);
+    String reveal = ApiPaths.VAULT_ITEMS + "/" + body(created).path("id").asText() + "/reveal";
+    var session = signIn(owner.email(), PASSWORD);
+    var other = signIn(owner.email(), PASSWORD);
+    for (int i = 0; i < 10; i++)
+      assertThat(read(() -> post(reveal), session, session.csrf()).getStatus()).as("reveal " + (i + 1)).isEqualTo(200);
+    var refused = read(() -> post(reveal), session, session.csrf());
+    assertThat(refused.getStatus()).isEqualTo(403);
+    assertThat(refused.getContentAsString()).isEqualTo("{\"error\":\"reveal_unlock_required\"}");
+    assertThat(refused.getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(read(() -> post(reveal), other, other.csrf()).getStatus()).as("another session has its own count")
+      .isEqualTo(200);
+    assertThat(send(post(reveal).header("Authorization", bearer)).getStatus()).as("bearer clients are not counted")
+      .isEqualTo(200);
+
+    String unlock = ApiPaths.BROWSER + "/unlock";
+    assertThat(
+      send(control(post(unlock)).header("Cookie", session.cookie()).content("{\"currentPassword\":\"x\"}")).getStatus())
+      .as("no CSRF").isEqualTo(403);
+    var wrong = send(control(post(unlock)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).content("{\"currentPassword\":\"wrong synthetic\"}"));
+    assertThat(wrong.getStatus()).isEqualTo(403);
+    assertThat(wrong.getContentAsString()).isEqualTo("{\"error\":\"browser_password_incorrect\"}");
+    assertThat(read(() -> post(reveal), session, session.csrf()).getStatus()).as("still locked").isEqualTo(403);
+    assertThat(
+      send(control(post(unlock)).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())
+        .content(JSON.createObjectNode().put("currentPassword", PASSWORD).put("code", "123456").toString()))
+        .getStatus())
+      .as("a code without two-step sign-in").isEqualTo(400);
+    assertThat(
+      send(control(post(unlock)).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())
+        .content(JSON.createObjectNode().put("currentPassword", PASSWORD).put("extra", "1").toString())).getStatus())
+      .isEqualTo(400);
+    assertThat(
+      send(control(post(unlock)).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())
+        .content(JSON.createObjectNode().put("currentPassword", PASSWORD).toString())).getStatus())
+      .isEqualTo(204);
+    assertThat(read(() -> post(reveal), session, session.csrf()).getStatus()).as("unlocked").isEqualTo(200);
+
+    // Reveals older than the window no longer count.
+    for (int i = 0; i < 9; i++)
+      assertThat(read(() -> post(reveal), session, session.csrf()).getStatus()).isEqualTo(200);
+    assertThat(read(() -> post(reveal), session, session.csrf()).getStatus()).isEqualTo(403);
+    new org.springframework.jdbc.core.JdbcTemplate(data).update(
+      "UPDATE browser_session_reveals SET revealed_at = ? WHERE session_digest IN "
+        + "(SELECT token_digest FROM auth_sessions WHERE user_id = ?)",
+      java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(6), owner.userId());
+    assertThat(read(() -> post(reveal), session, session.csrf()).getStatus()).as("window passed").isEqualTo(200);
+
+    // Signing out removes the session's count with it.
+    assertThat(send(control(post(ApiPaths.BROWSER_LOGOUT)).header("Cookie", session.cookie())
+      .header(BrowserCsrfComponents.HEADER, session.csrf()).content("{}")).getStatus()).isEqualTo(204);
+    assertThat(
+      send(control(post(unlock)).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf())
+        .content(JSON.createObjectNode().put("currentPassword", PASSWORD).toString())).getStatus())
+      .isEqualTo(401);
+  }
+
+  /** ADR-0033 §2: the owner sees their own recent security events, and nobody else's. */
+  @Test
+  void ownersSeeTheirOwnRecentActivity() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var stranger = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var created = send(post(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token())
+      .contentType("application/json").content("{\"label\":\"Activity target\",\"generate\":true}"));
+    String reveal = ApiPaths.VAULT_ITEMS + "/" + body(created).path("id").asText() + "/reveal";
+    var session = signIn(owner.email(), PASSWORD);
+    assertThat(read(() -> post(reveal), session, session.csrf()).getStatus()).isEqualTo(200);
+    assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + stranger.token())).getStatus())
+      .isEqualTo(200);
+    context.getBean(dev.keynest.manager.security.SecurityEventStore.class).flush();
+    var activity = read(() -> get(ApiPaths.ACCOUNT_ACTIVITY), session, session.csrf());
+    assertThat(activity.getStatus()).isEqualTo(200);
+    assertThat(activity.getHeader("Cache-Control")).isEqualTo("no-store");
+    var events = body(activity).path("events");
+    var actions = new java.util.ArrayList<String>();
+    events.forEach(event -> {
+      actions.add(event.path("action").asText());
+      assertThat(event.size()).as("time, action and outcome only").isEqualTo(3);
+    });
+    assertThat(actions).as("owner-facing actions only").contains("VAULT_REVEAL", "VAULT_CREATE")
+      .doesNotContain("VAULT_LIST", "AUTH_ME");
+    assertThat(body(activity).path("reveals").asLong()).isEqualTo(1);
+    var strangers = body(send(get(ApiPaths.ACCOUNT_ACTIVITY).header("Authorization", "Bearer " + stranger.token())));
+    assertThat(strangers.path("events").toString()).doesNotContain("VAULT_REVEAL").doesNotContain("VAULT_LIST");
+    assertThat(strangers.path("reveals").asLong()).isZero();
+    assertThat(read(() -> get(ApiPaths.ACCOUNT_ACTIVITY), session, null).getStatus()).as("no CSRF").isEqualTo(403);
+    assertThat(send(get(ApiPaths.ACCOUNT_ACTIVITY)).getStatus()).isEqualTo(401);
+  }
 }

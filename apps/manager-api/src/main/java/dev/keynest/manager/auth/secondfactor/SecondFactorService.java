@@ -208,6 +208,34 @@ public class SecondFactorService {
     });
   }
 
+  /**
+   * ADR-0033 §2: the code step of unlocking reveals in a browser session, after the caller proved the password. With
+   * the second factor on, exactly one of a current authenticator code and an unused recovery code is needed; with it
+   * off, none may be sent. {@code authorizationCheck} re-proves the session under the owner lock.
+   */
+  public void proveForUnlock(UUID owner, String code, String recoveryCode, Runnable authorizationCheck) {
+    if (code != null && recoveryCode != null || code != null && !Totp.wellFormed(code))
+      throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
+    Optional<String> recovery = recoveryCode == null ? Optional.empty() : RecoveryCodes.normalize(recoveryCode);
+    if (recoveryCode != null && recovery.isEmpty())
+      throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
+    inOwnerTransaction(owner, authorizationCheck, account -> {
+      if (!store.active(owner)) {
+        if (code != null || recoveryCode != null)
+          throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
+        return null;
+      }
+      if (code == null && recoveryCode == null)
+        throw new SecondFactorFailure(SECOND_FACTOR_CODE_INVALID);
+      SecondFactorStore.Factor factor = requireActive(owner);
+      if (code != null)
+        acceptCode(factor, code);
+      else if (!store.useRecoveryCode(owner, RecoveryCodes.digest(recovery.orElseThrow()), clock.instant()))
+        throw new SecondFactorFailure(SECOND_FACTOR_CODE_INVALID);
+      return null;
+    });
+  }
+
   // ---- sign-in ---------------------------------------------------------------------------------------------------
 
   /** Whether the owner's sign-in needs a code. A pending setup never does. */

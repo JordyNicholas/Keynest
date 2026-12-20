@@ -40,6 +40,8 @@ public final class ApiPaths {
   public static final String BROWSER_CLEAR = BROWSER + "/clear";
   public static final String BROWSER_LOGOUT_ALL = BROWSER + "/logout-all";
   public static final String BROWSER_PASSWORD = BROWSER + "/password";
+  /** ADR-0033 §2: prove the password again to reveal more passwords in this browser session. */
+  public static final String BROWSER_UNLOCK = BROWSER + "/unlock";
   public static final String AUTH_LOGOUT = AUTH + "/logout";
   public static final String AUTH_LOGOUT_ALL = AUTH + "/logout-all";
   public static final String AUTH_PASSWORD_CHANGE = AUTH + "/password";
@@ -64,6 +66,8 @@ public final class ApiPaths {
   public static final String ACCOUNT_PASSWORD_POLICY_CONVERT = ACCOUNT_PASSWORD_POLICY + "/convert";
   /** ADR-0029: the owner's authenticator-app second factor. */
   public static final String ACCOUNT_SECOND_FACTOR = API_V1 + "/account/second-factor";
+  /** ADR-0033 §2: the owner's own recent security events. */
+  public static final String ACCOUNT_ACTIVITY = API_V1 + "/account/activity";
   public static final String ACCOUNT_SECOND_FACTOR_SETUP = ACCOUNT_SECOND_FACTOR + "/setup";
   public static final String ACCOUNT_SECOND_FACTOR_CONFIRM = ACCOUNT_SECOND_FACTOR + "/confirm";
   public static final String ACCOUNT_SECOND_FACTOR_RECOVERY_CODES = ACCOUNT_SECOND_FACTOR + "/recovery-codes";
@@ -78,8 +82,9 @@ public final class ApiPaths {
     OWNER_VERIFICATION_REQUEST, OWNER_VERIFICATION_CONFIRM, AUTH_LOGIN, AUTH_LOGOUT_ALL, AUTH_PASSWORD_CHANGE,
     VAULT_EXPORT_PREVIEW, VAULT_EXPORT_DOWNLOAD, VAULT_RESTORE_PREVIEW, VAULT_RESTORE_APPLY, VAULT_BATCH_DELETE,
     VAULT_HEALTH, BROWSER_BOOTSTRAP, BROWSER_LOGIN, BROWSER_LOGOUT, BROWSER_CLEAR, BROWSER_LOGOUT_ALL, BROWSER_PASSWORD,
-    AUTH_LOGIN_SECOND_FACTOR, BROWSER_LOGIN_SECOND_FACTOR, ACCOUNT_SECOND_FACTOR_SETUP, ACCOUNT_SECOND_FACTOR_CONFIRM,
-    ACCOUNT_SECOND_FACTOR_RECOVERY_CODES, ACCOUNT_SECOND_FACTOR_DISABLE, ACCOUNT_PASSWORD_POLICY_CONVERT);
+    BROWSER_UNLOCK, AUTH_LOGIN_SECOND_FACTOR, BROWSER_LOGIN_SECOND_FACTOR, ACCOUNT_SECOND_FACTOR_SETUP,
+    ACCOUNT_SECOND_FACTOR_CONFIRM, ACCOUNT_SECOND_FACTOR_RECOVERY_CODES, ACCOUNT_SECOND_FACTOR_DISABLE,
+    ACCOUNT_PASSWORD_POLICY_CONVERT);
 
   private ApiPaths() {
   }

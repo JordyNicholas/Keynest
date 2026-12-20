@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LegacySchemaMigrationTest {
 
   @Test
-  void baselinesLegacySchemaAndPreservesRowsThroughV27() throws Exception {
+  void baselinesLegacySchemaAndPreservesRowsThroughV28() throws Exception {
     String url = "jdbc:h2:mem:legacy-" + UUID.randomUUID()
       + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
     UUID userId = UUID.randomUUID();
@@ -33,9 +33,9 @@ class LegacySchemaMigrationTest {
     Flyway flyway = Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration")
       .baselineOnMigrate(true).baselineVersion("1").validateMigrationNaming(true).load();
 
-    // V1 is a baseline record; only V2 through V27 execute.
-    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(26);
-    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("27");
+    // V1 is a baseline record; only V2 through V28 execute.
+    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(27);
+    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("28");
 
     try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
       assertThat(singleString(connection, "SELECT token_digest FROM auth_sessions WHERE id = '" + sessionId + "'"))
@@ -45,7 +45,7 @@ class LegacySchemaMigrationTest {
       assertThat(singleLong(connection, """
         SELECT COUNT(*) FROM flyway_schema_history
         WHERE success = TRUE AND version IS NOT NULL
-        """)).isEqualTo(27);
+        """)).isEqualTo(28);
       // V14: existing rows keep their envelope; their Seal format is recorded later by the application.
       assertThat(
         singleLong(connection, "SELECT COUNT(*) FROM vault_items WHERE seal_version IS NULL AND id = '" + itemId + "'"))
@@ -60,6 +60,8 @@ class LegacySchemaMigrationTest {
       assertThat(
         singleLong(connection, "SELECT COUNT(*) FROM vault_items WHERE item_rules IS NULL AND id = '" + itemId + "'"))
         .isEqualTo(1);
+      // V28: no browser session has counted reveals yet (ADR-0033 §2).
+      assertThat(singleLong(connection, "SELECT COUNT(*) FROM browser_session_reveals")).isEqualTo(0);
       // V17: existing rows start at generation 1, the first state the rollback anchor can record.
       assertThat(
         singleLong(connection, "SELECT COUNT(*) FROM vault_items WHERE generation = 1 AND id = '" + itemId + "'"))

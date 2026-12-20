@@ -17,7 +17,7 @@ class BrowserHttpInputTest {
       for (String name : shape.fields)
         values.put(name, name.equals("email") ? "fixture@example.invalid" : UUID.randomUUID().toString());
       // The code step takes the challenge with exactly one of its two proofs.
-      if (shape == BrowserHttpInput.Shape.SECOND_FACTOR)
+      if (shape == BrowserHttpInput.Shape.SECOND_FACTOR || shape == BrowserHttpInput.Shape.UNLOCK)
         values.remove("recoveryCode");
       char[] borrowed = null;
       try (var input = BrowserHttpInput

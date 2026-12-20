@@ -94,6 +94,8 @@ public class RouteAccessCatalog {
     // ADR-0029: the code step proves itself with its challenge; the account routes need a signed-in owner.
     new Route("POST", ApiPaths.AUTH_LOGIN_SECOND_FACTOR, SecondFactorController.class, "signIn", Access.PUBLIC),
     new Route("GET", ApiPaths.ACCOUNT_SECOND_FACTOR, SecondFactorController.class, "status", Access.AUTHENTICATED),
+    // ADR-0033 §2: the owner's own recent security events.
+    new Route("GET", ApiPaths.ACCOUNT_ACTIVITY, AccountActivityController.class, "activity", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_SECOND_FACTOR_SETUP, SecondFactorController.class, "setup",
       Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_SECOND_FACTOR_CONFIRM, SecondFactorController.class, "confirm",
@@ -141,7 +143,9 @@ public class RouteAccessCatalog {
     // The second factor (ADR-0029): password re-checks and an in-transaction check of this exact session.
     "GET " + ApiPaths.ACCOUNT_SECOND_FACTOR, "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_SETUP,
     "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_CONFIRM, "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_RECOVERY_CODES,
-    "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE);
+    "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE,
+    // The owner's own recent security events (ADR-0033 §2): a read of fixed fields.
+    "GET " + ApiPaths.ACCOUNT_ACTIVITY);
 
   /**
    * Filter-side check before routing: eligible only when every catalog route this request could match is eligible, so

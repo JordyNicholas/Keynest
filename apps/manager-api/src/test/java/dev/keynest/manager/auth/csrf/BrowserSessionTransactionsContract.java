@@ -90,7 +90,7 @@ abstract class BrowserSessionTransactionsContract {
     try (var grant = issuer.issue(owner.id, owner.hash, boot.digest, nonce).orElseThrow()) {
       var binding = grant.session();
       assertThat(binding.ownerId().equals(owner.id) && binding.transport() == SessionTransport.BROWSER_COOKIE
-        && binding.expiresAt().equals(clock.instant().plusSeconds(604800)) && !binding.digest().equals(boot.digest))
+        && binding.expiresAt().equals(clock.instant().plusSeconds(1800)) && !binding.digest().equals(boot.digest))
         .isTrue();
       assertThat(state.loadBootstrap(boot.digest).isEmpty()).isTrue();
       assertThat(zero(nonce.returned.get()) && nonce.calls.get() == 1).isTrue();

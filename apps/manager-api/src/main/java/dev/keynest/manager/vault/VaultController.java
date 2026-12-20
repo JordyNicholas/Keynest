@@ -3,6 +3,7 @@ package dev.keynest.manager.vault;
 import dev.keynest.manager.instance.InstallationClaimLost;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.auth.RequestOwner;
+import dev.keynest.manager.auth.RevealBudget;
 import dev.keynest.manager.auth.UserAccount;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -36,9 +37,11 @@ import java.util.UUID;
 public class VaultController {
 
   private final VaultService vaultService;
+  private final RevealBudget revealBudget;
 
-  public VaultController(VaultService vaultService) {
+  public VaultController(VaultService vaultService, RevealBudget revealBudget) {
     this.vaultService = vaultService;
+    this.revealBudget = revealBudget;
   }
 
   @ExceptionHandler(VaultService.PolicyRejected.class)
@@ -58,6 +61,26 @@ public class VaultController {
   ResponseEntity<PolicyError> itemRulesRefused(VaultService.ItemRulesRefused refused) {
     return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
       .body(new PolicyError("VAULT_ITEM_RULES", List.of(refused.code())));
+  }
+
+  /** ADR-0033 §2: this browser session used its reveals; the owner proves the password at /browser/unlock. */
+  static final class RevealUnlockRequired extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+    RevealUnlockRequired() {
+      super("reveal unlock required", null, false, false);
+    }
+  }
+
+  @ExceptionHandler(RevealUnlockRequired.class)
+  ResponseEntity<Map<String, String>> revealUnlockRequired() {
+    return ResponseEntity.status(HttpStatus.FORBIDDEN).cacheControl(CacheControl.noStore())
+      .body(Map.of("error", "reveal_unlock_required"));
+  }
+
+  @ExceptionHandler(RevealBudget.Unavailable.class)
+  ResponseEntity<Map<String, String>> revealBudgetUnavailable() {
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore())
+      .body(Map.of("error", "reveal_unavailable"));
   }
 
   /** ADR-0031 §2: the item's kind and policy ID disagree, so it is neither opened nor changed. */
@@ -141,6 +164,9 @@ public class VaultController {
   @PostMapping("/{id}/reveal")
   public ResponseEntity<VaultService.VaultItemSecretView> reveal(HttpServletRequest request, @PathVariable UUID id) {
     UserAccount user = RequestOwner.require(request);
+    // ADR-0033 §2: a browser session reveals a bounded number of passwords before the owner proves the password again.
+    if (!revealBudget.admit(RequestOwner.browserSession(request)))
+      throw new RevealUnlockRequired();
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header(HttpHeaders.PRAGMA, "no-cache")
       .header(HttpHeaders.EXPIRES, "0").body(vaultService.reveal(user, id));
   }

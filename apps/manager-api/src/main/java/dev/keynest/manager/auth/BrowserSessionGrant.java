@@ -25,13 +25,18 @@ public final class BrowserSessionGrant implements AutoCloseable {
   }
 
   static BrowserSessionGrant create(UUID owner, Clock clock) {
+    var now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
+    return create(owner, clock, now.plus(7, ChronoUnit.DAYS));
+  }
+
+  /** A fresh session that expires at {@code expiry} (ADR-0033 §2: the browser session limits). */
+  static BrowserSessionGrant create(UUID owner, Clock clock, java.time.Instant expiry) {
     byte[] bytes = new byte[32];
     char[] value = null;
     try {
       RANDOM.nextBytes(bytes);
       String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
       value = encoded.toCharArray();
-      var expiry = clock.instant().truncatedTo(ChronoUnit.SECONDS).plus(7, ChronoUnit.DAYS);
       var metadata = new AuthenticatedSession(owner, SessionTokenDigest.digest(encoded), expiry,
         SessionTransport.BROWSER_COOKIE);
       return new BrowserSessionGrant(metadata, value, clock);

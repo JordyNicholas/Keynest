@@ -231,12 +231,12 @@ abstract class SecondFactorHttpContract {
   void malformedSecondStepsAreRefusedWithoutDetail() throws Exception {
     Owner owner = enabledOwner();
     String challenge = challenge(owner);
-    assertThat(send(control(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR)).content("{\"challenge\":\"" + challenge + "\"}"))
-      .getStatus()).isEqualTo(400);
-    assertThat(send(control(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR))
+    assertThat(send(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR).contentType("application/json")
+      .content("{\"challenge\":\"" + challenge + "\"}")).getStatus()).isEqualTo(400);
+    assertThat(send(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR).contentType("application/json")
       .content("{\"challenge\":\"" + challenge + "\",\"code\":\"123456\",\"recoveryCode\":\"ABCD-EFGH-JKMN-PQRS\"}"))
       .getStatus()).isEqualTo(400);
-    assertThat(send(control(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR))
+    assertThat(send(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR).contentType("application/json")
       .content("{\"challenge\":\"" + challenge + "\",\"code\":\"123456\",\"extra\":\"x\"}")).getStatus())
       .isEqualTo(400);
     assertThat(secondStep("not-a-challenge", "code", "123456").getStatus()).isEqualTo(401);
@@ -594,6 +594,49 @@ abstract class SecondFactorHttpContract {
 
   // ---- helpers ---------------------------------------------------------------------------------------------------
 
+  /** ADR-0033 §2: with two-step sign-in on, unlocking reveals needs the password and a code or a recovery code. */
+  @Test
+  void browserUnlockNeedsACodeWhenTwoStepSignInIsOn() throws Exception {
+    Owner owner = enabledOwner();
+    CLOCK.advance(30);
+    var start = browserPassword(owner.email());
+    var signedIn = send(browserCode(start, "code", code(owner.secret())));
+    assertThat(signedIn.getStatus()).isEqualTo(200);
+    Signed browser = new Signed(
+      BrowserCredentialParser.SESSION_COOKIE + "=" + cookie(signedIn, BrowserCredentialParser.SESSION_COOKIE),
+      body(signedIn).path("csrf").asText());
+    CLOCK.advance(30);
+    java.util.function.Function<com.fasterxml.jackson.databind.node.ObjectNode, MockHttpServletResponse> unlock = content -> {
+      try {
+        return send(control(post(ApiPaths.BROWSER_UNLOCK)).header("Cookie", browser.cookie())
+          .header(BrowserCsrfComponents.HEADER, browser.csrf()).content(content.toString()));
+      } catch (Exception failure) {
+        throw new IllegalStateException(failure);
+      }
+    };
+    var missing = unlock.apply(JSON.createObjectNode().put("currentPassword", PASSWORD));
+    assertThat(missing.getStatus()).isEqualTo(403);
+    assertThat(missing.getContentAsString()).isEqualTo("{\"error\":\"browser_code_incorrect\"}");
+    var wrong = unlock.apply(JSON.createObjectNode().put("currentPassword", PASSWORD).put("code",
+      TotpCodes.at(owner.secret(), CLOCK.instant().plusSeconds(3600))));
+    assertThat(wrong.getContentAsString()).isEqualTo("{\"error\":\"browser_code_incorrect\"}");
+    assertThat(unlock.apply(JSON.createObjectNode().put("currentPassword", PASSWORD).put("code", code(owner.secret()))
+      .put("recoveryCode", owner.recovery().get(0))).getStatus()).as("both proofs").isEqualTo(400);
+    var badPassword = unlock.apply(
+      JSON.createObjectNode().put("currentPassword", "wrong synthetic password").put("code", code(owner.secret())));
+    assertThat(badPassword.getContentAsString()).isEqualTo("{\"error\":\"browser_password_incorrect\"}");
+    assertThat(unlock.apply(JSON.createObjectNode().put("currentPassword", PASSWORD).put("code", code(owner.secret())))
+      .getStatus()).isEqualTo(204);
+    assertThat(unlock.apply(JSON.createObjectNode().put("currentPassword", PASSWORD).put("code", code(owner.secret())))
+      .getStatus()).as("the same step again").isEqualTo(403);
+    assertThat(unlock
+      .apply(JSON.createObjectNode().put("currentPassword", PASSWORD).put("recoveryCode", owner.recovery().get(1)))
+      .getStatus()).isEqualTo(204);
+    assertThat(unlock
+      .apply(JSON.createObjectNode().put("currentPassword", PASSWORD).put("recoveryCode", owner.recovery().get(1)))
+      .getStatus()).as("a used recovery code").isEqualTo(403);
+  }
+
   record Owner(UUID id, String email, String secret, String token, List<String> recovery) {
   }
 
@@ -634,12 +677,13 @@ abstract class SecondFactorHttpContract {
   }
 
   private MockHttpServletResponse secondStep(String challenge, String field, String value) throws Exception {
-    return send(control(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR))
+    return send(post(ApiPaths.AUTH_LOGIN_SECOND_FACTOR).contentType("application/json")
       .content(JSON.createObjectNode().put("challenge", challenge).put(field, value).toString()));
   }
 
   private MockHttpServletResponse login(String email, String password) throws Exception {
-    return send(control(post(ApiPaths.AUTH_LOGIN))
+    // A script's bearer sign-in: no Origin or Fetch Metadata, which the API refuses from a page (ADR-0033 §1).
+    return send(post(ApiPaths.AUTH_LOGIN).contentType("application/json")
       .content(JSON.createObjectNode().put("email", email).put("password", password).toString()));
   }
 
