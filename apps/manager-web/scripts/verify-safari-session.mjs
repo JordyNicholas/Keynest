@@ -74,10 +74,13 @@ const find = (css, using) => eventually(async () => {
   return first;
 });
 const click = (css, using) => eventually(async () => command('POST', `/element/${await find(css, using)}/click`, {}));
+// Safari can drop or reorder keystrokes typed into a field Angular is still updating, so each field is read back
+// and typed again until it holds exactly the text (compared here only, never printed).
 const type = async (css, text) => eventually(async () => {
   const field = await find(css);
   await command('POST', `/element/${field}/clear`, {});
   await command('POST', `/element/${field}/value`, { text });
+  assert.ok(await command('GET', `/element/${field}/property/value`) === text, 'field holds the typed text');
 });
 const textOf = async css => command('GET', `/element/${await find(css)}/text`);
 const waitText = (css, expected, timeout) => eventually(async () => assert.equal(await textOf(css), expected), timeout);
