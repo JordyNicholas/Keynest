@@ -50,7 +50,7 @@ Earlier grooming ([ADR-0002](ADR-0002-platform-and-stack.md)) chose Java 21 and 
 Issue #381: Angular 21's command-line tool reached `tar` 7 through `pacote` and `node-gyp`, and the fixes for its advisories exist only in `tar` 8, which `pacote` still doesn't accept. Angular 22's command-line tool no longer depends on `pacote`, so the Web lockfile holds no `tar` at all. The owner chose this upgrade ("Move to Angular 22"), with the Node floor it needs.
 
 - Angular 22 is the active release, not an LTS one. Plan the move to Angular 23 within its support window, as for any major.
-- TypeScript moves to 6.0, the range Angular 22 requires. The browser companion keeps its own locked TypeScript.
+- TypeScript moves to 6.0, the range Angular 22 requires. The browser companion moves to the same TypeScript 6.0.3 and Vite 8.3.8, because its lock must match Manager Web's (ADR-0032); its zip digest changes once.
 - Contributors on Node 20 must move to Node 22.22.3 or later. CI, the quickstart and the guides already use Node 22.
 
 ## References
