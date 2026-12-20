@@ -126,6 +126,40 @@ class VaultItemRulesRestoreIntegrationTest {
     assertThat(vault.get(receiver, shop.getId()).itemRulesUnavailable()).isTrue();
   }
 
+  /**
+   * The rollback plan: a backup made for a release from before items' own rules holds only the fields that release's
+   * schema knows, keeps each item's password and policy ID, and comes back on this release with the rules unavailable.
+   */
+  @Test
+  void aBackupForAnOlderReleaseLeavesTheRulesOutAndRestoresAsUnavailable() {
+    UserAccount source = owner();
+    UserAccount receiver = owner();
+    vault.create(source, request("Shop", SHORT, RULES));
+    vault.create(source, request("Plain", "Kq7#Zt9!mW2$Hn4@Vb8%", null));
+    var all = new VaultExportSelection(VaultExportSelection.Scope.ALL, List.of());
+    var older = new VaultExportSelection(VaultExportSelection.Scope.ALL, List.of(), true);
+    var preview = exports.preview(source, older);
+    assertThat(preview.itemsWithOwnRules()).isEqualTo(1);
+    assertThat(preview.withoutItemRules()).isTrue();
+    // The choice is part of the reviewed snapshot: a preview for one cannot download the other.
+    assertThat(preview.snapshot()).isNotEqualTo(exports.preview(source, all).snapshot());
+    assertThatThrownBy(() -> exports.preparePayloadForVerifiedUser(source, all, preview.snapshot()))
+      .isInstanceOf(VaultExportFailure.class);
+
+    ObjectNode payload = exports.preparePayloadForVerifiedUser(source, older, preview.snapshot());
+    java.util.Set<String> before = java.util.Set.of("id", "label", "url", "username", "password", "policyId",
+      "expiresAt", "lastRotatedAt", "notifyBeforeDays", "createdAt", "updatedAt", "kind", "forItem", "codesLeft");
+    for (var row : payload.get("items"))
+      row.fieldNames().forEachRemaining(field -> assertThat(before).contains(field));
+
+    restoreAll(receiver, payload);
+    VaultItem shop = items.findByUserIdOrderByUpdatedAtDesc(receiver.getId()).stream()
+      .filter(row -> row.getLabel().equals("Shop")).findFirst().orElseThrow();
+    assertThat(shop.getPolicyId()).isEqualTo(ItemRulesText.policyId(RULES));
+    assertThat(vault.get(receiver, shop.getId()).itemRulesUnavailable()).isTrue();
+    assertThat(vault.reveal(receiver, shop.getId()).password()).isEqualTo(SHORT);
+  }
+
   private void restoreAll(UserAccount receiver, ObjectNode payload) {
     byte[] file = backups.encrypt(payload, PHRASE.toCharArray());
     var preview = restore.preview(receiver.getId(), file, PHRASE.toCharArray());

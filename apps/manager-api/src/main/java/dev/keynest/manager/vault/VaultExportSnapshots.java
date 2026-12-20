@@ -49,7 +49,9 @@ public class VaultExportSnapshots {
   public Preview preview(UUID owner, VaultExportSelection selection) {
     try {
       State state = state(owner, selection);
-      return new Preview("keynest", true, 1, state.items().size(), state.snapshot(), clock.instant());
+      int withRules = (int) state.items().stream().filter(item -> VaultItemRules.forBackup(item) != null).count();
+      return new Preview("keynest", true, 1, state.items().size(), state.snapshot(), clock.instant(), withRules,
+        selection.withoutItemRules());
     } catch (VaultExportFailure expected) {
       throw expected;
     } catch (Exception ignored) {
@@ -99,7 +101,7 @@ public class VaultExportSnapshots {
             row.put("codesLeft", item.getCodesLeft());
         }
         // ADR-0032 §5: an item's own rules in force travel with it; a backup without any reads as before.
-        String itemRules = VaultItemRules.forBackup(item);
+        String itemRules = selection.withoutItemRules() ? null : VaultItemRules.forBackup(item);
         if (itemRules != null)
           row.put("itemRules", itemRules);
       }
@@ -154,6 +156,7 @@ public class VaultExportSnapshots {
     add(digest, "keynest.export.keynest.snapshot.v1");
     add(digest, owner);
     add(digest, selection.scope());
+    add(digest, selection.withoutItemRules());
     add(digest, selection.ids().size());
     add(digest, rows.size());
     for (UUID selected : selection.ids())
@@ -256,8 +259,12 @@ public class VaultExportSnapshots {
 
   private record State(List<VaultItem> items, ObjectNode policy, String snapshot) {
   }
+  /**
+   * {@code itemsWithOwnRules} counts the selected items whose own password rules are in force (ADR-0032 §5); with
+   * {@code withoutItemRules} the file leaves those rules out.
+   */
   public record Preview(String destination, boolean encrypted, int version, int itemCount, String snapshot,
-    Instant asOf) {
+    Instant asOf, int itemsWithOwnRules, boolean withoutItemRules) {
     @Override
     public String toString() {
       return "VaultExportPreview[redacted]";

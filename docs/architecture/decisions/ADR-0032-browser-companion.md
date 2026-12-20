@@ -138,7 +138,7 @@ New row **T28: a hostile page, a forged hand-off and a tampered or weak rules st
 
 ## Rollback
 
-Each build step can be rolled back on its own. Removing the companion only removes a way to fill the field. V27 adds a nullable column, so the previous release ignores it; an item saved under page rules still opens there, because its envelope opens with the stored policy ID, and the previous release checks it against the account rules on its next change. A backup with page rules is refused by an older release's restore, so the API step's rollback note says to keep a backup taken without page rules if a rollback is planned.
+Each build step can be rolled back on its own. Removing the companion only removes a way to fill the field. V27 adds a nullable column, so the previous release ignores it; an item saved under page rules still opens there, because its envelope opens with the stored policy ID, and the previous release checks it against the account rules on its next change. A backup with page rules is refused by an older release's restore, so the API step's rollback note says to keep a backup taken without page rules if a rollback is planned. *(Added December 20, on the owner's request for a rollback plan:)* the export gains an option to leave items' own rules out, so the previous release can restore the file, and the operator page [Rolling back the browser companion build](../../operators/companion-rollback.md) gives the steps and a rehearsal; a test checks that the release before the newest migration starts on a migrated database.
 
 ## Notes from the build
 

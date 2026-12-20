@@ -49,7 +49,7 @@ class VaultExportServiceTest {
     when(proof.verify(any(), any(), any())).thenReturn("stored-hash");
     when(proof.readCurrentHash(any())).thenReturn("stored-hash");
     when(snapshots.preview(any(UUID.class), any()))
-      .thenReturn(new VaultExportSnapshots.Preview("keynest", true, 1, 1, snapshot, Instant.now()));
+      .thenReturn(new VaultExportSnapshots.Preview("keynest", true, 1, 1, snapshot, Instant.now(), 0, false));
     doAnswer(call -> {
       Consumer<ObjectNode> custody = call.getArgument(3);
       custody.accept(payload);

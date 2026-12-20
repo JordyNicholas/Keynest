@@ -10,9 +10,9 @@ Implemented through maintainer-approved PR #227; see [accepted ADR-0013](../arch
 {"destination":"keynest","scope":"all"}
 ```
 
-Or `scope: "selected"` with an `itemIds` array of distinct canonical UUIDs. Selection contains at most 500 IDs and represents actual item identities, independent of UI pagination/search. All means the entire owned Vault, never just the current page. An all request may omit `itemIds` or provide an empty array; a selected request must contain at least one ID.
+Or `scope: "selected"` with an `itemIds` array of distinct canonical UUIDs. An optional `"withoutItemRules": true` leaves items' own password rules ([ADR-0032](../architecture/decisions/ADR-0032-browser-companion.md)) out of the file, so the release before them can restore it ([rollback plan](../operators/companion-rollback.md)); those items come back with their rules unavailable. It must be a JSON boolean, and preview and download must send the same value. Selection contains at most 500 IDs and represents actual item identities, independent of UI pagination/search. All means the entire owned Vault, never just the current page. An all request may omit `itemIds` or provide an empty array; a selected request must contain at least one ID.
 
-The response contains `destination`, `encrypted: true`, payload `version: 1`, `itemCount`, `snapshot` and `asOf`. No password, item metadata, stored envelope or source key is returned. The marker binds the selection and its read snapshot; it is not an authorization credential or elevation grant.
+The response contains `destination`, `encrypted: true`, payload `version: 1`, `itemCount`, `snapshot`, `asOf`, `itemsWithOwnRules` (selected items whose own rules are in force) and `withoutItemRules` (whether the file leaves them out). No password, item metadata, stored envelope or source key is returned. The marker binds the selection and its read snapshot; it is not an authorization credential or elevation grant.
 
 ## Download
 
