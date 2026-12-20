@@ -50,6 +50,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0032 Browser companion: read a page's password rules and hand them to the Manager](decisions/ADR-0032-browser-companion.md) was **proposed** on December 20, 2026 (roadmap C7, M2 Track C). It adds a button-only browser extension for Chrome, Edge and Firefox that reads the password rules a page declares on its password fields, never their values, and hands them to Manager Web in the same browser, where the owner confirms them as rules for one unlisted item. The rules string is bound to the envelope through a digest in the policy ID. No autofill, no network calls from the extension and no new token type.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
