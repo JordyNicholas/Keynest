@@ -2,7 +2,13 @@
 
 ## Status
 
-**Proposed** — December 20, 2026 (America/Sao_Paulo). Roadmap Phase 7B item C7, M2 Track C design, M3 build ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)); idea IDEA-005 (browser companion), the first design target in the [idea catalog](../../design/ideas/CATALOG.md); positioning D8 (policy intelligence). It extends [ADR-0030](ADR-0030-policy-interoperability.md) (site rules for Vault items) with rules for one item that the owner confirms, and it adds a browser extension as a new client. It changes neither the Seal envelope nor the item AAD format, adds no API token type (D4 and [ADR-0020](ADR-0020-agent-trust-boundaries.md) are unchanged) and uses no model ([ADR-0019](ADR-0019-ai-egress-boundaries.md) is unchanged). Acceptance fixes the design below; it is not evidence of implementation. Implementation is a new feature (M-a) that adds a client and changes how an item's rules are chosen (M-b review), so each build PR needs the owner's yes before it merges (D17).
+**Accepted** — December 20, 2026 (America/Sao_Paulo), #553, owner decision D28 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. Roadmap Phase 7B item C7, M2 Track C design, M3 build ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)); idea IDEA-005 (browser companion), the first design target in the [idea catalog](../../design/ideas/CATALOG.md); positioning D8 (policy intelligence). It extends [ADR-0030](ADR-0030-policy-interoperability.md) (site rules for Vault items) with rules for one item that the owner confirms, and it adds a browser extension as a new client. It changes neither the Seal envelope nor the item AAD format, adds no API token type (D4 and [ADR-0020](ADR-0020-agent-trust-boundaries.md) are unchanged) and uses no model ([ADR-0019](ADR-0019-ai-egress-boundaries.md) is unchanged). Acceptance fixes the design below; it is not evidence of implementation. Implementation is a new feature (M-a) that adds a client and changes how an item's rules are chosen (M-b review), so each build PR needs the owner's yes before it merges (D17).
+
+**Owner decision, December 20, 2026 (D28).** Asked whether to accept this ADR with the maintainer's four suggestions in §9, the owner answered: "Accept ADR-0032". So:
+1. The first companion is an extension that runs only when its button is pressed, as in §1.
+2. It talks to Keynest only through Manager Web in the same browser, with no token of its own.
+3. Rules read from a page apply to an item only after the owner confirms them, only for sites not on the reviewed list, with the same floors and warnings as site rules; the owner can also type rules for any unlisted site.
+4. It is built now, in M2, in the four steps of §8, and shipped as a zip with each release, installed by hand; store listings wait for the owner's decision on developer accounts.
 
 ## Context
 
@@ -102,7 +108,7 @@ The add form shows the page reading as **Rules this page asked for**, in plain w
 
 Each code PR goes through the review agent, an M-b decision comment, green CI and the owner's yes.
 
-### 9. Questions for the owner, with the maintainer's suggestions
+### 9. Questions for the owner, with the maintainer's suggestions (answered: all four accepted, D28)
 
 1. **Is a button-only extension the right first companion?** Suggestion: yes. It runs only when pressed, sees only that tab and the Manager Web address, reads rules but never values, makes no network call and never fills or submits. A bookmarklet would need no install, but it could hand the reading to Manager Web only in a URL, which §3 rules out.
 2. **How does the extension talk to Keynest?** Suggestion: only through Manager Web in the same browser, under the owner's existing session, as in §3. A direct connection to the API needs a token for the extension, and the roadmap keeps every new token type behind the ADR-0020 amendment (D4).
