@@ -14,7 +14,7 @@ Build a credible, demonstrable, open-source security product that is useful beyo
 2. **AI-native but AI-optional.** AI should enable meaningful new workflows, not a generic chatbot. Deterministic validation and authorization remain the source of authority; core vault and tools work without any LLM.
 3. **BYOK-first.** Users supply their own AI provider credentials. No mandatory first-party hosted LLM, proprietary provider lock-in, or dedicated model per tool. BYOK credentials are separate from vault encryption keys.
 4. **Infrastructure-agnostic.** Local and self-hosted deployment first; portable container and PostgreSQL path; cloud/Kubernetes integrations are optional adapters, not baseline dependencies.
-5. **Excellent developer and user experience.** Java 21, Spring Boot 4, Angular 21, Angular Material, clean responsive UX, purposeful motion, keyboard accessibility, reduced-motion support, reliable API contracts, documented setup and tests.
+5. **Excellent developer and user experience.** Java 21, Spring Boot 4, Angular 22, Angular Material, clean responsive UX, purposeful motion, keyboard accessibility, reduced-motion support, reliable API contracts, documented setup and tests.
 6. **Evidence over appearances.** Avoid rewriting sound components without justification. Never market unimplemented features as shipped, or imply external audit/certification without evidence.
 
 ## Architecture posture

@@ -4,7 +4,7 @@
   "private": true,
   "description": "Keynest monorepo — Vercel should use Root Directory apps/manager-web (Angular)",
   "engines": {
-    "node": ">=20"
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "build": "node apps/manager-web/scripts/ensure-default-policy.mjs && npm ci --prefix apps/manager-web && npm run build --prefix apps/manager-web",

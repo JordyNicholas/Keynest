@@ -30,12 +30,12 @@ Earlier grooming ([ADR-0002](ADR-0002-platform-and-stack.md)) chose Java 21 and 
 
 ### Angular
 
-1. Manager Web targets **Angular 21 LTS** (supported through mid-2027 per [angular.dev](https://angular.dev/reference/releases)).
+1. Manager Web targets **Angular 22** (amended December 20, 2026, D31; was Angular 21 LTS). See [Amendment D31](#amendment-d31-december-20-2026).
 2. Angular Material (when adopted per [ROADMAP.md](../../archive/phased-roadmap.md) P2) must match the Angular major version.
 
 ### Node
 
-1. **Node 20+** for Manager Web build (unchanged).
+1. **Node 22.22.3+** (or 24.15.0+, or 26+) for the Manager Web build, the range Angular 22 supports (amended December 20, 2026, D31; was Node 20+). Node 20 reached end of life on April 30, 2026.
 
 ## Consequences
 
@@ -44,6 +44,14 @@ Earlier grooming ([ADR-0002](ADR-0002-platform-and-stack.md)) chose Java 21 and 
 - Spring Boot 4 migration cost is paid once (test starter modules, Jackson 3 defaults); avoids running on EOL Boot 3.4.
 - Angular 21 upgrade restores security patches for the Manager UI.
 - Future “Keynest platform 2.0” may raise `--release` to 25 with semver and README notice — tracked in ROADMAP, not ad hoc.
+
+## Amendment D31 (December 20, 2026)
+
+Issue #381: Angular 21's command-line tool reached `tar` 7 through `pacote` and `node-gyp`, and the fixes for its advisories exist only in `tar` 8, which `pacote` still doesn't accept. Angular 22's command-line tool no longer depends on `pacote`, so the Web lockfile holds no `tar` at all. The owner chose this upgrade ("Move to Angular 22"), with the Node floor it needs.
+
+- Angular 22 is the active release, not an LTS one. Plan the move to Angular 23 within its support window, as for any major.
+- TypeScript moves to 6.0, the range Angular 22 requires. The browser companion keeps its own locked TypeScript.
+- Contributors on Node 20 must move to Node 22.22.3 or later. CI, the quickstart and the guides already use Node 22.
 
 ## References
 
