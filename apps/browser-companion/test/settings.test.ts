@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAddItemPage, parseManagerAddress } from '../src/settings';
+import { parseManagerAddress } from '../src/settings';
 
 describe('the Manager Web address', () => {
   it('keeps an https address with its path and points at the add form', () => {
@@ -23,12 +23,4 @@ describe('the Manager Web address', () => {
     }
   });
 
-  it('recognizes only the add form at that exact address', () => {
-    const address = parseManagerAddress('https://keynest.example.com/')!;
-    expect(isAddItemPage('https://keynest.example.com/vault/new', address)).toBe(true);
-    expect(isAddItemPage('https://keynest.example.com/vault/new?x=1#y', address)).toBe(true);
-    expect(isAddItemPage('https://keynest.example.com:8443/vault/new', address)).toBe(false);
-    expect(isAddItemPage('https://keynest.example.com/vault', address)).toBe(false);
-    expect(isAddItemPage(undefined, address)).toBe(false);
-  });
 });

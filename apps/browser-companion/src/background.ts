@@ -41,9 +41,9 @@
    * once it says it can take it (its hand-off script may be missing, for example when it was open before the address
    * was saved). Otherwise a new add form opens. Done here because bringing a tab forward closes the popup.
    */
-  async function handOff(): Promise<void> {
+  async function handOff(): Promise<boolean> {
     const settings = await saved();
-    if (!settings) return;
+    if (!settings) return false;
     const tabs = await chrome.tabs.query({ url: settings.matchPattern });
     for (const tab of tabs) {
       if (tab.id === undefined || !isAddItemPage(tab.url, settings)) continue;
@@ -51,10 +51,11 @@
       if (taken === true) {
         await chrome.tabs.update(tab.id, { active: true });
         await chrome.windows.update(tab.windowId, { focused: true });
-        return;
+        return true;
       }
     }
     await chrome.tabs.create({ url: settings.addItemUrl, active: true });
+    return true;
   }
 
   /** The waiting reading for the Manager Web page that asks, once, and only within 5 minutes of the press. */
@@ -83,7 +84,7 @@
     }
     // Only the extension's own popup asks for a hand-off: it has no tab and an extension address.
     if (type === 'keynest-hand-off' && !sender.tab && sender.url?.startsWith(chrome.runtime.getURL(''))) {
-      handOff().then(() => sendResponse(true), () => sendResponse(false));
+      handOff().then(sendResponse, () => sendResponse(false));
       return true;
     }
     return false;

@@ -73,7 +73,10 @@ async function press(): Promise<void> {
   await chrome.storage.session.set({ [READING_KEY]: outcome.reading });
   say(sentText(outcome));
   // The background brings Keynest forward: that closes this popup, so the popup must not be the one doing it.
-  await chrome.runtime.sendMessage({ type: 'keynest-hand-off' });
+  // When it works the popup is already closed; only a failure is left to show.
+  if ((await chrome.runtime.sendMessage({ type: 'keynest-hand-off' })) !== true) {
+    say('Keynest could not open Add a Vault item. Press the button again.');
+  }
 }
 
 press().catch(() => say('Something went wrong while reading this page. Press the button again.'));

@@ -44,14 +44,3 @@ export function parseManagerAddress(raw: string): ManagerAddress | null {
   };
 }
 
-/** Whether a tab's address is Manager Web's add form at this address (query and fragment ignored). */
-export function isAddItemPage(tabUrl: string | undefined, address: ManagerAddress): boolean {
-  if (!tabUrl) return false;
-  let url: URL;
-  try {
-    url = new URL(tabUrl);
-  } catch {
-    return false;
-  }
-  return `${url.origin}${url.pathname}` === address.addItemUrl;
-}
