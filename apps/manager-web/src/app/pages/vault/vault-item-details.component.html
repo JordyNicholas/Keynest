@@ -4,6 +4,8 @@
   @if (details.url) { <dt>Website</dt><dd>{{ details.url }} <kn-change-password-link [url]="changePasswordUrl()" /></dd> }
   @if (details.username) { <dt>Username</dt><dd>{{ details.username }}</dd> }
   @if (details.forItem) { <dt>For</dt><dd><a [routerLink]="['/vault']" [queryParams]="{ item: details.forItem }">Show the login it belongs to</a></dd> }
+  @if (details.itemRules) { <dt>Password rules</dt><dd>Its own, confirmed by you: <code class="item-rules">{{ details.itemRules }}</code></dd> }
+  @else if (details.itemRulesUnavailable) { <dt>Password rules</dt><dd>Its own rules no longer match what Keynest recorded, so the rules its address finds apply. Rotate the password to set them again.</dd> }
   @if (kind() === 'recovery-codes' && details.codesLeft != null) { <dt>Codes left</dt><dd>{{ details.codesLeft }}</dd> }
   <dt>Expiry</dt><dd>{{ details.expiresAt ? (details.expiresAt | date:'medium') : 'No expiry set' }}</dd>
   @if (details.lastRotatedAt) { <dt>{{ kind() === 'login' ? 'Password' : text().secret }} last set</dt><dd>{{ details.lastRotatedAt | date:'medium' }}</dd> }

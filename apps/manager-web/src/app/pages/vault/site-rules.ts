@@ -9,16 +9,19 @@ import { minPasswordLength } from '../tools/password-options';
 export type SiteRulesLookup = {
   host: string | null;
   site: { domain: string; rules: string; dataset: string } | null;
-  status: 'NOT_LISTED' | 'SWITCHED_OFF' | 'APPLIED' | 'CANNOT_APPLY';
+  /** With `itemRules` in the request (ADR-0032 §7) also ITEM_RULES, LISTED_SITE_WINS or NO_HTTPS_ADDRESS. */
+  status: 'NOT_LISTED' | 'SWITCHED_OFF' | 'APPLIED' | 'CANNOT_APPLY' | 'ITEM_RULES' | 'LISTED_SITE_WINS' | 'NO_HTTPS_ADDRESS';
   policy: BuiltInPolicy;
   accountPolicy: BuiltInPolicy;
   notKept: string[];
   changePasswordUrl: string | null;
 };
 
-/** The differences from the account rules, one line per field, when the site's rules apply. */
+/** The differences from the account rules, one line per field, when the site's or the item's own rules apply. */
 export function siteRulesDifferences(lookup: SiteRulesLookup): string[] {
-  return lookup.status === 'APPLIED' ? ruleChanges(lookup.accountPolicy.rules, lookup.policy.rules) : [];
+  return lookup.status === 'APPLIED' || lookup.status === 'ITEM_RULES' || lookup.status === 'LISTED_SITE_WINS'
+    ? ruleChanges(lookup.accountPolicy.rules, lookup.policy.rules)
+    : [];
 }
 
 /** The browser generator makes passwords of 8 to 128 characters; a few sites allow fewer. */

@@ -147,7 +147,7 @@ describe('Vault update routes', () => {
     expect(input.type).toBe('text');
     expect(input.value).toBe('manually-typed-sample');
 
-    const generator = content.querySelector('details')!;
+    const generator = content.querySelector<HTMLDetailsElement>('details.rotation-generator')!;
     const toggleGenerator = (open: boolean) => {
       generator.open = open;
       generator.dispatchEvent(new Event('toggle'));
@@ -260,12 +260,74 @@ describe('Vault update routes', () => {
     const { harness, content } = await open('/vault/rotate/item-1', item, {
       ...notListed, policy: { id: policyId, rules: shortRules },
     });
-    const generator = content.querySelector('details')!;
+    const generator = content.querySelector<HTMLDetailsElement>('details.rotation-generator')!;
     generator.open = true;
     generator.dispatchEvent(new Event('toggle'));
     harness.detectChanges();
     await harness.fixture.whenStable();
     expect(content.textContent).toContain('shorter than Keynest generates');
     expect(content.querySelector('select[name=generationMode]')).toBeNull();
+  });
+  it('keeps an item’s own rules, removes them only after Stop and blocks a save while new rules are unconfirmed', async () => {
+    const rules = 'minlength: 8; maxlength: 12; allowed: ascii-printable;';
+    const pageId = 'keynest.page.0123456789abcdef0123456789abcdef';
+    const stored = { ...item, url: 'https://shop.example.test', policyId: pageId, itemRules: rules };
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const harness = await RouterTestingHarness.create('/vault/rotate/item-1');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(endpoint).flush(stored);
+    const first = http.expectOne(siteRules);
+    expect(first.request.body).toEqual({ url: 'https://shop.example.test', itemRules: rules });
+    first.flush({ ...notListed, status: 'ITEM_RULES', policy: { id: pageId, rules: { ...strictRules, minLength: 12, maxLength: 12 } } });
+    harness.detectChanges();
+    const content = harness.routeNativeElement!;
+    const editorInput = content.querySelector<HTMLInputElement>('input[name=itemRules]')!;
+    expect(editorInput.value).toBe(rules);
+    const password = content.querySelector<HTMLInputElement>('input[autocomplete=new-password]')!;
+    const form = content.querySelector<HTMLFormElement>('#rotation-form')!;
+    const save = () => form.dispatchEvent(new Event('submit', { cancelable: true }));
+
+    // Unchanged rules: the save names the item's rules by policy ID and sends no rules.
+    password.value = 'Kq7#Zt9!mW2$';
+    save();
+    const kept = http.expectOne(endpoint);
+    expect(kept.request.body.policyId).toBe(pageId);
+    expect(kept.request.body.itemRules).toBeUndefined();
+    // A failed save keeps the form open for the next steps.
+    kept.flush({}, { status: 503, statusText: 'Unavailable' });
+    harness.detectChanges();
+
+    // Edited but not confirmed: nothing is sent, and the form says what to do.
+    editorInput.value = rules + ' required: digit;';
+    editorInput.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    http.match(siteRules).forEach((request) => request.flush({ ...notListed }));
+    password.value = 'Kq7#Zt9!mW2$';
+    save();
+    http.expectNone(endpoint);
+    harness.detectChanges();
+    expect(content.textContent).toContain('Stop using these rules, before saving');
+
+    // Confirm the stored rules again, then stop them: only then does the save remove them.
+    const editorButton = (text: string) => Array.from(content.querySelectorAll<HTMLButtonElement>('kn-item-rules-editor button'))
+      .find((button) => button.textContent?.includes(text))!;
+    editorInput.value = rules;
+    editorInput.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    editorButton('Use these rules').click();
+    harness.detectChanges();
+    http.expectOne(siteRules).flush({ ...notListed, status: 'ITEM_RULES', policy: { id: pageId, rules: strictRules } });
+    harness.detectChanges();
+    editorButton('Stop using these rules').click();
+    harness.detectChanges();
+    http.expectOne(siteRules).flush({ ...notListed });
+    harness.detectChanges();
+    expect(content.textContent).toContain('Saving removes this item’s own rules');
+    password.value = 'Kq7#Zt9!mW2$Hn4@Vb8%xP3&';
+    save();
+    const removed = http.expectOne(endpoint);
+    expect(removed.request.body.itemRules).toBe('');
+    expect(removed.request.body.policyId).toBe(policyId);
+    removed.flush({}, { status: 503, statusText: 'Unavailable' });
   });
 });
