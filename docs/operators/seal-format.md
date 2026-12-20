@@ -66,6 +66,16 @@ C="docker compose -p keynest-smoke -f deploy/docker-compose.yml"
 export KEYNEST_KEYRING_ENABLED=false
 ```
 
+On Windows, in PowerShell, define the same shorthand as a function, and a second one that clears the rollout settings:
+
+```powershell
+function C { docker compose -p keynest-smoke -f deploy/docker-compose.yml @args }
+function Clear-SealSettings { Remove-Item Env:KEYNEST_VAULT_SEAL_FORMAT, Env:KEYNEST_VAULT_SEAL_FLOOR, Env:KEYNEST_VAULT_AAD_FLOOR, Env:KEYNEST_VAULT_SEAL_MIGRATION_ENABLED -ErrorAction SilentlyContinue }
+$env:KEYNEST_KEYRING_ENABLED = "false"
+```
+
+Then write `C` where the steps write `$C`. PowerShell keeps a variable for the rest of the session, so where a step puts settings in front of a command (`KEYNEST_VAULT_SEAL_FORMAT=v2 $C up -d`), run `Clear-SealSettings` first, then set each one with `$env:KEYNEST_VAULT_SEAL_FORMAT = "v2"`, then run `C up -d`. Use `Select-String` for `grep`, `Start-Sleep 30` for `sleep 30`, and `curl.exe` for `curl`. If the API stops at startup with `Site list password-rules.json does not match its recorded digest`, the checkout has Windows line endings; [local setup](local-setup.md#prerequisites-and-first-startup) gives the fix.
+
 The rollout is about the environment vault key, so the run keeps the keyring off. With the keyring on, the default, a new installation writes Seal v2 on item AAD v2 from the start ([keyring](keyring.md)).
 
 Startup failures take 10 to 30 seconds to appear in the log. Steps 2 and 5 therefore wait before searching it.
@@ -103,7 +113,7 @@ Startup failures take 10 to 30 seconds to appear in the log. Steps 2 and 5 there
    ```
 
    The API starts. Every item still reveals, and export and restore still work.
-5. **Floor with pending rows.** Plant a pending row by marking one item as unrecorded. Restarting with the floor raised must then fail and report a count of one pending item. Finish by running step 3 again, then step 4. That rerun logs `0 rows migrated in the last pass, none pending.`, because a row that is already v2 is only re-recorded, not re-encrypted.
+5. **Floor with pending rows.** Plant a pending row by marking one item as unrecorded. Restarting with the floor raised must then fail and report a count of one pending item. Finish by running step 3 again, then step 4. That rerun logs `0 rows migrated in the last pass, none pending.`, because a row that is already v2 is only re-recorded, not re-encrypted. Then rerun the query from step 1: every row must show `seal_version` 2 and `aad_version` 2, with none left empty. If no migration line appears within a minute, check that the floors from step 4 are not still set (in PowerShell, run `Clear-SealSettings` first): with a floor raised and a row pending, the API refuses to start and runs no migration.
 
    ```bash
    $C exec postgres psql -U keynest -d keynest -c "UPDATE vault_items SET seal_version = NULL WHERE id = (SELECT id FROM vault_items LIMIT 1)"

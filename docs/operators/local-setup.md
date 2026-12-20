@@ -18,6 +18,8 @@ curl --fail http://localhost:8080/actuator/health/readiness
 
 The first build downloads Maven dependencies and images. PostgreSQL must pass `pg_isready` before the API starts. Flyway migrates the fresh database and Hibernate validates it. Wait until readiness returns `{"status":"UP"}`; a refused connection during startup is not readiness. If startup fails, inspect container status and local logs privately. Never paste vault keys, tokens, request bodies or database dumps into an issue.
 
+On Windows, a checkout made before the repository's `.gitattributes` rule for the site lists can hold them with Windows line endings. The API then stops at startup with `Site list password-rules.json does not match its recorded digest`. Delete `password-rules.json` and `change-password-URLs.json` in `apps/manager-api/src/main/resources/site-rules`, run `git -c core.autocrlf=false checkout -- apps/manager-api/src/main/resources/site-rules/password-rules.json apps/manager-api/src/main/resources/site-rules/change-password-URLs.json`, and build again with `up --build -d`.
+
 The database lives in the project-scoped `keynest_pg` volume, and the keyring (on by default) in the `keynest_state` volume; the API imports the demo key into its keyring with a demo mark, which the `prod` profile refuses. For an existing installation, follow the [migration and backup runbook](database-migrations.md) before rebuilding against a new revision. Keep the keyring (the `keynest_state` volume or a [keyring backup](keyring.md#keyring-backups)) with any database you expect to open later.
 
 ## Create the first owner
