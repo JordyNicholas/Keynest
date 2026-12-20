@@ -41,7 +41,12 @@ abstract class VerificationTransportMigrationContract {
       String jobQuery = "SELECT challenge_id,status,outcome,claim_id,claim_until,created_at FROM verification_delivery_jobs ORDER BY challenge_id";
       var challenges = snapshot(db, challengeQuery);
       var jobs = snapshot(db, jobQuery);
-      var sessions = snapshot(db, "SELECT * FROM auth_sessions ORDER BY id");
+      // V28 (ADR-0033 §2) caps the expiry of browser sessions issued before it; everything else stays as it was.
+      String sessionQuery = "SELECT " + String.join(",", columns(db, "SELECT * FROM auth_sessions").stream()
+        .filter(column -> !column.equalsIgnoreCase("expires_at")).toList()) + " FROM auth_sessions ORDER BY id";
+      String expiryQuery = "SELECT expires_at FROM auth_sessions WHERE transport_kind = 'BEARER' ORDER BY id";
+      var sessions = snapshot(db, sessionQuery);
+      var bearerExpiry = snapshot(db, expiryQuery);
       // The columns the account rows have before the upgrade; later migrations may add columns with defaults (V25).
       String accountQuery = "SELECT " + String.join(",", columns(db, "SELECT * FROM users"))
         + " FROM users ORDER BY id";
@@ -51,7 +56,14 @@ abstract class VerificationTransportMigrationContract {
       latest.validate();
       assertThat(snapshot(db, challengeQuery).equals(challenges)).isTrue();
       assertThat(snapshot(db, jobQuery).equals(jobs)).isTrue();
-      assertThat(snapshot(db, "SELECT * FROM auth_sessions ORDER BY id").equals(sessions)).isTrue();
+      assertThat(snapshot(db, sessionQuery).equals(sessions)).isTrue();
+      assertThat(snapshot(db, expiryQuery).equals(bearerExpiry)).isTrue();
+      try (var sql = db.createStatement();
+        var row = sql.executeQuery("SELECT COUNT(*) FROM auth_sessions WHERE transport_kind = 'BROWSER_COOKIE'"
+          + " AND expires_at <= CURRENT_TIMESTAMP + INTERVAL '30' MINUTE")) {
+        assertThat(row.next()).isTrue();
+        assertThat(row.getInt(1)).isEqualTo(1);
+      }
       assertThat(snapshot(db, accountQuery).equals(accounts)).isTrue();
       assertThat(snapshot(db, "SELECT * FROM verification_admissions ORDER BY id").equals(quotas)).isTrue();
       var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(url(), username(), password());
