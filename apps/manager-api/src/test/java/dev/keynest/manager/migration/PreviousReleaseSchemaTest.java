@@ -36,7 +36,8 @@ class PreviousReleaseSchemaTest {
     for (Path migration : migrations.subList(0, migrations.size() - 1))
       Files.copy(migration, previous.resolve(migration.getFileName()));
 
-    // Spring Boot runs Flyway with these defaults, so the previous release's start does the same.
+    // The release also sets baseline-on-migrate, which only matters for a database without Flyway history; otherwise
+    // it runs Flyway with these defaults, including ignoring applied migrations it does not have.
     Flyway older = Flyway.configure().dataSource(url, "sa", "").locations("filesystem:" + previous)
       .validateMigrationNaming(true).load();
     older.validate();

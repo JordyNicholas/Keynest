@@ -147,6 +147,7 @@ class VaultItemRulesRestoreIntegrationTest {
       .isInstanceOf(VaultExportFailure.class);
 
     ObjectNode payload = exports.preparePayloadForVerifiedUser(source, older, preview.snapshot());
+    // The item fields of vault-export-v1.schema.json before ADR-0032, which refuses any other (8701d0b).
     java.util.Set<String> before = java.util.Set.of("id", "label", "url", "username", "password", "policyId",
       "expiresAt", "lastRotatedAt", "notifyBeforeDays", "createdAt", "updatedAt", "kind", "forItem", "codesLeft");
     for (var row : payload.get("items"))
