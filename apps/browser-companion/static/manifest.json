@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Keynest companion",
+  "version": "0.1.1",
+  "description": "Reads the password rules a page declares when you press the button, and hands them to your Keynest Manager Web.",
+  "minimum_chrome_version": "121",
+  "action": {
+    "default_title": "Read this page's password rules for Keynest",
+    "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*"],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{e0c7349b-81b4-4738-afd0-6b0752ee74df}",
+      "strict_min_version": "121.0"
+    }
+  }
+}
