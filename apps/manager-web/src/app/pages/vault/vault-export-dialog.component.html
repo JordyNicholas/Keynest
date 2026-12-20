@@ -7,7 +7,7 @@
     <option value="all">All items in my Vault (all pages and filters)</option>
     <option value="selected" [disabled]="!ids.length">Selected items ({{ ids.length }})</option>
   </select>
-  <label class="checkbox"><input type="checkbox" name="export-without-item-rules" [checked]="withoutItemRules()" [disabled]="busy()"
+  <label class="checkbox" for="export-without-item-rules"><input type="checkbox" id="export-without-item-rules" name="export-without-item-rules" [checked]="withoutItemRules()" [disabled]="busy()"
          (change)="changeWithoutItemRules($any($event.target).checked)" />Leave out items’ own password rules, so the
     previous Keynest release can restore this file</label>
   <kn-inline-error [(message)]="error" />
