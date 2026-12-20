@@ -10,6 +10,9 @@ on:
       - 'scripts/dependency_inventory.py'
       - 'scripts/tests/test_source_release.py'
       - 'docs/contributing/source-releases.md'
+      - '.github/workflows/ci.yml'
+      - 'apps/browser-companion/scripts/package.mjs'
+      - 'apps/browser-companion/static/**'
   workflow_dispatch:
     inputs:
       version:

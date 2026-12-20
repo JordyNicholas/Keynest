@@ -26,6 +26,8 @@ ARTIFACT_LIMIT = 8 * 1024 * 1024
 COMPANION_ARTIFACT = 'browser-companion'
 COMPANION_FILES = ('background.js', 'bridge.js', 'companion.css', 'manager-bridge.js', 'manifest.json', 'options.html',
                    'options.js', 'popup.html', 'popup.js', 'reading.js', 'settings.js')
+# Copied unchanged from apps/browser-companion/static by package.mjs, so each must equal the source byte for byte.
+COMPANION_STATIC = ('companion.css', 'manifest.json', 'options.html', 'popup.html')
 COMPANION_PERMISSIONS = ['activeTab', 'scripting', 'storage']
 COMPANION_HOSTS = ['https://*/*', 'http://localhost/*']
 
@@ -140,16 +142,16 @@ class GitHub:
 
   def artifact(self, artifact, names=ASSETS):
     require(not artifact['expired'] and artifact['size_in_bytes'] <= ARTIFACT_LIMIT,
-            'expired or oversized inventory artifact')
+            'expired or oversized workflow artifact')
     url = f'https://api.github.com/repos/{self.repo}/actions/artifacts/{int(artifact["id"])}/zip'
     request = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + self.token})
     try:
       self.opener.open(request, timeout=45)
     except urllib.error.HTTPError as error:
-      require(error.code == 302, 'inventory download did not return its expected redirect')
+      require(error.code == 302, 'artifact download did not return its expected redirect')
       location = error.headers['Location']
     else:
-      raise ReleaseError('inventory download did not return its expected redirect')
+      raise ReleaseError('artifact download did not return its expected redirect')
     # Never forward the GitHub credential to the signed artifact destination.
     from urllib.parse import urlsplit
     destination = urlsplit(location)
@@ -158,11 +160,11 @@ class GitHub:
     with self.opener.open(urllib.request.Request(location), timeout=45) as response:
       data = response.read(ARTIFACT_LIMIT + 1)
     require(len(data) <= ARTIFACT_LIMIT and artifact['digest'] == 'sha256:' + digest(data),
-            'inventory archive digest disagrees')
+            'workflow artifact archive digest disagrees')
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
       require(len(archive.infolist()) == len(names) and set(archive.namelist()) == set(names),
-              'unexpected inventory artifact files')
-      require(all(entry.file_size <= MAX_FILE for entry in archive.infolist()), 'oversized inventory file')
+              'unexpected workflow artifact files')
+      require(all(entry.file_size <= MAX_FILE for entry in archive.infolist()), 'oversized workflow artifact file')
       return {name: archive.read(name) for name in names}
 
 
@@ -236,24 +238,27 @@ def validate_inventories(root, version, sha, files):
   return manifest
 
 
-def validate_companion(version, data):
-  """The companion zip as CI built it: exactly the expected files, its manifest at this version with the permissions
-  ADR-0032 allows, and nothing that would let it run on other sites or be reached from them."""
+def validate_companion(root, version, data):
+  """The companion zip as CI built it: exactly the expected files, the static files (the manifest among them) equal to
+  this source, and its manifest at this version with only the permissions ADR-0032 allows."""
   require(len(data) <= ARTIFACT_LIMIT, 'oversized companion zip')
   with zipfile.ZipFile(io.BytesIO(data)) as archive:
     entries = archive.infolist()
     require(sorted(entry.filename for entry in entries) == sorted(COMPANION_FILES)
             and all(entry.file_size <= 1024 * 1024 for entry in entries), 'unexpected companion zip files')
     require(archive.testzip() is None, 'damaged companion zip')
+    require(all(archive.read(name) == read(root / 'apps/browser-companion/static' / name) for name in COMPANION_STATIC),
+            'companion static files differ from the source')
     manifest = json.loads(archive.read('manifest.json'))
   require(manifest.get('manifest_version') == 3 and manifest.get('version') == version, 'companion version disagrees')
   require(manifest.get('permissions') == COMPANION_PERMISSIONS
           and manifest.get('optional_host_permissions') == COMPANION_HOSTS
-          and not any(key in manifest for key in ('host_permissions', 'content_scripts', 'web_accessible_resources',
-                                                  'externally_connectable')), 'companion permissions disagree')
+          and not any(key in manifest for key in ('host_permissions', 'optional_permissions', 'content_scripts',
+                                                  'web_accessible_resources', 'externally_connectable')),
+          'companion permissions disagree')
 
 
-def companion_from_ci(api, version, sha, run_id):
+def companion_from_ci(root, api, version, sha, run_id):
   artifacts = api.request('GET', f'actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
   selected = [item for item in artifacts if item['name'] == COMPANION_ARTIFACT]
   require(len(selected) == 1 and selected[0]['workflow_run']['id'] == run_id
@@ -261,7 +266,7 @@ def companion_from_ci(api, version, sha, run_id):
   name = companion_zip(version)
   files = api.artifact(selected[0], (name, name + '.sha256'))
   require(files[name + '.sha256'] == (digest(files[name]) + '  ' + name + '\n').encode(), 'companion checksum disagrees')
-  validate_companion(version, files[name])
+  validate_companion(root, version, files[name])
   return files[name]
 
 
@@ -294,7 +299,7 @@ def prepare(root, version, sha, api, output):
           and selected[0]['workflow_run']['head_sha'] == sha, 'inventory artifact identity disagrees')
   files = api.artifact(selected[0])
   manifest = validate_inventories(root, version, sha, files)
-  files[companion_zip(version)] = companion_from_ci(api, version, sha, receipt['ci'])
+  files[companion_zip(version)] = companion_from_ci(root, api, version, sha, receipt['ci'])
   files['SHA256SUMS.txt'] = checksums(files, version)
   files['release-notes.md'] = notes(api.repo, version, sha, receipt, manifest).encode()
   record = {'schemaVersion': 1, 'repository': api.repo, 'version': version, 'sourceCommit': sha,
@@ -320,7 +325,9 @@ def verify_bundle(root, version, sha, api, directory):
   require(record['verificationRuns'] == gates(api, sha), 'verification evidence changed')
   require(files['release-notes.md'] == notes(api.repo, version, sha, record['verificationRuns'], manifest).encode(),
           'release notes disagree with verified evidence')
-  validate_companion(version, files[companion_zip(version)])
+  # The zip must still be the one the verified CI run kept, not only well formed.
+  require(files[companion_zip(version)] == companion_from_ci(root, api, version, sha, record['verificationRuns']['ci']),
+          'companion zip differs from the verified CI artifact')
   require(files['SHA256SUMS.txt'] == checksums(files, version), 'checksum list disagrees')
   return record
 
