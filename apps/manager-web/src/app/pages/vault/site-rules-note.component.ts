@@ -21,6 +21,10 @@ import { SiteRulesLookup, siteRulesDifferences } from './site-rules';
                   turn site rules off in Account settings.</p>
               }
             }
+            @case ('LISTED_SITE_WINS') {
+              <p>{{ site.domain }} publishes its own password rules, so Keynest uses them for this item instead of the
+                rules you entered.</p>
+            }
             @case ('SWITCHED_OFF') {
               <p>{{ site.domain }} publishes its own password rules, but site rules are turned off in Account
                 settings, so your account rules apply.</p>

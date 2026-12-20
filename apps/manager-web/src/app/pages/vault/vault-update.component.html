@@ -80,6 +80,13 @@
         <p>Change the password at the account’s website before saving the replacement here.</p>
         <kn-change-password-link [url]="siteRules()?.changePasswordUrl ?? null" />
         <kn-site-rules-note [lookup]="siteRules()" />
+        @if (selected.itemRulesUnavailable) {
+          <p class="item-rules-unavailable" role="note">The password rules saved for this item no longer match what
+            Keynest recorded, so Keynest checks it against the rules its address finds. Enter the website’s rules again
+            below if you still want them.</p>
+        }
+        <kn-item-rules-editor [confirmed]="itemRules()" (confirmedChange)="itemRulesChanged($event)" [lookup]="siteRules()"
+                              [refused]="itemRulesRefused()" [disabled]="pending()" />
         <label>New password
           <input #replacement id="rotation-password" [type]="replacementVisible() ? 'text' : 'password'"
                  form="rotation-form" autocomplete="new-password" spellcheck="false"
@@ -149,6 +156,13 @@
         <label>Website URL (optional)
           <input type="text" inputmode="url" maxlength="2000" name="url" [ngModel]="url()" (ngModelChange)="url.set($event)" />
         </label>
+        @if (selected.itemRules) {
+          <p class="item-rules-note" role="note">This item has its own password rules: <code>{{ selected.itemRules }}</code>.
+            You can change them when you rotate its password.</p>
+        } @else if (selected.itemRulesUnavailable) {
+          <p class="item-rules-note" role="note">The password rules saved for this item no longer match what Keynest
+            recorded, so Keynest checks it against the rules its address finds. Rotate the password to set them again.</p>
+        }
       </fieldset>
       @if (linksToLogin()) {
         <fieldset [disabled]="pending()">

@@ -18,10 +18,14 @@ import { browserCanGenerate, SiteRulesLookup } from './site-rules';
 import { SiteRulesNoteComponent } from './site-rules-note.component';
 import { CredentialKind, credentialKinds, PASSPHRASE_CHECK_LIMITED, kindOf, kindText, kindViolations, linksToLogin, SEPARATION_NOTE, serverGenerates } from './credential-kinds';
 import { LoginLinkPickerComponent } from './login-link-picker.component';
+import { CompanionReceiver } from './companion-receiver';
+import { itemRulesMessage } from './item-rules';
+import { ItemRulesEditorComponent } from './item-rules-editor.component';
 
 @Component({
   selector: 'kn-vault-create-page',
-  imports: [ExpiryDatePickerComponent, FormsModule, InlineErrorComponent, LoginLinkPickerComponent, MatButtonModule, PasswordGeneratorOptionsComponent, RouterLink, SiteRulesNoteComponent],
+  imports: [ExpiryDatePickerComponent, FormsModule, InlineErrorComponent, ItemRulesEditorComponent, LoginLinkPickerComponent, MatButtonModule, PasswordGeneratorOptionsComponent, RouterLink, SiteRulesNoteComponent],
+  providers: [CompanionReceiver],
   templateUrl: './vault-create.component.html',
   styleUrls: ['../page-shared.css', './vault-create.component.css'],
 })
@@ -46,14 +50,23 @@ export class VaultCreatePageComponent {
   readonly label = signal('');
   readonly username = signal('');
   readonly url = signal('');
+  /** ADR-0032 §3: what the browser companion read from a page, passed on while this form is open. */
+  readonly companion = inject(CompanionReceiver);
+  /** ADR-0032 §4: the item's own rules, once the owner confirms them; null until then. */
+  readonly itemRules = signal<string | null>(null);
+  /** Why the server refused the confirmed rules, in plain words. */
+  readonly itemRulesRefused = signal<string | null>(null);
 
-  /** The last site rules answer and the URL it is for (ADR-0030 §3); the server finds the rules from the URL. */
-  private readonly lookup = signal<{ url: string; result: SiteRulesLookup } | null>(null);
-  private readonly lookups = new Subject<string>();
-  /** The rules for the URL as it is now, or null while they load or after a failure. */
+  /**
+   * The last rules answer and the URL and own rules it is for (ADR-0030 §3, ADR-0032 §4); the server finds the rules
+   * from the URL and decides whether the item's own rules apply.
+   */
+  private readonly lookup = signal<{ url: string; itemRules: string | null; result: SiteRulesLookup } | null>(null);
+  private readonly lookups = new Subject<{ url: string; itemRules: string | null }>();
+  /** The rules for the URL and own rules as they are now, or null while they load or after a failure. */
   readonly siteRules = computed(() => {
     const lookup = this.lookup();
-    return lookup && lookup.url === this.url().trim() ? lookup.result : null;
+    return lookup && lookup.url === this.url().trim() && lookup.itemRules === this.itemRules() ? lookup.result : null;
   });
   /** Only a login follows the account's or the website's rules; other kinds use their own (ADR-0031 §1). */
   private readonly policy = computed(() => this.kind() === 'login' ? this.siteRules()?.policy ?? null : null);
@@ -82,13 +95,27 @@ export class VaultCreatePageComponent {
         void this.router.navigateByUrl('/account');
       }
     });
+    this.companion.listen(this.destroyRef);
+    // A page reading names its page: it fills an empty address, and the owner can still change it.
+    effect(() => {
+      const page = this.companion.reading();
+      if (page && !this.url().trim()) this.url.set(page.origin);
+    });
     this.lookups.pipe(
-      switchMap((url) => {
+      switchMap(({ url, itemRules }) => {
         this.loadingPolicy.set(true);
         this.lookupFailed.set(false);
-        return this.http.post<SiteRulesLookup>(`${this.apiBaseUrl}/vault/site-rules`, { url }, { headers: this.auth.authHeaders() })
-          .pipe(map((result) => ({ url, result })), catchError(() => {
-            this.lookupFailed.set(true);
+        this.itemRulesRefused.set(null);
+        return this.http.post<SiteRulesLookup>(`${this.apiBaseUrl}/vault/site-rules`,
+          itemRules ? { url, itemRules } : { url }, { headers: this.auth.authHeaders() })
+          .pipe(map((result) => ({ url, itemRules, result })), catchError((failure) => {
+            if (failure?.error?.code === 'VAULT_ITEM_RULES') {
+              // The server could not read the rules: they are no longer confirmed, and the owner sees why.
+              this.itemRulesRefused.set(itemRulesMessage(failure.error.violations?.[0]));
+              this.itemRules.set(null);
+            } else {
+              this.lookupFailed.set(true);
+            }
             return of(null);
           }), finalize(() => this.loadingPolicy.set(false)));
       }),
@@ -97,9 +124,10 @@ export class VaultCreatePageComponent {
       if (answer && this.auth.token() === this.session) this.lookup.set(answer);
     });
     // Site rules apply to logins only, so other kinds ask for none.
-    toObservable(computed(() => this.kind() === 'login' ? this.url().trim() : null))
-      .pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
-      .subscribe((url) => { if (url !== null) this.lookups.next(url); });
+    toObservable(computed(() => this.kind() === 'login' ? { url: this.url().trim(), itemRules: this.itemRules() } : null))
+      .pipe(debounceTime(300), distinctUntilChanged((a, b) => a?.url === b?.url && a?.itemRules === b?.itemRules),
+        takeUntilDestroyed(this.destroyRef))
+      .subscribe((key) => { if (key !== null) this.lookups.next(key); });
   }
 
   selectMode(mode: 'existing' | 'generate', passwordInput: HTMLInputElement): void {
@@ -117,6 +145,8 @@ export class VaultCreatePageComponent {
     for (const input of inputs) input.value = '';
     this.mode.set('existing');
     this.forItem.set(null);
+    // Only a website password has its own rules (ADR-0032 §4).
+    this.itemRules.set(null);
     this.error.set('');
     this.details.set([]);
     // Authenticator keys and recovery codes rarely expire; the owner can still set a date.
@@ -126,7 +156,7 @@ export class VaultCreatePageComponent {
   /** Asks again for the rules of the URL as it is now, after a failure. */
   loadPolicy(): void {
     if (this.policy() || this.loadingPolicy()) return;
-    this.lookups.next(this.url().trim());
+    this.lookups.next({ url: this.url().trim(), itemRules: this.itemRules() });
   }
 
   save(event: Event, passwordInput: HTMLInputElement | HTMLTextAreaElement): void {
@@ -189,6 +219,8 @@ export class VaultCreatePageComponent {
       ...(linksToLogin(kind) && this.forItem() ? { forItem: this.forItem() } : {}),
       generate: serverGenerated,
       policyId: this.policy()?.id,
+      // Sent only while the server says they apply, so a stale form cannot send rules it did not show.
+      ...(kind === 'login' && this.itemRules() && this.siteRules()?.status === 'ITEM_RULES' ? { itemRules: this.itemRules() } : {}),
       ...(serverGenerated ? {} : { password }),
     }, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.saving.set(false)))
@@ -204,6 +236,8 @@ export class VaultCreatePageComponent {
           } else if (error?.code === 'VAULT_PASSWORD_POLICY') {
             this.details.set(passwordViolationMessages(error.violations));
             this.error.set(kind === 'login' ? 'The password does not meet the vault policy.' : `The ${secretName} ${plural ? 'don’t' : 'doesn’t'} meet the rules for this kind of item.`);
+          } else if (error?.code === 'VAULT_ITEM_RULES') {
+            this.error.set(itemRulesMessage(error.violations?.[0]));
           } else if (status === 429 && error?.code === 'VAULT_PASSWORD_CHECK_LIMITED') {
             this.error.set(PASSPHRASE_CHECK_LIMITED);
           } else {

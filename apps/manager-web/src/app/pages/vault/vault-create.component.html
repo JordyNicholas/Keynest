@@ -23,7 +23,11 @@
     <label>Website URL (optional)
       <input type="url" maxlength="2000" [ngModel]="url()" (ngModelChange)="url.set($event)" name="url" />
     </label>
-    @if (kind() === 'login') { <kn-site-rules-note [lookup]="siteRules()" /> }
+    @if (kind() === 'login') {
+      <kn-site-rules-note [lookup]="siteRules()" />
+      <kn-item-rules-editor [(confirmed)]="itemRules" [lookup]="siteRules()" [reading]="companion.reading()"
+                            [refused]="itemRulesRefused()" [disabled]="saving()" />
+    }
   </fieldset>
 
   @if (linksToLogin()) {

@@ -25,10 +25,12 @@ import { browserCanGenerate, SiteRulesLookup } from './site-rules';
 import { SiteRulesNoteComponent } from './site-rules-note.component';
 import { CredentialKind, generateBackupPassphrase, kindOf, PASSPHRASE_CHECK_LIMITED, kindText, kindViolations, linksToLogin } from './credential-kinds';
 import { LoginLinkPickerComponent } from './login-link-picker.component';
+import { itemRulesMessage } from './item-rules';
+import { ItemRulesEditorComponent } from './item-rules-editor.component';
 
 @Component({
   selector: 'kn-vault-update-page',
-  imports: [ChangePasswordLinkComponent, ExpiryDatePickerComponent, FormsModule, NgTemplateOutlet, InlineErrorComponent, LoginLinkPickerComponent, MatButtonModule, PasswordGeneratorOptionsComponent, PreserveDisclosureSizeDirective, RouterLink, SiteRulesNoteComponent],
+  imports: [ChangePasswordLinkComponent, ExpiryDatePickerComponent, FormsModule, NgTemplateOutlet, InlineErrorComponent, ItemRulesEditorComponent, LoginLinkPickerComponent, MatButtonModule, PasswordGeneratorOptionsComponent, PreserveDisclosureSizeDirective, RouterLink, SiteRulesNoteComponent],
   templateUrl: './vault-update.component.html',
   styleUrls: ['../page-shared.css', './vault-create.component.css', './vault-update.component.css'],
 })
@@ -43,7 +45,12 @@ export class VaultUpdatePageComponent {
   private readonly session = this.auth.token();
   /** The rules and change-password link for the item's URL (ADR-0030 §3, §4), found by the server. */
   readonly siteRules = signal<SiteRulesLookup | null>(null);
-  private readonly policy = computed(() => this.siteRules()?.policy ?? null);
+  /** ADR-0032 §4: the item's own rules as the rotation form has them: the stored ones until the owner changes them. */
+  readonly itemRules = signal<string | null>(null);
+  /** The own rules the last answer was for. */
+  private readonly answeredFor = signal<string | null | undefined>(undefined);
+  readonly itemRulesRefused = signal<string | null>(null);
+  private readonly policy = computed(() => this.answeredFor() === this.itemRules() ? this.siteRules()?.policy ?? null : null);
   private readonly generatorOptions = viewChild(PasswordGeneratorOptionsComponent);
   private readonly replacementInput = viewChild<ElementRef<HTMLInputElement>>('replacement');
 
@@ -88,6 +95,7 @@ export class VaultUpdatePageComponent {
   readonly rulesName = computed(() => {
     const lookup = this.siteRules();
     if (lookup?.status === 'APPLIED' && lookup.site) return `the rules ${lookup.site.domain} publishes`;
+    if (lookup?.status === 'ITEM_RULES') return 'the rules you confirmed for this item';
     const id = lookup?.policy.id;
     return id === 'keynest.default.v1' ? 'the Keynest default policy' : 'your account rules';
   });
@@ -145,6 +153,8 @@ export class VaultUpdatePageComponent {
       this.expiryDate.set(null);
       this.noticeDays.set(item.notifyBeforeDays ?? null);
       this.forItem.set(item.forItem ?? null);
+      this.itemRules.set(item.itemRules ?? null);
+      this.itemRulesRefused.set(null);
       this.item.set(item);
       // The rotation form shows the site's rules and its change-password link straight away.
       this.loadPolicy();
@@ -160,22 +170,39 @@ export class VaultUpdatePageComponent {
     }
   }
 
+  /** The owner confirmed, replaced or stopped the item's own rules: the rules are asked for again. */
+  itemRulesChanged(rules: string | null): void {
+    this.itemRules.set(rules);
+    this.itemRulesRefused.set(null);
+    this.loadPolicy();
+  }
+
   loadPolicy(): void {
     const item = this.item();
+    const itemRules = this.itemRules();
     // Site rules apply to logins only (ADR-0031 §1).
     if (!this.rotating || !item || kindOf(item.kind) !== 'login' || this.policy() || this.loadingPolicy() || !this.sessionActive()) return;
     this.loadingPolicy.set(true);
-    this.http.post<SiteRulesLookup>(`${this.apiBaseUrl}/vault/site-rules`, { url: item.url ?? '' },
-      { headers: this.auth.authHeaders() })
+    this.http.post<SiteRulesLookup>(`${this.apiBaseUrl}/vault/site-rules`,
+      itemRules ? { url: item.url ?? '', itemRules } : { url: item.url ?? '' }, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
         if (this.item() === item) this.loadingPolicy.set(false);
+        // The owner changed the rules while this answer was on its way: ask again for the current ones.
+        if (this.item() === item && this.itemRules() !== itemRules && !this.policy()) this.loadPolicy();
       }))
       .subscribe({
         next: (lookup) => {
-          if (this.sessionActive() && this.item() === item) this.siteRules.set(lookup);
+          if (!this.sessionActive() || this.item() !== item) return;
+          this.siteRules.set(lookup);
+          this.answeredFor.set(itemRules);
         },
-        error: () => {
-          if (this.item() === item) this.siteRules.set(null);
+        error: (failure) => {
+          if (this.item() !== item) return;
+          this.siteRules.set(null);
+          if (failure?.error?.code === 'VAULT_ITEM_RULES' && this.itemRules() === itemRules) {
+            this.itemRulesRefused.set(itemRulesMessage(failure.error.violations?.[0]));
+            this.itemRules.set(null);
+          }
         },
       });
   }
@@ -247,7 +274,7 @@ export class VaultUpdatePageComponent {
 
     const kind = this.kind();
     const secretName = kindText[kind].secret.toLowerCase();
-    let changes: { password?: string; policyId?: string; label?: string; username?: string; url?: string; forItem?: string };
+    let changes: { password?: string; policyId?: string; label?: string; username?: string; url?: string; forItem?: string; itemRules?: string };
     if (this.rotating && kind !== 'login') {
       const secret = input?.value;
       if (!secret?.trim()) {
@@ -270,6 +297,12 @@ export class VaultUpdatePageComponent {
       }
       if (!confirmVaultChange('replace-password')) return;
       changes = { password, ...(this.policy() ? { policyId: this.policy()!.id } : {}) };
+      // ADR-0032 §5: new rules go with the new password while they apply; an empty string removes the stored ones.
+      const rules = this.itemRules();
+      if (rules !== (item.itemRules ?? null)) {
+        if (rules === null) changes.itemRules = '';
+        else if (this.siteRules()?.status === 'ITEM_RULES' && this.policy()) changes.itemRules = rules;
+      }
     } else {
       const label = this.label().trim();
       if (!label) {
@@ -311,6 +344,8 @@ export class VaultUpdatePageComponent {
             this.details.set(passwordViolationMessages(error.violations));
             this.error.set(kind === 'login' ? 'The replacement password does not meet the vault policy.'
               : `The new ${secretName} ${kind === 'recovery-codes' ? 'don’t' : 'doesn’t'} meet the rules for this kind of item.`);
+          } else if (error?.code === 'VAULT_ITEM_RULES') {
+            this.error.set(itemRulesMessage(error.violations?.[0]));
           } else if (failure.status === 429 && error?.code === 'VAULT_PASSWORD_CHECK_LIMITED') {
             this.error.set(PASSPHRASE_CHECK_LIMITED);
           } else if (kind !== 'login' && failure.status === 409 && error?.code === 'VAULT_ITEM_DUPLICATE') {
