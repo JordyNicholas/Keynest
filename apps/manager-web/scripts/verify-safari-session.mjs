@@ -124,8 +124,20 @@ async function front() {
         const headers = {};
         for (const name of FORWARDED) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
         const upstream = httpRequest(API + req.url, { method: req.method, headers, timeout: 30_000 }, reply => {
-          forwarded.push(`${req.method} ${route} ${reply.statusCode}`);
-          res.writeHead(reply.statusCode, reply.headers);reply.pipe(res);
+          // Which request headers a refusal saw (names only) and its fixed error code, never values or bodies.
+          const seen = ['origin', 'sec-fetch-site', 'sec-fetch-mode', 'x-keynest-csrf', 'cookie', 'content-type']
+            .filter(name => req.headers[name] !== undefined).join('+');
+          const chunks = [];
+          reply.on('data', chunk => chunks.push(chunk));
+          reply.on('end', () => {
+            const body = Buffer.concat(chunks);
+            let code = '';
+            if (reply.statusCode >= 400) {
+              try { code = /^[a-zA-Z_]{1,40}$/.exec(String(JSON.parse(body).error ?? JSON.parse(body).code))?.[0] ?? ''; } catch { /* not JSON */ }
+            }
+            forwarded.push(`${req.method} ${route} ${reply.statusCode}${code ? ' ' + code : ''}${reply.statusCode >= 400 ? ' [' + seen + ']' : ''}`);
+            res.writeHead(reply.statusCode, reply.headers);res.end(body);
+          });
         });
         upstream.on('timeout', () => upstream.destroy());
         upstream.on('error', () => { if (!res.headersSent) res.writeHead(502);res.end(); });
