@@ -247,6 +247,12 @@ async function where() {
     const counts = [];
     for (const css of ['body *', 'app-root *', 'kn-public-header', '#home-heading', 'router-outlet'])
       counts.push(`${css}=${(await elements(css).catch(() => [])).length}`);
+    // The app's own status and alert messages are fixed product text; cookie names only, never values.
+    const notes = [];
+    for (const id of await elements('[role="alert"], [role="status"]').catch(() => []))
+      notes.push(String(await command('GET', `/element/${id}/text`).catch(() => '')).slice(0, 100));
+    counts.push(`notes=${JSON.stringify(notes.filter(Boolean))}`);
+    counts.push(`cookies=${(await command('GET', '/cookie').catch(() => [])).map(cookie => cookie.name).join(',')}`);
     let script;
     try {
       script = JSON.stringify(await command('POST', '/execute/sync', { script:
