@@ -65,7 +65,7 @@ async function eventually(step, timeout = 20_000) {
   }
 }
 const elements = async (css, using = 'css selector') =>
-  (await command('POST', '/elements', { using, value: css })).map(found => found[ELEMENT]);
+  (await command('POST', '/elements', { using, value: css })).map(found => found[ELEMENT] ?? Object.values(found)[0]);
 const find = (css, using) => eventually(async () => {
   const [first] = await elements(css, using);
   assert.ok(first, 'element present');
