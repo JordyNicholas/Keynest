@@ -366,25 +366,41 @@ class SourceReleaseTest(unittest.TestCase):
       api.request('POST', 'git/refs', {'ref': 'refs/tags/v0.1.1', 'sha': self.sha})
     self.assertEqual(api.opener.calls, 1)
 
-  def test_companion_zip_must_be_the_ci_build_at_this_version_with_its_permissions(self):
+  def test_companion_zip_must_be_the_ci_build_with_its_files_and_checksum(self):
     name = release.companion_zip('0.1.1')
-    base = {'manifest_version': 3, 'version': '0.1.1', 'permissions': release.COMPANION_PERMISSIONS,
-            'optional_host_permissions': release.COMPANION_HOSTS}
     cases = {
-      'checksum': {**self.companion, name + '.sha256': ('0' * 64 + '  ' + name + '\n').encode()},
-      'version': self.companion_files(self.companion_zip_bytes({**base, 'version': '0.1.0'})),
-      'permission': self.companion_files(self.companion_zip_bytes({**base, 'permissions': [*base['permissions'], 'tabs']})),
-      'hosts': self.companion_files(self.companion_zip_bytes({**base, 'host_permissions': ['https://*/*']})),
-      'content script': self.companion_files(self.companion_zip_bytes({**base, 'content_scripts': []})),
-      'extra file': self.companion_files(self.companion_zip_bytes(names=(*release.COMPANION_FILES, 'extra.js'))),
-      'missing file': self.companion_files(self.companion_zip_bytes(names=release.COMPANION_FILES[1:])),
+      'checksum': ({**self.companion, name + '.sha256': ('0' * 64 + '  ' + name + '\n').encode()}, 'companion checksum disagrees'),
+      'extra file': (self.companion_files(self.companion_zip_bytes(names=(*release.COMPANION_FILES, 'extra.js'))),
+                     'unexpected companion zip files'),
+      'missing file': (self.companion_files(self.companion_zip_bytes(names=release.COMPANION_FILES[1:])),
+                       'unexpected companion zip files'),
+      'zip manifest only': (self.companion_files(self.companion_zip_bytes(self.companion_manifest(version='0.1.0'))),
+                            'companion static files differ from the source'),
     }
-    for label, files in cases.items():
+    for label, (files, message) in cases.items():
       with self.subTest(label):
         self.api.companion = files
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, '^' + message + '$'):
           self.prepare()
         self.assertFalse(self.output.exists())
+
+  def test_companion_manifest_version_and_permissions_are_checked_even_when_the_source_has_them(self):
+    cases = {
+      'version': (self.companion_manifest(version='0.1.0'), 'companion version disagrees'),
+      'manifest version': (self.companion_manifest(manifest_version=2), 'companion version disagrees'),
+      'permission': (self.companion_manifest(permissions=[*release.COMPANION_PERMISSIONS, 'tabs']), 'companion permissions disagree'),
+      'hosts': (self.companion_manifest(optional_host_permissions=['<all_urls>']), 'companion permissions disagree'),
+      'host permissions': (self.companion_manifest(host_permissions=['https://*/*']), 'companion permissions disagree'),
+      'content scripts': (self.companion_manifest(content_scripts=[]), 'companion permissions disagree'),
+      'web accessible': (self.companion_manifest(web_accessible_resources=[]), 'companion permissions disagree'),
+      'external messaging': (self.companion_manifest(externally_connectable={}), 'companion permissions disagree'),
+    }
+    source = self.root / 'apps/browser-companion/static/manifest.json'
+    for label, (manifest, message) in cases.items():
+      with self.subTest(label):
+        source.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, '^' + message + '$'):
+          release.validate_companion(self.root, self.version, self.companion_zip_bytes(manifest))
 
   def test_companion_artifact_must_come_from_the_same_source_ci_run(self):
     for artifacts in ([], [{'id': 31, 'name': release.COMPANION_ARTIFACT, 'workflow_run': {'id': 11, 'head_sha': self.sha}}],
@@ -420,7 +436,7 @@ class SourceReleaseTest(unittest.TestCase):
         record = json.loads(files['release.json'])
         record['files'] = {key: release.digest(files[key]) for key in record['files']}
         (self.output / 'release.json').write_text(json.dumps(record, indent=2) + '\n')
-        with self.assertRaisesRegex(ValueError, '^(unexpected companion zip files|companion zip differs from the verified CI artifact)$'):
+        with self.assertRaisesRegex(ValueError, '^companion zip differs from the verified CI artifact$'):
           self.publish()
         self.assertEqual(self.writes(), [])
 
