@@ -6,8 +6,9 @@ import os
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
+import zipfile
 
-from source_release import GitHub, PUBLIC_FILES, ReleaseError, digest, read, require, verify_bundle
+from source_release import GitHub, ReleaseError, digest, public_files, read, require, verify_bundle
 
 
 def authorize(environment, sha):
@@ -46,8 +47,8 @@ def publish(root, version, sha, api, directory, environment):
                        'name': 'Keynest ' + version, 'body': body, 'draft': True, 'prerelease': False})
   release_id = int(release['id'])
   require(release_id > 0, 'invalid draft release identifier')
-  expected = {name: record['files'][name] for name in PUBLIC_FILES}
-  for name in PUBLIC_FILES:
+  expected = {name: record['files'][name] for name in public_files(version)}
+  for name in public_files(version):
     data = read(directory / name)
     require(digest(data) == expected[name], 'release asset changed before upload')
     uploaded = api.request('POST', f'releases/{release_id}/assets?name={name}', data, upload=True)
@@ -90,6 +91,7 @@ if __name__ == '__main__':
   except ReleaseError as error:
     raise SystemExit('FAIL: ' + str(error) + '; inspect existing tag/draft/release before recovery. '
                      'No mutation was automatically retried or rolled back.') from None
-  except (OSError, ValueError, KeyError, TypeError, AttributeError, ET.ParseError, subprocess.SubprocessError):
+  except (OSError, ValueError, KeyError, TypeError, AttributeError, ET.ParseError, zipfile.BadZipFile,
+          subprocess.SubprocessError):
     raise SystemExit('FAIL: source-release publication; inspect existing tag/draft/release before any manual recovery. '
                      'No mutation was automatically retried or rolled back.') from None
