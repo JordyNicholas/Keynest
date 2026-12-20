@@ -224,7 +224,9 @@ async function main() {
     stage = 'VAULT_CREATE';
     await click('a[href="/vault/new"]');
     await type('form input[name="label"]', 'Safari-added item');
-    await type('form input[type="password"]', 'Safari Synthetic 7 item value!');
+    // The same shape as the Chrome and Firefox fixture's: no 0 or 1, never three equal characters in a row.
+    const typed = `Synth-${randomUUID().replace(/[-01]/g, '').replace(/(.)\1{2,}/g, '$1$1')}-Aa7!`;
+    await type('form input[type="password"]', typed);
     await click('form button[type="submit"]');
     await eventually(async () => assert.equal(await path(), '/vault'));
     await eventually(async () => assert.ok((await elements("//mat-panel-title[contains(., 'Safari-added item')]", 'xpath')).length));
