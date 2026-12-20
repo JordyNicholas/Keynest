@@ -50,6 +50,8 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0032 Browser companion: read a page's password rules and hand them to the Manager](decisions/ADR-0032-browser-companion.md) was **accepted** on December 20, 2026 (#553, roadmap C7, M2 Track C; owner decision D28). It adds a button-only browser extension for Chrome, Edge and Firefox that reads the password rules a page declares on its password fields, never their values, and hands them to Manager Web in the same browser, where the owner confirms them as rules for one unlisted item. The rules string is bound to the envelope through a digest in the policy ID. No autofill, no network calls from the extension and no new token type.
 
+[0033 Closing the open security risks: the browser credential (T02) first, then the rest of the register](decisions/ADR-0033-open-security-risks.md) is **proposed** (December 20, 2026, M1 closeout). It removes the script-readable session token from production builds of Manager Web, closes the bearer routes to browser pages, adds Trusted Types, shorter browser sessions and a reveal budget with a password step, tests real Safari in CI, and sets a plan for every other open or accepted-with-gaps threat-model row.
+
 ## Proposed decisions
 
 None is open.
