@@ -25,4 +25,6 @@ The file is authenticated and encrypted with its export passphrase. Restore uses
 
 The browser sends the file and required credentials to the configured authenticated API without sending the local filename. Closing the dialog, tab hide, session change, and review expiry clear the applicable inputs and review state. A canceled browser request may have reached the server.
 
+Items of every [kind](vault.md#kinds-of-item) go into the file with their kind and For link. Restore checks each one against its kind's rules, counts recovery codes again from the list, and keeps a For link only when its login is restored by the same restore. It doesn't compare a restored backup passphrase with your account password. A release older than the item kinds refuses a file that holds anything but website passwords, so export only website passwords if you may move the file to such a release.
+
 See the [format and interoperability reference](../api/vault-portability.md), [restore decisions](../architecture/decisions/ADR-0016-restore-conflict-resolution.md), and [recorded browser evidence](../archive/mvp-release-evidence.md). `.keynest` is the supported native format. Third-party migration is still deferred.

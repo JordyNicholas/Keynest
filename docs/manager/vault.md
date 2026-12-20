@@ -1,6 +1,6 @@
 # Vault items and expiry
 
-Open **Vault** to search, filter and manage your saved logins. To find weak or shared passwords, use [Password health](#password-health) on the Overview.
+Open **Vault** to search, filter and manage your saved logins and other secrets. To find weak or shared passwords, use [Password health](#password-health) on the Overview.
 
 ## Add, edit, rotate, or delete
 
@@ -14,17 +14,40 @@ Open **Vault** to search, filter and manage your saved logins. To find weak or s
 - **Delete** requires confirmation. Use [Backup and restore](backup-and-restore.md) to keep portable copies of selected items.
 - To delete several items at once, select them with the badge on each card, then choose **Delete selected** in the selection bar. Type the number of selected items and your account password to confirm. Up to 500 items can be deleted at once. All of them are deleted, or none: if any selected item was already deleted, nothing is deleted and the selection is cleared so you can select again. Deletion cannot be undone, so export the items first if you may need them. See the [batch delete API](../api/vault-batch-delete.md).
 
+## Kinds of item
+
+Besides website passwords, the Vault keeps four other kinds of secret ([ADR-0031](../architecture/decisions/ADR-0031-credential-kinds.md)). Choose the kind first in **Add Vault item**. It can't be changed later: to change it, add a new item and delete the old one.
+
+| Kind | For | Rules |
+| --- | --- | --- |
+| Website password | A login, as every item was before | Your account rules, or the website's own rules where Keynest knows them |
+| Backup passphrase | A passphrase for a backup, an encrypted disk or a password manager export | At least 20 characters, spaces allowed, no more than 4 identical characters in a row, your blocked strings, and never your Keynest account password. **Generate on save** makes 24 letters and digits |
+| API token | A token or key a service issued | 8 to 1,024 printable ASCII characters, no spaces. Keynest doesn't generate tokens |
+| Authenticator key | A website's setup key for an authenticator app (the secret behind its six-digit codes) | The key (16 or more letters A–Z and digits 2–7, spaces and hyphens ignored) or the `otpauth://totp/` link from the website |
+| Recovery codes | A website's single-use recovery codes | One code per line, up to 50 codes, each 4 to 64 printable ASCII characters, no code twice |
+
+- **Each kind uses its own rules**, never your account rules or a website's rules, because those describe website passwords. The form checks the secret as you save and says what to fix.
+- **Keep second factors apart.** An authenticator key and recovery codes are always items of their own, never inside the login item. If both sat in one place, anyone who opened that item would have both steps of your sign-in. You can link them to their login with **For**, so the Vault shows them side by side; the link opens nothing and you can change or clear it with **Edit details**. Deleting the login clears the link.
+- **No sign-in codes.** Keynest keeps an authenticator key so you can move it to a new phone. It never shows the current six-digit code, so the Vault doesn't become a second authenticator app.
+- **Not your account password.** Keynest refuses a backup passphrase that is your Keynest account password. It compares the passphrase with the stored hash of your account password, so it allows only a few such comparisons a minute: if you see a message asking you to wait, try again a minute later.
+- **Recovery codes left.** The Vault card shows how many codes are left without opening the item. Reveal the list, then choose **Mark used** beside the code you just used: Keynest removes it and lowers the count. If the list changed since you revealed it, for example in another tab, nothing is removed and Keynest asks you to reveal it again. The last code can't be marked used; replace the list when the website gives you new codes.
+- **Changing the secret.** **Rotate** works for website passwords and backup passphrases, and can generate a new passphrase. A token or an authenticator key uses **Replace**, and recovery codes use **Replace the list**. Change it where it is used first, then save it here.
+- **Find items by kind** with the **Kind** filter beside the search. Each card shows the kind of anything that isn't a website password.
+- **Expiry** works for every kind. It is most useful for API tokens: add the date the service gave the token and Keynest reminds you before it stops working.
+
 ## Password health
 
 The **Password health** card on the **Overview** checks your saved passwords when you choose **Check my passwords**. Nothing is checked before you press it, and nothing about the result is saved: the server opens each item in memory, reports what it found and keeps no copy. To check again later, choose **Check again**.
 
 The result lists:
 
-- **Doesn't meet your current rules**: passwords that fail your account's password rules as they are now, with the reasons. Each save already checks the rules, so this usually means you tightened your rules after saving the item. An item whose website has its own rules is checked against that site's rules, and the row says so. The card also says when the item was saved under different rules.
-- **Used on more than one item**: groups of your items that share a password. Only your own items are compared.
+- **Doesn't meet your current rules**: passwords that fail your account's password rules as they are now, with the reasons. Items of other [kinds](#kinds-of-item) are checked against their kind's rules, and the row says so. Each save already checks the rules, so this usually means you tightened your rules after saving the item. An item whose website has its own rules is checked against that site's rules, and the row says so. The card also says when the item was saved under different rules.
+- **Used on more than one item**: groups of your items that share a password or secret. Only your own items are compared, and only website passwords, backup passphrases and API tokens.
 - **Expired** and **Expires within 14 days**: the same groups as the Overview's expiry counts.
 - **Not changed in over a year**: shown for information only and not counted as needing attention, because current guidance advises against changing passwords on a schedule.
-- **Couldn't be checked**: items Keynest couldn't open, for example one that differs from the server's records (its name is hidden) or one below a security floor your operator set. Such an item isn't listed under any other finding, even if its expiry date has passed. Ask whoever runs your Keynest server about it.
+- **Few recovery codes left**: recovery codes items with two or fewer codes left, counted as needing attention. Ask the website for new codes.
+- **API tokens with no expiry date**: for information only. Add the date the service gives a token so Keynest can remind you.
+- **Couldn't be checked**: items Keynest couldn't open, for example one that differs from the server's records (its name is hidden), one whose kind doesn't match the rules it was saved under, or one below a security floor your operator set. Such an item isn't listed under any other finding, even if its expiry date has passed. Ask whoever runs your Keynest server about it.
 
 Each row except the last links to that item's **Rotate** page. The result stays only in the page's memory: leaving the Overview, refreshing, signing out or switching accounts clears it. Breach exposure is not checked, and the check never calls an AI model. If a check is already running for your account, wait a few seconds and try again. See the [health report API](../api/vault-health.md).
 
