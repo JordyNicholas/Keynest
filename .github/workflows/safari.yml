@@ -55,8 +55,9 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/safari-tls"; mkdir -p "$dir"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
-            -addext subjectAltName=DNS:localhost -addext basicConstraints=critical,CA:FALSE -addext extendedKeyUsage=serverAuth \
-            -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
+            -addext subjectAltName=DNS:localhost -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
+          # macOS trusts a self-signed certificate as a root only when it may act as one (CA:FALSE is refused). It lives
+          # one day, signs nothing else, is removed by fingerprint below and the runner is discarded after the job.
           sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$dir/cert.pem"
           sudo safaridriver --enable
           defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString
