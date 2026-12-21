@@ -84,12 +84,18 @@ public class VaultSealMigration {
         ? items.countDataKeyMigrationPending() + secondFactors.pendingDataKeyMigration()
         : items.countSealMigrationPending();
       report(remaining, dataKeys);
-      // ADR-0033 §5 (T05): with nothing left, Manager raises the floors itself (keyring on only).
-      if (remaining == 0)
-        floors.raiseIfReady();
       cursor = null;
       migratedThisPass = 0;
       failedThisPass = 0;
+      // ADR-0033 §5 (T05): with nothing left, Manager raises the floors itself (keyring on only). A failure to record
+      // them leaves the floors as they were; the next pass or start tries again.
+      if (remaining == 0)
+        try {
+          floors.raiseIfReady();
+        } catch (RuntimeException failure) {
+          LOG.warn("The migration left nothing pending, but the floors could not be raised and recorded: {}",
+            failure.getClass().getSimpleName());
+        }
     }
     return new Batch(ids.size(), migrated, failed, passComplete, remaining);
   }

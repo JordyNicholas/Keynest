@@ -28,18 +28,20 @@ class VaultSealFloorGuard implements InitializingBean {
   public void afterPropertiesSet() {
     if (!floors.sealV2())
       return;
-    String how = floors.raisedAutomatically() ? RECORDED : "";
     long pending = items.countSealFloorPending();
     if (pending > 0)
-      throw new IllegalStateException("keynest.vault.seal-floor=v2 refused: " + pending
-        + " vault items still need the Seal v2 migration; run it with keynest.vault.seal-migration.enabled=true first"
-        + how);
+      throw new IllegalStateException(
+        (floors.sealRaisedAutomatically() ? "the Seal floor" : "keynest.vault.seal-floor=v2") + " refused: " + pending
+          + " vault items still need the Seal v2 migration; run it with keynest.vault.seal-migration.enabled=true first"
+          + (floors.sealRaisedAutomatically() ? RECORDED : ""));
     if (!floors.aadV2())
       return;
     long belowAad = items.countAadFloorPending();
     if (belowAad > 0)
-      throw new IllegalStateException("keynest.vault.aad-floor=v2 refused: " + belowAad
+      throw new IllegalStateException((floors.aadRaisedAutomatically()
+        ? "the item AAD floor"
+        : "keynest.vault.aad-floor=v2") + " refused: " + belowAad
         + " vault items are still below item AAD v2; run the migration with keynest.vault.seal-migration.enabled=true "
-        + "first" + how);
+        + "first" + (floors.aadRaisedAutomatically() ? RECORDED : ""));
   }
 }

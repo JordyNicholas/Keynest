@@ -60,8 +60,15 @@ public final class VaultFloors {
    */
   static VaultFloors automatic(KeyringRuntime runtime, VaultKeyProperties vault, JdbcTemplate jdbc) {
     StateDirectory directory = runtime.stateDirectory().orElseThrow();
+    VaultFloorRecord record = VaultFloorRecord.read(directory);
+    // A recorded floor with writes that would fall below it: the keyring went back to the legacy key (migration off
+    // before any data key was used) with the v1 writer. Refused like the setting seal-floor=v2 with seal-format=v1.
+    if (record.seal() && !runtime.dataKeyWrites() && vault.getSealFormat() != VaultKeyProperties.SealWriteFormat.V2)
+      throw new IllegalStateException("the Seal floor Manager raised (recorded in " + VaultFloorRecord.FILE + " in the "
+        + "state directory) requires keynest.vault.seal-format=v2 while new items use the legacy key; set it, or turn "
+        + "the keyring migration back on");
     var floors = new VaultFloors(directory, jdbc, sealFloor(vault), aadFloor(vault), runtime.legacyRefused(),
-      runtime.dataKeyWrites(), VaultFloorRecord.read(directory));
+      runtime.dataKeyWrites(), record);
     floors.raiseIfReady();
     return floors;
   }
@@ -89,9 +96,14 @@ public final class VaultFloors {
     return legacyAtStart;
   }
 
-  /** Whether a floor in force came from the record rather than from the operator's settings. */
-  public boolean raisedAutomatically() {
-    return recorded.seal() && !configuredSeal || recorded.aad() && !configuredAad;
+  /** Whether the Seal floor in force came from the record rather than from the operator's setting. */
+  public boolean sealRaisedAutomatically() {
+    return recorded.seal() && !configuredSeal;
+  }
+
+  /** Whether the item AAD floor in force came from the record rather than from the operator's setting. */
+  public boolean aadRaisedAutomatically() {
+    return recorded.aad() && !configuredAad;
   }
 
   /**

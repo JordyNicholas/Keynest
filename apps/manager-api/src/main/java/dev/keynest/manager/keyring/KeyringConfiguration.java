@@ -23,6 +23,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.file.Files;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.Arrays;
@@ -204,6 +205,10 @@ class KeyringConfiguration {
   @Bean
   VaultFloors vaultFloors(KeyringRuntime runtime, VaultKeyProperties vaultProperties,
     KeyringProperties keyringProperties, JdbcTemplate jdbc) {
+    if (runtime.enabled() && !vaultProperties.isAutomaticFloors()
+      && Files.exists(VaultFloorRecord.file(runtime.stateDirectory().orElseThrow())))
+      LOG.warn("keynest.vault.automatic-floors=false: the floors Manager raised and recorded in {} are ignored. Remove "
+        + "the setting once the restore and the migration are done.", VaultFloorRecord.FILE);
     if (!runtime.enabled() || !vaultProperties.isAutomaticFloors())
       return VaultFloors.configured(vaultProperties, keyringProperties);
     return VaultFloors.automatic(runtime, vaultProperties, jdbc);

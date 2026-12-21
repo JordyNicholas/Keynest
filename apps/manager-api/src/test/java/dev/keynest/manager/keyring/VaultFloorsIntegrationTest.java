@@ -98,13 +98,15 @@ class VaultFloorsIntegrationTest {
     }
 
     assertThatThrownBy(() -> start(database, state)).rootCause()
-      .hasMessageContaining("keynest.vault.aad-floor=v2 refused: 1 vault items are still below item AAD v2")
+      .hasMessageContaining("the item AAD floor refused: 1 vault items are still below item AAD v2")
       .hasMessageContaining("recorded in vault-floors in the state directory");
     // The refused start lowered nothing.
     assertThat(Files.readString(state.toRealPath().resolve("vault-floors"))).contains("aad-floor=v2");
 
-    // The deliberate way past it: the operator switches automatic floors off, which ignores the record.
+    // The deliberate way past it: the operator switches automatic floors off, which ignores the record, with a warning.
     try (ConfigurableApplicationContext rehearsal = start(database, state, "--keynest.vault.automatic-floors=false")) {
+      assertThat(output).contains("keynest.vault.automatic-floors=false: the floors Manager raised and recorded in "
+        + "vault-floors are ignored");
       VaultFloors floors = rehearsal.getBean(VaultFloors.class);
       assertThat(floors.sealV2()).isFalse();
       assertThat(floors.aadV2()).isFalse();
@@ -162,6 +164,34 @@ class VaultFloorsIntegrationTest {
       assertThat(next.getBean(KeyringRuntime.class).legacyKey()).isEmpty();
       UserAccount owner = next.getBean(AuthService.class).requireUser("Bearer " + token);
       assertThat(next.getBean(VaultService.class).reveal(owner, old).password()).isEqualTo(SECRET);
+    }
+  }
+
+  @Test
+  void aRecordedFloorRefusesAWriterThatWouldFallBelowIt() throws IOException {
+    Path state = ownerOnlyDirectory("state");
+    String database = "floors-" + UUID.randomUUID();
+    // Before the keyring: a Seal v2 item on item AAD v2, under the environment key.
+    try (ConfigurableApplicationContext off = run(database, null, "--keynest.keyring.enabled=false",
+      "--keynest.vault.seal-format=v2")) {
+      String token = off.getBean(TestAccounts.class)
+        .register("floors-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
+      UserAccount owner = off.getBean(AuthService.class).requireUser("Bearer " + token);
+      off.getBean(VaultService.class).create(owner,
+        new VaultService.CreateVaultItemRequest("Old item", null, null, SECRET, false, null, null, 14));
+    }
+    // The migration on: no row is below the Seal or item AAD floor, so both are raised before anything moves.
+    try (ConfigurableApplicationContext migrating = start(database, state, "--keynest.vault.seal-format=v2",
+      "--keynest.keyring.migration.enabled=true", "--keynest.vault.seal-migration.interval-millis=3600000")) {
+      assertThat(migrating.getBean(VaultFloors.class).sealV2()).isTrue();
+    }
+    // Back to the legacy key with the v1 writer: new items would be below the recorded floor.
+    assertThatThrownBy(() -> start(database, state, "--keynest.vault.seal-format=v1")).rootCause()
+      .hasMessageContaining("the Seal floor Manager raised (recorded in vault-floors in the state directory) "
+        + "requires keynest.vault.seal-format=v2");
+    try (ConfigurableApplicationContext v2 = start(database, state, "--keynest.vault.seal-format=v2")) {
+      assertThat(v2.getBean(KeyringRuntime.class).dataKeyWrites()).isFalse();
+      assertThat(v2.getBean(VaultFloors.class).sealV2()).isTrue();
     }
   }
 
