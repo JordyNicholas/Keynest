@@ -81,6 +81,34 @@ class ExpiryOutboxIntegrationTest {
     }
   }
 
+  /**
+   * One owner's unreadable stored rules give that owner's items no window but do not stop the scan: another owner's
+   * items, before and after it, are still queued. Earlier custom account rules take the current window too.
+   */
+  @Test
+  void unreadableAccountRulesDoNotStopTheScan() {
+    UUID broken = UUID.randomUUID();
+    UUID healthy = UUID.randomUUID();
+    for (UUID user : new UUID[]{broken, healthy})
+      jdbc.update(
+        "INSERT INTO users (id, email, password_hash, created_at, legacy_access_granted) VALUES (?, ?, ?, ?, TRUE)",
+        user, user + "@example.test", "test-hash", OLD);
+    jdbc.update("UPDATE users SET password_policy = ? WHERE id = ?", "{not json", broken);
+    try {
+      UUID unreadable = insertItem(broken, null, null, "keynest.site.example.com.2026-12-01");
+      UUID custom = insertItem(healthy, null, null, "keynest.account.0123456789abcdef");
+      UUID site = insertItem(healthy, null, null, "keynest.site.example.net.2026-12-01");
+
+      outbox.enqueueDue(NOW);
+
+      assertThat(jdbc.query("SELECT vault_item_id FROM expiry_notification_outbox WHERE vault_item_id IN (?, ?, ?)",
+        (rs, row) -> rs.getObject(1, UUID.class), unreadable, custom, site)).containsExactlyInAnyOrder(custom, site);
+    } finally {
+      jdbc.update("DELETE FROM vault_items WHERE user_id IN (?, ?)", broken, healthy);
+      jdbc.update("DELETE FROM users WHERE id IN (?, ?)", broken, healthy);
+    }
+  }
+
   @Test
   void retriesAfterBackoffAndRejectsExpiredOrReplacedClaimTokens() {
     var key = pendingReminder();

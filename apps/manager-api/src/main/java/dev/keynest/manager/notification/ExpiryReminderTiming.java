@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.function.Supplier;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Applies the same effective-expiry and notice-window rules for scanning and dispatch. */
@@ -14,7 +13,6 @@ import org.springframework.stereotype.Component;
 class ExpiryReminderTiming {
   private final PolicyRegistry policies;
 
-  @Autowired
   ExpiryReminderTiming(PolicyRegistry policies) {
     this.policies = policies;
   }
@@ -27,10 +25,10 @@ class ExpiryReminderTiming {
 
   /**
    * The item's own expiry date if it has one; otherwise the date its password was set plus a window. The window is
-   * the registered policy's when the policy ID names one. ADR-0033 §5, T26: an ID that names none (site rules, an
-   * item's own rules, or account rules since changed) takes the owner's current account window, the one the account
-   * rules give an item saved under them, since those rules carried that window. A credential kind's ID never does: its
-   * kind has its own rules.
+   * the registered policy's when the policy ID names one. ADR-0033 §5, T26: any other ID (site rules, an item's own
+   * rules, custom or earlier account rules, or an ID a restore brought in) takes the owner's current account window,
+   * which is the window those rules carried when the item was saved unless the account rules changed since. A
+   * credential kind's ID never does: its kind has its own rules.
    */
   Instant effectiveExpiry(OffsetDateTime explicitExpiry, OffsetDateTime lastRotatedAt, OffsetDateTime createdAt,
     String policyId, Supplier<Integer> accountMaxAgeDays) {
@@ -42,12 +40,13 @@ class ExpiryReminderTiming {
     }
     var registered = policies.find(policyId);
     Integer maxAge;
-    if (registered.isPresent())
+    if (registered.isPresent()) {
       maxAge = registered.get().toRuntimePolicy().maxAgeDays();
-    else if (policyId.startsWith(CredentialKind.RESERVED_PREFIX))
+    } else if (CredentialKind.isReservedPolicyId(policyId)) {
       maxAge = null;
-    else
+    } else {
       maxAge = accountMaxAgeDays.get();
+    }
     if (maxAge == null) {
       return null;
     }

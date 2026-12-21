@@ -36,6 +36,7 @@ class ExpiryReminderTimingTest {
       .isEqualTo(created.plusDays(30).toInstant());
     assertThat(timing.effectiveExpiry(null, null, created, "keynest.page.0123", () -> null)).isNull();
     assertThat(timing.effectiveExpiry(null, null, created, "keynest.kind.api-token.v1", () -> 30)).isNull();
+    assertThat(timing.effectiveExpiry(null, null, created, "Keynest.Kind.api-token.v1", () -> 30)).isNull();
     assertThat(timing.effectiveExpiry(null, null, created, null, () -> 30)).isNull();
     // A registered policy keeps its own window, even none, and the account is not read.
     assertThat(timing.effectiveExpiry(null, null, created, PasswordPolicy.DEFAULT_POLICY_ID, () -> {
