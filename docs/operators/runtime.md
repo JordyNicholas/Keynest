@@ -47,7 +47,7 @@ For a debugging session, set `KEYNEST_LOGGING_ALLOW_DEBUG=true`; Manager then st
 
 ## Who may use the password tools
 
-The password tools on Manager Web's home page call API routes that take or return a password: `POST /tools/validate`, `/tools/generate`, `/tools/hash-password` and `/tools/verify-password` (and the development-only `/tools/seal` and `/tools/open`). `KEYNEST_PUBLIC_TOOLS` (`keynest.tools.public-access`) decides who may use them (ADR-0033 §5, T10):
+The password tools on Manager Web's tools page, and any other client, call API routes that take or return a password: `POST /tools/validate`, `/tools/generate`, `/tools/hash-password` and `/tools/verify-password` (and the development-only `/tools/seal` and `/tools/open`). `KEYNEST_PUBLIC_TOOLS` (`keynest.tools.public-access`) decides who may use them (ADR-0033 §5, T10):
 
 | Value | Who | Anyone else gets |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ The password tools on Manager Web's home page call API routes that take or retur
 | `signed-in` | A signed-in owner, by bearer or by browser session | `401` |
 | `off` | No one | `404` |
 
-`GET /tools/health` and `GET /tools/policy` stay open whatever the value: they take no password and return none. Choose `signed-in` or `off` for an installation that only its owners reach and that has no use for anonymous tools: it stops the API from serving as an open password checker or hashing service. Manager Web says so on the check page when the API refuses. Generating a password happens in the browser, so the generator page keeps working. The rate limits apply in every mode. Any other value stops startup.
+`GET /tools/health` and `GET /tools/policy` stay open whatever the value: they take no password and return none. Choose `signed-in` or `off` for an installation that only its owners reach and that has no use for anonymous tools: it stops the API from serving as an open password checker or hashing service. Manager Web says so on the check page when the API refuses. Generating a password happens in the browser, so the generator page keeps working. The rate limits on validate, hash-password and verify-password apply in every mode, and a refused request still counts against them. With `off`, a request with a malformed body can still get `400` or `415` before the `404`, which shows that the route exists; it does no password work. The value must be exactly `on`, `signed-in` or `off`; anything else, an empty value included, stops startup. The setting works with and without the Docker profile.
 
 ## Saturation and admission failures
 

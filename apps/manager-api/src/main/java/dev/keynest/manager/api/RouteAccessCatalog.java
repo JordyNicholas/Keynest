@@ -62,9 +62,9 @@ public class RouteAccessCatalog {
     new Route("GET", ApiPaths.TOOLS_POLICY, ToolsController.class, "policy", Access.OPTIONAL_BEARER),
     new Route("POST", ApiPaths.TOOLS_VALIDATE, ToolsController.class, "validate", Access.OPTIONAL_BEARER),
     new Route("POST", ApiPaths.TOOLS_GENERATE, ToolsController.class, "generate", Access.OPTIONAL_BEARER),
-    // Public only subject to the existing development-demo gate in ToolsController.
-    new Route("POST", ApiPaths.TOOLS_SEAL, ToolsController.class, "seal", Access.PUBLIC),
-    new Route("POST", ApiPaths.TOOLS_OPEN, ToolsController.class, "open", Access.PUBLIC),
+    // Subject to the development-demo gate in ToolsController; an optional owner for KEYNEST_PUBLIC_TOOLS=signed-in (T10).
+    new Route("POST", ApiPaths.TOOLS_SEAL, ToolsController.class, "seal", Access.OPTIONAL_BEARER),
+    new Route("POST", ApiPaths.TOOLS_OPEN, ToolsController.class, "open", Access.OPTIONAL_BEARER),
     // ADR-0033 T10: optional owner, so KEYNEST_PUBLIC_TOOLS=signed-in can keep them for signed-in owners.
     new Route("POST", ApiPaths.TOOLS_HASH_PASSWORD, ToolsController.class, "hashPassword", Access.OPTIONAL_BEARER),
     new Route("POST", ApiPaths.TOOLS_VERIFY_PASSWORD, ToolsController.class, "verifyPassword", Access.OPTIONAL_BEARER),

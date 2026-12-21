@@ -2,6 +2,7 @@ package dev.keynest.manager.tools;
 
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.testing.TestAccounts;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -41,7 +42,9 @@ abstract class PublicToolsAccessContract {
       post(ApiPaths.TOOLS_HASH_PASSWORD).contentType(MediaType.APPLICATION_JSON)
         .content("{\"password\":\"NotARealPassword!42\"}"),
       post(ApiPaths.TOOLS_VERIFY_PASSWORD).contentType(MediaType.APPLICATION_JSON).content(
-        "{\"password\":\"NotARealPassword!42\",\"hash\":\"$argon2id$v=19$m=65536,t=3,p=1$c29tZXNhbHQ$aGFzaA\"}"));
+        "{\"password\":\"NotARealPassword!42\",\"hash\":\"$argon2id$v=19$m=65536,t=3,p=1$c29tZXNhbHQ$aGFzaA\"}"),
+      // The development demo, on in the test profile.
+      post(ApiPaths.TOOLS_SEAL).contentType(MediaType.APPLICATION_JSON).content("{\"plaintext\":\"demo text\"}"));
   }
 
   @Test
@@ -56,6 +59,13 @@ abstract class PublicToolsAccessContract {
       .register("tools-" + UUID.randomUUID() + "@example.invalid", "Synthetic master passphrase!42").token();
     for (MockHttpServletRequestBuilder request : guarded())
       mvc.perform(request.header("Authorization", "Bearer " + token)).andExpect(status().is(signedIn()));
+  }
+
+  @Test
+  void aBrowserCookieCountsOnlyWithItsCsrfHeader() throws Exception {
+    // Without the CSRF header a cookie is no credential, so the caller is anonymous.
+    mvc.perform(post(ApiPaths.TOOLS_GENERATE).cookie(new Cookie("__Host-keynest-session", "A".repeat(43))))
+      .andExpect(status().is(anonymous()));
   }
 
   @Test

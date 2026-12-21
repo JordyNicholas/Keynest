@@ -25,7 +25,14 @@ public class PublicToolsProperties {
     return publicAccess;
   }
 
-  public void setPublicAccess(Access publicAccess) {
-    this.publicAccess = publicAccess;
+  /** Exactly {@code on}, {@code signed-in} or {@code off}; anything else stops startup, so a typo never fails open. */
+  public void setPublicAccess(String value) {
+    this.publicAccess = switch (value == null ? "" : value) {
+      case "on" -> Access.ON;
+      case "signed-in" -> Access.SIGNED_IN;
+      case "off" -> Access.OFF;
+      default -> throw new IllegalArgumentException(
+        "keynest.tools.public-access (KEYNEST_PUBLIC_TOOLS) must be on, " + "signed-in or off");
+    };
   }
 }
