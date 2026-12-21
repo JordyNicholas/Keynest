@@ -3,6 +3,7 @@ package dev.keynest.manager.tools;
 import dev.keynest.generate.PasswordGenerator;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.http.ClientIpResolver;
+import dev.keynest.manager.http.SecretBody;
 import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
 import dev.keynest.manager.policy.PasswordChecks;
@@ -117,12 +118,12 @@ public class ToolsController {
       if (!kind.generated())
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Keynest does not generate this kind");
       String secret = generator.generate(CredentialKinds.generationPolicy(kind));
-      return Map.of("password", secret, "valid", CredentialKinds.validate(kind, secret, null).valid(), "policyId",
-        rules.id(), "kind", kind.wireValue());
+      return SecretBody.of("password", secret, "valid", CredentialKinds.validate(kind, secret, null).valid(),
+        "policyId", rules.id(), "kind", kind.wireValue());
     }
     PasswordPolicy policy = effectivePolicy(http, policyId);
     String password = generator.generate(policy);
-    return Map.of("password", password, "valid", checks.validate(password, policy, null).valid(), "policyId",
+    return SecretBody.of("password", password, "valid", checks.validate(password, policy, null).valid(), "policyId",
       policy.id());
   }
 
@@ -169,7 +170,7 @@ public class ToolsController {
     SealEnvelope envelope = SealEnvelope.fromBytes(raw);
     byte[] aad = defaultPolicy.id().getBytes(StandardCharsets.UTF_8);
     byte[] plaintext = seal.open(envelope, demoKey, aad);
-    return Map.of("plaintext", new String(plaintext, StandardCharsets.UTF_8), "fingerprint",
+    return SecretBody.of("plaintext", new String(plaintext, StandardCharsets.UTF_8), "fingerprint",
       seal.fingerprint(envelope));
   }
 
@@ -180,7 +181,7 @@ public class ToolsController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid request");
     }
     String hash = passwords.hash(PasswordHashingService.Work.anonymous(clients.resolve(http)), request.password());
-    return Map.of("hash", hash, "algorithm", "argon2id");
+    return SecretBody.of("hash", hash, "algorithm", "argon2id");
   }
 
   @PostMapping("/verify-password")
@@ -202,18 +203,34 @@ public class ToolsController {
 
   /** {@code kind} names a credential kind (ADR-0031 §7); a login is checked against the account rules. */
   public record ValidateRequest(@NotBlank String password, String usernameOrEmail, String policyId, String kind) {
+    @Override
+    public String toString() {
+      return "ValidateRequest[redacted]";
+    }
   }
 
   public record SealRequest(@NotBlank String plaintext) {
+    @Override
+    public String toString() {
+      return "SealRequest[redacted]";
+    }
   }
 
   public record OpenRequest(@NotBlank String envelopeBase64) {
   }
 
   public record HashRequest(@NotBlank String password) {
+    @Override
+    public String toString() {
+      return "HashRequest[redacted]";
+    }
   }
 
   public record VerifyRequest(@NotBlank String password, @NotBlank String hash) {
+    @Override
+    public String toString() {
+      return "VerifyRequest[redacted]";
+    }
   }
 
   private void requireDemoEnabled() {

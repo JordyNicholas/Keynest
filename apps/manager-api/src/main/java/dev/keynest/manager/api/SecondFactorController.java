@@ -11,6 +11,7 @@ import dev.keynest.manager.auth.secondfactor.SecondFactorService;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.http.BoundedJsonBody;
 import dev.keynest.manager.http.ClientIpResolver;
+import dev.keynest.manager.http.SecretBody;
 import dev.keynest.manager.security.PasswordHashingService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Arrays;
@@ -110,8 +111,8 @@ public class SecondFactorController {
     requireSetupEnabled();
     var setup = withProof(request, Map.of("password", PASSWORD_MAX), true,
       (owner, body, check, keep) -> secondFactors.setup(owner, check));
-    return noStore(
-      Map.of("otpauthUri", setup.otpauthUri(), "secret", setup.secret(), "expiresAt", setup.expiresAt().toString()));
+    return noStore(SecretBody.of("otpauthUri", setup.otpauthUri(), "secret", setup.secret(), "expiresAt",
+      setup.expiresAt().toString()));
   }
 
   @PostMapping(path = ApiPaths.ACCOUNT_SECOND_FACTOR_CONFIRM, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -119,14 +120,14 @@ public class SecondFactorController {
     requireSetupEnabled();
     var issued = withProof(request, Map.of("code", CODE_MAX), false,
       (owner, body, check, keep) -> secondFactors.confirm(owner, required(body, "code"), keep, check));
-    return noStore(Map.of("recoveryCodes", issued.recoveryCodes()));
+    return noStore(SecretBody.of("recoveryCodes", issued.recoveryCodes()));
   }
 
   @PostMapping(path = ApiPaths.ACCOUNT_SECOND_FACTOR_RECOVERY_CODES, produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<Map<String, Object>> recoveryCodes(HttpServletRequest request) {
     var issued = withProof(request, Map.of("password", PASSWORD_MAX, "code", CODE_MAX), true,
       (owner, body, check, keep) -> secondFactors.regenerateRecoveryCodes(owner, required(body, "code"), check));
-    return noStore(Map.of("recoveryCodes", issued.recoveryCodes()));
+    return noStore(SecretBody.of("recoveryCodes", issued.recoveryCodes()));
   }
 
   @PostMapping(path = ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE, produces = MediaType.APPLICATION_JSON_VALUE)

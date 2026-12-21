@@ -817,5 +817,10 @@ public class VaultService {
    * {@code null} for a row on an older AAD, whose generation the decryption did not prove.
    */
   public record VaultItemSecretView(VaultItemView item, String password, Long generation) {
+    /** T11: never print the revealed password, whatever logs a response object. */
+    @Override
+    public String toString() {
+      return "VaultItemSecretView[redacted]";
+    }
   }
 }

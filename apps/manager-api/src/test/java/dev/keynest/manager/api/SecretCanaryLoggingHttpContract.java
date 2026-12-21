@@ -1,0 +1,193 @@
+package dev.keynest.manager.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.testing.TestAccounts;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import dev.keynest.manager.auth.secondfactor.TotpCodes;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.logging.LoggingSystem;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+
+/**
+ * ADR-0033 §5, T11: known canary values (the account password, a Vault password, a bearer, an authenticator key,
+ * recovery codes, a backup passphrase, a generated password and a password hash) go through the real HTTP stack with
+ * Keynest, Spring Security and Spring web logging at TRACE (with the operator override the startup guard requires),
+ * and none of them may appear in the log output, in a stored security event or in an error body. A failure names only
+ * which canary leaked and where, never its value. Two variants: {@link SecretCanaryOperatorDebugTest} as an operator
+ * would turn it on, and {@link SecretCanaryWorstCaseTest}, which also forces the body-logging loggers that
+ * {@code application.properties} keeps at INFO, so every redaction is exercised.
+ */
+@ExtendWith(OutputCaptureExtension.class)
+@DirtiesContext
+abstract class SecretCanaryLoggingHttpContract {
+  /** Every logger the variants raise; logging is shared by the whole test JVM, so later contexts must not inherit it. */
+  private static final List<String> RAISED = List.of("dev.keynest", "org.springframework.security",
+    "org.springframework.web", "org.springframework.http", "org.springframework.web.servlet.mvc.method.annotation",
+    "org.springframework.web.method", "org.apache.coyote", "org.apache.catalina");
+  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final String UNAMBIGUOUS = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+  private final List<String> errorBodies = new ArrayList<>();
+
+  @LocalServerPort
+  int port;
+  @Autowired
+  TestAccounts accounts;
+  @Autowired
+  JdbcTemplate jdbc;
+
+  @Test
+  void noCanaryReachesTheLogsSecurityEventsOrErrorBodies(CapturedOutput output) throws Exception {
+    String master = canary("Master");
+    String vaultPassword = canary("Pass");
+    String backup = canary("Backup") + " long backup phrase";
+    String email = "canary-" + UUID.randomUUID() + "@example.invalid";
+    accounts.register(email, master);
+
+    var login = send("POST", ApiPaths.AUTH_LOGIN, null,
+      JSON.createObjectNode().put("email", email).put("password", master).toString());
+    assertThat(login.statusCode()).isEqualTo(200);
+    String bearer = JSON.readTree(login.body()).path("token").asText();
+    assertThat(bearer).isNotBlank();
+
+    var created = send("POST", ApiPaths.VAULT_ITEMS, bearer,
+      JSON.createObjectNode().put("label", "Canary item").put("password", vaultPassword).toString());
+    assertThat(created.statusCode()).as("create").isEqualTo(200);
+    String id = JSON.readTree(created.body()).path("id").asText();
+    var revealed = send("POST", ApiPaths.VAULT_ITEMS + "/" + id + "/reveal", bearer, "{}");
+    assertThat(revealed.statusCode()).as("reveal").isEqualTo(200);
+    assertThat(revealed.body()).contains(vaultPassword);
+
+    var setup = send("POST", ApiPaths.ACCOUNT_SECOND_FACTOR_SETUP, bearer,
+      JSON.createObjectNode().put("password", master).toString());
+    assertThat(setup.statusCode()).as("two-step setup").isEqualTo(200);
+    String authenticatorKey = JSON.readTree(setup.body()).path("secret").asText();
+    assertThat(authenticatorKey).matches("[A-Z2-7]{32}");
+    var confirmed = send("POST", ApiPaths.ACCOUNT_SECOND_FACTOR_CONFIRM, bearer,
+      "{\"code\":\"" + TotpCodes.at(authenticatorKey, Instant.now()) + "\"}");
+    assertThat(confirmed.statusCode()).as("two-step confirm").isEqualTo(200);
+    var recoveryCodes = new ArrayList<String>();
+    JSON.readTree(confirmed.body()).path("recoveryCodes").forEach(code -> recoveryCodes.add(code.asText()));
+    assertThat(recoveryCodes).isNotEmpty();
+
+    String candidate = canary("Tool");
+    assertThat(
+      send("POST", ApiPaths.TOOLS_VALIDATE, null, JSON.createObjectNode().put("password", candidate).toString())
+        .statusCode())
+      .as("validate").isEqualTo(200);
+    var generated = send("POST", ApiPaths.TOOLS_GENERATE, null, "");
+    assertThat(generated.statusCode()).as("generate").isEqualTo(200);
+    String generatedPassword = JSON.readTree(generated.body()).path("password").asText();
+    var hashed = send("POST", ApiPaths.TOOLS_HASH_PASSWORD, null,
+      JSON.createObjectNode().put("password", candidate).toString());
+    assertThat(hashed.statusCode()).as("hash").isEqualTo(200);
+    String hash = JSON.readTree(hashed.body()).path("hash").asText();
+    assertThat(hash).startsWith("$argon2id$");
+
+    String all = "{\"destination\":\"keynest\",\"scope\":\"all\"}";
+    var preview = send("POST", ApiPaths.VAULT_EXPORT_PREVIEW, bearer, all);
+    assertThat(preview.statusCode()).as("export preview").isEqualTo(200);
+    String snapshot = JSON.readTree(preview.body()).path("snapshot").asText();
+    var download = send("POST", ApiPaths.VAULT_EXPORT_DOWNLOAD, bearer,
+      JSON.createObjectNode().put("destination", "keynest").put("scope", "all").put("snapshot", snapshot)
+        .put("accountPassword", master).put("backupPassphrase", backup).toString());
+    assertThat(download.statusCode()).as("export download").isEqualTo(200);
+
+    // Refused and malformed requests that carry the canaries: the answers must not echo them.
+    error(send("POST", ApiPaths.AUTH_LOGIN, null, "{\"email\":\"" + email + "\",\"password\":\"" + master));
+    error(send("POST", ApiPaths.AUTH_LOGIN, null, "{\"email\":\"" + email + "\",\"password\":[\"" + master + "\"]}"));
+    error(send("POST", ApiPaths.AUTH_LOGIN, null,
+      JSON.createObjectNode().put("email", email).put("password", vaultPassword).toString()));
+    error(send("POST", ApiPaths.VAULT_ITEMS, bearer,
+      "{\"label\":\"Canary\",\"password\":\"" + vaultPassword + "\",\"unknown\":\"" + backup + "\"}"));
+    error(send("POST", ApiPaths.VAULT_ITEMS, bearer + "x",
+      JSON.createObjectNode().put("password", vaultPassword).toString()));
+    error(send("POST", ApiPaths.ACCOUNT_SECOND_FACTOR_SETUP, bearer, "{\"password\":\"" + authenticatorKey + "\"}"));
+    error(send("POST", ApiPaths.VAULT_EXPORT_DOWNLOAD, bearer,
+      JSON.createObjectNode().put("destination", "keynest").put("scope", "all").put("snapshot", snapshot)
+        .put("accountPassword", backup).put("backupPassphrase", master).toString()));
+
+    var canaries = new java.util.LinkedHashMap<String, String>(Map.of("account password", master, "Vault password",
+      vaultPassword, "backup passphrase", backup, "bearer", bearer, "authenticator key", authenticatorKey,
+      "checked password", candidate, "generated password", generatedPassword, "password hash", hash));
+    for (int i = 0; i < recoveryCodes.size(); i++)
+      canaries.put("recovery code " + (i + 1), recoveryCodes.get(i));
+    String events = String.join("\n",
+      jdbc.queryForList("SELECT * FROM security_events").stream().map(Object::toString).toList());
+    assertThat(events).as("security events were recorded").isNotBlank();
+    String logs = output.getAll();
+    assertThat(logs).as("TRACE logging ran").contains("TRACE");
+    var leaks = new ArrayList<String>();
+    for (var canary : canaries.entrySet()) {
+      for (String line : logs.split("\\R"))
+        if (line.contains(canary.getValue()))
+          leaks.add("the " + canary.getKey() + " in a log line from " + loggerOf(line));
+      if (events.contains(canary.getValue()))
+        leaks.add("the " + canary.getKey() + " in a security event");
+      for (String body : errorBodies)
+        if (body.contains(canary.getValue()))
+          leaks.add("the " + canary.getKey() + " in an error body");
+    }
+    assertThat(leaks).as("canaries found (names and places only, never values)").isEmpty();
+  }
+
+  /** The logger column of a Spring Boot console line, so a failure says where a value leaked without printing it. */
+  private static String loggerOf(String line) {
+    int colon = line.indexOf(" : ");
+    int bracket = line.lastIndexOf("] ", colon < 0 ? line.length() : colon);
+    return colon > 0 && bracket > 0 ? line.substring(bracket + 2, colon).trim() : "an unformatted line";
+  }
+
+  @AfterAll
+  static void restoreTheSharedLogLevels() {
+    var logging = LoggingSystem.get(SecretCanaryLoggingHttpContract.class.getClassLoader());
+    for (String name : RAISED)
+      logging.setLogLevel(name, null);
+  }
+
+  private void error(HttpResponse<String> response) {
+    assertThat(response.statusCode()).as("a refused request").isBetween(400, 499);
+    errorBodies.add(response.body());
+  }
+
+  private HttpResponse<String> send(String method, String path, String bearer, String body) throws Exception {
+    var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(20))
+      .header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(body));
+    if (bearer != null)
+      request.header("Authorization", "Bearer " + bearer);
+    return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+  }
+
+  /** A random value no fixture, message or default could contain, in the shape the password rules accept. */
+  private static String canary(String kind) {
+    var random = new java.security.SecureRandom();
+    var value = new StringBuilder("Canary").append(kind).append('-');
+    char previous = 0;
+    while (value.length() < kind.length() + 31) {
+      char next = UNAMBIGUOUS.charAt(random.nextInt(UNAMBIGUOUS.length()));
+      if (next != previous)
+        value.append(next);
+      previous = next;
+    }
+    return value.append("-Qz7!").toString();
+  }
+}
