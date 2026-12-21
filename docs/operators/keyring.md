@@ -174,12 +174,20 @@ A confirmation counts for the next rotation when it is later than the moment the
 
 ### When a backup is due
 
-With the keyring on, the API warns when no backup has been confirmed within `keynest.keyring.backup-warning-after` (`KEYNEST_KEYRING_BACKUP_WARNING_AFTER`, 30 days by default), or none ever was:
+With the keyring on, the API warns that a backup is due when:
 
-- **In the log**, at startup and again whenever the warning starts while the API runs: `No backup of the state directory has been confirmed since <date>` (or `ever`).
+- no backup was ever confirmed, or the last confirmation is older than `keynest.keyring.backup-warning-after` (`KEYNEST_KEYRING_BACKUP_WARNING_AFTER`, 30 days by default);
+- the active master key was made after the last confirmation, as after the [compromise procedure](#the-compromise-procedure) or a rotation with the unbacked-rotation code: no confirmed backup holds the key the Vault uses now;
+- the last confirmation is later than the server's clock, which then moved back.
+
+It warns in two places:
+
+- **In the log**, at startup, and once when the warning starts while the API runs (checked every hour). The line says which case applies, for example `No backup of the state directory has been confirmed since <date>`.
 - **In the health endpoint:** `GET /actuator/health/backup` answers `{"status":"BACKUP_DUE"}`, and `{"status":"UP"}` once a backup is confirmed within the window. Both answer HTTP 200, and `BACKUP_DUE` never changes the aggregate health or readiness, so an orchestrator does not restart or drain the API for it. Point a monitor that alerts on the status text at it.
 
-A new installation shows the warning from its first start, until its first backup is confirmed. Back up and confirm as above to clear it; the next health check reports UP. The warning only shows that nobody confirmed a backup recently: it cannot tell whether a backup restores, so keep running the [rotation drill](#the-rotation-drill). With the keyring off there is no state directory, and the group always reports UP.
+A new installation shows the warning from its first start, until its first backup is confirmed. Back up and confirm as above to clear it; the next health check reports UP. Writing a [keyring backup](#keyring-backups) alone does not clear it: only the confirmation does.
+
+The group needs no sign-in, like the other health checks. Anyone who can reach it learns whether the keyring is on and whether a backup is due, and by watching it, roughly when the last one was confirmed. It reveals no key, path or date. Keep the health endpoint behind the private operator path the [runtime page](runtime.md#manager-health-probes) recommends when it need not be public. The warning only shows that nobody confirmed a backup recently: it cannot tell whether a backup restores, so keep running the [rotation drill](#the-rotation-drill). With the keyring off there is no state directory, and the group always reports UP.
 
 **Restoring a state directory backup by copying files back** works only for a backup taken after the last rotation. Startup refuses an older one, because the database already names a key that was still pending in that backup. The key is in the backup, so nothing is lost: move the copied keyring file out of the state directory again and restore a [keyring backup](#restoring-a-keyring-backup) with no keyring file in place, which completes the rotation.
 
