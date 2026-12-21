@@ -22,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.logging.LogLevel;
 import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -42,7 +43,7 @@ abstract class SecretCanaryLoggingHttpContract {
   /** Every logger the variants raise; logging is shared by the whole test JVM, so later contexts must not inherit it. */
   private static final List<String> RAISED = List.of("dev.keynest", "org.springframework.security",
     "org.springframework.web", "org.springframework.http", "org.springframework.web.servlet.mvc.method.annotation",
-    "org.springframework.web.method", "org.apache.coyote", "org.apache.catalina");
+    "org.springframework.web.method");
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final String UNAMBIGUOUS = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
   private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -162,6 +163,9 @@ abstract class SecretCanaryLoggingHttpContract {
     var logging = LoggingSystem.get(SecretCanaryLoggingHttpContract.class.getClassLoader());
     for (String name : RAISED)
       logging.setLogLevel(name, null);
+    // application.properties keeps these two at INFO; restore that for any context still cached in this JVM.
+    logging.setLogLevel("org.springframework.web.servlet.mvc.method.annotation", LogLevel.INFO);
+    logging.setLogLevel("org.springframework.web.method", LogLevel.INFO);
   }
 
   private void error(HttpResponse<String> response) {

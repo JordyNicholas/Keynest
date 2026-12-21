@@ -25,7 +25,8 @@ class DebugLoggingGuardTest {
   void refusesDebugOnTheRootKeynestSpringSecurityOrSpringWeb() {
     for (String name : List.of(LoggingSystem.ROOT_LOGGER_NAME, "dev.keynest", "dev.keynest.manager.vault",
       "org.springframework.security", "org.springframework.security.web.FilterChainProxy", "org.springframework.web",
-      "org.springframework.web.servlet.DispatcherServlet", "org.springframework.http"))
+      "org.springframework.web.servlet.DispatcherServlet", "org.springframework.http", "org.apache.coyote.http11",
+      "org.apache.tomcat", "org.apache.catalina.core"))
       for (LogLevel level : List.of(LogLevel.DEBUG, LogLevel.TRACE)) {
         var logging = new Levels().set(name, level);
         assertThatThrownBy(() -> new DebugLoggingGuard(new MockEnvironment(), logging)).as(name + " at " + level)

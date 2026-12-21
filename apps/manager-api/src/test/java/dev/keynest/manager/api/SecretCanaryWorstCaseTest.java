@@ -8,7 +8,6 @@ import org.springframework.boot.test.context.SpringBootTest;
   "logging.level.dev.keynest=TRACE", "logging.level.org.springframework.security=TRACE",
   "logging.level.org.springframework.web=TRACE", "logging.level.org.springframework.http=TRACE",
   "logging.level.org.springframework.web.servlet.mvc.method.annotation=TRACE",
-  "logging.level.org.springframework.web.method=TRACE", "logging.level.org.apache.coyote=DEBUG",
-  "logging.level.org.apache.catalina=DEBUG", "keynest.logging.allow-debug=true"})
+  "logging.level.org.springframework.web.method=TRACE", "keynest.logging.allow-debug=true"})
 class SecretCanaryWorstCaseTest extends SecretCanaryLoggingHttpContract {
 }

@@ -159,7 +159,8 @@ public class ToolsController {
     byte[] aad = defaultPolicy.id().getBytes(StandardCharsets.UTF_8);
     SealEnvelope envelope = seal.seal(request.plaintext().getBytes(StandardCharsets.UTF_8), demoKey,
       demoProperties.getKeyId(), aad);
-    return Map.of("envelopeBase64", Base64.getUrlEncoder().withoutPadding().encodeToString(envelope.toBytes()),
+    // The demo key is public, so the envelope is as good as the plaintext: print neither.
+    return SecretBody.of("envelopeBase64", Base64.getUrlEncoder().withoutPadding().encodeToString(envelope.toBytes()),
       "fingerprint", seal.fingerprint(envelope), "policyId", defaultPolicy.id());
   }
 

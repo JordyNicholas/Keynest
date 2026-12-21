@@ -8,21 +8,24 @@ import org.springframework.boot.logging.LogLevel;
 import org.springframework.boot.logging.LoggerConfiguration;
 import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.core.env.Environment;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 /**
  * ADR-0033 §5, T11: refuses to start when the logs could carry secrets. Framework debug logging prints request and
  * response objects and headers, so the API does not start with {@code DEBUG} or {@code TRACE} on the root logger or on
- * Keynest's, Spring Security's or Spring web's loggers, or with Spring's request-detail logging on, unless the operator
+ * Keynest's, Spring Security's, Spring web's or Tomcat's loggers, or with Spring's request-detail logging on, unless the operator
  * sets {@code KEYNEST_LOGGING_ALLOW_DEBUG=true} for a debugging session; it then warns once, naming the loggers. The
  * loggers that print request and response bodies stay at {@code INFO} in {@code application.properties} either way.
- * The check reads the levels the logging system actually applied, so it covers every way of setting them.
+ * The check reads the levels the logging system actually applied, so it covers every way of setting them, and it is
+ * never lazy, so lazy initialization cannot skip it.
  */
 @Component
+@Lazy(false)
 public final class DebugLoggingGuard {
   static final String ALLOW = "keynest.logging.allow-debug";
   static final List<String> GUARDED = List.of("dev.keynest", "org.springframework.security", "org.springframework.web",
-    "org.springframework.http");
+    "org.springframework.http", "org.apache.coyote", "org.apache.tomcat", "org.apache.catalina");
   static final List<String> REQUEST_DETAILS = List.of("spring.mvc.log-request-details",
     "spring.codec.log-request-details");
   private static final Logger LOG = LoggerFactory.getLogger(DebugLoggingGuard.class);
