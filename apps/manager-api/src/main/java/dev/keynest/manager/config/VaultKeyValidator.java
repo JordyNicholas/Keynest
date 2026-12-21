@@ -182,6 +182,9 @@ public class VaultKeyValidator {
     Duration retention = keyring.getRetiredRetention();
     if (retention == null || retention.isNegative())
       throw new IllegalStateException("keynest.keyring.retired-retention must not be negative");
+    Duration warning = keyring.getBackupWarningAfter();
+    if (warning == null || warning.compareTo(Duration.ofDays(1)) < 0 || warning.compareTo(Duration.ofDays(365)) > 0)
+      throw new IllegalStateException("keynest.keyring.backup-warning-after must be between 1d and 365d");
     String rotate = strip(keyring.getRotate());
     String rotateUnbacked = strip(keyring.getRotateUnbacked());
     String backupConfirmed = strip(keyring.getBackupConfirmed());

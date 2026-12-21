@@ -50,8 +50,20 @@ class HealthEndpointIntegrationTest {
   @Test
   void aggregateHealthExposesOnlyStatusAndPublicGroupNames() throws Exception {
     mockMvc.perform(get("/actuator/health")).andExpect(status().isOk())
-      .andExpect(content().json("{\"status\":\"UP\",\"groups\":[\"liveness\",\"readiness\"]}",
+      .andExpect(content().json("{\"status\":\"UP\",\"groups\":[\"backup\",\"liveness\",\"readiness\"]}",
         org.springframework.test.json.JsonCompareMode.STRICT));
+  }
+
+  /**
+   * ADR-0033 §5, T12: a new keyring has no confirmed backup, so the backup group reports BACKUP_DUE with HTTP 200 and
+   * nothing else, while the aggregate and readiness above stay UP.
+   */
+  @Test
+  void backupGroupReportsADueBackupWithoutFailingTheOtherChecks() throws Exception {
+    mockMvc.perform(get("/actuator/health/backup")).andExpect(status().isOk())
+      .andExpect(content().json("{\"status\":\"BACKUP_DUE\"}", org.springframework.test.json.JsonCompareMode.STRICT));
+    mockMvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk())
+      .andExpect(content().json("{\"status\":\"UP\"}", org.springframework.test.json.JsonCompareMode.STRICT));
   }
 
   @Test
