@@ -35,7 +35,7 @@ For a 429, respect `Retry-After` and reassess after expiry; repeated requests ar
 
 The application limits above are per client and share one table; they cannot stop a flood from many addresses, which can still fill the window table (T09) or keep the anonymous password-hashing slots busy (T13). ADR-0033 accepts that for the application and asks the edge to be the outer bound. These two configurations are a starting point, not tested evidence: tune the rates to your traffic and check them through your real ingress. They limit by the address the edge sees, so put them on the proxy that faces the internet, and keep `KEYNEST_RATE_LIMIT_TRUSTED_PROXIES` set to that proxy only ([proxy identity](../../operators/web-deployment.md#reverse-proxies-and-rate-limit-identity)).
 
-The rates sit just under the API's own: 30 requests a minute per client on the routes that cost password work (sign-in, sign-up, the browser session's sign-in, unlock and password check, and the public password tools), and a looser limit on the rest of the API. A refusal at the edge is a `429` like the API's own, so Manager Web treats it the same way. The body limit allows the largest restore file, 8 MiB of encrypted data encoded in a JSON request ([ADR-0015](../../architecture/decisions/ADR-0015-authenticated-native-restore.md)).
+The rates are about the API's own: 30 requests a minute per address, with a short burst, shared across the routes where an anonymous caller can start password work (sign-in and its second step, sign-up and activation, first-owner setup, the browser session's sign-in and unlock, and the public password tools), and a looser limit on the rest of the API, which includes the browser session bootstrap that Manager Web calls on every page load. The API counts each route separately and groups IPv6 addresses by /64; these examples count per address. A refusal at the edge is a `429` without the API's `Retry-After`; Manager Web reads only the status, so it treats it the same way. The body limit allows the largest restore file, 8 MiB of encrypted data encoded in a JSON request ([ADR-0015](../../architecture/decisions/ADR-0015-authenticated-native-restore.md)).
 
 **nginx** (`ngx_http_limit_req_module` and `ngx_http_limit_conn_module`, both built in):
 
@@ -47,15 +47,24 @@ limit_conn_zone $binary_remote_addr zone=keynest_conn:10m;
 limit_req_status  429;
 limit_conn_status 429;
 
+upstream keynest_api {
+  server 127.0.0.1:8080;
+}
+
 server {
   # ... TLS and the headers from the HTTPS ingress guide ...
+  # nginx sends no client address by default. Without this, the API sees every request as the proxy's and puts
+  # everyone in one bucket once KEYNEST_RATE_LIMIT_TRUSTED_PROXIES names the proxy.
+  proxy_set_header Host              $host;
+  proxy_set_header X-Forwarded-For   $remote_addr;
+  proxy_set_header X-Forwarded-Proto $scheme;
   client_max_body_size 12m;
   client_header_timeout 10s;
   client_body_timeout 10s;
   limit_conn keynest_conn 20;
 
-  # The routes that cost password work.
-  location ~ ^/api/v1/(auth/(login|register|bootstrap|registrations/)|browser/(bootstrap|login|unlock|password)|tools/(validate|hash-password|verify-password)) {
+  # The routes where an anonymous caller can start password work.
+  location ~ ^/api/v1/(auth/(login|register|bootstrap|registrations/)|browser/(login|unlock)|tools/(validate|hash-password|verify-password)) {
     limit_req zone=keynest_password burst=10 nodelay;
     proxy_pass http://keynest_api;
   }
@@ -79,7 +88,7 @@ keynest.example.com {
     max_size 12MB
   }
 
-  @password path_regexp ^/api/v1/(auth/(login|register|bootstrap|registrations/)|browser/(bootstrap|login|unlock|password)|tools/(validate|hash-password|verify-password))
+  @password path_regexp ^/api/v1/(auth/(login|register|bootstrap|registrations/)|browser/(login|unlock)|tools/(validate|hash-password|verify-password))
   rate_limit @password {
     zone keynest_password {
       key    {remote_host}
@@ -96,6 +105,7 @@ keynest.example.com {
     }
   }
 
+  # Caddy 2 sends X-Forwarded-For itself. Manager Web's own files are served as your setup has them.
   reverse_proxy /api/* 127.0.0.1:8080
 }
 ```
