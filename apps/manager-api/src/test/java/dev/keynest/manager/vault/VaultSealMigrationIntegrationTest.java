@@ -3,6 +3,7 @@ package dev.keynest.manager.vault;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.keynest.manager.keyring.VaultFloors;
 import dev.keynest.manager.auth.AuthService;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.auth.UserAccountRepository;
@@ -39,6 +40,8 @@ import org.springframework.transaction.support.TransactionTemplate;
   "spring.datasource.url=jdbc:h2:mem:seal-migration;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"})
 class VaultSealMigrationIntegrationTest {
   private static final String ACCOUNT = "Synthetic master passphrase!42";
+  @Autowired
+  private VaultFloors floors;
   @Autowired
   private dev.keynest.manager.auth.secondfactor.SecondFactorKeys secondFactorKeys;
   @Autowired
@@ -114,7 +117,7 @@ class VaultSealMigrationIntegrationTest {
 
   private VaultSealMigration freshRunner() {
     // A new instance has no in-memory cursor, like a restarted API.
-    return new VaultSealMigration(items, migrator, vault, keys, secondFactorKeys);
+    return new VaultSealMigration(items, migrator, vault, keys, secondFactorKeys, floors);
   }
 
   private List<VaultSealMigration.Batch> runPass(VaultSealMigration runner) {

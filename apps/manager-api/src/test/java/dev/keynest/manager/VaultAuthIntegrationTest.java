@@ -33,7 +33,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+// Plants old-format rows after startup, which only a database writer does; the read paths for old rows are what is
+// tested here, so Manager's automatic floors (ADR-0033 T05) stay off.
+@SpringBootTest(properties = "keynest.vault.automatic-floors=false")
 @AutoConfigureMockMvc
 class VaultAuthIntegrationTest {
 

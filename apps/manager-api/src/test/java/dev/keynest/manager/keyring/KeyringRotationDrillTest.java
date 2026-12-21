@@ -561,7 +561,9 @@ class KeyringRotationDrillTest {
         "--keynest.vault.key-hex=" + KEY_HEX, "--keynest.vault.key-id=" + KEY_ID,
         "--keynest.vault.allow-demo-key=false", "--keynest.rate-limit.enabled=false", "--spring.main.banner-mode=off",
         "--keynest.state-dir=" + state, "--keynest.vault.seal-migration.batch-size=2",
-        "--keynest.vault.seal-migration.interval-millis=3600000", "--keynest.keyring.reseal.interval-millis=3600000"));
+        "--keynest.vault.seal-migration.interval-millis=3600000", "--keynest.keyring.reseal.interval-millis=3600000",
+        // The operator-raised floors of the upgrade drill; Manager's automatic floors (ADR-0033 T05) have their own test.
+        "--keynest.vault.automatic-floors=false"));
     args.addAll(List.of(extra));
     return new SpringApplicationBuilder(ManagerApiApplication.class).web(WebApplicationType.NONE)
       .run(args.toArray(String[]::new));

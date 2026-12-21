@@ -19,10 +19,12 @@ public final class KeyringRuntime implements AutoCloseable {
   private final Path keyringFile;
   private final LegacyVaultKey legacyKey;
   private final boolean dataKeyWrites;
+  private final boolean legacyRefused;
   private final KeyringFileCodec codec;
 
   private KeyringRuntime(StateDirectory stateDirectory, KeyringFile keyring, Path keyringFile, LegacyVaultKey legacyKey,
-    boolean dataKeyWrites, KeyringFileCodec codec) {
+    boolean dataKeyWrites, boolean legacyRefused, KeyringFileCodec codec) {
+    this.legacyRefused = legacyRefused;
     this.codec = codec;
     this.stateDirectory = stateDirectory;
     this.keyring = keyring == null ? null : new KeyringHolder(keyring);
@@ -32,7 +34,7 @@ public final class KeyringRuntime implements AutoCloseable {
   }
 
   static KeyringRuntime off(LegacyVaultKey environmentKey) {
-    return new KeyringRuntime(null, null, null, environmentKey, false, KeyringFileCodec.plain());
+    return new KeyringRuntime(null, null, null, environmentKey, false, false, KeyringFileCodec.plain());
   }
 
   /**
@@ -72,7 +74,8 @@ public final class KeyringRuntime implements AutoCloseable {
         Arrays.fill(key, (byte) 0);
       }
     }
-    return new KeyringRuntime(stateDirectory, opened.keyring(), opened.file(), legacyKey, dataKeyWrites, codec);
+    return new KeyringRuntime(stateDirectory, opened.keyring(), opened.file(), legacyKey, dataKeyWrites, legacyRefused,
+      codec);
   }
 
   public boolean enabled() {
@@ -120,6 +123,14 @@ public final class KeyringRuntime implements AutoCloseable {
   /** The legacy key: the environment key with the keyring off, the keyring's imported key with it on, if it has one. */
   public Optional<LegacyVaultKey> legacyKey() {
     return Optional.ofNullable(legacyKey);
+  }
+
+  /**
+   * Whether the legacy floor is in force for this run: set by the operator, or raised by Manager at an earlier start
+   * (ADR-0033 §5, T05).
+   */
+  public boolean legacyRefused() {
+    return legacyRefused;
   }
 
   /** Whether new items are sealed with per-user data keys. */

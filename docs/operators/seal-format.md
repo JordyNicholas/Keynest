@@ -10,6 +10,7 @@ The Manager stores each vault password in a Seal envelope. [ADR-0024](../archite
 | `keynest.vault.seal-migration.interval-millis` (`KEYNEST_VAULT_SEAL_MIGRATION_INTERVAL_MILLIS`) | `5000` | Pause between batches, 100 to 3,600,000 ms. |
 | `keynest.vault.seal-floor` (`KEYNEST_VAULT_SEAL_FLOOR`) | `v1` | Lowest format any read accepts. `v2` refuses v1 envelopes. Requires `seal-format=v2` and a finished migration. |
 | `keynest.vault.aad-floor` (`KEYNEST_VAULT_AAD_FLOOR`) | `v1` | Lowest item AAD version any read accepts. `v2` refuses rows below item AAD v2. Requires `seal-floor=v2` and a finished migration. |
+| `keynest.vault.automatic-floors` (`KEYNEST_VAULT_AUTOMATIC_FLOORS`) | `true` | With the keyring on, Manager raises the Seal, item AAD and legacy-key floors itself once no stored row is below them (see [Floors Manager raises itself](#floors-manager-raises-itself)). `false` uses only the settings above and ignores the record, for a deliberate restore of an older database. |
 
 Invalid values or combinations stop startup.
 
@@ -44,14 +45,28 @@ Invalid values or combinations stop startup.
 5. Set `KEYNEST_VAULT_SEAL_FLOOR=v2`, optionally turn the migration off, and restart. Startup confirms that nothing is pending.
 6. Set `KEYNEST_VAULT_AAD_FLOOR=v2` and restart. With the keyring, raise it after the Seal floor and before the legacy-key floor ([keyring](keyring.md)). An installation that raised the Seal floor with an earlier release has rows on item AAD v1: turn the migration on again first, and wait for `Seal v2 migration complete`.
 
+## Floors Manager raises itself
+
+With the keyring on, the default, every new or changed item is written as Seal v2 under item AAD v2 with its owner's data key. So once no stored row is below a floor, nothing Manager writes will be either, and Manager raises that floor itself (ADR-0033 §5, T05):
+
+- **When:** at every start, and when a migration pass reports none pending.
+- **Which:** the Seal floor once no row is below Seal v2, then the item AAD floor once no row is below item AAD v2, then the legacy-key floor once no item or second-factor secret uses the legacy key. A new installation gets all three at its first start; an upgraded one gets them when its [migration](keyring.md#moving-an-upgraded-installation-to-data-keys) finishes.
+- **From when:** the Seal and item AAD floors apply at once, also while the API runs. The legacy-key floor applies from the next start, which is when `KEYNEST_VAULT_KEY_HEX` stops being read.
+- **Where it is kept:** the file `vault-floors` in the [state directory](keyring.md#the-state-directory), mode `0600`. The log says once which floors were raised. Manager never lowers a floor: a floor in force is the higher of your setting and the record. Back the file up with the rest of the state directory. A malformed `vault-floors` file stops startup; the file carries no signature, so anyone who can write the state directory can still change it, as they can change the settings.
+- **Writes:** a recorded Seal floor with the keyring back on the legacy key (the migration turned off before any data key was used) needs `KEYNEST_VAULT_SEAL_FORMAT=v2`; with `v1`, startup refuses, as it does for the settings.
+- **What it stops:** a row put back below a recorded floor, by a database writer or by restoring an older database, stops startup with its count and a pointer here, as a raised setting does. Every read refuses such a row too.
+- **The keyring off:** there is no state directory, so only your settings count, as before. Hosts without a persistent disk (Render in the [test deployment](test-deployment.md)) are in this case.
+
+To restore an older database on purpose, start with `KEYNEST_VAULT_AUTOMATIC_FLOORS=false`, which ignores the record, and follow the restore steps below and in [keyring](keyring.md#restoring-a-database-backup). Once the migration reports `Keyring migration complete`, remove the setting and restart: the record still holds the floors, and the migrated database now meets them. Removing `vault-floors` itself also lowers them, until Manager raises them again.
+
 ## Restoring a database backup with a raised floor
 
 A database backup taken before the floor was raised brings back v1 rows. The API then refuses to start with `seal-floor=v2`. This procedure is rehearsed end to end by `VaultSealRolloutRehearsalTest`:
 
-1. Set `KEYNEST_VAULT_AAD_FLOOR=v1` and `KEYNEST_VAULT_SEAL_FLOOR=v1` (keep `KEYNEST_VAULT_SEAL_FORMAT=v2`).
+1. Set `KEYNEST_VAULT_AAD_FLOOR=v1` and `KEYNEST_VAULT_SEAL_FLOOR=v1` (keep `KEYNEST_VAULT_SEAL_FORMAT=v2`). With the keyring on, also set `KEYNEST_VAULT_AUTOMATIC_FLOORS=false` (see above).
 2. Restore the database backup with the same vault key, and start the API.
 3. Enable the migration, and wait for `Seal v2 migration complete`.
-4. Raise the Seal floor and then the item AAD floor again, and restart.
+4. Raise the Seal floor and then the item AAD floor again (with the keyring on, remove `KEYNEST_VAULT_AUTOMATIC_FLOORS=false` instead), and restart.
 
 ## Local smoke run (development Compose)
 
