@@ -392,15 +392,16 @@ jobs:
         run: |
           scan="$RUNNER_TEMP/image-scan"
           mkdir -p "$scan"
+          # No trivy.yaml or .trivyignore is read: only config/image-accepted.json can accept a finding.
           # The vulnerability databases come from a registry, so allow for a passing outage.
           for attempt in 1 2 3; do
             "$RUNNER_TEMP/trivy-bin/trivy" image --quiet --skip-version-check --disable-telemetry --scanners vuln \
-              --list-all-pkgs --format json \
+              --config "" --ignorefile "" --list-all-pkgs --format json \
               --output "$scan/manager-api.trivy.json" "$KEYNEST_API_IMAGE" && break
             [ "$attempt" = 3 ] && { echo "::error::the image scanner could not run"; exit 1; }
             sleep 30
           done
-          "$RUNNER_TEMP/trivy-bin/trivy" convert --quiet --skip-version-check --disable-telemetry --format cyclonedx \
+          "$RUNNER_TEMP/trivy-bin/trivy" convert --quiet --config "" --format cyclonedx \
             --output "$scan/manager-api.cdx.json" "$scan/manager-api.trivy.json"
           python3 scripts/check_image_findings.py "$scan/manager-api.trivy.json" config/image-accepted.json
 

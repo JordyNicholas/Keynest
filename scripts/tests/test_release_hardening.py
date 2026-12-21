@@ -46,6 +46,8 @@ class ReleaseHardeningTest(unittest.TestCase):
     self.assertNotIn('aquasecurity/trivy-action', text)
     self.assertNotIn('setup-trivy', text)
     self.assertIn('config/image-accepted.json', text)
+    # Nothing in the repository can quietly suppress a finding through Trivy's own files.
+    self.assertIn('--config "" --ignorefile ""', text)
     # The scan step itself must not be skipped on pull requests or ignored on failure.
     step = lines[scan - 20:scan + 1]
     self.assertFalse(any('continue-on-error' in line for line in step))
