@@ -28,6 +28,21 @@ class ExpiryReminderTimingTest {
     assertThat(timing.effectiveExpiry(null, rotated, created, "unknown")).isNull();
   }
 
+  /** ADR-0033 §5, T26: an ID that names no registered policy takes the account window; a kind's ID never does. */
+  @Test
+  void unregisteredPolicyTakesTheAccountWindowButAKindDoesNot() {
+    OffsetDateTime created = OffsetDateTime.parse("2026-01-01T00:00:00Z");
+    assertThat(timing.effectiveExpiry(null, null, created, "keynest.site.example.com.2026-12-01", () -> 30))
+      .isEqualTo(created.plusDays(30).toInstant());
+    assertThat(timing.effectiveExpiry(null, null, created, "keynest.page.0123", () -> null)).isNull();
+    assertThat(timing.effectiveExpiry(null, null, created, "keynest.kind.api-token.v1", () -> 30)).isNull();
+    assertThat(timing.effectiveExpiry(null, null, created, null, () -> 30)).isNull();
+    // A registered policy keeps its own window, even none, and the account is not read.
+    assertThat(timing.effectiveExpiry(null, null, created, PasswordPolicy.DEFAULT_POLICY_ID, () -> {
+      throw new AssertionError("account read");
+    })).isEqualTo(created.plusDays(90).toInstant());
+  }
+
   @Test
   void dueWindowIncludesItsBoundaryAndTreatsMissingOrNegativeNoticeAsZero() {
     Instant now = Instant.parse("2026-11-13T12:00:00Z");

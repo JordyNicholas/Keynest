@@ -19,9 +19,9 @@ class ExpiryReminderDispatchScheduler {
   private final Duration interval;
 
   ExpiryReminderDispatchScheduler(JdbcTemplate jdbc, ExpiryReminderClaims claims, ExpiryReminderTiming timing,
-    ExpiryReminderDispatcher.Delivery delivery, JobLeases leases,
+    AccountExpiryWindows accounts, ExpiryReminderDispatcher.Delivery delivery, JobLeases leases,
     @Value("${keynest.notifications.dispatch-delay:PT1M}") String interval) {
-    dispatcher = new ExpiryReminderDispatcher(jdbc, claims, timing, Clock.systemUTC(), delivery);
+    dispatcher = new ExpiryReminderDispatcher(jdbc, claims, timing, accounts, Clock.systemUTC(), delivery);
     this.leases = leases;
     this.interval = JobLeases.interval(interval);
   }

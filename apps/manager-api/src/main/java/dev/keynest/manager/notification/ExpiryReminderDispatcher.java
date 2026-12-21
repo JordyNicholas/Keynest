@@ -18,9 +18,11 @@ final class ExpiryReminderDispatcher {
   private final ExpiryReminderTiming timing;
   private final Clock clock;
   private final Delivery delivery;
+  private final AccountExpiryWindows accounts;
 
-  ExpiryReminderDispatcher(JdbcTemplate jdbc, ExpiryReminderClaims claims, ExpiryReminderTiming timing, Clock clock,
-    Delivery delivery) {
+  ExpiryReminderDispatcher(JdbcTemplate jdbc, ExpiryReminderClaims claims, ExpiryReminderTiming timing,
+    AccountExpiryWindows accounts, Clock clock, Delivery delivery) {
+    this.accounts = accounts;
     this.jdbc = jdbc;
     this.claims = claims;
     this.timing = timing;
@@ -59,16 +61,19 @@ final class ExpiryReminderDispatcher {
       FROM expiry_notification_outbox n JOIN vault_items v ON v.id = n.vault_item_id
       WHERE n.vault_item_id = ? AND n.expires_at = ? AND n.claim_token = ? AND n.lease_until > ?
       """,
-      (rs, row) -> new CurrentReminder(rs.getObject(1, UUID.class),
-        timing.effectiveExpiry(rs.getObject(2, OffsetDateTime.class), rs.getObject(3, OffsetDateTime.class),
-          rs.getObject(4, OffsetDateTime.class), rs.getString(5)),
+      (rs, row) -> new ClaimedRow(rs.getObject(1, UUID.class), rs.getObject(2, OffsetDateTime.class),
+        rs.getObject(3, OffsetDateTime.class), rs.getObject(4, OffsetDateTime.class), rs.getString(5),
         rs.getObject(6, Integer.class), rs.getInt(7)),
       key.itemId(), key.expiresAt().atOffset(ZoneOffset.UTC), token, clock.instant().atOffset(ZoneOffset.UTC));
     if (current.isEmpty()) {
       return;
     }
 
-    CurrentReminder reminder = current.getFirst();
+    // The account window is read after the row, so no query runs while the result set is open.
+    ClaimedRow row = current.getFirst();
+    CurrentReminder reminder = new CurrentReminder(row.ownerId(), timing.effectiveExpiry(row.expiry(),
+      row.lastRotatedAt(), row.createdAt(), row.policyId(), () -> accounts.maxAgeDays(row.ownerId())), row.noticeDays(),
+      row.attempts());
     if (!key.expiresAt().equals(reminder.expiry())
       || !timing.isDue(reminder.expiry(), reminder.noticeDays(), clock.instant())) {
       claims.finish(key, token, clock.instant(), ExpiryReminderClaims.Result.CANCELLED);
@@ -101,5 +106,9 @@ final class ExpiryReminderDispatcher {
   }
 
   private record CurrentReminder(UUID ownerId, Instant expiry, Integer noticeDays, int attempts) {
+  }
+
+  private record ClaimedRow(UUID ownerId, OffsetDateTime expiry, OffsetDateTime lastRotatedAt, OffsetDateTime createdAt,
+    String policyId, Integer noticeDays, int attempts) {
   }
 }
