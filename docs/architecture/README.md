@@ -54,6 +54,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0034 Passkeys as a second factor that cannot be phished](decisions/ADR-0034-passkeys.md) is **proposed** (December 21, 2026; ADR-0033 §5, T01 and T25). Passkeys after the password, only while two-step sign-in is on, with an opt-in switch that stops authenticator codes everywhere; webauthn4j-core as the one new dependency; built in four steps once accepted.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
