@@ -85,6 +85,17 @@ describe('Vault encrypted export dialog', () => {
     }
   });
 
+  it('explains offline guessing and storing the passphrase apart, tied to its field (ADR-0033, T18)', () => {
+    const { fixture, review } = open();review();const host: HTMLElement = fixture.nativeElement;
+    const field = host.querySelector<HTMLInputElement>('#export-passphrase')!;
+    const hint = host.querySelector<HTMLElement>('#' + field.getAttribute('aria-describedby'))!;
+    expect(hint).not.toBeNull();
+    const text = hint.textContent!.replace(/\s+/g, ' ');
+    expect(text).toContain('try passphrases on their own computer');
+    expect(text).toContain('five or more random words');
+    expect(text).toContain('Store it apart from the file');
+  });
+
   it('cancels native submission so unnamed secret fields are never serialised by the browser', () => {
     const { fixture, http, review, fill } = open();review();fill();
     const submit = new Event('submit', { cancelable: true });fixture.nativeElement.querySelector('form').dispatchEvent(submit);
