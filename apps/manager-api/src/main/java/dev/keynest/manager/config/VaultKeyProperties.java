@@ -27,6 +27,13 @@ public class VaultKeyProperties {
    * finished migration.
    */
   private AadFloor aadFloor = AadFloor.V1;
+
+  /**
+   * ADR-0033 §5 (T05): with the keyring on, Manager raises the Seal, item AAD and legacy floors itself once no stored row
+   * is below them, and records it in the state directory so they are never lowered. {@code false} uses only the
+   * settings above and ignores the record, for a deliberate rollback rehearsal.
+   */
+  private boolean automaticFloors = true;
   private final SealMigration sealMigration = new SealMigration();
 
   private final Anchor anchor = new Anchor();
@@ -71,6 +78,14 @@ public class VaultKeyProperties {
 
   public void setSealFloor(SealWriteFormat sealFloor) {
     this.sealFloor = sealFloor;
+  }
+
+  public boolean isAutomaticFloors() {
+    return automaticFloors;
+  }
+
+  public void setAutomaticFloors(boolean automaticFloors) {
+    this.automaticFloors = automaticFloors;
   }
 
   public AadFloor getAadFloor() {

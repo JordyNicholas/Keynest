@@ -118,7 +118,7 @@ With the keyring on, each user's items can be sealed with that user's own 256-bi
 
 ## Moving an upgraded installation to data keys
 
-An upgraded installation moves its stored items from the legacy key to per-user data keys in four steps. Each step is a configuration change and a restart; back up the database and the state directory before you start. With the [rollback anchor](#the-rollback-anchor) on, the default, confirm its first anchor before step 1: the migration's writes are then recorded like any other.
+An upgraded installation moves its stored items from the legacy key to per-user data keys in four steps. Only step 1 needs you: when the migration reports none pending, Manager raises the three floors of steps 2 to 4 itself and records them in the state directory ([floors Manager raises itself](seal-format.md#floors-manager-raises-itself)). Setting them as below as well is still allowed and changes nothing. Each step is a configuration change and a restart; back up the database and the state directory before you start. With the [rollback anchor](#the-rollback-anchor) on, the default, confirm its first anchor before step 1: the migration's writes are then recorded like any other.
 
 1. **Migrate.** Set `keynest.keyring.migration.enabled=true` (`KEYNEST_KEYRING_MIGRATION_ENABLED=true`) together with `keynest.vault.seal-format=v2`. Startup refuses the migration without the keyring on or with the v1 writer. From that start, every new or changed item uses its owner's data key, and the [Seal migration](seal-format.md) runs in the background, with its batch size and interval settings. Each row goes to one target in one step: Seal v2, item AAD v2 (bound to the row's generation, ADR-0025 §1) and its owner's data key. Rows are never moved back, the pass resumes after a restart from the rows themselves, and a user's edit and the migration of the same row never overwrite each other (both take the owner's lock). When no row is left, the log says "Keyring migration complete" and names the next three settings.
 2. **Raise the Seal floor.** Set `keynest.vault.seal-floor=v2`, as in the [Seal rollout](seal-format.md#rollout). Startup refuses it while any row is not yet Seal v2 or is still on the legacy AAD.
@@ -459,13 +459,13 @@ Writes made while the anchor is off are not recorded, so switching it off, savin
 ### Restoring a database backup
 
 Restoring the database rolls rows back, which is exactly what the anchor refuses, so the start after a restore refuses with mostly `older` and `missing` rows. Once you have checked that the restore was deliberate, confirm it with the code. The whole procedure, in order (ADR-0025 §4, ADR-0026 §5):
-1. Stop the API, and lower the floors you raised (`keynest.keyring.legacy-floor=allow`, then `keynest.vault.aad-floor=v1`, then `keynest.vault.seal-floor=v1`), since the backup may hold rows from before a migration.
+1. Stop the API, and lower the floors you raised (`keynest.keyring.legacy-floor=allow`, then `keynest.vault.aad-floor=v1`, then `keynest.vault.seal-floor=v1`), since the backup may hold rows from before a migration. Also set `keynest.vault.automatic-floors=false`, which ignores the floors Manager raised and recorded.
 2. Restore the database.
 3. Restore a [keyring backup](#restoring-a-keyring-backup) only if startup reports a missing master key.
 4. Start: the start re-wraps restored data keys under the active master key, and the anchor refuses with a code.
 5. Start once with that code to re-anchor.
 6. Run the [migration](#moving-an-upgraded-installation-to-data-keys) again for rows from before it.
-7. Raise the floors again, in order.
+7. Raise the floors again, in order, or remove `keynest.vault.automatic-floors=false` and restart: the recorded floors apply again.
 
 Restoring the state directory from an older file backup does the opposite: the logs go back and the rows look `newer`; confirm it the same way only if you restored it on purpose. Recreating or emptying the database while keeping the state directory refuses with `missing` rows: confirm it with the code if you meant to start over.
 

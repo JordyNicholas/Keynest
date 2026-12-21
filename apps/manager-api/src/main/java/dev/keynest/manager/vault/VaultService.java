@@ -5,6 +5,7 @@ import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.auth.UserAccountRepository;
 import dev.keynest.manager.config.RateLimitProperties;
 import dev.keynest.manager.config.VaultKeyProperties;
+import dev.keynest.manager.keyring.VaultFloors;
 import dev.keynest.manager.keyring.VaultKeys;
 import dev.keynest.manager.limits.RateLimitWindows;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
@@ -51,8 +52,7 @@ public class VaultService {
   private final KeynestSeal seal;
   private final VaultKeys keys;
   private final boolean writeSealV2;
-  private final Set<SealFormat> readable;
-  private final boolean aadFloorV2;
+  private final VaultFloors floors;
   private final UserAccountRepository users;
   private final VaultAnchor anchor;
   private final PasswordHashingService hashing;
@@ -62,7 +62,8 @@ public class VaultService {
   public VaultService(VaultItemRepository items, PasswordGenerator passwordGenerator, KeynestSeal seal,
     VaultKeyProperties vaultKeyProperties, VaultKeys keys, AccountPasswordPolicyService accountPolicies,
     UserAccountRepository users, VaultAnchor anchor, ItemPasswordPolicies itemPolicies, PasswordChecks checks,
-    PasswordHashingService hashing, RateLimitWindows windows, RateLimitProperties rateLimits) {
+    PasswordHashingService hashing, RateLimitWindows windows, RateLimitProperties rateLimits, VaultFloors floors) {
+    this.floors = floors;
     this.items = items;
     this.hashing = hashing;
     this.windows = windows;
@@ -78,10 +79,7 @@ public class VaultService {
     this.keys = keys;
     this.writeSealV2 = vaultKeyProperties.getSealFormat() == VaultKeyProperties.SealWriteFormat.V2;
     // ADR-0024 format floor: with v2, v1 envelopes are refused on every read path (reveal, export, restore, duplicates).
-    this.readable = vaultKeyProperties.getSealFloor() == VaultKeyProperties.SealWriteFormat.V2
-      ? EnumSet.of(SealFormat.V2)
-      : EnumSet.allOf(SealFormat.class);
-    this.aadFloorV2 = vaultKeyProperties.getAadFloor() == VaultKeyProperties.AadFloor.V2;
+    // The floors are the operator's settings, or raised by Manager itself once no row is below them (ADR-0033 T05).
   }
 
   @Transactional(readOnly = true)
@@ -632,7 +630,7 @@ public class VaultService {
   private byte[] openEnvelope(VaultItem item) {
     // ADR-0025 §1: with keynest.vault.aad-floor=v2, a row below item AAD v2 is refused before it is opened, whatever
     // its envelope, so a database writer cannot put back an envelope from before the migration under aad_version 1.
-    if (aadFloorV2 && (item.getAadVersion() == null || item.getAadVersion() < VaultItemAad.VERSION_ITEM_V2))
+    if (floors.aadV2() && (item.getAadVersion() == null || item.getAadVersion() < VaultItemAad.VERSION_ITEM_V2))
       throw new SealFormatException();
     byte[] aad = switch (item.getAadVersion() == null ? 0 : item.getAadVersion()) {
       case 0 -> item.getPolicyId().getBytes(StandardCharsets.UTF_8);
@@ -645,10 +643,15 @@ public class VaultService {
     // ADR-0026 §1: the envelope's key ID picks the key, and a data key resolves only within the item's own user.
     byte[] key = keys.forRead(item.getUserId(), item.getEnvelopeBytes());
     try {
-      return seal.open(item.getEnvelopeBytes(), key, aad, readable);
+      return seal.open(item.getEnvelopeBytes(), key, aad, readable());
     } finally {
       Arrays.fill(key, (byte) 0);
     }
+  }
+
+  /** The Seal formats a read accepts: only v2 once the Seal floor is raised. */
+  private Set<SealFormat> readable() {
+    return floors.sealV2() ? EnumSet.of(SealFormat.V2) : EnumSet.allOf(SealFormat.class);
   }
 
   /**

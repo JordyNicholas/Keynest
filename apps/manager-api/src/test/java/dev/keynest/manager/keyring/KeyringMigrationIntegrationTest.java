@@ -348,7 +348,9 @@ class KeyringMigrationIntegrationTest {
       "--keynest.rate-limit.enabled=false", "--spring.main.banner-mode=off",
       "--keynest.vault.seal-migration.batch-size=2", "--keynest.vault.seal-migration.interval-millis=3600000",
       // The keyring migration on its own; the upgrade drill rehearses it with the rollback anchor's defaults.
-      "--keynest.vault.anchor.enabled=false"));
+      "--keynest.vault.anchor.enabled=false",
+      // The operator-raised floors; Manager's automatic floors (ADR-0033 T05) are covered by VaultFloorsIntegrationTest.
+      "--keynest.vault.automatic-floors=false"));
     if (state != null)
       args.add("--keynest.state-dir=" + state);
     args.addAll(List.of(extra));

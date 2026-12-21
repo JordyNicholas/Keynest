@@ -8,11 +8,17 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.keynest.manager.config.KeyringProperties;
 import dev.keynest.manager.config.VaultKeyProperties;
+import dev.keynest.manager.keyring.VaultFloors;
 import org.junit.jupiter.api.Test;
 
 class VaultSealFloorGuardTest {
   private final VaultItemRepository items = mock(VaultItemRepository.class);
+
+  private static VaultFloors floors(VaultKeyProperties properties) {
+    return VaultFloors.configured(properties, new KeyringProperties());
+  }
 
   private static VaultKeyProperties floor(VaultKeyProperties.SealWriteFormat floor) {
     var properties = new VaultKeyProperties();
@@ -23,7 +29,7 @@ class VaultSealFloorGuardTest {
 
   @Test
   void theDefaultFloorNeverQueries() {
-    assertThatCode(() -> new VaultSealFloorGuard(items, new VaultKeyProperties()).afterPropertiesSet())
+    assertThatCode(() -> new VaultSealFloorGuard(items, floors(new VaultKeyProperties())).afterPropertiesSet())
       .doesNotThrowAnyException();
     verifyNoInteractions(items);
   }
@@ -32,7 +38,7 @@ class VaultSealFloorGuardTest {
   void aRaisedFloorRefusesStartupWhileRowsArePending() {
     when(items.countSealFloorPending()).thenReturn(3L);
     assertThatThrownBy(
-      () -> new VaultSealFloorGuard(items, floor(VaultKeyProperties.SealWriteFormat.V2)).afterPropertiesSet())
+      () -> new VaultSealFloorGuard(items, floors(floor(VaultKeyProperties.SealWriteFormat.V2))).afterPropertiesSet())
       .isInstanceOf(IllegalStateException.class).hasMessageContaining("3 vault items still need the Seal v2 migration");
   }
 
@@ -42,7 +48,8 @@ class VaultSealFloorGuardTest {
     properties.setAadFloor(VaultKeyProperties.AadFloor.V2);
     when(items.countSealFloorPending()).thenReturn(0L);
     when(items.countAadFloorPending()).thenReturn(0L);
-    assertThatCode(() -> new VaultSealFloorGuard(items, properties).afterPropertiesSet()).doesNotThrowAnyException();
+    assertThatCode(() -> new VaultSealFloorGuard(items, floors(properties)).afterPropertiesSet())
+      .doesNotThrowAnyException();
   }
 
   @Test
@@ -51,7 +58,7 @@ class VaultSealFloorGuardTest {
     properties.setAadFloor(VaultKeyProperties.AadFloor.V2);
     when(items.countSealFloorPending()).thenReturn(0L);
     when(items.countAadFloorPending()).thenReturn(4L);
-    assertThatThrownBy(() -> new VaultSealFloorGuard(items, properties).afterPropertiesSet())
+    assertThatThrownBy(() -> new VaultSealFloorGuard(items, floors(properties)).afterPropertiesSet())
       .isInstanceOf(IllegalStateException.class)
       .hasMessageContaining("keynest.vault.aad-floor=v2 refused: 4 vault items are still below item AAD v2");
   }
@@ -60,7 +67,7 @@ class VaultSealFloorGuardTest {
   void theSealFloorAloneDoesNotWaitForItemAadV2() {
     when(items.countSealFloorPending()).thenReturn(0L);
     assertThatCode(
-      () -> new VaultSealFloorGuard(items, floor(VaultKeyProperties.SealWriteFormat.V2)).afterPropertiesSet())
+      () -> new VaultSealFloorGuard(items, floors(floor(VaultKeyProperties.SealWriteFormat.V2))).afterPropertiesSet())
       .doesNotThrowAnyException();
     verify(items, never()).countAadFloorPending();
   }
@@ -69,7 +76,7 @@ class VaultSealFloorGuardTest {
   void aRaisedFloorStartsOnceNothingIsPending() {
     when(items.countSealFloorPending()).thenReturn(0L);
     assertThatCode(
-      () -> new VaultSealFloorGuard(items, floor(VaultKeyProperties.SealWriteFormat.V2)).afterPropertiesSet())
+      () -> new VaultSealFloorGuard(items, floors(floor(VaultKeyProperties.SealWriteFormat.V2))).afterPropertiesSet())
       .doesNotThrowAnyException();
   }
 }

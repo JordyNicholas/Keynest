@@ -25,7 +25,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * plants a v1 envelope and records it as v2. Starts on a database of its own, which has no pending rows.
  */
 @SpringBootTest(properties = {"keynest.rate-limit.enabled=false", "keynest.vault.seal-format=v2",
-  "keynest.vault.seal-floor=v2", "spring.datasource.url=jdbc:h2:mem:seal-floor;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"})
+  "keynest.vault.seal-floor=v2", "keynest.vault.automatic-floors=false",
+  "spring.datasource.url=jdbc:h2:mem:seal-floor;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"})
 class VaultSealFloorIntegrationTest {
   @Autowired
   TestAccounts accounts;

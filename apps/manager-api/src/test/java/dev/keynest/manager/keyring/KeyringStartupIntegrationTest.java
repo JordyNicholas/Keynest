@@ -299,7 +299,10 @@ class KeyringStartupIntegrationTest {
         "--keynest.vault.key-hex=" + keyHex, "--keynest.vault.key-id=vault-keyring-test",
         "--keynest.vault.allow-demo-key=false", "--keynest.rate-limit.enabled=false", "--spring.main.banner-mode=off",
         // The keyring's own startup; the rollback anchor's is covered by VaultAnchorStartupIntegrationTest.
-        "--keynest.vault.anchor.enabled=false"));
+        "--keynest.vault.anchor.enabled=false",
+        // The keyring's own startup with the legacy key kept; Manager's automatic floors (ADR-0033 T05), which refuse
+        // it from the second start of a new installation, are covered by VaultFloorsIntegrationTest.
+        "--keynest.vault.automatic-floors=false"));
     if (state != null)
       args.add("--keynest.state-dir=" + state);
     return args;

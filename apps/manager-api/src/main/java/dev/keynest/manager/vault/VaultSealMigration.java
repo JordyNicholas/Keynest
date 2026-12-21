@@ -3,6 +3,7 @@ package dev.keynest.manager.vault;
 import dev.keynest.manager.auth.secondfactor.SecondFactorKeys;
 
 import dev.keynest.manager.config.VaultKeyProperties;
+import dev.keynest.manager.keyring.VaultFloors;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -23,6 +24,7 @@ public class VaultSealMigration {
   private final VaultSealMigrator migrator;
   private final VaultService vault;
   private final SecondFactorKeys secondFactors;
+  private final VaultFloors floors;
   private final int batchSize;
   private UUID cursor;
   private long migratedThisPass;
@@ -34,8 +36,9 @@ public class VaultSealMigration {
   }
 
   public VaultSealMigration(VaultItemRepository items, VaultSealMigrator migrator, VaultService vault,
-    VaultKeyProperties properties, SecondFactorKeys secondFactors) {
+    VaultKeyProperties properties, SecondFactorKeys secondFactors, VaultFloors floors) {
     this.secondFactors = secondFactors;
+    this.floors = floors;
     this.items = items;
     this.migrator = migrator;
     this.vault = vault;
@@ -81,6 +84,9 @@ public class VaultSealMigration {
         ? items.countDataKeyMigrationPending() + secondFactors.pendingDataKeyMigration()
         : items.countSealMigrationPending();
       report(remaining, dataKeys);
+      // ADR-0033 §5 (T05): with nothing left, Manager raises the floors itself (keyring on only).
+      if (remaining == 0)
+        floors.raiseIfReady();
       cursor = null;
       migratedThisPass = 0;
       failedThisPass = 0;
@@ -93,8 +99,9 @@ public class VaultSealMigration {
       return;
     lastReportedFailures = failedThisPass;
     if (remaining == 0 && dataKeys) {
-      LOG.info("Keyring migration complete: {} rows migrated in the last pass, none pending. The operator may now "
-        + "raise keynest.vault.seal-floor=v2, then keynest.vault.aad-floor=v2, then keynest.keyring.legacy-floor=refuse.",
+      LOG.info("Keyring migration complete: {} rows migrated in the last pass, none pending. Manager raises the Seal, "
+        + "item AAD and legacy floors itself unless keynest.vault.automatic-floors=false; then the operator may raise "
+        + "keynest.vault.seal-floor=v2, then keynest.vault.aad-floor=v2, then keynest.keyring.legacy-floor=refuse.",
         migratedThisPass);
     } else if (remaining == 0) {
       LOG.info(

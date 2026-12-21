@@ -64,12 +64,21 @@ class KeyringConfiguration {
     StateDirectory directory = StateDirectory.open(location);
     KeyringFileCodec codec = KeyringFileCodec.plain();
     try {
-      boolean legacyRefused = keyringProperties.legacyRefused();
+      // ADR-0033 §5 (T05): a legacy floor Manager raised at an earlier start counts like the operator's setting.
+      boolean recordedLegacy = vaultProperties.isAutomaticFloors() && VaultFloorRecord.read(directory).legacy();
+      boolean legacyRefused = keyringProperties.legacyRefused() || recordedLegacy;
       // ADR-0026 §4: the legacy floor refuses startup while any stored item still uses the legacy key.
       if (legacyRefused && inventory.legacyEnvelopes() > 0)
-        throw new IllegalStateException("keynest.keyring.legacy-floor=refuse refused: " + inventory.legacyEnvelopes()
-          + " vault items or second-factor secrets still use the legacy key; finish the migration with keynest.keyring.migration.enabled=true "
-          + "first");
+        throw new IllegalStateException((keyringProperties.legacyRefused()
+          ? "keynest.keyring.legacy-floor=refuse refused: "
+          : "the legacy floor Manager raised (recorded in " + VaultFloorRecord.FILE
+            + " in the state directory) refused " + "startup: ")
+          + inventory.legacyEnvelopes() + " vault items or second-factor secrets still use the legacy key; "
+          + (keyringProperties.legacyRefused()
+            ? "finish the migration with keynest.keyring.migration.enabled=true first"
+            : "the database holds rows from before the migration. If it was restored on purpose, start with "
+              + "keynest.vault.automatic-floors=false and run the migration again; see Floors in "
+              + "docs/operators/seal-format.md"));
       // With the floor raised the environment key is not read, so it can be removed (ADR-0026 §4).
       String environmentKey = legacyRefused ? "" : vaultProperties.getKeyHex();
       String environmentKeyId = legacyRefused ? null : vaultProperties.getKeyId();
@@ -185,7 +194,19 @@ class KeyringConfiguration {
       new UserDataKeyStore(jdbc), new DataKeyWrapping(seal),
       new DataKeyCache(cache.getMaxEntries(), cache.getIdleTimeout(), Clock.systemUTC()), new SecureRandom(),
       Clock.systemUTC(), VaultKeys.ENCRYPTION_THRESHOLD);
-    return keyringProperties.legacyRefused() ? keys.refuseLegacy() : keys;
+    return runtime.legacyRefused() ? keys.refuseLegacy() : keys;
+  }
+
+  /**
+   * The floors in force (ADR-0033 §5, T05). With the keyring on, Manager raises each floor once no stored row is below
+   * it and records it in the state directory, unless {@code keynest.vault.automatic-floors=false}.
+   */
+  @Bean
+  VaultFloors vaultFloors(KeyringRuntime runtime, VaultKeyProperties vaultProperties,
+    KeyringProperties keyringProperties, JdbcTemplate jdbc) {
+    if (!runtime.enabled() || !vaultProperties.isAutomaticFloors())
+      return VaultFloors.configured(vaultProperties, keyringProperties);
+    return VaultFloors.automatic(runtime, vaultProperties, jdbc);
   }
 
   /**
