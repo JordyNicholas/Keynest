@@ -23,11 +23,15 @@
       }
     }
     <form ngNativeValidate (submit)="download($event)">
-      <p>Verify your account password for this download. Choose a separate export passphrase and keep it safely: Keynest cannot reset it.</p>
+      <p>Verify your account password for this download. Choose a separate export passphrase: Keynest cannot reset it.</p>
       <label for="export-account-password">Keynest account password</label>
       <input #account id="export-account-password" type="password" autocomplete="current-password" required maxlength="32768" [disabled]="busy()" />
       <label for="export-passphrase">Export passphrase (at least 15 characters)</label>
-      <input #phrase id="export-passphrase" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" [disabled]="busy()" />
+      <p id="export-passphrase-hint" class="hint">Anyone who gets a copy of this file can try passphrases offline, as fast as their
+        hardware allows. Keynest slows each guess, but the passphrase is what protects the file. Use five or more random
+        words, or one your password manager makes. Store it apart from the file: not in the same folder, email or cloud
+        drive.</p>
+      <input #phrase id="export-passphrase" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" aria-describedby="export-passphrase-hint" [disabled]="busy()" />
       <label for="export-passphrase-confirmation">Confirm export passphrase</label>
       <input #confirmation id="export-passphrase-confirmation" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" [disabled]="busy()" />
       <button mat-flat-button type="submit" [disabled]="busy()">{{ busy() ? 'Preparing encrypted file…' : 'Verify and download encrypted file' }}</button>
