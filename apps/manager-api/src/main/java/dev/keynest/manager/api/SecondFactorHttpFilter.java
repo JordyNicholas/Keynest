@@ -26,7 +26,10 @@ public class SecondFactorHttpFilter extends OncePerRequestFilter {
   private static final List<PathPattern> PATHS = List.of(
     PathPatternParser.defaultInstance.parse(ApiPaths.ACCOUNT_SECOND_FACTOR),
     PathPatternParser.defaultInstance.parse(ApiPaths.ACCOUNT_SECOND_FACTOR + "/**"),
-    PathPatternParser.defaultInstance.parse(ApiPaths.AUTH_LOGIN_SECOND_FACTOR));
+    PathPatternParser.defaultInstance.parse(ApiPaths.AUTH_LOGIN_SECOND_FACTOR),
+    // ADR-0034: passkey routes answer with options and challenges; the same no-store and size limit.
+    PathPatternParser.defaultInstance.parse(ApiPaths.ACCOUNT_PASSKEYS),
+    PathPatternParser.defaultInstance.parse(ApiPaths.ACCOUNT_PASSKEYS + "/**"));
 
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

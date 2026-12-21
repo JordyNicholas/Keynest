@@ -48,8 +48,31 @@ public class SecondFactorService {
   static final String ISSUER = "Keynest";
   private static final int CHALLENGE_BYTES = 32;
 
-  /** What the status route says. Never the secret. */
-  public record Status(boolean enabled, Instant enabledAt, int recoveryCodesLeft) {
+  /**
+   * What the status route says. Never the secret. {@code passkeysAvailable} says whether passkeys work on this
+   * installation (ADR-0034 §2); {@code passkeyRequired} whether the switch is on and enforced.
+   */
+  public record Status(boolean enabled, Instant enabledAt, int recoveryCodesLeft, boolean passkeysAvailable,
+    int passkeys, boolean passkeyRequired) {
+  }
+
+  /** How a step was proven, for its security event (ADR-0034 §7). */
+  public enum Method {
+    NONE, CODE, RECOVERY_CODE, PASSKEY
+  }
+
+  /** At most one of the three proofs a step may take; the caller checks the shape it accepts. */
+  public record Proof(String code, String recoveryCode, String passkey) {
+    public static final Proof NONE = new Proof(null, null, null);
+
+    int count() {
+      return (code == null ? 0 : 1) + (recoveryCode == null ? 0 : 1) + (passkey == null ? 0 : 1);
+    }
+
+    @Override
+    public String toString() {
+      return "SecondFactorProof[redacted]";
+    }
   }
 
   /** A pending setup: the secret as an {@code otpauth://} URI and as Base32 text, shown once. */
@@ -72,8 +95,21 @@ public class SecondFactorService {
     }
   }
 
-  /** A sign-in challenge: the value goes to the client once; only its digest is stored. */
-  public record IssuedChallenge(String challenge, Instant expiresAt) {
+  /**
+   * A sign-in challenge: the value goes to the client once; only its digest is stored. On the browser transport, an
+   * owner with passkeys also gets passkey request options for the same step (ADR-0034 §5), and
+   * {@code passkeyRequired} tells the Web that a code will not be taken.
+   */
+  public record IssuedChallenge(String challenge, Instant expiresAt, java.util.Map<String, Object> passkeyOptions,
+    boolean passkeyRequired) {
+    public IssuedChallenge {
+      passkeyOptions = passkeyOptions == null ? null : java.util.Map.copyOf(passkeyOptions);
+    }
+
+    public IssuedChallenge(String challenge, Instant expiresAt) {
+      this(challenge, expiresAt, null, false);
+    }
+
     @Override
     public String toString() {
       return "SecondFactorChallenge[redacted]";
@@ -86,6 +122,8 @@ public class SecondFactorService {
     ACCEPTED,
     /** A recovery code was right and is now used: issue the session. */
     ACCEPTED_RECOVERY,
+    /** A passkey was right (ADR-0034): issue the session. */
+    ACCEPTED_PASSKEY,
     /** A wrong code: one attempt on the challenge and one failure in the sign-in budget. */
     WRONG_CODE,
     /** No live challenge for this owner, transport and password, or the second factor is off. Not a guess. */
@@ -100,9 +138,12 @@ public class SecondFactorService {
   private final Clock clock;
   private final SecureRandom random = new SecureRandom();
   private final TransactionTemplate transaction;
+  private final PasskeyCeremonies passkeys;
 
   SecondFactorService(SecondFactorStore store, SecondFactorSecrets secrets, UserAccountRepository users,
-    EntityManager em, JdbcTemplate jdbc, Clock clock, PlatformTransactionManager transactions) {
+    EntityManager em, JdbcTemplate jdbc, Clock clock, PlatformTransactionManager transactions,
+    PasskeyCeremonies passkeys) {
+    this.passkeys = passkeys;
     this.store = store;
     this.secrets = secrets;
     this.users = users;
@@ -119,8 +160,11 @@ public class SecondFactorService {
   @Transactional(readOnly = true, timeout = 10)
   public Status status(UUID owner) {
     Optional<SecondFactorStore.Factor> factor = store.find(owner).filter(SecondFactorStore.Factor::active);
-    return factor.map(f -> new Status(true, f.confirmedAt(), store.unusedRecoveryCodes(owner)))
-      .orElseGet(() -> new Status(false, null, 0));
+    boolean available = passkeys.enabled();
+    return factor
+      .map(f -> new Status(true, f.confirmedAt(), store.unusedRecoveryCodes(owner), available,
+        available ? passkeys.count(owner) : 0, passkeys.required(owner)))
+      .orElseGet(() -> new Status(false, null, 0, available, 0, false));
   }
 
   /**
@@ -171,68 +215,79 @@ public class SecondFactorService {
         throw new SecondFactorFailure(SECOND_FACTOR_SETUP_REQUIRED);
       List<String> codes = replaceRecoveryCodes(owner);
       jdbc.update("DELETE FROM second_factor_challenges WHERE owner_id = ?", owner);
+      // ADR-0034 §1 and §9: turning it on starts with no passkeys, even ones a previous release left behind.
+      jdbc.update("DELETE FROM passkey_ceremonies WHERE owner_id = ?", owner);
+      jdbc.update("DELETE FROM account_passkeys WHERE owner_id = ?", owner);
       jdbc.update("DELETE FROM auth_sessions WHERE user_id = ? AND token_digest <> ?", owner, keepSessionDigest);
       return new RecoveryCodesIssued(codes);
     });
   }
 
-  /** Replaces every recovery code; needs the password (checked by the caller) and a current authenticator code. */
-  public RecoveryCodesIssued regenerateRecoveryCodes(UUID owner, String code, Runnable authorizationCheck) {
-    if (!Totp.wellFormed(code))
+  /**
+   * Replaces every recovery code; needs the password (checked by the caller) and a current authenticator code, or a
+   * passkey from this browser session ({@code sessionDigest}). With Passkey required on, only the passkey (ADR-0034 §1).
+   */
+  public RecoveryCodesIssued regenerateRecoveryCodes(UUID owner, Proof proof, String sessionDigest,
+    Runnable authorizationCheck) {
+    if (proof.count() != 1 || proof.recoveryCode() != null || proof.code() != null && !Totp.wellFormed(proof.code())
+      || proof.passkey() != null && sessionDigest == null)
       throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
     return inOwnerTransaction(owner, authorizationCheck, account -> {
       SecondFactorStore.Factor factor = requireActive(owner);
-      acceptCode(factor, code);
+      proveStepUp(factor, account, proof, sessionDigest, PasskeyStore.Purpose.RECOVERY_CODES);
       return new RecoveryCodesIssued(replaceRecoveryCodes(owner));
     });
   }
 
   /**
-   * Turns the second factor off and deletes the secret, the recovery codes and any challenge. Needs the password
-   * (checked by the caller) and a current authenticator code or an unused recovery code. Sessions stay.
+   * Turns the second factor off and deletes the secret, the recovery codes, the passkeys and any challenge. Needs the
+   * password (checked by the caller) and a current authenticator code, an unused recovery code, or a passkey from this
+   * browser session. With Passkey required on, a code is not taken (ADR-0034 §1). Sessions stay.
    */
-  public void disable(UUID owner, String code, String recoveryCode, Runnable authorizationCheck) {
-    if ((code == null) == (recoveryCode == null) || code != null && !Totp.wellFormed(code))
+  public Method disable(UUID owner, Proof proof, String sessionDigest, Runnable authorizationCheck) {
+    if (proof.count() != 1 || proof.code() != null && !Totp.wellFormed(proof.code())
+      || proof.passkey() != null && sessionDigest == null)
       throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
-    Optional<String> recovery = recoveryCode == null ? Optional.empty() : RecoveryCodes.normalize(recoveryCode);
-    if (recoveryCode != null && recovery.isEmpty())
-      throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
-    inOwnerTransaction(owner, authorizationCheck, account -> {
+    Optional<String> recovery = recovery(proof);
+    return inOwnerTransaction(owner, authorizationCheck, account -> {
       SecondFactorStore.Factor factor = requireActive(owner);
-      if (code != null)
-        acceptCode(factor, code);
-      else if (!store.useRecoveryCode(owner, RecoveryCodes.digest(recovery.orElseThrow()), clock.instant()))
-        throw new SecondFactorFailure(SECOND_FACTOR_CODE_INVALID);
+      Method method;
+      if (proof.recoveryCode() != null) {
+        useRecoveryCode(owner, recovery.orElseThrow());
+        method = Method.RECOVERY_CODE;
+      } else
+        method = proveStepUp(factor, account, proof, sessionDigest, PasskeyStore.Purpose.DISABLE);
       store.deleteAll(owner);
-      return null;
+      return method;
     });
   }
 
   /**
    * ADR-0033 §2: the code step of unlocking reveals in a browser session, after the caller proved the password. With
-   * the second factor on, exactly one of a current authenticator code and an unused recovery code is needed; with it
-   * off, none may be sent. {@code authorizationCheck} re-proves the session under the owner lock.
+   * the second factor on, exactly one of a current authenticator code, an unused recovery code and a passkey from this
+   * session (ADR-0034) is needed, and with Passkey required on, not a code; with it off, none may be sent.
+   * {@code authorizationCheck} re-proves the session under the owner lock.
    */
-  public void proveForUnlock(UUID owner, String code, String recoveryCode, Runnable authorizationCheck) {
-    if (code != null && recoveryCode != null || code != null && !Totp.wellFormed(code))
+  public Method proveForUnlock(UUID owner, String sessionDigest, Proof proof, Runnable authorizationCheck) {
+    Objects.requireNonNull(sessionDigest, "sessionDigest");
+    if (proof.count() > 1 || proof.code() != null && !Totp.wellFormed(proof.code()))
       throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
-    Optional<String> recovery = recoveryCode == null ? Optional.empty() : RecoveryCodes.normalize(recoveryCode);
-    if (recoveryCode != null && recovery.isEmpty())
-      throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
-    inOwnerTransaction(owner, authorizationCheck, account -> {
+    Optional<String> recovery = recovery(proof);
+    return inOwnerTransaction(owner, authorizationCheck, account -> {
       if (!store.active(owner)) {
-        if (code != null || recoveryCode != null)
+        if (proof.count() > 0)
           throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
-        return null;
+        return Method.NONE;
       }
-      if (code == null && recoveryCode == null)
-        throw new SecondFactorFailure(SECOND_FACTOR_CODE_INVALID);
+      if (proof.count() == 0)
+        throw new SecondFactorFailure(
+          passkeys.required(owner) ? SECOND_FACTOR_PASSKEY_REQUIRED : SECOND_FACTOR_CODE_INVALID);
       SecondFactorStore.Factor factor = requireActive(owner);
-      if (code != null)
-        acceptCode(factor, code);
-      else if (!store.useRecoveryCode(owner, RecoveryCodes.digest(recovery.orElseThrow()), clock.instant()))
-        throw new SecondFactorFailure(SECOND_FACTOR_CODE_INVALID);
-      return null;
+      if (proof.recoveryCode() != null) {
+        useRecoveryCode(owner, recovery.orElseThrow());
+        return Method.RECOVERY_CODE;
+      }
+      return proveStepUp(factor, account, proof, sessionDigest, PasskeyStore.Purpose.UNLOCK);
     });
   }
 
@@ -257,16 +312,25 @@ public class SecondFactorService {
     List<byte[]> live = jdbc.query(
       "SELECT challenge_digest FROM second_factor_challenges WHERE owner_id = ? " + "ORDER BY expires_at",
       (rs, row) -> rs.getBytes(1), owner);
-    for (int i = 0; i <= live.size() - MAX_CHALLENGES_PER_OWNER; i++)
+    for (int i = 0; i <= live.size() - MAX_CHALLENGES_PER_OWNER; i++) {
       store.deleteChallenge(live.get(i));
+      jdbc.update("DELETE FROM passkey_ceremonies WHERE owner_id = ? AND bound_to = ?", owner, live.get(i));
+    }
     byte[] raw = new byte[CHALLENGE_BYTES];
     random.nextBytes(raw);
     try {
       String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
       Instant expires = now.plus(CHALLENGE_LIFETIME);
-      store.insertChallenge(sha256(raw), owner, transport.name(), passwordDigest(passwordHash), CHALLENGE_ATTEMPTS,
-        expires);
-      return new IssuedChallenge(challenge, expires);
+      byte[] digest = sha256(raw);
+      store.insertChallenge(digest, owner, transport.name(), passwordDigest(passwordHash), CHALLENGE_ATTEMPTS, expires);
+      // ADR-0034 §5: on the browser transport, an owner with passkeys is offered one for this same step. Its WebAuthn
+      // challenge is bound to this sign-in challenge and ends with it. The bearer route never takes a passkey.
+      if (transport != SessionTransport.BROWSER_COOKIE || !passkeys.usable(owner))
+        return new IssuedChallenge(challenge, expires, null,
+          transport == SessionTransport.BEARER ? false : passkeys.required(owner));
+      return new IssuedChallenge(challenge, expires,
+        passkeys.issueRequest(owner, PasskeyStore.Purpose.SIGN_IN, digest, passwordHash, expires),
+        passkeys.required(owner));
     } finally {
       Arrays.fill(raw, (byte) 0);
     }
@@ -301,11 +365,13 @@ public class SecondFactorService {
   /**
    * The code step of sign-in, inside the caller's transaction that holds the owner lock and has re-checked that the
    * account is eligible. Consumes the challenge on success; a wrong code spends one attempt and removes the challenge
-   * after the last. Exactly one of {@code code} and {@code recoveryCode} is set.
+   * after the last. Exactly one of the proof's three is set; a passkey only on the browser transport (ADR-0034 §2), and
+   * with Passkey required on, an authenticator code is refused without being checked (not a guess, not counted).
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public Verdict verifyChallenge(byte[] digest, UserAccount owner, SessionTransport transport, String code,
-    String recoveryCode) {
+  public Verdict verifyChallenge(byte[] digest, UserAccount owner, SessionTransport transport, Proof proof) {
+    if (proof.count() != 1 || proof.passkey() != null && transport != SessionTransport.BROWSER_COOKIE)
+      return Verdict.REFUSED;
     Optional<SecondFactorStore.Challenge> found = store.lockChallenge(digest);
     if (found.isEmpty())
       return Verdict.REFUSED;
@@ -329,19 +395,27 @@ public class SecondFactorService {
       store.deleteChallenge(digest);
       return Verdict.REFUSED;
     }
+    if (proof.code() != null && passkeys.required(owner.getId()))
+      return Verdict.REFUSED;
     boolean right;
-    boolean recovery = recoveryCode != null;
-    if (recovery) {
-      Optional<String> normalized = RecoveryCodes.normalize(recoveryCode);
+    Verdict accepted;
+    if (proof.recoveryCode() != null) {
+      Optional<String> normalized = RecoveryCodes.normalize(proof.recoveryCode());
       right = normalized.isPresent()
         && store.useRecoveryCode(owner.getId(), RecoveryCodes.digest(normalized.orElseThrow()), now);
+      accepted = Verdict.ACCEPTED_RECOVERY;
+    } else if (proof.passkey() != null) {
+      right = passkeys.verify(owner.getId(), PasskeyStore.Purpose.SIGN_IN, digest, owner.getPasswordHash(),
+        proof.passkey());
+      accepted = Verdict.ACCEPTED_PASSKEY;
     } else {
-      long step = match(factor.orElseThrow(), code, now);
+      long step = match(factor.orElseThrow(), proof.code(), now);
       right = step >= 0 && store.acceptStep(owner.getId(), step);
+      accepted = Verdict.ACCEPTED;
     }
     if (right) {
       store.deleteChallenge(digest);
-      return recovery ? Verdict.ACCEPTED_RECOVERY : Verdict.ACCEPTED;
+      return accepted;
     }
     if (challenge.attemptsLeft() <= 1)
       store.deleteChallenge(digest);
@@ -352,15 +426,27 @@ public class SecondFactorService {
 
   // ---- internals -------------------------------------------------------------------------------------------------
 
-  private <T> T inOwnerTransaction(UUID owner, Runnable authorizationCheck, Function<UserAccount, T> work) {
+  <T> T inOwnerTransaction(UUID owner, Runnable authorizationCheck, Function<UserAccount, T> work) {
+    var refused = new java.util.concurrent.atomic.AtomicReference<SecondFactorFailure>();
     try {
-      return transaction.execute(status -> {
+      T result = transaction.execute(status -> {
         UserAccount account = users.findForPolicyUpdate(owner)
           .orElseThrow(() -> new SecondFactorFailure(SECOND_FACTOR_SESSION_REQUIRED));
         em.refresh(account, LockModeType.PESSIMISTIC_WRITE);
         authorizationCheck.run();
-        return work.apply(account);
+        try {
+          return work.apply(account);
+        } catch (SecondFactorFailure failure) {
+          if (!failure.keepsSpentChallenge())
+            throw failure;
+          // Commit the spent passkey challenge, then refuse.
+          refused.set(failure);
+          return null;
+        }
       });
+      if (refused.get() != null)
+        throw refused.get();
+      return result;
     } catch (SecondFactorFailure expected) {
       throw expected;
     } catch (RuntimeException unavailable) {
@@ -369,9 +455,45 @@ public class SecondFactorService {
     }
   }
 
-  private SecondFactorStore.Factor requireActive(UUID owner) {
+  SecondFactorStore.Factor requireActive(UUID owner) {
     return store.find(owner).filter(SecondFactorStore.Factor::active)
       .orElseThrow(() -> new SecondFactorFailure(SECOND_FACTOR_NOT_ON));
+  }
+
+  /**
+   * The step-up proof of an account route (ADR-0034 §1): a current authenticator code, refused while Passkey required
+   * is on, or a passkey from this browser session for this step.
+   */
+  Method proveStepUp(SecondFactorStore.Factor factor, UserAccount account, Proof proof, String sessionDigest,
+    PasskeyStore.Purpose purpose) {
+    if (proof.passkey() != null) {
+      if (sessionDigest == null || !passkeys.enabled())
+        throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
+      if (!passkeys.verify(account.getId(), purpose, PasskeyCeremonies.sessionBinding(sessionDigest),
+        account.getPasswordHash(), proof.passkey()))
+        throw SecondFactorFailure.spent(PASSKEY_INVALID);
+      return Method.PASSKEY;
+    }
+    if (proof.code() == null)
+      throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
+    if (passkeys.required(account.getId()))
+      throw new SecondFactorFailure(SECOND_FACTOR_PASSKEY_REQUIRED);
+    acceptCode(factor, proof.code());
+    return Method.CODE;
+  }
+
+  void useRecoveryCode(UUID owner, String normalized) {
+    if (!store.useRecoveryCode(owner, RecoveryCodes.digest(normalized), clock.instant()))
+      throw new SecondFactorFailure(SECOND_FACTOR_CODE_INVALID);
+  }
+
+  private static Optional<String> recovery(Proof proof) {
+    if (proof.recoveryCode() == null)
+      return Optional.empty();
+    Optional<String> normalized = RecoveryCodes.normalize(proof.recoveryCode());
+    if (normalized.isEmpty())
+      throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
+    return normalized;
   }
 
   private void acceptCode(SecondFactorStore.Factor factor, String code) {

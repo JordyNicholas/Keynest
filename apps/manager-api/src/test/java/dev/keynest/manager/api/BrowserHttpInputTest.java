@@ -16,9 +16,11 @@ class BrowserHttpInputTest {
       var values = new java.util.HashMap<String, String>();
       for (String name : shape.fields)
         values.put(name, name.equals("email") ? "fixture@example.invalid" : UUID.randomUUID().toString());
-      // The code step takes the challenge with exactly one of its two proofs.
-      if (shape == BrowserHttpInput.Shape.SECOND_FACTOR || shape == BrowserHttpInput.Shape.UNLOCK)
+      // The code step takes the challenge with exactly one of its proofs.
+      if (shape == BrowserHttpInput.Shape.SECOND_FACTOR || shape == BrowserHttpInput.Shape.UNLOCK) {
         values.remove("recoveryCode");
+        values.remove("passkey");
+      }
       char[] borrowed = null;
       try (var input = BrowserHttpInput
         .read(request(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(values)), shape)) {
@@ -42,7 +44,8 @@ class BrowserHttpInputTest {
       "{\"email\":\"x\",\"password\":\"x\",\"password\":\"y\"}", "{\"email\":\"x\",\"password\":\"\"}"})
       assertThat(refused(request(body.getBytes(StandardCharsets.UTF_8)), BrowserHttpInput.Shape.LOGIN, 400)).isTrue();
     for (String body : new String[]{"{\"challenge\":\"c\"}", "{\"code\":\"123456\"}",
-      "{\"challenge\":\"c\",\"code\":\"123456\",\"recoveryCode\":\"r\"}", "{\"challenge\":\"c\",\"password\":\"x\"}"})
+      "{\"challenge\":\"c\",\"code\":\"123456\",\"recoveryCode\":\"r\"}", "{\"challenge\":\"c\",\"password\":\"x\"}",
+      "{\"challenge\":\"c\",\"code\":\"123456\",\"passkey\":\"{}\"}", "{\"passkey\":\"{}\"}"})
       assertThat(refused(request(body.getBytes(StandardCharsets.UTF_8)), BrowserHttpInput.Shape.SECOND_FACTOR, 400))
         .isTrue();
     assertThat(refused(request("{\"x\":\"y\"}".getBytes(StandardCharsets.UTF_8)), BrowserHttpInput.Shape.EMPTY, 400))

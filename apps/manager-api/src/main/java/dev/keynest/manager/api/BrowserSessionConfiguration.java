@@ -6,6 +6,8 @@ import dev.keynest.manager.auth.SessionRevocationService;
 import dev.keynest.manager.auth.AuthenticatedSessionResolver;
 import dev.keynest.manager.auth.BrowserSignInService;
 import dev.keynest.manager.auth.BrowserUnlockService;
+import dev.keynest.manager.auth.OwnerSessionProof;
+import dev.keynest.manager.auth.secondfactor.PasskeyService;
 import dev.keynest.manager.auth.SecondFactorSignIn;
 import dev.keynest.manager.auth.csrf.BrowserCsrfState;
 import dev.keynest.manager.config.BrowserSessionProperties;
@@ -30,7 +32,7 @@ public class BrowserSessionConfiguration {
   FilterRegistrationBean<BrowserLifecycleFilter> browserLifecycle(BrowserSessionProperties properties,
     BrowserCsrfState state, BrowserSignInService signIns, AuthenticatedSessionResolver sessions, AuthService accounts,
     ClientIpResolver clients, PasswordChangeService passwords, SessionRevocationService revocations,
-    SecondFactorSignIn codeSteps, BrowserUnlockService unlocks) {
+    SecondFactorSignIn codeSteps, BrowserUnlockService unlocks, PasskeyService passkeys, OwnerSessionProof proof) {
     BrowserHttpAdmission admission;
     try {
       admission = new BrowserHttpAdmission(properties.getOrigin());
@@ -42,7 +44,7 @@ public class BrowserSessionConfiguration {
     var csrf = new BrowserCsrfComponents(state);
     var filter = new BrowserLifecycleFilter(admission, csrf,
       new BrowserSignInComponents(signIns, csrf, clients, codeSteps), sessions, accounts, clients, passwords,
-      revocations, unlocks);
+      revocations, unlocks, passkeys, proof);
     var registration = new FilterRegistrationBean<>(filter);
     registration.setName("browserLifecycle");
     registration.addUrlPatterns(BrowserLifecycleFilter.PREFIX + "*");

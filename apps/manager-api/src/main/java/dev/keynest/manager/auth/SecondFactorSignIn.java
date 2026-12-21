@@ -50,9 +50,13 @@ public class SecondFactorSignIn {
   public record Completed(AuthService.AuthResponse session, boolean recoveryCodeUsed) {
   }
 
-  /** Exactly one of {@code code} and {@code recoveryCode} is non-null; the controller checks the shape first. */
+  /**
+   * Exactly one of {@code code} and {@code recoveryCode} is non-null; the controller checks the shape first. The bearer
+   * route never takes a passkey (ADR-0034 §2).
+   */
   public Completed complete(String challenge, String code, String recoveryCode, String client) {
-    var session = run(challenge, code, recoveryCode, client, (digest, ownerId) -> {
+    var proof = new SecondFactorService.Proof(code, recoveryCode, null);
+    var session = run(challenge, proof, client, (digest, ownerId) -> {
       try {
         return transaction.execute(status -> {
           UserAccount owner = users.findForPolicyUpdate(ownerId).orElse(null);
@@ -61,7 +65,7 @@ public class SecondFactorSignIn {
           em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
           if (!owner.isActivationEligible())
             return new Step<AuthService.AuthResponse>(Verdict.REFUSED, null);
-          Verdict verdict = secondFactors.verifyChallenge(digest, owner, SessionTransport.BEARER, code, recoveryCode);
+          Verdict verdict = secondFactors.verifyChallenge(digest, owner, SessionTransport.BEARER, proof);
           return new Step<>(verdict, accepted(verdict) ? AuthSessionIssuer.issue(owner, sessions) : null);
         });
       } catch (ResponseStatusException refusal) {
@@ -75,7 +79,11 @@ public class SecondFactorSignIn {
   }
 
   /** A browser session from a sign-in that finished with a code; the caller writes the cookie. */
-  public record BrowserCompleted(BrowserSessionGrant grant, boolean recoveryCodeUsed) {
+  public record BrowserCompleted(BrowserSessionGrant grant, SecondFactorService.Method method) {
+    public boolean recoveryCodeUsed() {
+      return method == SecondFactorService.Method.RECOVERY_CODE;
+    }
+
     @Override
     public String toString() {
       return "BrowserCompleted[redacted]";
@@ -86,16 +94,16 @@ public class SecondFactorSignIn {
    * The browser code step (ADR-0029 §3): the same challenge checks and budget as the bearer step, on the browser
    * transport, finishing with the sign-in bootstrap the browser already holds. Admission and bootstrap CSRF precede it.
    */
-  public BrowserCompleted completeBrowser(String challenge, String code, String recoveryCode, String client,
+  public BrowserCompleted completeBrowser(String challenge, SecondFactorService.Proof proof, String client,
     String bootstrapDigest, Supplier<char[]> nonce) {
     if (bootstrapDigest == null || nonce == null)
       throw new IllegalArgumentException("Invalid browser code step context");
     var issued = new AtomicReference<BrowserSessionGrant>();
     boolean handedOff = false;
     try {
-      var session = run(challenge, code, recoveryCode, client, (digest, ownerId) -> {
+      var session = run(challenge, proof, client, (digest, ownerId) -> {
         try {
-          var step = browsers.completeSecondFactor(ownerId, digest, code, recoveryCode, bootstrapDigest, nonce);
+          var step = browsers.completeSecondFactor(ownerId, digest, proof, bootstrapDigest, nonce);
           step.grant().ifPresent(issued::set);
           return new Step<>(step.verdict(), step.grant().orElse(null));
         } catch (BrowserSessionTransactions.BootstrapSpent spent) {
@@ -105,7 +113,7 @@ public class SecondFactorSignIn {
           throw unavailable();
         }
       });
-      var completed = new BrowserCompleted(session.value(), session.verdict() == Verdict.ACCEPTED_RECOVERY);
+      var completed = new BrowserCompleted(session.value(), method(session.verdict()));
       handedOff = true;
       return completed;
     } finally {
@@ -119,11 +127,13 @@ public class SecondFactorSignIn {
    * Shared checks and budget of both code steps: the challenge names the owner, and the owner's email selects the
    * shared sign-in budget, so a wrong code counts as a failed sign-in.
    */
-  private <T> Step<T> run(String challenge, String code, String recoveryCode, String client,
+  private <T> Step<T> run(String challenge, SecondFactorService.Proof proof, String client,
     BiFunction<byte[], UUID, Step<T>> verify) {
     if (TransactionSynchronizationManager.isActualTransactionActive())
       throw new IllegalStateException("The code step commits on its own");
-    if ((code == null) == (recoveryCode == null))
+    if (proof.code() == null && proof.recoveryCode() == null && proof.passkey() == null
+      || (proof.code() != null ? 1 : 0) + (proof.recoveryCode() != null ? 1 : 0)
+        + (proof.passkey() != null ? 1 : 0) != 1)
       throw refused();
     byte[] digest = SecondFactorService.challengeDigest(challenge).orElseThrow(SecondFactorSignIn::refused);
     UUID ownerId = secondFactors.challengeOwner(digest).orElseThrow(SecondFactorSignIn::refused);
@@ -131,7 +141,7 @@ public class SecondFactorSignIn {
     try (var attempt = loginAttempts.begin(email.trim().toLowerCase(Locale.ROOT), client)) {
       Step<T> step = verify.apply(digest, ownerId);
       switch (step.verdict()) {
-        case ACCEPTED, ACCEPTED_RECOVERY -> {
+        case ACCEPTED, ACCEPTED_RECOVERY, ACCEPTED_PASSKEY -> {
           attempt.succeeded();
           return step;
         }
@@ -146,7 +156,15 @@ public class SecondFactorSignIn {
   }
 
   private static boolean accepted(Verdict verdict) {
-    return verdict == Verdict.ACCEPTED || verdict == Verdict.ACCEPTED_RECOVERY;
+    return verdict == Verdict.ACCEPTED || verdict == Verdict.ACCEPTED_RECOVERY || verdict == Verdict.ACCEPTED_PASSKEY;
+  }
+
+  private static SecondFactorService.Method method(Verdict verdict) {
+    return switch (verdict) {
+      case ACCEPTED_RECOVERY -> SecondFactorService.Method.RECOVERY_CODE;
+      case ACCEPTED_PASSKEY -> SecondFactorService.Method.PASSKEY;
+      default -> SecondFactorService.Method.CODE;
+    };
   }
 
   private static ResponseStatusException unavailable() {

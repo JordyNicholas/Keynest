@@ -45,6 +45,8 @@ public class SecondFactorController {
   private static final int CODE_MAX = 16;
   private static final int RECOVERY_CODE_MAX = 64;
   private static final int CHALLENGE_MAX = 64;
+  /** A passkey response (ADR-0034): the JSON of {@code PublicKeyCredential.toJSON()}, sent as one string. */
+  static final int PASSKEY_MAX = 16 * 1024;
 
   private final AuthService auth;
   private final PasswordHashingService passwords;
@@ -103,6 +105,10 @@ public class SecondFactorController {
     body.put("enabledAt", status.enabledAt() == null ? null : status.enabledAt().toString());
     body.put("recoveryCodesLeft", status.recoveryCodesLeft());
     body.put("setupAvailable", setupEnabled);
+    // ADR-0034: whether passkeys work here, how many the owner has, and whether Passkey required is on.
+    body.put("passkeysAvailable", status.passkeysAvailable());
+    body.put("passkeys", status.passkeys());
+    body.put("passkeyRequired", status.passkeyRequired());
     return noStore(body);
   }
 
@@ -125,16 +131,20 @@ public class SecondFactorController {
 
   @PostMapping(path = ApiPaths.ACCOUNT_SECOND_FACTOR_RECOVERY_CODES, produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<Map<String, Object>> recoveryCodes(HttpServletRequest request) {
-    var issued = withProof(request, Map.of("password", PASSWORD_MAX, "code", CODE_MAX), true,
-      (owner, body, check, keep) -> secondFactors.regenerateRecoveryCodes(owner, required(body, "code"), check));
+    var issued = withProof(request, Map.of("password", PASSWORD_MAX, "code", CODE_MAX, "passkey", PASSKEY_MAX), true,
+      (owner, body, check, keep) -> secondFactors.regenerateRecoveryCodes(owner,
+        new SecondFactorService.Proof(body.get("code"), null, body.get("passkey")), browserDigest(request), check));
     return noStore(SecretBody.of("recoveryCodes", issued.recoveryCodes()));
   }
 
   @PostMapping(path = ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE, produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<Map<String, Object>> disable(HttpServletRequest request) {
-    withProof(request, Map.of("password", PASSWORD_MAX, "code", CODE_MAX, "recoveryCode", RECOVERY_CODE_MAX), true,
-      (owner, body, check, keep) -> {
-        secondFactors.disable(owner, body.get("code"), body.get("recoveryCode"), check);
+    withProof(request,
+      Map.of("password", PASSWORD_MAX, "code", CODE_MAX, "recoveryCode", RECOVERY_CODE_MAX, "passkey", PASSKEY_MAX),
+      true, (owner, body, check, keep) -> {
+        secondFactors.disable(owner,
+          new SecondFactorService.Proof(body.get("code"), body.get("recoveryCode"), body.get("passkey")),
+          browserDigest(request), check);
         return null;
       });
     return noStore(Map.of("enabled", false));
@@ -197,6 +207,12 @@ public class SecondFactorController {
     }
     String keep = AuthService.bearerDigest(authorization);
     return change.apply(initial.getId(), body, () -> requireCurrent(authorization, initial), keep);
+  }
+
+  /** The acting browser session's digest, to which a passkey challenge is bound; none for a bearer session. */
+  private static String browserDigest(HttpServletRequest request) {
+    AuthenticatedSession browser = RequestOwner.browserSession(request);
+    return browser == null ? null : browser.digest();
   }
 
   private void requireSetupEnabled() {

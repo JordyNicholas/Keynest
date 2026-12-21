@@ -63,13 +63,28 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.api.SecondFactorController",
-    "source_sha256": "34ea026995c7caf4abd1ec86f5d5ffa95056fc11298f99a6a297508e98577566",
+    "source_sha256": "875eb24aed790fad154e6d56b55a0610435736e83154a4d0fa50b50d13d52ae4",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
         "priority": 2,
         "method": "<init>",
         "field": "secondFactors",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.PasskeyController",
+    "source_sha256": "bcdb81665e0fed16387d9f667a321c3cf0e92001f26d22e708045a1afc5f19fb",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "passkeys",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -162,7 +177,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.BrowserSessionTransactions",
-    "source_sha256": "9907657ab4702d2c6fe1eb40bb9df64be13913ae1ebcc5841a64d2a419abf528",
+    "source_sha256": "8e3779ee3aef90ac6c23f2ab4890ae92bbb2682a2a37b299a7a7d2a5e9e1a2a5",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -193,7 +208,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.BrowserUnlockService",
-    "source_sha256": "2f5f7d774af432753128cec107c8cfd240418144406ab7622ff660b89f28a122",
+    "source_sha256": "e7d728477ee3dfa016c008a281cc0653a23ba3be52b1e3734495df2d12a11bde",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1182,7 +1197,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.security.SecurityEventLogger",
-    "source_sha256": "081d5a85a38dc36b8b8e99a5d4a0aceee1cddc278dcd0ab7a1ec29d4062ba982",
+    "source_sha256": "2c3e2b1aa0fe55c8c2e5282d5bf16037650b90138cac8dd593c11daacffbac73",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

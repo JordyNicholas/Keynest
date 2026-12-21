@@ -127,10 +127,10 @@ public final class BrowserSessionTransactions {
    * browser transport, and only when the code is right consumes the sign-in bootstrap and issues the cookie session in
    * the same transaction. A wrong code commits its spent attempt and leaves the bootstrap for the next try.
    */
-  public CodeStep completeSecondFactor(UUID ownerId, byte[] challengeDigest, String code, String recoveryCode,
+  public CodeStep completeSecondFactor(UUID ownerId, byte[] challengeDigest, SecondFactorService.Proof proof,
     String bootstrapDigest, Supplier<char[]> generateNonce) {
-    if (ownerId == null || challengeDigest == null || (code == null) == (recoveryCode == null)
-      || bootstrapDigest == null || !bootstrapDigest.matches("[0-9a-f]{64}") || generateNonce == null)
+    if (ownerId == null || challengeDigest == null || proof == null || bootstrapDigest == null
+      || !bootstrapDigest.matches("[0-9a-f]{64}") || generateNonce == null)
       throw new IllegalArgumentException("Invalid browser code step input");
     var verdict = new AtomicReference<>(SecondFactorService.Verdict.REFUSED);
     var issued = committed(pending -> {
@@ -140,10 +140,10 @@ public final class BrowserSessionTransactions {
       em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
       if (!owner.isActivationEligible())
         return Optional.empty();
-      var result = secondFactors.verifyChallenge(challengeDigest, owner, SessionTransport.BROWSER_COOKIE, code,
-        recoveryCode);
+      var result = secondFactors.verifyChallenge(challengeDigest, owner, SessionTransport.BROWSER_COOKIE, proof);
       verdict.set(result);
-      if (result != SecondFactorService.Verdict.ACCEPTED && result != SecondFactorService.Verdict.ACCEPTED_RECOVERY)
+      if (result != SecondFactorService.Verdict.ACCEPTED && result != SecondFactorService.Verdict.ACCEPTED_RECOVERY
+        && result != SecondFactorService.Verdict.ACCEPTED_PASSKEY)
         return Optional.empty();
       // The bootstrap went away since the code step was admitted: roll the spent challenge back, refuse generically.
       if (!csrf.consumeBootstrap(ownerId, bootstrapDigest))

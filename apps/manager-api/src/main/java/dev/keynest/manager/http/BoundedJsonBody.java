@@ -55,6 +55,15 @@ public final class BoundedJsonBody {
    *           or non-object JSON, nesting, unknown or duplicate fields, non-string values or over-long values
    */
   public static Map<String, String> read(HttpServletRequest request, int maxBytes, Map<String, Integer> maxLengths) {
+    return read(request, maxBytes, maxLengths, java.util.Set.of());
+  }
+
+  /**
+   * As {@link #read(HttpServletRequest, int, Map)}, and the fields named in {@code booleans} take a JSON {@code true}
+   * or {@code false} (returned as the text {@code "true"} or {@code "false"}) instead of a string.
+   */
+  public static Map<String, String> read(HttpServletRequest request, int maxBytes, Map<String, Integer> maxLengths,
+    java.util.Set<String> booleans) {
     byte[] bytes = null;
     try {
       if (request.getContentLengthLong() > maxBytes)
@@ -71,8 +80,14 @@ public final class BoundedJsonBody {
           throw new Rejected(Rejection.INVALID);
         while (parser.nextToken() != JsonToken.END_OBJECT) {
           String name = parser.currentName();
-          Integer max = maxLengths.get(name);
           JsonToken value = parser.nextToken();
+          if (booleans.contains(name)) {
+            if (value != JsonToken.VALUE_TRUE && value != JsonToken.VALUE_FALSE || values.containsKey(name))
+              throw new Rejected(Rejection.INVALID);
+            values.put(name, Boolean.toString(value == JsonToken.VALUE_TRUE));
+            continue;
+          }
+          Integer max = maxLengths.get(name);
           if (max == null || (value != JsonToken.VALUE_STRING && value != JsonToken.VALUE_NULL))
             throw new Rejected(Rejection.INVALID);
           if (value == JsonToken.VALUE_STRING) {

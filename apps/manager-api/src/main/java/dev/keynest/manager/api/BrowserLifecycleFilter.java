@@ -7,7 +7,11 @@ import dev.keynest.manager.auth.SessionRevocationService;
 import dev.keynest.manager.auth.AuthenticatedSession;
 import dev.keynest.manager.auth.AuthenticatedSessionResolver;
 import dev.keynest.manager.auth.BrowserUnlockService;
+import dev.keynest.manager.auth.OwnerSessionProof;
+import dev.keynest.manager.auth.secondfactor.PasskeyService;
 import dev.keynest.manager.auth.secondfactor.SecondFactorFailure;
+import dev.keynest.manager.auth.secondfactor.SecondFactorService;
+import dev.keynest.manager.security.SecurityEventLogger;
 import dev.keynest.manager.auth.SessionTokenDigest;
 import dev.keynest.manager.auth.csrf.BrowserCsrfState;
 import dev.keynest.manager.http.ClientIpResolver;
@@ -51,22 +55,30 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
   private final PasswordChangeService passwords;
   private final SessionRevocationService revocations;
   private final BrowserUnlockService unlocks;
+  private final PasskeyService passkeys;
+  private final OwnerSessionProof proof;
 
   BrowserLifecycleFilter(BrowserHttpAdmission admission, BrowserCsrfComponents csrf, BrowserSignInComponents signIns,
     AuthenticatedSessionResolver sessions, AuthService accounts, ClientIpResolver clients) {
-    this(admission, csrf, signIns, sessions, accounts, clients, null, null, null);
+    this(admission, csrf, signIns, sessions, accounts, clients, null, null, null, null, null);
   }
 
   BrowserLifecycleFilter(BrowserHttpAdmission admission, BrowserCsrfComponents csrf, BrowserSignInComponents signIns,
     AuthenticatedSessionResolver sessions, AuthService accounts, ClientIpResolver clients,
     PasswordChangeService passwords, SessionRevocationService revocations) {
-    this(admission, csrf, signIns, sessions, accounts, clients, passwords, revocations, null);
+    this(admission, csrf, signIns, sessions, accounts, clients, passwords, revocations, null, null, null);
   }
 
-  /** Full lifecycle (#413 slice 8c, ADR-0033 §2): also password replacement, sign-out of every session and unlock. */
+  /**
+   * Full lifecycle (#413 slice 8c, ADR-0033 §2, ADR-0034 §5): also password replacement, sign-out of every session,
+   * unlock and the passkey check.
+   */
   BrowserLifecycleFilter(BrowserHttpAdmission admission, BrowserCsrfComponents csrf, BrowserSignInComponents signIns,
     AuthenticatedSessionResolver sessions, AuthService accounts, ClientIpResolver clients,
-    PasswordChangeService passwords, SessionRevocationService revocations, BrowserUnlockService unlocks) {
+    PasswordChangeService passwords, SessionRevocationService revocations, BrowserUnlockService unlocks,
+    PasskeyService passkeys, OwnerSessionProof proof) {
+    this.passkeys = passkeys;
+    this.proof = proof;
     this.unlocks = unlocks;
     this.passwords = passwords;
     this.revocations = revocations;
@@ -113,6 +125,12 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
             refuse(response, 404);
           else
             unlock(request, response, admitted.credential().orElseThrow());
+        }
+        case PASSKEY_CHECK -> {
+          if (passkeys == null || proof == null || !passkeys.available())
+            refuse(response, 404);
+          else
+            passkeyCheck(request, response, admitted.credential().orElseThrow());
         }
         case PASSWORD -> {
           if (passwords == null)
@@ -223,6 +241,11 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
           body.put("secondFactorRequired", true);
           body.put("challenge", required.challenge().challenge());
           body.put("expiresAt", required.challenge().expiresAt().toString());
+          // ADR-0034 §5: passkey request options for this same step, and whether a code will be refused.
+          if (required.challenge().passkeyOptions() != null)
+            body.put("passkey", required.challenge().passkeyOptions());
+          if (required.challenge().passkeyRequired())
+            body.put("passkeyRequired", true);
           write(response, 200, body);
         }
         return;
@@ -254,6 +277,8 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
       return; // CSRF or body refusal already written with a fixed body.
     if (completed.orElseThrow().recoveryCodeUsed())
       request.setAttribute(SecurityEventFilter.RECOVERY_CODE_USED, Boolean.TRUE);
+    if (completed.orElseThrow().method() == SecondFactorService.Method.PASSKEY)
+      request.setAttribute(SecurityEventFilter.ACTION, SecurityEventLogger.Action.AUTH_SECOND_FACTOR_PASSKEY);
     signedInWith(request, response, completed.orElseThrow().grant());
   }
 
@@ -378,8 +403,12 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
       return;
     signedIn(request, live.orElseThrow());
     try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.UNLOCK)) {
-      unlocks.unlock(live.orElseThrow(), input.value("currentPassword"), input.optional("code"),
-        input.optional("recoveryCode"));
+      var method = unlocks.unlock(live.orElseThrow(), input.value("currentPassword"), input.optional("code"),
+        input.optional("recoveryCode"), input.optional("passkey"));
+      if (method == SecondFactorService.Method.PASSKEY)
+        request.setAttribute(SecurityEventFilter.ACTION, SecurityEventLogger.Action.BROWSER_UNLOCK_PASSKEY);
+      else if (method == SecondFactorService.Method.RECOVERY_CODE)
+        request.setAttribute(SecurityEventFilter.ACTION, SecurityEventLogger.Action.BROWSER_UNLOCK_RECOVERY_CODE);
     } catch (ResponseStatusException refused) {
       if (passwordRefused(response, refused))
         return;
@@ -387,6 +416,8 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
     } catch (SecondFactorFailure failure) {
       switch (failure.code()) {
         case SECOND_FACTOR_CODE_INVALID -> write(response, 403, Map.of("error", "browser_code_incorrect"));
+        case PASSKEY_INVALID -> write(response, 403, Map.of("error", "browser_passkey_incorrect"));
+        case SECOND_FACTOR_PASSKEY_REQUIRED -> write(response, 403, Map.of("error", "browser_passkey_required"));
         case SECOND_FACTOR_INVALID_REQUEST -> refuse(response, 400);
         case SECOND_FACTOR_SESSION_REQUIRED -> refuse(response, 401);
         default -> refuse(response, 503);
@@ -394,6 +425,42 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
       return;
     }
     response.setStatus(204);
+  }
+
+  /**
+   * ADR-0034 §5: passkey request options for one later step of this session (unlock, adding a passkey, the switch, new
+   * recovery codes, turning two-step sign-in off). Session, CSRF and exact Origin; the challenge is bound to this
+   * session, the step and the current password. 404 when passkeys are off, 409 with no passkey or two-step sign-in off.
+   */
+  private void passkeyCheck(HttpServletRequest request, HttpServletResponse response,
+    BrowserCredentialParser.Candidate credential) throws IOException {
+    var live = BrowserSessionResolver.resolve(credential, sessions);
+    if (live.isEmpty()) {
+      refuse(response, 401);
+      return;
+    }
+    if (!csrf.verify(request, response, credential))
+      return;
+    AuthenticatedSession acting = live.orElseThrow();
+    signedIn(request, acting);
+    Map<String, Object> options;
+    try (var input = BrowserHttpInput.read(request, BrowserHttpInput.Shape.PASSKEY_CHECK)) {
+      String verified = proof.readCurrentHash(acting);
+      options = passkeys.check(acting.ownerId(), acting.digest(), input.optional("purpose"), () -> {
+        if (!proof.current(acting, verified))
+          throw new SecondFactorFailure(SecondFactorFailure.Code.SECOND_FACTOR_SESSION_REQUIRED);
+      });
+    } catch (SecondFactorFailure failure) {
+      switch (failure.code()) {
+        case SECOND_FACTOR_INVALID_REQUEST -> refuse(response, 400);
+        case SECOND_FACTOR_SESSION_REQUIRED -> refuse(response, 401);
+        case PASSKEY_UNAVAILABLE -> refuse(response, 404);
+        case SECOND_FACTOR_NOT_ON, PASSKEY_NONE -> write(response, 409, Map.of("error", "browser_passkey_none"));
+        default -> refuse(response, 503);
+      }
+      return;
+    }
+    write(response, 200, Map.of("passkey", options));
   }
 
   /**

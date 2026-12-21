@@ -30,10 +30,19 @@ public class SecurityEventFilter extends OncePerRequestFilter {
   private static final Pattern REVEAL = Pattern.compile(ApiPaths.VAULT_ITEMS + "/" + UUID_PATH + "/reveal");
   private static final Pattern USE_RECOVERY_CODE = Pattern
     .compile(ApiPaths.VAULT_ITEMS + "/" + UUID_PATH + "/recovery-codes/use");
+  private static final Pattern PASSKEY_RENAME = Pattern
+    .compile(ApiPaths.ACCOUNT_PASSKEYS + "/" + UUID_PATH + "/rename");
+  private static final Pattern PASSKEY_REMOVE = Pattern
+    .compile(ApiPaths.ACCOUNT_PASSKEYS + "/" + UUID_PATH + "/remove");
   /** The owner account ID central authentication resolved for this request; set only by that filter. */
   static final String ACTOR = SecurityEventFilter.class.getName() + ".actor";
   /** Set by the code step when a recovery code finished the sign-in, so the event says so (ADR-0029). */
   static final String RECOVERY_CODE_USED = SecurityEventFilter.class.getName() + ".recoveryCodeUsed";
+  /**
+   * Set by a handler that knows more than the path: how a step was proven, or which way the Passkey required switch went
+   * (ADR-0034 §7). Server-side state only, cleared before each request.
+   */
+  static final String ACTION = SecurityEventFilter.class.getName() + ".action";
   private final SecurityEventLogger events;
 
   public SecurityEventFilter(SecurityEventLogger events) {
@@ -46,6 +55,7 @@ public class SecurityEventFilter extends OncePerRequestFilter {
     // Request attributes are server-side state; clearing first means only this request's authentication can set it.
     request.removeAttribute(ACTOR);
     request.removeAttribute(RECOVERY_CODE_USED);
+    request.removeAttribute(ACTION);
     Action action = action(request.getMethod(), request.getRequestURI());
     if (action == null) {
       chain.doFilter(request, response);
@@ -62,12 +72,15 @@ public class SecurityEventFilter extends OncePerRequestFilter {
           UUID actor = request.getAttribute(ACTOR) instanceof UUID owner ? owner : null;
           if (action == Action.AUTH_SECOND_FACTOR && Boolean.TRUE.equals(request.getAttribute(RECOVERY_CODE_USED)))
             action = Action.AUTH_SECOND_FACTOR_RECOVERY_CODE;
+          if (request.getAttribute(ACTION) instanceof Action refined)
+            action = refined;
           events.record(action, completed ? response.getStatus() : 500, actor);
         } catch (RuntimeException ignored) {
           // Observability failure must not change authorization or mask the application result.
         } finally {
           request.removeAttribute(ACTOR);
           request.removeAttribute(RECOVERY_CODE_USED);
+          request.removeAttribute(ACTION);
         }
       }
     }
@@ -137,6 +150,19 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.BROWSER_PASSWORD;
       if (ApiPaths.BROWSER_UNLOCK.equals(path))
         return Action.BROWSER_UNLOCK;
+      if (ApiPaths.BROWSER_PASSKEY_CHECK.equals(path))
+        return Action.PASSKEY_CHECK;
+      if (ApiPaths.ACCOUNT_PASSKEYS_OPTIONS.equals(path))
+        return Action.PASSKEY_OPTIONS;
+      if (ApiPaths.ACCOUNT_PASSKEYS.equals(path))
+        return Action.PASSKEY_ADD;
+      // The controller names the direction once the body is read; a request refused before that stays neutral.
+      if (ApiPaths.ACCOUNT_PASSKEYS_REQUIRED.equals(path))
+        return Action.PASSKEY_REQUIRED;
+      if (PASSKEY_REMOVE.matcher(path).matches())
+        return Action.PASSKEY_REMOVE;
+      if (PASSKEY_RENAME.matcher(path).matches())
+        return Action.PASSKEY_RENAME;
       if (ApiPaths.VAULT_ITEMS.equals(path))
         return Action.VAULT_CREATE;
       if (REVEAL.matcher(path).matches())

@@ -18,6 +18,9 @@
   <properties>
     <!-- H2 2.4.240 captures a closed session in IN CHECK constraints (#361). -->
     <keynest.h2.version>2.5.250</keynest.h2.version>
+    <!-- ADR-0034 §3, reviewed in build step 1: the newest release on the Jackson 3.1 line that Spring Boot 4.0 manages
+         (0.31.9 and later move to Jackson 3.2). Apache 2.0; brings only jackson-databind and jackson-dataformat-cbor. -->
+    <webauthn4j.version>0.31.8.RELEASE</webauthn4j.version>
   </properties>
 
   <dependencies>
@@ -25,6 +28,12 @@
     <dependency>
       <groupId>org.springframework.security</groupId>
       <artifactId>spring-security-web</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>com.webauthn4j</groupId>
+      <artifactId>webauthn4j-core</artifactId>
+      <version>${webauthn4j.version}</version>
     </dependency>
 
     <dependency>

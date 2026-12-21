@@ -100,8 +100,10 @@ final class SecondFactorStore {
       sealed, toVersion, owner, fromVersion) == 1;
   }
 
-  /** Deletes the owner's secret, recovery codes and challenges. */
+  /** Deletes the owner's secret, recovery codes, challenges, passkeys and passkey challenges (ADR-0034 §1). */
   void deleteAll(UUID owner) {
+    jdbc.update("DELETE FROM passkey_ceremonies WHERE owner_id = ?", owner);
+    jdbc.update("DELETE FROM account_passkeys WHERE owner_id = ?", owner);
     jdbc.update("DELETE FROM second_factor_challenges WHERE owner_id = ?", owner);
     jdbc.update("DELETE FROM account_recovery_codes WHERE owner_id = ?", owner);
     jdbc.update("DELETE FROM account_second_factor WHERE owner_id = ?", owner);

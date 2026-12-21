@@ -92,8 +92,8 @@ All routes are owner-scoped, browser-session only, CSRF-protected, `no-store`, a
 | `POST /api/v1/browser/passkey-check` | Session | Returns request options with a fresh challenge for one later step (unlock, adding a passkey, the switch, new recovery codes, turning two-step off). The step names its purpose, and the challenge works only for it |
 | `POST /api/v1/account/passkeys/options` | Session, the account password, and a current code, or a passkey when the switch is on | Returns creation options with a fresh challenge |
 | `POST /api/v1/account/passkeys` | Session, the challenge's response, a name | Verifies and stores the passkey |
-| `PATCH`/`DELETE /api/v1/account/passkeys/{id}` | Session; delete also needs the password | Renames or removes one passkey. Removing the last one turns **Passkey required** off |
-| `PUT /api/v1/account/passkeys/required` | Session, the password, and a passkey; to turn it off, a passkey or a recovery code | Turns **Passkey required** on or off |
+| `PATCH`/`DELETE /api/v1/account/passkeys/{id}` | Session; delete also needs the password | Renames or removes one passkey. As built, `POST …/{id}/rename` and `POST …/{id}/remove`, and the last one stays while **Passkey required** is on (§13) |
+| `PUT /api/v1/account/passkeys/required` | Session, the password, and a passkey; to turn it off, a passkey or a recovery code | Turns **Passkey required** on or off. As built, `POST` (§13) |
 | `POST /api/v1/browser/login` (existing) | Password | With two-step on, the answer adds `passkey` request options when the owner has passkeys |
 | `POST /api/v1/browser/login/second-factor` (existing) | Challenge and one of code, recovery code or passkey response | Finishes sign-in as today |
 | `POST /api/v1/browser/unlock` (existing) | Password and one of code, recovery code or passkey response | Lifts the reveal budget as today |
@@ -146,6 +146,19 @@ The previous release ignores both tables, the column and the user handle. An acc
 2. **Passkeys only while two-step sign-in is on, with the authenticator app and recovery codes as fallback, and an opt-in "Passkey required" switch** that stops authenticator codes on every route. Suggestion: yes. The fallback keeps a rollback safe and gives a way back when every passkey is lost; the switch removes code phishing for owners who want it. Recovery codes stay as the lost-device way in, so they stay phishable.
 3. **The webauthn4j-core library** as the one new runtime dependency, pinned and reviewed in build step 1. Suggestion: yes.
 4. **Build it now in the four steps of §11**, with Chromium tested in CI and Firefox and Safari as stated. Suggestion: yes.
+
+### 13. Build step 1 notes (API, December 21, 2026)
+
+What build step 1 settled where this ADR left room, or changed on review:
+
+- **Routes.** Renaming, removing and the switch are `POST /api/v1/account/passkeys/{id}/rename`, `POST …/{id}/remove` and `POST …/passkeys/required` (body `required: true|false`), not `PATCH`, `DELETE` and `PUT`, so that the two routes that check the password sit behind the per-client limit on `POST` routes like every other password check. **Removing the last passkey is refused while Passkey required is on** (§1); the switch is turned off first, with a passkey or a recovery code. §5's "removing the last one turns Passkey required off" is replaced by this.
+- **Passkey responses** travel as one string field, `passkey` (or `credential` when adding), holding the JSON of `PublicKeyCredential.toJSON()`, up to 16 KiB; the bearer routes refuse the field.
+- **Every passkey challenge is spent by its first use, right or wrong.** A refused passkey at sign-in also spends one attempt on the sign-in challenge and counts in the sign-in budget; the authenticator code still finishes that sign-in. With Passkey required on, a code sent to a sign-in route is refused without being checked, so it spends nothing.
+- **RP ID setting.** `KEYNEST_PASSKEY_RP_ID` must be the origin's host or a parent domain of it with at least two labels, in lower case; anything else stops the start. Browsers themselves refuse a public suffix such as `co.uk`, so no passkey can be made there; Keynest carries no public suffix list.
+- **Renaming and removing** need the session (removing also the password), not a passkey, even with Passkey required on: neither gets past a factor, and the last passkey stays. Turning the switch on also ends every open passkey challenge of the owner, so options got with a code before cannot add a passkey after. Turning two-step sign-in on deletes any passkey a previous release left behind (§9).
+- **The counter rule** is checked only after the signature, so a forged response never records `PASSKEY_COUNTER_REFUSED`.
+- **User handle** is kept in `account_passkey_handles`, made the first time the owner adds a passkey.
+- **Tests** use a software authenticator written for the tests (ES256), not webauthn4j's test module, so every field a phishing page, a frame or a cloned key could bend is bent: `PasskeyVerifierTest` and `PasskeyHttpContract` (H2 and PostgreSQL), with `PasskeysOffHttpIntegrationTest` and `PasskeyMaintenanceTest`.
 
 ## Consequences
 

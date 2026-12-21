@@ -270,7 +270,8 @@ class KeyringDataKeyRotationIntegrationTest {
       var verdict = new TransactionTemplate(rotated.getBean(PlatformTransactionManager.class)).execute(status -> {
         var challenge = secondFactors.issueChallenge(ownerId, SessionTransport.BEARER, hash);
         return secondFactors.verifyChallenge(SecondFactorService.challengeDigest(challenge.challenge()).orElseThrow(),
-          account, SessionTransport.BEARER, TotpCodes.at(secret, Instant.now().plusSeconds(30)), null);
+          account, SessionTransport.BEARER,
+          new SecondFactorService.Proof(TotpCodes.at(secret, Instant.now().plusSeconds(30)), null, null));
       });
       assertThat(verdict).isEqualTo(SecondFactorService.Verdict.ACCEPTED);
     }

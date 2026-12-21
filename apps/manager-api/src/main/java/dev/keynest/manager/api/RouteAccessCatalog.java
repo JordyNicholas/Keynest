@@ -104,7 +104,14 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.ACCOUNT_SECOND_FACTOR_RECOVERY_CODES, SecondFactorController.class, "recoveryCodes",
       Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE, SecondFactorController.class, "disable",
-      Access.AUTHENTICATED));
+      Access.AUTHENTICATED),
+    // ADR-0034 §5: passkeys, browser sessions only (the controller refuses a bearer session).
+    new Route("GET", ApiPaths.ACCOUNT_PASSKEYS, PasskeyController.class, "list", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_PASSKEYS_OPTIONS, PasskeyController.class, "options", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_PASSKEYS, PasskeyController.class, "add", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_PASSKEY_RENAME, PasskeyController.class, "rename", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_PASSKEY_REMOVE, PasskeyController.class, "remove", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_PASSKEYS_REQUIRED, PasskeyController.class, "required", Access.AUTHENTICATED));
   private static final Map<Route, org.springframework.web.util.pattern.PathPattern> PATTERNS = ROUTES.stream()
     .collect(Collectors.toUnmodifiableMap(Function.identity(),
       route -> PathPatternParser.defaultInstance.parse(route.pattern())));
@@ -147,7 +154,11 @@ public class RouteAccessCatalog {
     "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_CONFIRM, "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_RECOVERY_CODES,
     "POST " + ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE,
     // The owner's own recent security events (ADR-0033 §2): a read of fixed fields.
-    "GET " + ApiPaths.ACCOUNT_ACTIVITY);
+    "GET " + ApiPaths.ACCOUNT_ACTIVITY,
+    // Passkeys (ADR-0034 §5): browser sessions only; password re-checks and an in-transaction check of this session.
+    "GET " + ApiPaths.ACCOUNT_PASSKEYS, "POST " + ApiPaths.ACCOUNT_PASSKEYS_OPTIONS,
+    "POST " + ApiPaths.ACCOUNT_PASSKEYS, "POST " + ApiPaths.ACCOUNT_PASSKEY_RENAME,
+    "POST " + ApiPaths.ACCOUNT_PASSKEY_REMOVE, "POST " + ApiPaths.ACCOUNT_PASSKEYS_REQUIRED);
 
   /**
    * Filter-side check before routing: eligible only when every catalog route this request could match is eligible, so
