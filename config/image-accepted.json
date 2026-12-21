@@ -1,0 +1,4 @@
+{
+  "_comment": "Accepted Manager API image findings (high or critical, with a fix). Reviewed by the maintainer; see docs/security/dependency-scanning.md. Each entry must match a current finding and expires within 45 days.",
+  "accepted": []
+}
