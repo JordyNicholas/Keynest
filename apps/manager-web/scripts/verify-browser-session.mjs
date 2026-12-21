@@ -937,5 +937,5 @@ try {
   const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(first)
     ? first : '';
   fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER',
-    fixed || (typeof counts === 'string' && /^[A-Za-z0-9 ,]{1,320}$/.test(counts) ? counts : ''));
+    fixed || (typeof counts === 'string' && /^[A-Za-z0-9 ,/-]{1,640}$/.test(counts) ? counts : ''));
 }
