@@ -344,21 +344,25 @@ async function main() {
     a.on('pageerror', () => { pageErrors++; });
     a.on('console', message => { if (message.type() === 'error') consoleErrors++; });
     diagnose = async () => {
-      const [dialogs, authQuery, visibility, invalid, busy, errors, filled, emailLength, passwordLength, shell] = await a.evaluate(() => [
+      // Only fixed path names and status numbers of this stage's lifecycle requests, as the front saw them.
+      const lifecycle = timeline.filter(entry => entry.stage === stage && entry.path.startsWith('/api/v1/browser/'))
+        .slice(-6).map(entry => `${entry.path.slice('/api/v1/browser/'.length).replace(/[^a-z/-]/g, '')} ${Number(entry.status)}`)
+        .join(' ') || 'none';
+      const page = await Promise.race([a.evaluate(() => [
         document.querySelectorAll('mat-dialog-container').length, new URLSearchParams(location.search).has('auth'),
         document.visibilityState === 'visible' ? 'visible' : 'hidden', document.querySelectorAll('form:invalid').length,
         document.querySelectorAll('[aria-busy="true"]').length,
         [...document.querySelectorAll('kn-inline-error, [role="alert"]')].filter(node => node.textContent.trim()).length,
         document.querySelector('mat-dialog-container')?.hasAttribute('data-fixture-filled') === true,
         document.querySelector('#auth-email')?.value.length ?? -1, document.querySelector('#auth-password')?.value.length ?? -1,
-        document.querySelector('.shell') !== null]);
+        document.querySelector('.shell') !== null]), new Promise(done => setTimeout(() => done(null), 1000))]).catch(() => null);
+      if (!Array.isArray(page)) return `page unread, lifecycle ${lifecycle}${trail ? ', ' + trail : ''}`;
+      const [dialogs, authQuery, visibility, invalid, busy, errors, filled, emailLength, passwordLength, shell] = page;
       const count = value => (Number.isInteger(value) ? value : -1);
-      // Only fixed path names and status numbers of this stage's lifecycle requests, as the front saw them.
-      const lifecycle = timeline.filter(entry => entry.stage === stage && entry.path.startsWith('/api/v1/browser/'))
-        .slice(-6).map(entry => `${entry.path.slice('/api/v1/browser/'.length).replace(/[^a-z/-]/g, '')} ${Number(entry.status)}`)
-        .join(' ') || 'none';
-      let sessionCookie = false;
-      try { sessionCookie = (await cookies()).some(entry => entry.name === SESSION); } catch { /* before the cookie helper exists */ }
+      // Bounded on its own: a slow cookie read must not cost the rest of the diagnosis.
+      const sessionCookie = await Promise.race([
+        (async () => (await cookies()).some(entry => entry.name === SESSION) ? 'yes' : 'no')(),
+        new Promise(done => setTimeout(() => done('unread'), 500))]).catch(() => 'unread');
       return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${count(dialogs)}, `
         + `auth query ${authQuery === true}, ${visibility === 'visible' ? 'visible' : 'hidden'}, `
         + `invalid forms ${count(invalid)}, busy ${count(busy)}, shown errors ${count(errors)}, `
