@@ -100,13 +100,36 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     other.close();
   });
 
+  it('keeps the passkey options of the code step once and sends a passkey response (ADR-0034)', async () => {
+    configure();
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    const options = { challenge: 'c2ludGhldGlj', rpId: 'keynest.example', allowCredentials: [] };
+    const result = sessions.signIn('owner@example.invalid', PASSWORD);
+    (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
+    (await next(LOGIN)).flush({ secondFactorRequired: true, challenge: 'synthetic-challenge', expiresAt, passkey: options,
+      passkeyRequired: true });
+    expect(await result).toEqual({ outcome: 'code-needed', expiresAt: Date.parse(expiresAt), passkey: true, passkeyRequired: true });
+    expect(sessions.codeStepPasskey()).toEqual(options);
+    expect(sessionStorage.length + localStorage.length).toBe(0);
+    const step = sessions.completeSignIn({ passkey: '{"id":"synthetic"}' });
+    const request = await next(CODE_STEP);
+    control(request, 'bootstrap-csrf');
+    expect(request.request.body).toEqual({ challenge: 'synthetic-challenge', passkey: '{"id":"synthetic"}' });
+    request.flush({}, { status: 401, statusText: 'Unauthorized' });
+    expect(await step).toEqual({ outcome: 'retry', status: 401 });
+    // A refused passkey spent the options; the step stays for a recovery code.
+    sessions.spendCodeStepPasskey();
+    expect(sessions.codeStepPasskey()).toBeUndefined();
+    expect(sessions.hasCodeStep()).toBe(true);
+  });
+
   it('keeps the challenge in memory and finishes the sign-in with a code and the bootstrap CSRF (ADR-0029)', async () => {
     configure();
     const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
     const result = sessions.signIn('owner@example.invalid', PASSWORD);
     (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
     (await next(LOGIN)).flush({ secondFactorRequired: true, challenge: 'synthetic-challenge', expiresAt });
-    expect(await result).toEqual({ outcome: 'code-needed', expiresAt: Date.parse(expiresAt) });
+    expect(await result).toEqual({ outcome: 'code-needed', expiresAt: Date.parse(expiresAt), passkey: false, passkeyRequired: false });
     expect(auth.signedIn()).toBe(false);
     expect(sessions.hasCodeStep()).toBe(true);
     expect(sessionStorage.length + localStorage.length).toBe(0);

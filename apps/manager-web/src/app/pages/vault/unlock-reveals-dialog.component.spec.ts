@@ -5,6 +5,7 @@ import { MatDialogRef } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { BrowserOwnerOperation, BrowserSessionService } from '../../auth/browser-session.service';
+import { Passkeys } from '../../auth/passkey';
 import { API_BASE_URL } from '../../injectionTokens';
 import { UnlockRevealsDialogComponent } from './unlock-reveals-dialog.component';
 
@@ -12,12 +13,17 @@ describe('Confirming the password to reveal more (ADR-0033)', () => {
   let closing: Subject<void>;
   let unlock: ReturnType<typeof vi.fn>;
   let close: ReturnType<typeof vi.fn>;
+  let check: ReturnType<typeof vi.fn>;
+  let prompt: { supported: () => boolean; get: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
   beforeEach(() => {
     sessionStorage.clear();closing = new Subject<void>();close = vi.fn();
     unlock = vi.fn((): Promise<BrowserOwnerOperation> => Promise.resolve({ outcome: 'done' }));
+    check = vi.fn(() => Promise.resolve({ outcome: 'ready', options: { challenge: 'c3ludGhldGlj' } }));
+    prompt = { supported: () => true, get: vi.fn(() => Promise.resolve({ outcome: 'done', credential: '{"id":"synthetic"}' })), create: vi.fn() };
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' },
-      { provide: BrowserSessionService, useValue: { unlockReveals: unlock } },
+      { provide: BrowserSessionService, useValue: { unlockReveals: unlock, passkeyCheck: check } },
+      { provide: Passkeys, useValue: prompt },
       { provide: MatDialogRef, useValue: { beforeClosed: () => closing, close } },
     ] });
     TestBed.inject(AuthService).setSession('synthetic-session', 'owner@example.invalid');
@@ -67,4 +73,25 @@ describe('Confirming the password to reveal more (ADR-0033)', () => {
       expect(component.error()).toContain(message);expect(component.busy()).toBe(false);expect(close).not.toHaveBeenCalled();
     });
   }
+
+  it('continues with a passkey from the unlock check and sends no code (ADR-0034)', async () => {
+    const { fixture, password, component } = open();
+    const button = fixture.nativeElement.querySelector('#unlock-reveals-passkey') as HTMLButtonElement;
+    expect(button.textContent).toContain('Continue with a passkey');
+    await component.submitPasskey();expect(component.error()).toContain('password');expect(check).not.toHaveBeenCalled();
+    password.value = 'Synthetic current credential';await component.submitPasskey();
+    expect(check).toHaveBeenCalledWith('unlock');expect(prompt.get).toHaveBeenCalledWith({ challenge: 'c3ludGhldGlj' });
+    expect(unlock).toHaveBeenCalledWith('Synthetic current credential', { passkey: '{"id":"synthetic"}' });
+    expect(password.value).toBe('');expect(close).toHaveBeenCalledWith(true);
+  });
+
+  it('keeps the dialog open when the passkey prompt is closed or the passkey is refused', async () => {
+    prompt.get.mockResolvedValueOnce({ outcome: 'cancelled' });
+    const { password, component } = open();
+    password.value = 'Synthetic current credential';await component.submitPasskey();
+    expect(component.error()).toContain('not used');expect(unlock).not.toHaveBeenCalled();expect(component.busy()).toBe(false);
+    unlock.mockResolvedValueOnce({ outcome: 'refused', status: 403, error: 'browser_passkey_incorrect' });
+    password.value = 'Synthetic current credential';await component.submitPasskey();
+    expect(component.error()).toContain('passkey was not accepted');expect(close).not.toHaveBeenCalled();
+  });
 });

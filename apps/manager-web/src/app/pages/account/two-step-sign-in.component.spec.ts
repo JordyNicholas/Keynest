@@ -2,6 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../auth/auth.service';
+import { BrowserSessionService } from '../../auth/browser-session.service';
+import { Passkeys } from '../../auth/passkey';
 import { API_BASE_URL } from '../../injectionTokens';
 import { TwoStepSignInComponent } from './two-step-sign-in.component';
 
@@ -123,5 +125,28 @@ describe('Account two-step sign-in (ADR-0029 §7)', () => {
     component.password.set('right');component.code.set('123456');component.regenerate();
     http.expectOne(`${URL}/recovery-codes`).flush({ code: 'RATE_LIMITED' }, { status: 429, statusText: 'Too Many Requests' });
     expect(component.error()).toContain('Too many attempts');
+  });
+  it('shows the passkeys section once it is on, and makes new codes with a passkey while Passkey required is on (ADR-0034)', async () => {
+    const prompt = TestBed.inject(Passkeys);
+    vi.spyOn(prompt, 'supported').mockReturnValue(true);
+    vi.spyOn(prompt, 'get').mockResolvedValue({ outcome: 'done', credential: '{"id":"synthetic"}' });
+    const check = vi.spyOn(TestBed.inject(BrowserSessionService), 'passkeyCheck').mockResolvedValue({ outcome: 'ready', options: { challenge: 'c3ludGhldGlj' } });
+    const { fixture, component, host } = open({ ...ON, passkeysAvailable: true, passkeys: 1, passkeyRequired: true });
+    http.expectOne('/api/v1/account/passkeys').flush({ required: true, passkeys: [] });
+    expect(host.querySelector('#passkeys-heading')?.textContent).toBe('Passkeys');
+    component.begin('regenerate');fixture.detectChanges();
+    expect(host.querySelector('#two-step-code')).toBeNull();
+    component.password.set('Synthetic account passphrase!42');
+    const regenerating = component.regenerate();await regenerating;
+    expect(check).toHaveBeenCalledWith('recovery-codes');
+    const request = http.expectOne(`${URL}/recovery-codes`);
+    expect(request.request.body).toEqual({ password: 'Synthetic account passphrase!42', passkey: '{"id":"synthetic"}' });
+    request.flush({ recoveryCodes: CODES });
+    expect(component.stage()).toBe('codes');
+  });
+
+  it('hides the passkeys section when the server has passkeys off', () => {
+    const { host } = open({ ...ON, passkeysAvailable: false, passkeys: 0, passkeyRequired: false });
+    expect(host.querySelector('#passkeys')).toBeNull();
   });
 });

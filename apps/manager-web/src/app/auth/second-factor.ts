@@ -5,10 +5,14 @@ export const SECOND_FACTOR_ATTEMPTS = 5;
 export interface SecondFactorStep {
   challenge: string;
   expiresAt: number;
+  /** ADR-0034: passkey request options for this same step, on browser sign-ins of owners with a passkey. */
+  passkey?: unknown;
+  /** ADR-0034 §1: Passkey required is on, so an authenticator code will not be taken. */
+  passkeyRequired?: boolean;
 }
 
-/** A code-step answer from either sign-in route. */
-export type SecondFactorProof = { code: string } | { recoveryCode: string };
+/** A code-step answer: a code or a recovery code on either route, or a passkey response on the browser route. */
+export type SecondFactorProof = { code: string } | { recoveryCode: string } | { passkey: string };
 
 export function isSecondFactorAnswer(body: unknown): body is { secondFactorRequired: true; challenge: string; expiresAt: string } {
   const value = body as { secondFactorRequired?: unknown; challenge?: unknown } | null;
@@ -16,10 +20,14 @@ export function isSecondFactorAnswer(body: unknown): body is { secondFactorRequi
     && typeof value.challenge === 'string' && value.challenge.length > 0;
 }
 
-export function secondFactorStep(body: { challenge: string; expiresAt?: unknown }, now = Date.now()): SecondFactorStep {
+export function secondFactorStep(body: { challenge: string; expiresAt?: unknown; passkey?: unknown; passkeyRequired?: unknown },
+  now = Date.now()): SecondFactorStep {
   const parsed = typeof body.expiresAt === 'string' ? Date.parse(body.expiresAt) : NaN;
   // The server's time decides; a missing or odd expiry falls back to the five minutes the ADR sets.
-  return { challenge: body.challenge, expiresAt: Number.isFinite(parsed) ? parsed : now + 5 * 60_000 };
+  const step: SecondFactorStep = { challenge: body.challenge, expiresAt: Number.isFinite(parsed) ? parsed : now + 5 * 60_000 };
+  if (typeof body.passkey === 'object' && body.passkey !== null) step.passkey = body.passkey;
+  if (body.passkeyRequired === true) step.passkeyRequired = true;
+  return step;
 }
 
 /** Six digits, ignoring spaces the owner may type to match how authenticator apps group them. */

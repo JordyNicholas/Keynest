@@ -13,6 +13,12 @@
           <button mat-stroked-button type="button" id="two-step-regenerate" (click)="begin('regenerate')">New recovery codes</button>
           <button mat-stroked-button type="button" id="two-step-disable" (click)="begin('disable')">Turn off</button>
         </div>
+        @if (passkeysShown(current)) {
+          <section class="two-step-passkeys" id="passkeys" aria-labelledby="passkeys-heading">
+            <h3 id="passkeys-heading">Passkeys</h3>
+            <kn-passkeys [recoveryCodesLeft]="current.recoveryCodesLeft" (changed)="load()" />
+          </section>
+        }
       } @else {
         <p id="two-step-state"><strong>Off.</strong> Your password alone signs in. With two-step sign-in, Keynest also asks for a 6-digit code from an authenticator app on your phone.</p>
         @if (current.setupAvailable) {
@@ -72,32 +78,38 @@
     }
     @case ('regenerate') {
       <form ngNativeValidate (ngSubmit)="regenerate()" [attr.aria-busy]="busy()">
-        <p>New recovery codes replace all your current ones. Enter your account password and a code from your authenticator app.</p>
+        <p>New recovery codes replace all your current ones. {{ passkeyRequired() ? 'Enter your account password, then use a passkey.' : 'Enter your account password and a code from your authenticator app.' }}</p>
         <label for="two-step-password">Account password</label>
         <input id="two-step-password" type="password" name="password" autocomplete="current-password" required
                [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
-        <label for="two-step-code">Code from your authenticator app</label>
-        <input id="two-step-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required
-               [disabled]="busy()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
+        @if (!passkeyRequired()) {
+          <label for="two-step-code">Code from your authenticator app</label>
+          <input id="two-step-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required
+                 [disabled]="busy()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
+        }
         <div class="row">
-          <button mat-flat-button type="submit" [disabled]="busy()">Make new codes</button>
+          <button mat-flat-button type="submit" [disabled]="busy()">{{ passkeyRequired() ? 'Continue with a passkey' : 'Make new codes' }}</button>
           <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
         </div>
       </form>
     }
     @case ('disable') {
       <form ngNativeValidate (ngSubmit)="disable()" [attr.aria-busy]="busy()">
-        <p>Turning it off means your password alone signs in. Your current sessions stay signed in.</p>
+        <p>Turning it off means your password alone signs in, and removes your passkeys from Keynest. Your current sessions stay signed in.</p>
         <label for="two-step-password">Account password</label>
         <input id="two-step-password" type="password" name="password" autocomplete="current-password" required
                [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
-        <label for="two-step-code">{{ useRecoveryCode() ? 'Recovery code' : 'Code from your authenticator app' }}</label>
-        <input id="two-step-code" type="text" name="proof"
-               [attr.inputmode]="useRecoveryCode() ? null : 'numeric'" [attr.autocomplete]="useRecoveryCode() ? 'off' : 'one-time-code'" maxlength="64" required
-               [disabled]="busy()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
+        @if (!passkeyRequired() || useRecoveryCode() || !passkeysSupported) {
+          <label for="two-step-code">{{ useRecoveryCode() || passkeyRequired() ? 'Recovery code' : 'Code from your authenticator app' }}</label>
+          <input id="two-step-code" type="text" name="proof"
+                 [attr.inputmode]="useRecoveryCode() || passkeyRequired() ? null : 'numeric'" [attr.autocomplete]="useRecoveryCode() || passkeyRequired() ? 'off' : 'one-time-code'" maxlength="64" required
+                 [disabled]="busy()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
+        }
         <div class="row">
-          <button mat-flat-button type="submit" [disabled]="busy()">Turn off</button>
-          <button mat-stroked-button type="button" (click)="toggleRecoveryCode()" [disabled]="busy()">{{ useRecoveryCode() ? 'Use the authenticator app' : 'Use a recovery code' }}</button>
+          <button mat-flat-button type="submit" [disabled]="busy()">{{ passkeyRequired() && !useRecoveryCode() && passkeysSupported ? 'Continue with a passkey' : 'Turn off' }}</button>
+          @if (!passkeyRequired() || passkeysSupported) {
+            <button mat-stroked-button type="button" (click)="toggleRecoveryCode()" [disabled]="busy()">{{ useRecoveryCode() ? (passkeyRequired() ? 'Use a passkey' : 'Use the authenticator app') : 'Use a recovery code' }}</button>
+          }
           <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
         </div>
       </form>

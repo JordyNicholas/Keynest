@@ -13,6 +13,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../app.routes';
 import { AuthFormComponent } from './auth-form.component';
 import { AuthService, BROWSER_CSRF_HEADER } from './auth.service';
+import { Passkeys } from './passkey';
 import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from './browser-session.service';
 import { ShellComponent } from '../layout/shell/shell.component';
 import { GeneratePasswordPageComponent } from '../pages/tools/generate-password.component';
@@ -31,15 +32,21 @@ describe('Browser-cookie builds', () => {
   let completeSignIn: Mock;
   let cancelCodeStep: Mock;
   let refreshPresentation: Mock;
+  let codeStepPasskey: Mock;
+  let spendCodeStepPasskey: Mock;
+  let getPasskey: Mock;
 
   beforeEach(() => {
     sessionStorage.clear();localStorage.clear();supported = true;
     signIn = vi.fn();
     signOut = vi.fn().mockResolvedValue('signed-out');
     completeSignIn = vi.fn();cancelCodeStep = vi.fn();refreshPresentation = vi.fn().mockResolvedValue(undefined);
+    codeStepPasskey = vi.fn(() => ({ challenge: 'c3ludGhldGlj' }));spendCodeStepPasskey = vi.fn();getPasskey = vi.fn();
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
-      { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut, completeSignIn, cancelCodeStep, refreshPresentation } }] });
+      { provide: BrowserSessionService, useValue: { enabled: true, supported: () => supported, signIn, signOut, completeSignIn, cancelCodeStep, refreshPresentation,
+        codeStepPasskey, spendCodeStepPasskey } },
+      { provide: Passkeys, useValue: { supported: () => true, get: getPasskey, create: vi.fn() } }] });
   });
   afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).match('/api/v1/vault/site-rules');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
@@ -55,7 +62,7 @@ describe('Browser-cookie builds', () => {
       const { form: entry, fixture } = form();
       const done = vi.fn();entry.authenticated.subscribe(done);
       const password = async () => {
-        signIn.mockResolvedValueOnce({ outcome: 'code-needed', expiresAt: Date.now() + 5 * 60_000 });
+        signIn.mockResolvedValueOnce({ outcome: 'code-needed', expiresAt: Date.now() + 5 * 60_000, passkey: false, passkeyRequired: false });
         entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');
         entry.submit();await settle();fixture.detectChanges();
         expect(entry.step()).toBe('code');expect(entry.password()).toBe('');
@@ -80,6 +87,35 @@ describe('Browser-cookie builds', () => {
       entry.code.set('654321');entry.submit();await settle();
       expect(done).toHaveBeenCalledTimes(1);expect(entry.step()).toBe('password');
       TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/login/second-factor');
+    });
+
+    it('offers the passkey on the code step, hides the code when Passkey required is on, and sends the response (ADR-0034)', async () => {
+      const settle = async () => { for (let i = 0; i < 3; i++) await Promise.resolve(); };
+      const { form: entry, fixture, host } = form();
+      const done = vi.fn();entry.authenticated.subscribe(done);
+      const password = async (passkeyRequired: boolean) => {
+        signIn.mockResolvedValueOnce({ outcome: 'code-needed', expiresAt: Date.now() + 5 * 60_000, passkey: true, passkeyRequired });
+        entry.email.set('owner@example.invalid');entry.password.set('Synthetic browser passphrase!42');
+        entry.submit();await settle();fixture.detectChanges();
+      };
+      await password(true);
+      expect(host.querySelector('#auth-passkey')).not.toBeNull();expect(host.querySelector('#auth-code')).toBeNull();
+      getPasskey.mockResolvedValueOnce({ outcome: 'cancelled' });
+      await entry.usePasskey();
+      expect(entry.error()).toContain('not used');expect(completeSignIn).not.toHaveBeenCalled();expect(spendCodeStepPasskey).not.toHaveBeenCalled();
+      getPasskey.mockResolvedValueOnce({ outcome: 'done', credential: '{"id":"synthetic"}' });
+      completeSignIn.mockResolvedValueOnce({ outcome: 'retry', status: 401 });
+      await entry.usePasskey();fixture.detectChanges();
+      expect(completeSignIn).toHaveBeenLastCalledWith({ passkey: '{"id":"synthetic"}' });
+      expect(spendCodeStepPasskey).toHaveBeenCalled();expect(entry.step()).toBe('code');
+      expect(host.querySelector('#auth-passkey')).toBeNull();
+      entry.startOver();
+      await password(false);
+      expect(host.querySelector('#auth-passkey')).not.toBeNull();expect(host.querySelector('#auth-code')).not.toBeNull();
+      getPasskey.mockResolvedValueOnce({ outcome: 'done', credential: '{"id":"synthetic"}' });
+      completeSignIn.mockResolvedValueOnce({ outcome: 'signed-in' });
+      await entry.usePasskey();
+      expect(done).toHaveBeenCalled();
     });
 
     it('signs in through the browser session, never the bearer route, and clears the password field', async () => {
