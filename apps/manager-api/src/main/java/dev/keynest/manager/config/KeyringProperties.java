@@ -100,6 +100,12 @@ public class KeyringProperties {
   private Duration retiredRetention = Duration.ofDays(365);
 
   /**
+   * ADR-0033 §5, T12: how long after the last confirmed backup of the state directory Manager warns, in the log and in
+   * {@code /actuator/health/backup}. Between one day and 365 days.
+   */
+  private Duration backupWarningAfter = Duration.ofDays(30);
+
+  /**
    * ADR-0026 §5: a path to write an encrypted copy of the keyring to. The start writes it, never over an existing file,
    * and stops; left set, the next start refuses because the file exists.
    */
@@ -177,6 +183,14 @@ public class KeyringProperties {
 
   public void setRetiredRetention(Duration retiredRetention) {
     this.retiredRetention = retiredRetention;
+  }
+
+  public Duration getBackupWarningAfter() {
+    return backupWarningAfter;
+  }
+
+  public void setBackupWarningAfter(Duration backupWarningAfter) {
+    this.backupWarningAfter = backupWarningAfter;
   }
 
   public String getBackup() {

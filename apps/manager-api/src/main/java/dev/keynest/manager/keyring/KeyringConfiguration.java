@@ -215,6 +215,18 @@ class KeyringConfiguration {
   }
 
   /**
+   * ADR-0033 §5, T12: warns at startup, and in {@code /actuator/health/backup}, when no backup of the state directory
+   * has been confirmed within {@code keynest.keyring.backup-warning-after}.
+   */
+  @Bean
+  KeyringBackupReminder keyringBackupHealthIndicator(KeyringRuntime runtime, KeyringProperties keyringProperties) {
+    KeyringBackupReminder reminder = new KeyringBackupReminder(runtime, Clock.systemUTC(),
+      keyringProperties.getBackupWarningAfter());
+    reminder.check();
+    return reminder;
+  }
+
+  /**
    * ADR-0026 §3: the scheduled master key rotation, whenever the keyring is on. {@code keynest.keyring.rotation.cron=-}
    * leaves it unscheduled.
    */

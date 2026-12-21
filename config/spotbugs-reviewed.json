@@ -352,7 +352,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyValidator",
-    "source_sha256": "b3b681155b105ecf420abb38de3c98bdbfa56c3d679b65cbca94fd24a8fa0b9d",
+    "source_sha256": "b9bcba70e63ad6878800a204f983e26a6bd30089df8039225caa853741d0560b",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -945,7 +945,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.KeyringProperties",
-    "source_sha256": "01b005eeb3cb373657718647074ce5923bb37a41d6dba1a16953ed5313e8634c",
+    "source_sha256": "7157c0e4fb1069a3612b6b96618624e0e7378627ff5e5ff3d3001098454e7899",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",

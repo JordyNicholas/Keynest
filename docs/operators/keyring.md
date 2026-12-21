@@ -21,6 +21,7 @@
 | `keynest.keyring.compromise` (`KEYNEST_KEYRING_COMPROMISE`) | empty | `request`, then a one-time code: replaces every master key and data key after a suspected leak (below). |
 | `keynest.keyring.reseal.interval-millis` (`KEYNEST_KEYRING_RESEAL_INTERVAL_MILLIS`) | `30000` | How often the background reseal moves items off retiring data keys, 1000 to 3600000 (below). |
 | `keynest.keyring.retired-retention` (`KEYNEST_KEYRING_RETIRED_RETENTION`) | `365d` | How long a retired master key keeps its bytes (below). |
+| `keynest.keyring.backup-warning-after` (`KEYNEST_KEYRING_BACKUP_WARNING_AFTER`) | `30d` | How long after the last confirmed backup the API warns that one is due, `1d` to `365d` ([below](#when-a-backup-is-due)). |
 | `keynest.keyring.backup` (`KEYNEST_KEYRING_BACKUP`) | empty | A file path: writes an encrypted keyring backup there, then stops (below). |
 | `keynest.keyring.backup-passphrase-file` (`KEYNEST_KEYRING_BACKUP_PASSPHRASE_FILE`) | empty | The file holding the keyring backup passphrase, for a backup or a restore. |
 | `keynest.keyring.restore` (`KEYNEST_KEYRING_RESTORE`) | empty | `request`, then a one-time code: restores a keyring backup (below). |
@@ -170,6 +171,15 @@ Back up the state directory after it is created and after every rotation, then t
 3. Start with `keynest.keyring.backup-confirmed=<code>`. The keyring records the date of the confirmation, and the log says so.
 
 A confirmation counts for the next rotation when it is later than the moment the pending master key was generated: such a backup holds the key that the rotation will activate. Rotation, backup confirmation, data key rotation, keyring backup and restore cannot be set in the same start: run one per start.
+
+### When a backup is due
+
+With the keyring on, the API warns when no backup has been confirmed within `keynest.keyring.backup-warning-after` (`KEYNEST_KEYRING_BACKUP_WARNING_AFTER`, 30 days by default), or none ever was:
+
+- **In the log**, at startup and again whenever the warning starts while the API runs: `No backup of the state directory has been confirmed since <date>` (or `ever`).
+- **In the health endpoint:** `GET /actuator/health/backup` answers `{"status":"BACKUP_DUE"}`, and `{"status":"UP"}` once a backup is confirmed within the window. Both answer HTTP 200, and `BACKUP_DUE` never changes the aggregate health or readiness, so an orchestrator does not restart or drain the API for it. Point a monitor that alerts on the status text at it.
+
+A new installation shows the warning from its first start, until its first backup is confirmed. Back up and confirm as above to clear it; the next health check reports UP. The warning only shows that nobody confirmed a backup recently: it cannot tell whether a backup restores, so keep running the [rotation drill](#the-rotation-drill). With the keyring off there is no state directory, and the group always reports UP.
 
 **Restoring a state directory backup by copying files back** works only for a backup taken after the last rotation. Startup refuses an older one, because the database already names a key that was still pending in that backup. The key is in the backup, so nothing is lost: move the copied keyring file out of the state directory again and restore a [keyring backup](#restoring-a-keyring-backup) with no keyring file in place, which completes the rotation.
 

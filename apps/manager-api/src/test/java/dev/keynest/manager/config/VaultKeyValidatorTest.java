@@ -536,6 +536,25 @@ class VaultKeyValidatorTest {
       .doesNotThrowAnyException();
   }
 
+  @Test
+  void backupWarningWindowIsBetweenOneDayAndAYear() {
+    VaultKeyProperties vault = properties("ab".repeat(32), false);
+    KeyringProperties keyring = keyringOff();
+    assertThat(keyring.getBackupWarningAfter()).isEqualTo(java.time.Duration.ofDays(30));
+    for (java.time.Duration bad : new java.time.Duration[]{null, java.time.Duration.ofHours(23),
+      java.time.Duration.ofDays(366)}) {
+      keyring.setBackupWarningAfter(bad);
+      assertThatThrownBy(() -> new VaultKeyValidator(vault, keyring, new MockEnvironment()).validate())
+        .hasMessage("keynest.keyring.backup-warning-after must be between 1d and 365d");
+    }
+    for (java.time.Duration good : new java.time.Duration[]{java.time.Duration.ofDays(1),
+      java.time.Duration.ofDays(365)}) {
+      keyring.setBackupWarningAfter(good);
+      assertThatCode(() -> new VaultKeyValidator(vault, keyring, new MockEnvironment()).validate())
+        .doesNotThrowAnyException();
+    }
+  }
+
   private static KeyringProperties keyring() {
     KeyringProperties keyring = keyringOff();
     keyring.setEnabled(true);
