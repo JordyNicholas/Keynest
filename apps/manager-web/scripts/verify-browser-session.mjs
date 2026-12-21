@@ -105,7 +105,8 @@ async function fillIn(page, selector, value) {
   // A dialog can still move focus, or clear its fields, while typing starts; a fill never submits, so retry it once.
   for (let attempt = 1; ; attempt++) {
     const landed = await act(page, selector, async element => {
-      await element.evaluate(input => { input.value = ''; });
+      // Marks the dialog that was filled, so a failure can tell a replaced dialog from a cleared one.
+      await element.evaluate(input => { input.value = '';input.closest('mat-dialog-container')?.setAttribute('data-fixture-filled', ''); });
       await element.type(value);
       return element.evaluate((input, expected) => input.value === expected && document.activeElement === input, value);
     });
@@ -249,7 +250,7 @@ async function main() {
         if (path.startsWith('/api/v1/')) {
           const headers = {};
           for (const name of FORWARDED) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
-          const entry = { path, method: req.method, arrived: Date.now(), done: 0,
+          const entry = { path, method: req.method, arrived: Date.now(), done: 0, status: 0, stage,
             sessionCookieSent: (req.headers.cookie ?? '').includes(SESSION + '=') };
           timeline.push(entry);
           const delay = path === '/api/v1/browser/login' ? delayLogin : 0;
@@ -258,7 +259,7 @@ async function main() {
             const chunks = [];
             reply.on('data', chunk => chunks.push(chunk));
             reply.on('end', () => setTimeout(() => {
-              entry.done = Date.now();
+              entry.done = Date.now();entry.status = reply.statusCode;
               for (const header of [reply.headers['set-cookie'] ?? []].flat()) {
                 const value = /^__Host-keynest-[a-z]+=([^;]*)/.exec(header)?.[1];
                 if (value) { issuedCookies.add(value);secrets.add(value); }
@@ -343,15 +344,26 @@ async function main() {
     a.on('pageerror', () => { pageErrors++; });
     a.on('console', message => { if (message.type() === 'error') consoleErrors++; });
     diagnose = async () => {
-      const [dialogs, authQuery, visibility, invalid, busy, errors] = await a.evaluate(() => [
+      const [dialogs, authQuery, visibility, invalid, busy, errors, filled, emailLength, passwordLength, shell] = await a.evaluate(() => [
         document.querySelectorAll('mat-dialog-container').length, new URLSearchParams(location.search).has('auth'),
         document.visibilityState === 'visible' ? 'visible' : 'hidden', document.querySelectorAll('form:invalid').length,
         document.querySelectorAll('[aria-busy="true"]').length,
-        [...document.querySelectorAll('kn-inline-error, [role="alert"]')].filter(node => node.textContent.trim()).length]);
+        [...document.querySelectorAll('kn-inline-error, [role="alert"]')].filter(node => node.textContent.trim()).length,
+        document.querySelector('mat-dialog-container')?.hasAttribute('data-fixture-filled') === true,
+        document.querySelector('#auth-email')?.value.length ?? -1, document.querySelector('#auth-password')?.value.length ?? -1,
+        document.querySelector('.shell') !== null]);
       const count = value => (Number.isInteger(value) ? value : -1);
+      // Only fixed path names and status numbers of this stage's lifecycle requests, as the front saw them.
+      const lifecycle = timeline.filter(entry => entry.stage === stage && entry.path.startsWith('/api/v1/browser/'))
+        .slice(-6).map(entry => `${entry.path.slice('/api/v1/browser/'.length).replace(/[^a-z/-]/g, '')} ${Number(entry.status)}`)
+        .join(' ') || 'none';
+      let sessionCookie = false;
+      try { sessionCookie = (await cookies()).some(entry => entry.name === SESSION); } catch { /* before the cookie helper exists */ }
       return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${count(dialogs)}, `
         + `auth query ${authQuery === true}, ${visibility === 'visible' ? 'visible' : 'hidden'}, `
-        + `invalid forms ${count(invalid)}, busy ${count(busy)}, shown errors ${count(errors)}${trail ? ', ' + trail : ''}`;
+        + `invalid forms ${count(invalid)}, busy ${count(busy)}, shown errors ${count(errors)}, `
+        + `filled dialog ${filled === true}, field lengths ${count(emailLength)}/${count(passwordLength)}, shell ${shell === true}, `
+        + `session cookie ${sessionCookie}, lifecycle ${lifecycle}${trail ? ', ' + trail : ''}`;
     };
     const requests = [];
     a.on('request', request => {
