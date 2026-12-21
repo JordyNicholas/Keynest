@@ -7,6 +7,7 @@ import dev.keynest.manager.http.SecretBody;
 import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
 import dev.keynest.manager.policy.PasswordChecks;
+import dev.keynest.manager.config.PublicToolsProperties;
 import dev.keynest.manager.config.ToolsDemoProperties;
 import dev.keynest.manager.security.PasswordHashingService;
 import dev.keynest.policy.PasswordPolicy;
@@ -58,11 +59,13 @@ public class ToolsController {
   private final PasswordHashingService passwords;
   private final ClientIpResolver clients;
   private final ToolsDemoProperties demoProperties;
+  private final PublicToolsProperties.Access access;
   private final byte[] demoKey;
 
   public ToolsController(PasswordPolicy defaultPolicy, PasswordGenerator generator, KeynestSeal seal,
     PasswordHashingService passwords, ToolsDemoProperties demoProperties, AccountPasswordPolicyService accountPolicies,
-    ClientIpResolver clients, PasswordChecks checks) {
+    ClientIpResolver clients, PasswordChecks checks, PublicToolsProperties publicTools) {
+    this.access = publicTools.getPublicAccess();
     this.clients = clients;
     this.checks = checks;
     this.accountPolicies = accountPolicies;
@@ -93,6 +96,7 @@ public class ToolsController {
   @PostMapping("/validate")
   public Map<String, Object> validate(@RequestBody ValidateRequest request,
     @RequestParam(name = "operation", defaultValue = "update") String operation, HttpServletRequest http) {
+    requireToolsOpen(http);
     PolicyOperation op = PolicyOperation.fromWire(operation);
     CredentialKind kind = kindOf(request.kind());
     if (kind != CredentialKind.LOGIN) {
@@ -111,6 +115,7 @@ public class ToolsController {
   @PostMapping("/generate")
   public Map<String, Object> generate(@RequestParam(name = "policyId", required = false) String policyId,
     @RequestParam(name = "kind", required = false) String kindName, HttpServletRequest http) {
+    requireToolsOpen(http);
     CredentialKind kind = kindOf(kindName);
     if (kind != CredentialKind.LOGIN) {
       // ADR-0031 §1: only kinds Keynest generates; tokens, keys and codes come from their issuer.
@@ -154,7 +159,8 @@ public class ToolsController {
   }
 
   @PostMapping("/seal")
-  public Map<String, Object> seal(@RequestBody SealRequest request) {
+  public Map<String, Object> seal(@RequestBody SealRequest request, HttpServletRequest http) {
+    requireToolsOpen(http);
     requireDemoEnabled();
     byte[] aad = defaultPolicy.id().getBytes(StandardCharsets.UTF_8);
     SealEnvelope envelope = seal.seal(request.plaintext().getBytes(StandardCharsets.UTF_8), demoKey,
@@ -165,7 +171,8 @@ public class ToolsController {
   }
 
   @PostMapping("/open")
-  public Map<String, Object> open(@RequestBody OpenRequest request) {
+  public Map<String, Object> open(@RequestBody OpenRequest request, HttpServletRequest http) {
+    requireToolsOpen(http);
     requireDemoEnabled();
     byte[] raw = Base64.getUrlDecoder().decode(request.envelopeBase64());
     SealEnvelope envelope = SealEnvelope.fromBytes(raw);
@@ -177,6 +184,7 @@ public class ToolsController {
 
   @PostMapping("/hash-password")
   public Map<String, Object> hashPassword(@RequestBody HashRequest request, HttpServletRequest http) {
+    requireToolsOpen(http);
     if (request == null || request.password() == null) {
       // Reject before taking a hashing slot; a missing password is a client error, not a server failure (#434).
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid request");
@@ -187,6 +195,7 @@ public class ToolsController {
 
   @PostMapping("/verify-password")
   public Map<String, Object> verifyPassword(@RequestBody VerifyRequest request, HttpServletRequest http) {
+    requireToolsOpen(http);
     boolean ok = request.password() != null && isSupportedPasswordHash(request.hash()) && passwords
       .verify(PasswordHashingService.Work.anonymous(clients.resolve(http)), request.password(), request.hash());
     return Map.of("valid", ok);
@@ -232,6 +241,17 @@ public class ToolsController {
     public String toString() {
       return "VerifyRequest[redacted]";
     }
+  }
+
+  /**
+   * ADR-0033 §5 (T10): {@code KEYNEST_PUBLIC_TOOLS}. Off hides the tools that take or return a password; signed-in
+   * keeps them for an owner that central authentication resolved (a bearer, or a CSRF-checked browser session).
+   */
+  private void requireToolsOpen(HttpServletRequest http) {
+    if (access == PublicToolsProperties.Access.OFF)
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "the password tools are turned off");
+    if (access == PublicToolsProperties.Access.SIGNED_IN && RequestOwner.optional(http) == null)
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "sign in to use the password tools");
   }
 
   private void requireDemoEnabled() {

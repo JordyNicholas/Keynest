@@ -45,6 +45,18 @@ Manager does not start with `DEBUG` or `TRACE` on the root logger or on Keynest'
 
 For a debugging session, set `KEYNEST_LOGGING_ALLOW_DEBUG=true`; Manager then starts and warns once, naming the loggers. Even then, the two Spring loggers that print request and response objects (`org.springframework.web.servlet.mvc.method.annotation` and `org.springframework.web.method`) stay at `INFO` unless you set them yourself. Turn debug logging off again afterwards, and delete the logs it wrote. Any value other than `true` or `false` stops startup.
 
+## Who may use the password tools
+
+The password tools on Manager Web's tools page, and any other client, call API routes that take or return a password: `POST /tools/validate`, `/tools/generate`, `/tools/hash-password` and `/tools/verify-password` (and the development-only `/tools/seal` and `/tools/open`). `KEYNEST_PUBLIC_TOOLS` (`keynest.tools.public-access`) decides who may use them (ADR-0033 §5, T10):
+
+| Value | Who | Anyone else gets |
+| --- | --- | --- |
+| `on` (default) | Anyone, as before | |
+| `signed-in` | A signed-in owner, by bearer or by browser session | `401` |
+| `off` | No one | `404` |
+
+`GET /tools/health` and `GET /tools/policy` stay open whatever the value: they take no password and return none. Choose `signed-in` or `off` for an installation that only its owners reach and that has no use for anonymous tools: it stops the API from serving as an open password checker or hashing service. Manager Web says so on the check page when the API refuses. Generating a password happens in the browser, so the generator page keeps working. The rate limits on validate, hash-password and verify-password apply in every mode, and a refused request still counts against them. With `off`, a request with a malformed body can still get `400` or `415` before the `404`, which shows that the route exists; it does no password work. The value must be exactly `on`, `signed-in` or `off`; anything else, an empty value included, stops startup. The setting works with and without the Docker profile.
+
 ## Saturation and admission failures
 
 Hashing slots and bounded client/route and login-identifier tables protect process resources, but can deny legitimate users when occupied/full. A 503 at password-work admission and a 429 at a limiter are distinct from probe health; readiness can remain UP. See [availability controls](../security/controls/availability.md) for admission ordering, expiry/recovery, safe tuning, restart/replica limits and shared ingress requirements. Do not automatically replay an uncertain mutation after a connection failure. This guidance does not accept the open T01/T09/T13 residual risks.
