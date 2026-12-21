@@ -47,7 +47,7 @@ See [expiry inputs](../manager/vault.md#additive-api-contract), [native backup a
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/tools/health` | Read the tools status and default policy ID |
+| GET | `/tools/health` | Read the tools status, the default policy ID, and whether the vault uses the public demo key (`demoKey`) and the demo seal and open answer (`developmentTools`); no sign-in |
 | GET | `/tools/policy` | Read the effective policy, with optional matching `policyId` |
 | POST | `/tools/generate` | Generate under the effective policy |
 | POST | `/tools/validate` | Validate a sample for `create`, `update`, `rotate`, or `generate` |

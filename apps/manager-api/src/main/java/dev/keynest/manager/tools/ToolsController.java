@@ -9,6 +9,9 @@ import dev.keynest.manager.policy.AccountPasswordPolicyService;
 import dev.keynest.manager.policy.PasswordChecks;
 import dev.keynest.manager.config.PublicToolsProperties;
 import dev.keynest.manager.config.ToolsDemoProperties;
+import dev.keynest.manager.config.VaultKeyProperties;
+import dev.keynest.manager.keyring.KeyringFile;
+import dev.keynest.manager.keyring.KeyringRuntime;
 import dev.keynest.manager.security.PasswordHashingService;
 import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.PolicyOperation;
@@ -61,11 +64,16 @@ public class ToolsController {
   private final ToolsDemoProperties demoProperties;
   private final PublicToolsProperties.Access access;
   private final byte[] demoKey;
+  private final KeyringRuntime keyring;
+  private final boolean environmentDemoKey;
 
   public ToolsController(PasswordPolicy defaultPolicy, PasswordGenerator generator, KeynestSeal seal,
     PasswordHashingService passwords, ToolsDemoProperties demoProperties, AccountPasswordPolicyService accountPolicies,
-    ClientIpResolver clients, PasswordChecks checks, PublicToolsProperties publicTools) {
+    ClientIpResolver clients, PasswordChecks checks, PublicToolsProperties publicTools, KeyringRuntime keyring,
+    VaultKeyProperties vaultProperties) {
     this.access = publicTools.getPublicAccess();
+    this.keyring = keyring;
+    this.environmentDemoKey = VaultKeyProperties.DEMO_KEY_HEX.equalsIgnoreCase(vaultProperties.getKeyHex());
     this.clients = clients;
     this.checks = checks;
     this.accountPolicies = accountPolicies;
@@ -78,9 +86,21 @@ public class ToolsController {
     this.demoKey = this.setKey();
   }
 
+  /**
+   * Public and unauthenticated. ADR-0033 §5, T08: {@code demoKey} says whether the vault reads with the public demo key
+   * (a demo-marked keyring, or the demo environment key with the keyring off) and {@code developmentTools} whether the
+   * demo seal and open answer, so the HTTPS ingress checker can fail a real host that has either. Neither names a key.
+   */
   @GetMapping("/health")
   public Map<String, Object> health() {
-    return Map.of("status", "ok", "product", "keynest-manager-api", "policyId", defaultPolicy.id());
+    return Map.of("status", "ok", "product", "keynest-manager-api", "policyId", defaultPolicy.id(), "demoKey",
+      demoVaultKey(), "developmentTools", demoProperties.isEnabled() && access != PublicToolsProperties.Access.OFF);
+  }
+
+  private boolean demoVaultKey() {
+    if (keyring.enabled())
+      return keyring.keyring().map(KeyringFile::containsDemoKey).orElse(false);
+    return environmentDemoKey;
   }
 
   @GetMapping("/policy")

@@ -5,9 +5,11 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from ipaddress import ip_address
 import json
+import os
 from pathlib import Path
 import re
 import ssl
+import subprocess
 import sys
 import time
 from urllib.error import HTTPError, URLError
@@ -16,6 +18,12 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Requ
 
 
 MAX_HTML = 2 * 1024 * 1024
+MAX_JSON = 16 * 1024
+# ADR-0033 §5, T22: the key exchange groups OpenSSL can name. The hybrid post-quantum ones are True. Any other name is
+# reported as OTHER, so the report never repeats text the tool printed.
+GROUPS = {'X25519MLKEM768': True, 'SecP256r1MLKEM768': True, 'SecP384r1MLKEM1024': True, 'X25519': False,
+  'X448': False, 'secp256r1': False, 'prime256v1': False, 'secp384r1': False, 'secp521r1': False}
+OFFERED_GROUPS = 'X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024:X25519:secp256r1:secp384r1'
 BASE_HEADERS = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY'}
 WEB_CSP = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
 API_CSP = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
@@ -130,7 +138,7 @@ def connection(ca_file=None):
   return build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=context))
 
 
-def fetch(opener, url, timeout, html=False):
+def fetch(opener, url, timeout, html=False, limit=MAX_HTML):
   request = Request(url, method='GET', headers={'Accept-Encoding': 'identity', 'User-Agent': 'Keynest-Ingress-Check/1'})
   try:
     try:
@@ -144,11 +152,11 @@ def fetch(opener, url, timeout, html=False):
         deadline = time.monotonic() + timeout
         while True:
           require(time.monotonic() < deadline, 'BODY_TIMEOUT')
-          chunk = response.read1(min(65536, MAX_HTML + 1 - len(body)))
+          chunk = response.read1(min(65536, limit + 1 - len(body)))
           if not chunk:
             break
           body.extend(chunk)
-          require(len(body) <= MAX_HTML, 'BODY_LIMIT')
+          require(len(body) <= limit, 'BODY_LIMIT')
       return response.status, response.headers, bytes(body)
   except (ssl.SSLError, URLError, TimeoutError, OSError):
     raise CheckFailure('TRANSPORT') from None
@@ -184,6 +192,85 @@ def redirect(opener, source, destination, timeout):
   require(urljoin(source, single(headers, 'Location')) == destination, 'REDIRECT_DESTINATION')
 
 
+def run_openssl(arguments, timeout):
+  """The one place the checker runs a program: the local openssl, never through a shell. Output is read as ASCII."""
+  environment = {'PATH': os.environ.get('PATH', ''), 'LC_ALL': 'C'}
+  # Windows needs SYSTEMROOT for its socket library.
+  for name in ('SYSTEMROOT', 'SystemRoot'):
+    if name in os.environ:
+      environment[name] = os.environ[name]
+  done = subprocess.run(['openssl', *arguments], stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+    check=False, env=environment)
+  return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode('ascii', 'replace'),
+    done.stderr.decode('ascii', 'replace'))
+
+
+def openssl_version(timeout):
+  """None when OpenSSL 3.5 or later can read the group, else the reason it cannot."""
+  try:
+    version = run_openssl(['version'], timeout)
+  except (OSError, subprocess.SubprocessError):
+    return 'OPENSSL_MISSING'
+  output = version.stdout or ''
+  if version.returncode != 0 or not output.strip():
+    return 'OPENSSL_MISSING'
+  match = re.match(r'OpenSSL ([0-9]+)\.([0-9]+)', output)
+  if match is None:
+    return 'OPENSSL_UNSUPPORTED'
+  if (int(match.group(1)), int(match.group(2))) < (3, 5):
+    return 'OPENSSL_TOO_OLD'
+  return None
+
+
+def key_exchange(url, timeout, unavailable):
+  """ADR-0033 §5, T22: the group the ingress picks when offered hybrid and classical groups, through OpenSSL 3.5+."""
+  if unavailable:
+    return {'result': 'UNAVAILABLE', 'category': unavailable}
+  try:
+    parsed = urlsplit(url)
+    host, port = parsed.hostname, parsed.port or 443
+    arguments = ['s_client', '-connect', ('[' + host + ']' if ':' in host else host) + ':' + str(port),
+      '-groups', OFFERED_GROUPS, '-brief']
+    try:
+      ip_address(host)
+    except ValueError:
+      arguments += ['-servername', host]
+    try:
+      handshake = run_openssl(arguments, timeout)
+    except (OSError, subprocess.SubprocessError):
+      return {'result': 'UNAVAILABLE', 'category': 'TRANSPORT'}
+    output = (handshake.stdout or '') + '\n' + (handshake.stderr or '')
+    found = re.search(r'Negotiated (?:TLS1\.3 )?group: *([A-Za-z0-9_-]{1,40})', output) or re.search(
+      r'(?:Server|Peer) Temp Key: *(?:ECDH, *)?([A-Za-z0-9_-]{1,40})', output)
+    if found is None:
+      return {'result': 'UNAVAILABLE', 'category': 'NO_GROUP'}
+    names = {name.lower(): name for name in GROUPS}
+    group = names.get(found.group(1).lower())
+    if group is None:
+      return {'result': 'REPORTED', 'group': 'OTHER', 'postQuantum': False}
+    return {'result': 'REPORTED', 'group': group, 'postQuantum': GROUPS[group]}
+  except Exception:
+    # The key exchange is a report: an error here must not cost the checks their results.
+    return {'result': 'UNAVAILABLE', 'category': 'ERROR'}
+
+
+def demo_settings(body):
+  """ADR-0033 §5, T08: a real host must not use the demo vault key or answer the demo seal and open."""
+  try:
+    health = json.loads(body.decode('utf-8'))
+  except (UnicodeDecodeError, ValueError):
+    raise CheckFailure('HEALTH_BODY') from None
+  require(isinstance(health, dict) and isinstance(health.get('demoKey'), bool)
+    and isinstance(health.get('developmentTools'), bool), 'HEALTH_BODY')
+  require(health['demoKey'] is False, 'DEMO_KEY')
+  require(health['developmentTools'] is False, 'DEVELOPMENT_TOOLS')
+
+
+def address(url):
+  parsed = urlsplit(url)
+  return parsed.hostname.lower(), parsed.port or 443
+
+
 def run_checks(args):
   web = target(args.web_url)
   api = target(args.api_url, path='/api/v1')
@@ -216,24 +303,35 @@ def run_checks(args):
     require(body == expected_document, 'DOCUMENT_ARTIFACT')
     document_policy(body, policy['document'])
 
-  def api_response(path, expected):
-    status, headers, _ = fetch(opener, api + path, args.timeout)
+  def api_response(path, expected, inspect=None):
+    status, headers, body = fetch(opener, api + path, args.timeout, html=inspect is not None, limit=MAX_JSON)
     require(status == expected, 'STATUS')
     baseline(headers)
     require(single(headers, 'Content-Security-Policy') == API_CSP, 'RESPONSE_POLICY')
     require(single(headers, 'Content-Type').split(';', 1)[0].lower() == 'application/json', 'CONTENT_TYPE')
     if expected == 401:
       require('no-store' in [part.strip().lower() for part in single(headers, 'Cache-Control').split(',')], 'CACHE_POLICY')
+    if inspect is not None:
+      inspect(body)
 
   check('WEB_ROOT', lambda: web_document(web))
   check('WEB_DEEP_LINK', lambda: web_document(web + 'vault'))
   check('API_HEALTH', lambda: api_response('/tools/health', 200))
   check('API_UNAUTHENTICATED', lambda: api_response('/vault/items', 401))
+  check('API_DEMO_SETTINGS', lambda: api_response('/tools/health', 200, demo_settings))
   if web_http:
     check('WEB_HTTP_REDIRECT', lambda: redirect(opener, web_http, web, args.timeout))
   if api_http:
     check('API_HTTP_REDIRECT', lambda: redirect(opener, api_http, api + '/tools/health', args.timeout))
-  return results
+  unavailable = openssl_version(args.timeout)
+  exchanges = [('WEB', key_exchange(web, args.timeout, unavailable))]
+  if address(api) != address(web):
+    exchanges.append(('API', key_exchange(api, args.timeout, unavailable)))
+  if args.require_post_quantum:
+    for name, exchange in exchanges:
+      check(name + '_POST_QUANTUM', lambda exchange=exchange: require(exchange.get('postQuantum') is True,
+        'CLASSICAL_GROUP' if exchange['result'] == 'REPORTED' else exchange['category']))
+  return results, [{'address': name, **exchange} for name, exchange in exchanges]
 
 
 class SafeParser(argparse.ArgumentParser):
@@ -253,14 +351,16 @@ def main(argv=None):
   parser.add_argument('--web-http-url', help='Optional exact HTTP root URL; redirect is checked without following it')
   parser.add_argument('--api-http-url', help='Optional exact HTTP /api/v1/tools/health URL')
   parser.add_argument('--timeout', type=float, default=5)
+  parser.add_argument('--require-post-quantum', action='store_true',
+    help='Fail unless each address negotiates a hybrid post-quantum key exchange (needs OpenSSL 3.5 or later)')
   try:
     args = parser.parse_args(argv)
     require(re.fullmatch('[0-9a-f]{40}', args.revision) is not None, 'REVISION')
     require(0 < args.timeout <= 10, 'TIMEOUT')
-    results = run_checks(args)
+    results, exchanges = run_checks(args)
     passed = all(result['result'] == 'PASS' for result in results)
     report = {'schemaVersion': 1, 'time': datetime.now(timezone.utc).isoformat(), 'declaredRevision': args.revision,
-      'result': 'PASS' if passed else 'FAIL', 'checks': results}
+      'result': 'PASS' if passed else 'FAIL', 'checks': results, 'keyExchange': exchanges}
   except CheckFailure as failure:
     report = {'schemaVersion': 1, 'result': 'FAIL', 'category': str(failure)}
     passed = False

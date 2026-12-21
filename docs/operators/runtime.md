@@ -24,7 +24,7 @@ curl --fail http://localhost:8080/actuator/health/liveness
 curl --fail http://localhost:8080/actuator/health/readiness
 ```
 
-The tools `/api/v1/tools/health` endpoint remains a compatibility/demo response and does not check the database. Use the readiness endpoint for traffic routing. See the [Compose options](local-setup.md) and verify the chosen probe routing and orchestration settings in the target environment.
+The tools `/api/v1/tools/health` endpoint remains a compatibility/demo response and does not check the database. It also says whether the vault reads with the public demo key (`demoKey`) and whether the demo seal and open answer (`developmentTools`), so the [HTTPS ingress checker](https-ingress.md) can fail a real host that has either; both are `false` on a correctly configured installation. `demoKey` is `true` while any key marked as the demo key is in the keyring, whatever its state. Like the rest of the route, both fields need no sign-in, so anyone who reaches the API sees them. Use the readiness endpoint for traffic routing. See the [Compose options](local-setup.md) and verify the chosen probe routing and orchestration settings in the target environment.
 
 `HealthEndpointIntegrationTest` exercises healthy responses, datasource failure/recovery, liveness independence, and denial of diagnostic endpoints. The outage is injected into the datasource after application startup; a PostgreSQL network-outage rehearsal remains deployment evidence to collect. See [database migrations](database-migrations.md) and the [threat model](../security/threat-model.md) for backup/restore and release checks.
 
