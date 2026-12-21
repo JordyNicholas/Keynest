@@ -10,7 +10,7 @@
 3. Real Safari on a GitHub Mac runner counts as the Safari check for M1; a hand walkthrough in Safari stays recorded as untested.
 4. The §5 plan stands: the listed fixes are built after T02, the next ADRs are passkeys, metadata sealing, recently deleted and the zero-knowledge study, and T09/T13 (application part), T18 and T19 are accepted as stated.
 
-**T02 build, December 20, 2026.** Step 1 (API) merged as #563, step 2 (Manager Web) as #564, the Angular 22 move that cleared #381 as #565 (D31), step 3 (Safari in CI) as #566, each on the owner's yes, and step 4 (docs) under D16. T02 now reads Medium with the residual in §4; whether that residual is acceptable is the owner's decision, which closes M1 and #278 if he says yes.
+**T02 build, December 20, 2026.** Step 1 (API) merged as #563, step 2 (Manager Web) as #564, the Angular 22 move that cleared #381 as #565 (D31), step 3 (Safari in CI) as #566, each on the owner's yes, and step 4 (docs, with a test fix) as a reviewed docs and bugfix change (D17). T02 now reads Medium with the residual in §4; whether that residual is acceptable is the owner's decision, which closes M1 and #278 if he says yes.
 
 ## Context
 
