@@ -9,6 +9,7 @@ on:
       - 'scripts/publish_source_release.py'
       - 'scripts/dependency_inventory.py'
       - 'scripts/tests/test_source_release.py'
+      - 'scripts/tests/test_release_hardening.py'
       - 'docs/contributing/source-releases.md'
       - '.github/workflows/ci.yml'
       - 'apps/browser-companion/scripts/package.mjs'
@@ -48,6 +49,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s scripts/tests -p 'test_source_release.py'
+      - run: python3 -m unittest discover -s scripts/tests -p 'test_release_hardening.py'
 
   prepare:
     name: Read-only source-release bundle
@@ -104,6 +106,9 @@ jobs:
     permissions:
       contents: write
       actions: read
+      # Signing and storing the release assets' provenance (ADR-0033 T15).
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -112,6 +117,18 @@ jobs:
         with:
           name: source-release-bundle
           path: ${{ runner.temp }}/source-release-bundle
+      # Before publication, so no release is ever out without them. If the publication script then refuses the bundle,
+      # the attestation stays valid for bytes that no release carries; it says only where they were built, which is true.
+      - name: Attest where every release asset was built (provenance)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/source-release-bundle/java.cdx.json
+            ${{ runner.temp }}/source-release-bundle/web.cdx.json
+            ${{ runner.temp }}/source-release-bundle/manifest.json
+            ${{ runner.temp }}/source-release-bundle/osv.json
+            ${{ runner.temp }}/source-release-bundle/keynest-companion-*.zip
+            ${{ runner.temp }}/source-release-bundle/SHA256SUMS.txt
       - name: Revalidate evidence, create a new tag and publish verified metadata assets
         env:
           GH_TOKEN: ${{ github.token }}
