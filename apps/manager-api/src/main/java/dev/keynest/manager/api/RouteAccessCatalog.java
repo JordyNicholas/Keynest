@@ -65,8 +65,9 @@ public class RouteAccessCatalog {
     // Public only subject to the existing development-demo gate in ToolsController.
     new Route("POST", ApiPaths.TOOLS_SEAL, ToolsController.class, "seal", Access.PUBLIC),
     new Route("POST", ApiPaths.TOOLS_OPEN, ToolsController.class, "open", Access.PUBLIC),
-    new Route("POST", ApiPaths.TOOLS_HASH_PASSWORD, ToolsController.class, "hashPassword", Access.PUBLIC),
-    new Route("POST", ApiPaths.TOOLS_VERIFY_PASSWORD, ToolsController.class, "verifyPassword", Access.PUBLIC),
+    // ADR-0033 T10: optional owner, so KEYNEST_PUBLIC_TOOLS=signed-in can keep them for signed-in owners.
+    new Route("POST", ApiPaths.TOOLS_HASH_PASSWORD, ToolsController.class, "hashPassword", Access.OPTIONAL_BEARER),
+    new Route("POST", ApiPaths.TOOLS_VERIFY_PASSWORD, ToolsController.class, "verifyPassword", Access.OPTIONAL_BEARER),
     new Route("GET", ApiPaths.VAULT_ITEMS, VaultController.class, "list", Access.AUTHENTICATED),
     new Route("GET", ApiPaths.VAULT_ITEMS + "/{id}", VaultController.class, "get", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_ITEMS, VaultController.class, "create", Access.AUTHENTICATED),
@@ -125,6 +126,7 @@ public class RouteAccessCatalog {
     "POST " + ApiPaths.VAULT_ITEMS + "/{id}/recovery-codes/use",
     // Optional-owner tools: with a CSRF header the cookie selects the account policy; without one they stay anonymous.
     "GET " + ApiPaths.TOOLS_POLICY, "POST " + ApiPaths.TOOLS_VALIDATE, "POST " + ApiPaths.TOOLS_GENERATE,
+    "POST " + ApiPaths.TOOLS_HASH_PASSWORD, "POST " + ApiPaths.TOOLS_VERIFY_PASSWORD,
     // Export and restore (slice 7) use the typed browser paths with fresh per-step session and credential checks.
     "POST " + ApiPaths.VAULT_EXPORT_PREVIEW, "POST " + ApiPaths.VAULT_EXPORT_DOWNLOAD,
     "POST " + ApiPaths.VAULT_RESTORE_PREVIEW, "POST " + ApiPaths.VAULT_RESTORE_APPLY,

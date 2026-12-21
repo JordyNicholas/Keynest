@@ -51,7 +51,7 @@ See [expiry inputs](../manager/vault.md#additive-api-contract), [native backup a
 | GET | `/tools/policy` | Read the effective policy, with optional matching `policyId` |
 | POST | `/tools/generate` | Generate under the effective policy |
 | POST | `/tools/validate` | Validate a sample for `create`, `update`, `rotate`, or `generate` |
-| POST | `/tools/hash-password`, `/tools/verify-password` | Hash or verify an Argon2id value |
+| POST | `/tools/hash-password`, `/tools/verify-password` | Hash or verify an Argon2id value. Like `/tools/validate` and `/tools/generate`, open to anyone, to signed-in owners only (`401` otherwise) or to no one (`404`), per [`KEYNEST_PUBLIC_TOOLS`](../operators/runtime.md#who-may-use-the-password-tools) |
 | POST | `/tools/seal`, `/tools/open` | Optional local demo operations |
 | POST | `/ai/policy/explain` | [Optional authenticated built-in-policy explanation](policy-explanations.md) |
 

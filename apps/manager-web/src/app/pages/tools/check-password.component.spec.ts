@@ -93,6 +93,22 @@ describe('CheckPasswordPageComponent', () => {
     http.verify();
   });
 
+  it('says when the Manager keeps the check for signed-in owners or has it turned off', () => {
+    const { fixture, host, http, submit, type } = open();
+    type('K7!ymdvRcTzq9pnA');
+    submit();
+    http.expectOne(validationUrl).flush({ error: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('This Manager checks samples for signed-in owners only. Sign in to check one.');
+
+    type('K7!ymdvRcTzq9pnA');
+    submit();
+    http.expectOne(validationUrl).flush({ error: 'not found' }, { status: 404, statusText: 'Not Found' });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('This Manager has the password check turned off.');
+    http.verify();
+  });
+
   it('offers only the current account policy', () => {
     const { host, http } = open();
     expect(host.querySelector('select[name=policy], fieldset')).toBeNull();

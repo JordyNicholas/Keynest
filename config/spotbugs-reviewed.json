@@ -563,7 +563,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.tools.ToolsController",
-    "source_sha256": "6e8e6720a566be87f9d56642019d2fc3c4be1601be42028ee561b80e33ea122d",
+    "source_sha256": "e9c0b44f7ceceebaca9a42da9ea6222527d264e49e8ccbacb77a8f2480d01f28",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",

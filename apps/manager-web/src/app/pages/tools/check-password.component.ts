@@ -94,8 +94,18 @@ export class CheckPasswordPageComponent implements OnDestroy {
             this.validationError.set('The Manager API checked a different policy. Reload this page and try again.');
           }
         },
-        error: ({ status }) => this.validationError.set(httpErrorMessage(status, 'check this sample password')),
+        error: ({ status }) => this.validationError.set(this.checkErrorMessage(status)),
       });
+  }
+
+  /**
+   * ADR-0033 T10: an installation can keep the check for signed-in owners (KEYNEST_PUBLIC_TOOLS=signed-in, 401 to
+   * anyone else) or turn it off (404). Typing still shows the rules here, in this browser.
+   */
+  private checkErrorMessage(status: number): string {
+    if (status === 401 && !this.signedIn()) return 'This Manager checks samples for signed-in owners only. Sign in to check one.';
+    if (status === 404) return 'This Manager has the password check turned off. The rules above still show as you type.';
+    return httpErrorMessage(status, 'check this sample password');
   }
 
   ngOnDestroy(): void {
