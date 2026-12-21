@@ -23,31 +23,41 @@ public class BrowserUnlockService {
   }
 
   /**
-   * Consumes and clears the password on every exit. A wrong password is a 403 {@code ResponseStatusException}; a code
-   * problem a {@link SecondFactorFailure}; anything else is unavailable.
+   * Consumes and clears the password on every exit. A wrong password is a 403 {@code ResponseStatusException}; a code,
+   * recovery code or passkey problem a {@link SecondFactorFailure}; anything else is unavailable. Returns how the
+   * second factor was proven, for the security event (ADR-0034 §7).
    */
-  public void unlock(AuthenticatedSession acting, char[] password, String code, String recoveryCode) {
+  public SecondFactorService.Method unlock(AuthenticatedSession acting, char[] password, String code,
+    String recoveryCode, String passkey) {
     try {
       if (acting == null || acting.transport() != SessionTransport.BROWSER_COOKIE)
         throw new IllegalArgumentException("Browser session required");
+      var proof = new SecondFactorService.Proof(code, recoveryCode, passkey);
+      var method = new java.util.concurrent.atomic.AtomicReference<SecondFactorService.Method>();
       // The proof turns any failure inside it into "unavailable", so a code refusal is carried out beside it.
-      SecondFactorFailure refused = proof.verify(acting, password, verified -> {
-        try {
-          secondFactors.proveForUnlock(acting.ownerId(), code, recoveryCode, () -> {
-            if (!proof.current(acting, verified))
-              throw new SecondFactorFailure(SecondFactorFailure.Code.SECOND_FACTOR_SESSION_REQUIRED);
-          });
-        } catch (SecondFactorFailure failure) {
-          return failure;
-        }
-        budget.reset(acting);
-        return null;
-      });
+      SecondFactorFailure refused = proof(acting, password, proof, method);
       if (refused != null)
         throw refused;
+      return method.get();
     } finally {
       if (password != null)
         Arrays.fill(password, '\0');
     }
+  }
+
+  private SecondFactorFailure proof(AuthenticatedSession acting, char[] password, SecondFactorService.Proof proof,
+    java.util.concurrent.atomic.AtomicReference<SecondFactorService.Method> method) {
+    return this.proof.verify(acting, password, verified -> {
+      try {
+        method.set(secondFactors.proveForUnlock(acting.ownerId(), acting.digest(), proof, () -> {
+          if (!this.proof.current(acting, verified))
+            throw new SecondFactorFailure(SecondFactorFailure.Code.SECOND_FACTOR_SESSION_REQUIRED);
+        }));
+      } catch (SecondFactorFailure failure) {
+        return failure;
+      }
+      budget.reset(acting);
+      return null;
+    });
   }
 }

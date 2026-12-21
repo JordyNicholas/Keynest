@@ -6,6 +6,8 @@
 -- that matches no account changes nothing, so check the result with the query in the operator guide. NOT a
 -- startup/Flyway script.
 DELETE FROM second_factor_challenges WHERE owner_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));
+DELETE FROM passkey_ceremonies WHERE owner_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));
+DELETE FROM account_passkeys WHERE owner_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));
 DELETE FROM account_recovery_codes WHERE owner_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));
 DELETE FROM account_second_factor WHERE owner_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));
 DELETE FROM auth_sessions WHERE user_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));

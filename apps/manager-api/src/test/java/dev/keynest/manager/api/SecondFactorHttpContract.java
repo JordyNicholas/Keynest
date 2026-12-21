@@ -218,8 +218,9 @@ abstract class SecondFactorHttpContract {
     String challenge = challenge(owner);
     CLOCK.advance(30);
     byte[] digest = SecondFactorService.challengeDigest(challenge).orElseThrow();
-    var verdict = new TransactionTemplate(transactions).execute(status -> secondFactors.verifyChallenge(digest,
-      users.findById(owner.id()).orElseThrow(), SessionTransport.BROWSER_COOKIE, code(owner.secret()), null));
+    var verdict = new TransactionTemplate(transactions)
+      .execute(status -> secondFactors.verifyChallenge(digest, users.findById(owner.id()).orElseThrow(),
+        SessionTransport.BROWSER_COOKIE, new SecondFactorService.Proof(code(owner.secret()), null, null)));
     assertThat(verdict).isEqualTo(SecondFactorService.Verdict.REFUSED);
     // Not a guess: the challenge keeps its attempts for its own route.
     assertThat(jdbc.queryForObject("SELECT attempts_left FROM second_factor_challenges WHERE owner_id = ?",

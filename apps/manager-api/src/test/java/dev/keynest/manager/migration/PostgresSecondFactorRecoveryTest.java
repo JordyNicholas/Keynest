@@ -59,7 +59,7 @@ class PostgresSecondFactorRecoveryTest {
       assertThat(run("typo@example.invalid")).isNotZero();
       assertThat(run("plain@example.invalid")).isNotZero();
       assertThat(SecondFactorRecoveryFixture.rows(db, owner)).containsExactly(SecondFactorRecoveryFixture.seeded());
-      assertThat(SecondFactorRecoveryFixture.rows(db, plain)).containsExactly(0, 0, 0, 2, 1);
+      assertThat(SecondFactorRecoveryFixture.rows(db, plain)).containsExactly(0, 0, 0, 2, 1, 0, 0);
     }
   }
 

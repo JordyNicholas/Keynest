@@ -21,6 +21,9 @@ BEGIN
 END;
 $reset$;
 DELETE FROM second_factor_challenges WHERE owner_id = (SELECT id FROM second_factor_reset);
+-- ADR-0034 §6: passkeys and their challenges go with the second factor.
+DELETE FROM passkey_ceremonies WHERE owner_id = (SELECT id FROM second_factor_reset);
+DELETE FROM account_passkeys WHERE owner_id = (SELECT id FROM second_factor_reset);
 DELETE FROM account_recovery_codes WHERE owner_id = (SELECT id FROM second_factor_reset);
 DELETE FROM account_second_factor WHERE owner_id = (SELECT id FROM second_factor_reset);
 -- Bearer and browser sessions; browser CSRF bindings follow by cascade.

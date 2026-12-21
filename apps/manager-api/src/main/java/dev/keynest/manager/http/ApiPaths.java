@@ -42,6 +42,8 @@ public final class ApiPaths {
   public static final String BROWSER_PASSWORD = BROWSER + "/password";
   /** ADR-0033 §2: prove the password again to reveal more passwords in this browser session. */
   public static final String BROWSER_UNLOCK = BROWSER + "/unlock";
+  /** ADR-0034 §5: passkey request options for one later step of this browser session. */
+  public static final String BROWSER_PASSKEY_CHECK = BROWSER + "/passkey-check";
   public static final String AUTH_LOGOUT = AUTH + "/logout";
   public static final String AUTH_LOGOUT_ALL = AUTH + "/logout-all";
   public static final String AUTH_PASSWORD_CHANGE = AUTH + "/password";
@@ -72,6 +74,13 @@ public final class ApiPaths {
   public static final String ACCOUNT_SECOND_FACTOR_CONFIRM = ACCOUNT_SECOND_FACTOR + "/confirm";
   public static final String ACCOUNT_SECOND_FACTOR_RECOVERY_CODES = ACCOUNT_SECOND_FACTOR + "/recovery-codes";
   public static final String ACCOUNT_SECOND_FACTOR_DISABLE = ACCOUNT_SECOND_FACTOR + "/disable";
+  /** ADR-0034 §5: passkeys, on browser sessions only. */
+  public static final String ACCOUNT_PASSKEYS = API_V1 + "/account/passkeys";
+  public static final String ACCOUNT_PASSKEYS_OPTIONS = ACCOUNT_PASSKEYS + "/options";
+  public static final String ACCOUNT_PASSKEYS_REQUIRED = ACCOUNT_PASSKEYS + "/required";
+  public static final String ACCOUNT_PASSKEY = ACCOUNT_PASSKEYS + "/{id}";
+  public static final String ACCOUNT_PASSKEY_RENAME = ACCOUNT_PASSKEY + "/rename";
+  public static final String ACCOUNT_PASSKEY_REMOVE = ACCOUNT_PASSKEY + "/remove";
 
   /**
    * POST surfaces throttled for brute-force / oracle abuse (#17).
@@ -84,7 +93,8 @@ public final class ApiPaths {
     VAULT_HEALTH, BROWSER_BOOTSTRAP, BROWSER_LOGIN, BROWSER_LOGOUT, BROWSER_CLEAR, BROWSER_LOGOUT_ALL, BROWSER_PASSWORD,
     BROWSER_UNLOCK, AUTH_LOGIN_SECOND_FACTOR, BROWSER_LOGIN_SECOND_FACTOR, ACCOUNT_SECOND_FACTOR_SETUP,
     ACCOUNT_SECOND_FACTOR_CONFIRM, ACCOUNT_SECOND_FACTOR_RECOVERY_CODES, ACCOUNT_SECOND_FACTOR_DISABLE,
-    ACCOUNT_PASSWORD_POLICY_CONVERT);
+    ACCOUNT_PASSWORD_POLICY_CONVERT, BROWSER_PASSKEY_CHECK, ACCOUNT_PASSKEYS, ACCOUNT_PASSKEYS_OPTIONS,
+    ACCOUNT_PASSKEYS_REQUIRED, ACCOUNT_PASSKEY_RENAME, ACCOUNT_PASSKEY_REMOVE);
 
   private ApiPaths() {
   }

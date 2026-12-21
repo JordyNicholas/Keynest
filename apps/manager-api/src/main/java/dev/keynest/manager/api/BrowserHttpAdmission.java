@@ -17,7 +17,9 @@ final class BrowserHttpAdmission {
       "GET", "session"), LOGOUT("POST",
         "logout"), LOGOUT_ALL("POST", "logout-all"), PASSWORD("POST", "password"), CLEAR("POST", "clear"),
     /** ADR-0033 §2 */
-    UNLOCK("POST", "unlock");
+    UNLOCK("POST", "unlock"),
+    /** ADR-0034 §5 */
+    PASSKEY_CHECK("POST", "passkey-check");
     final String method;
     final String path;
     Operation(String method, String suffix) {

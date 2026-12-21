@@ -4,6 +4,7 @@ import dev.keynest.manager.http.ClientIpResolver;
 import dev.keynest.manager.auth.BrowserSessionGrant;
 import dev.keynest.manager.auth.BrowserSignInService;
 import dev.keynest.manager.auth.SecondFactorSignIn;
+import dev.keynest.manager.auth.secondfactor.SecondFactorService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -65,9 +66,10 @@ final class BrowserSignInComponents {
       return Optional.empty();
     }
     try (input) {
-      return Optional.of(
-        codeSteps.completeBrowser(input.optional("challenge"), input.optional("code"), input.optional("recoveryCode"),
-          clients.resolve(request), bootstrap.digest(), () -> csrf.sessionNonce(request)));
+      var proof = new SecondFactorService.Proof(input.optional("code"), input.optional("recoveryCode"),
+        input.optional("passkey"));
+      return Optional.of(codeSteps.completeBrowser(input.optional("challenge"), proof, clients.resolve(request),
+        bootstrap.digest(), () -> csrf.sessionNonce(request)));
     }
   }
 

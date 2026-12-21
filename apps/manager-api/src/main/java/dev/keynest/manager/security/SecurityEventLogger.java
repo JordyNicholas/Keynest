@@ -41,6 +41,12 @@ public class SecurityEventLogger {
     SECOND_FACTOR_SETUP, SECOND_FACTOR_ENABLE, SECOND_FACTOR_RECOVERY_CODES, SECOND_FACTOR_DISABLE,
     /** ADR-0029: the code step of a bearer sign-in, and the same step finished with a recovery code. */
     AUTH_SECOND_FACTOR, AUTH_SECOND_FACTOR_RECOVERY_CODE,
+    /** ADR-0034 §7: the code step finished with a passkey, and the reveal unlock by each way in. */
+    AUTH_SECOND_FACTOR_PASSKEY, BROWSER_UNLOCK_PASSKEY, BROWSER_UNLOCK_RECOVERY_CODE,
+    /** ADR-0034 §7: passkeys and the Passkey required switch; never a key, credential ID or challenge. */
+    PASSKEY_CHECK, PASSKEY_OPTIONS, PASSKEY_ADD, PASSKEY_RENAME, PASSKEY_REMOVE, PASSKEY_REQUIRED, PASSKEY_REQUIRED_ON, PASSKEY_REQUIRED_OFF,
+    /** ADR-0034 §4: a passkey's signature counter did not move forward (a cloned security key); status 401. */
+    PASSKEY_COUNTER_REFUSED,
     /** A scheduled master key rotation (ADR-0026 §3): not an HTTP request, so its status is 0. */
     KEYRING_ROTATION_SCHEDULED,
     /** A vault row differs from its owner's rollback anchor (ADR-0025): not an HTTP request, so its status is 0. */
