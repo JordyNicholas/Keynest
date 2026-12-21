@@ -26,6 +26,8 @@ class ExpiryOutboxIntegrationTest {
   ExpiryReminderClaims claims;
   @Autowired
   ExpiryReminderTiming timing;
+  @Autowired
+  AccountExpiryWindows accounts;
 
   @Test
   void queuesDueItemsOnceAndRemovesRowsWhenTheirVaultItemIsDeleted() {
@@ -49,6 +51,62 @@ class ExpiryOutboxIntegrationTest {
       jdbc.query("SELECT vault_item_id FROM expiry_notification_outbox", (rs, row) -> rs.getObject(1, UUID.class)))
       .containsExactly(fallback);
     jdbc.update("DELETE FROM users WHERE id = ?", user);
+  }
+
+  /**
+   * ADR-0033 §5, T26: an item under a site's rules, or its own page rules, with no expiry date of its own gets the
+   * reminder the owner's account rules give (the default rules' 90 days from August 1 have passed). A credential kind's
+   * item does not: its kind has its own rules.
+   */
+  @Test
+  void itemsUnderSiteOrPageRulesTakeTheAccountWindow() {
+    UUID user = UUID.randomUUID();
+    jdbc.update(
+      "INSERT INTO users (id, email, password_hash, created_at, legacy_access_granted) VALUES (?, ?, ?, ?, TRUE)", user,
+      user + "@example.test", "test-hash", OLD);
+    try {
+      UUID site = insertItem(user, null, null, "keynest.site.example.com.2026-12-01");
+      UUID page = insertItem(user, null, null, "keynest.page.0123456789abcdef0123456789abcdef");
+      UUID kind = insertItem(user, null, null, "keynest.kind.api-token.v1");
+      UUID siteRecent = insertItem(user, null, OffsetDateTime.parse("2026-11-01T12:00:00Z"),
+        "keynest.site.example.org.2026-12-01");
+
+      outbox.enqueueDue(NOW);
+
+      assertThat(jdbc.query("SELECT vault_item_id FROM expiry_notification_outbox WHERE vault_item_id IN (?, ?, ?, ?)",
+        (rs, row) -> rs.getObject(1, UUID.class), site, page, kind, siteRecent)).containsExactlyInAnyOrder(site, page);
+    } finally {
+      jdbc.update("DELETE FROM vault_items WHERE user_id = ?", user);
+      jdbc.update("DELETE FROM users WHERE id = ?", user);
+    }
+  }
+
+  /**
+   * One owner's unreadable stored rules give that owner's items no window but do not stop the scan: another owner's
+   * items, before and after it, are still queued. Earlier custom account rules take the current window too.
+   */
+  @Test
+  void unreadableAccountRulesDoNotStopTheScan() {
+    UUID broken = UUID.randomUUID();
+    UUID healthy = UUID.randomUUID();
+    for (UUID user : new UUID[]{broken, healthy})
+      jdbc.update(
+        "INSERT INTO users (id, email, password_hash, created_at, legacy_access_granted) VALUES (?, ?, ?, ?, TRUE)",
+        user, user + "@example.test", "test-hash", OLD);
+    jdbc.update("UPDATE users SET password_policy = ? WHERE id = ?", "{not json", broken);
+    try {
+      UUID unreadable = insertItem(broken, null, null, "keynest.site.example.com.2026-12-01");
+      UUID custom = insertItem(healthy, null, null, "keynest.account.0123456789abcdef");
+      UUID site = insertItem(healthy, null, null, "keynest.site.example.net.2026-12-01");
+
+      outbox.enqueueDue(NOW);
+
+      assertThat(jdbc.query("SELECT vault_item_id FROM expiry_notification_outbox WHERE vault_item_id IN (?, ?, ?)",
+        (rs, row) -> rs.getObject(1, UUID.class), unreadable, custom, site)).containsExactlyInAnyOrder(custom, site);
+    } finally {
+      jdbc.update("DELETE FROM vault_items WHERE user_id IN (?, ?)", broken, healthy);
+      jdbc.update("DELETE FROM users WHERE id IN (?, ?)", broken, healthy);
+    }
   }
 
   @Test
@@ -103,10 +161,11 @@ class ExpiryOutboxIntegrationTest {
         stale.itemId());
       UUID owner = jdbc.queryForObject("SELECT user_id FROM vault_items WHERE id = ?", UUID.class, valid.itemId());
       var delivered = new ArrayList<UUID>();
-      var dispatcher = new ExpiryReminderDispatcher(jdbc, claims, timing, Clock.fixed(NOW, ZoneOffset.UTC), id -> {
-        delivered.add(id);
-        return ExpiryReminderDispatcher.Outcome.SENT;
-      });
+      var dispatcher = new ExpiryReminderDispatcher(jdbc, claims, timing, accounts, Clock.fixed(NOW, ZoneOffset.UTC),
+        id -> {
+          delivered.add(id);
+          return ExpiryReminderDispatcher.Outcome.SENT;
+        });
 
       dispatcher.dispatchBatch();
       dispatcher.dispatchBatch();
@@ -139,13 +198,17 @@ class ExpiryOutboxIntegrationTest {
   }
 
   private UUID insertItem(UUID user, OffsetDateTime expiry, OffsetDateTime lastRotated) {
+    return insertItem(user, expiry, lastRotated, "keynest.default.v1");
+  }
+
+  private UUID insertItem(UUID user, OffsetDateTime expiry, OffsetDateTime lastRotated, String policyId) {
     UUID id = UUID.randomUUID();
     jdbc.update("""
       INSERT INTO vault_items (
         id, user_id, label, envelope_bytes, policy_id, expires_at, last_rotated_at,
         notify_before_days, created_at, updated_at
-      ) VALUES (?, ?, 'Example', ?, 'keynest.default.v1', ?, ?, 7, ?, ?)
-      """, id, user, new byte[]{1}, expiry, lastRotated, OLD, OLD);
+      ) VALUES (?, ?, 'Example', ?, ?, ?, ?, 7, ?, ?)
+      """, id, user, new byte[]{1}, policyId, expiry, lastRotated, OLD, OLD);
     return id;
   }
 }

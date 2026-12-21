@@ -14,7 +14,8 @@ class ExpiryReminderDispatchSchedulerTest {
     .withUserConfiguration(ExpiryReminderDispatchScheduler.class).withBean(JobLeases.class, DirectJobLeases::alwaysHeld)
     .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
     .withBean(ExpiryReminderClaims.class, () -> mock(ExpiryReminderClaims.class))
-    .withBean(ExpiryReminderTiming.class, () -> mock(ExpiryReminderTiming.class));
+    .withBean(ExpiryReminderTiming.class, () -> mock(ExpiryReminderTiming.class))
+    .withBean(AccountExpiryWindows.class, () -> mock(AccountExpiryWindows.class));
 
   @Test
   void schedulingIsOffByDefault() {
