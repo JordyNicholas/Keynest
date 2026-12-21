@@ -211,12 +211,21 @@ public class VaultController {
     @Size(max = 320) String username, String password, Boolean generate, String policyId, Integer expiresInDays,
     Integer notifyBeforeDays, Instant expiresAt, @Size(max = 32) String kind, @Size(max = 36) String forItem,
     @Size(max = 4096) String itemRules) {
+    /** T11: Spring's body logging and failure messages print a request object; the password must not go with it. */
+    @Override
+    public String toString() {
+      return "CreateBody[redacted]";
+    }
   }
 
   public record UpdateBody(@Size(max = 200) String label, @Size(max = 2000) String url,
     @Size(max = 320) String username, String password, String policyId, Integer expiresInDays, Integer notifyBeforeDays,
     Instant expiresAt, @Size(max = 32) String kind, @Size(max = 36) String forItem,
     @Size(max = 4096) String itemRules) {
+    @Override
+    public String toString() {
+      return "UpdateBody[redacted]";
+    }
   }
 
   /** {@code index} counts from 0 in the list as last revealed; {@code generation} is the one that reveal reported. */
