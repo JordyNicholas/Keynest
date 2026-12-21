@@ -105,7 +105,8 @@ async function fillIn(page, selector, value) {
   // A dialog can still move focus, or clear its fields, while typing starts; a fill never submits, so retry it once.
   for (let attempt = 1; ; attempt++) {
     const landed = await act(page, selector, async element => {
-      await element.evaluate(input => { input.value = ''; });
+      // Marks the dialog that was filled, so a failure can tell a replaced dialog from a cleared one.
+      await element.evaluate(input => { input.value = '';input.closest('mat-dialog-container')?.setAttribute('data-fixture-filled', ''); });
       await element.type(value);
       return element.evaluate((input, expected) => input.value === expected && document.activeElement === input, value);
     });
@@ -241,6 +242,20 @@ async function main() {
 
   /** Proxy instrumentation: arrival and completion times per lifecycle path, and an optional one-shot delay. */
   const timeline = [];
+  /**
+   * The API admits 10 browser bootstraps a minute per client (BrowserCsrfState). The Chrome and Firefox runs reach it
+   * from one address, one right after the other, and each sign-out makes both tabs bootstrap again, so a quick run can
+   * use up the minute and get 429 on its next sign-in. Before a step that bootstraps, wait until the admissions the
+   * database recorded in the last minute leave room for `needed` more.
+   */
+  async function bootstrapRoom(needed) {
+    for (const started = Date.now(); ;) {
+      const recent = Number(sql("SELECT COUNT(*) FROM browser_csrf_admissions WHERE accepted_at > now() - interval '61 seconds';"));
+      if (recent + needed <= 10) return;
+      assert.ok(Date.now() - started < 65000, 'bootstrap admissions free up within a minute');
+      await new Promise(done => setTimeout(done, 1000));
+    }
+  }
   let delayLogin = 0;
   const front = createHttpsServer({ key: await readFile(join(scratch, 'key.pem')), cert: await readFile(join(scratch, 'cert.pem')) },
     async (req, res) => {
@@ -249,7 +264,7 @@ async function main() {
         if (path.startsWith('/api/v1/')) {
           const headers = {};
           for (const name of FORWARDED) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
-          const entry = { path, method: req.method, arrived: Date.now(), done: 0,
+          const entry = { path, method: req.method, arrived: Date.now(), done: 0, status: 0, stage,
             sessionCookieSent: (req.headers.cookie ?? '').includes(SESSION + '=') };
           timeline.push(entry);
           const delay = path === '/api/v1/browser/login' ? delayLogin : 0;
@@ -258,7 +273,7 @@ async function main() {
             const chunks = [];
             reply.on('data', chunk => chunks.push(chunk));
             reply.on('end', () => setTimeout(() => {
-              entry.done = Date.now();
+              entry.done = Date.now();entry.status = reply.statusCode;
               for (const header of [reply.headers['set-cookie'] ?? []].flat()) {
                 const value = /^__Host-keynest-[a-z]+=([^;]*)/.exec(header)?.[1];
                 if (value) { issuedCookies.add(value);secrets.add(value); }
@@ -343,15 +358,30 @@ async function main() {
     a.on('pageerror', () => { pageErrors++; });
     a.on('console', message => { if (message.type() === 'error') consoleErrors++; });
     diagnose = async () => {
-      const [dialogs, authQuery, visibility, invalid, busy, errors] = await a.evaluate(() => [
+      // Only fixed path names and status numbers of this stage's lifecycle requests, as the front saw them.
+      const lifecycle = timeline.filter(entry => entry.stage === stage && entry.path.startsWith('/api/v1/browser/'))
+        .slice(-6).map(entry => `${entry.path.slice('/api/v1/browser/'.length).replace(/[^a-z/-]/g, '')} ${Number(entry.status)}`)
+        .join(' ') || 'none';
+      const page = await Promise.race([a.evaluate(() => [
         document.querySelectorAll('mat-dialog-container').length, new URLSearchParams(location.search).has('auth'),
         document.visibilityState === 'visible' ? 'visible' : 'hidden', document.querySelectorAll('form:invalid').length,
         document.querySelectorAll('[aria-busy="true"]').length,
-        [...document.querySelectorAll('kn-inline-error, [role="alert"]')].filter(node => node.textContent.trim()).length]);
+        [...document.querySelectorAll('kn-inline-error, [role="alert"]')].filter(node => node.textContent.trim()).length,
+        document.querySelector('mat-dialog-container')?.hasAttribute('data-fixture-filled') === true,
+        document.querySelector('#auth-email')?.value.length ?? -1, document.querySelector('#auth-password')?.value.length ?? -1,
+        document.querySelector('.shell') !== null]), new Promise(done => setTimeout(() => done(null), 1000))]).catch(() => null);
+      if (!Array.isArray(page)) return `page unread, lifecycle ${lifecycle}${trail ? ', ' + trail : ''}`;
+      const [dialogs, authQuery, visibility, invalid, busy, errors, filled, emailLength, passwordLength, shell] = page;
       const count = value => (Number.isInteger(value) ? value : -1);
+      // Bounded on its own: a slow cookie read must not cost the rest of the diagnosis.
+      const sessionCookie = await Promise.race([
+        (async () => (await cookies()).some(entry => entry.name === SESSION) ? 'yes' : 'no')(),
+        new Promise(done => setTimeout(() => done('unread'), 500))]).catch(() => 'unread');
       return `page errors ${pageErrors}, console errors ${consoleErrors}, dialogs ${count(dialogs)}, `
         + `auth query ${authQuery === true}, ${visibility === 'visible' ? 'visible' : 'hidden'}, `
-        + `invalid forms ${count(invalid)}, busy ${count(busy)}, shown errors ${count(errors)}${trail ? ', ' + trail : ''}`;
+        + `invalid forms ${count(invalid)}, busy ${count(busy)}, shown errors ${count(errors)}, `
+        + `filled dialog ${filled === true}, field lengths ${count(emailLength)}/${count(passwordLength)}, shell ${shell === true}, `
+        + `session cookie ${sessionCookie}, lifecycle ${lifecycle}${trail ? ', ' + trail : ''}`;
     };
     const requests = [];
     a.on('request', request => {
@@ -368,6 +398,7 @@ async function main() {
 
     // Sub-stages only name the step that failed, so a failure in one browser points at its cause (D20).
     stage = 'SIGN_IN_LINK';
+    await bootstrapRoom(4);
     await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     stage = 'SIGN_IN_DIALOG';
     await a.waitForSelector('#auth-email', { visible: true });
@@ -606,6 +637,7 @@ async function main() {
     b.setDefaultTimeout(20000);
     await b.setViewport({ width: 1280, height: 900 });
     pages.push(b);
+    await bootstrapRoom(2);
     await b.goto(ORIGIN + '/vault', { waitUntil: 'networkidle0' });
     await b.waitForSelector('.shell.authenticated', { visible: true });
     stage = 'CROSS_TAB_SIGN_OUT';
@@ -628,6 +660,7 @@ async function main() {
     timeline.length = 0;
     delayLogin = 3000;
     await a.bringToFront();
+    await bootstrapRoom(4);
     await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
     await dialogSettled(a);
@@ -676,6 +709,7 @@ async function main() {
     stage = 'OWNER_PASSWORD';
     const replacement = synthPassword('Bb8!');
     await a.bringToFront();
+    await bootstrapRoom(4);
     await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
     await dialogSettled(a);
@@ -683,6 +717,7 @@ async function main() {
     await clickOn(a, '[role="dialog"] button[type="submit"]');
     await a.waitForSelector('.shell.authenticated', { visible: true });
     await b.bringToFront();
+    await bootstrapRoom(2);
     await b.goto(ORIGIN + '/vault', { waitUntil: 'networkidle0' });
     await b.waitForSelector('.shell.authenticated', { visible: true });
     const freshBearer = JSON.parse((await call('POST', '/api/v1/auth/login', { body: JSON.stringify({ email, password: PASSWORD }),
@@ -778,6 +813,7 @@ async function main() {
     assert.match(email, /^csp-[0-9a-f-]+@example\.invalid$/, 'fixture email is safe to quote');
     const owned = `owner_id = (SELECT id FROM users WHERE email = '${email}')`;
     await a.bringToFront();
+    await bootstrapRoom(4);
     await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
     await dialogSettled(a);
@@ -812,6 +848,7 @@ async function main() {
     stage = 'TWO_STEP_PASSWORD';
     // A code is accepted once per 30 s step, so wait for the step after the one that confirmed setup.
     while (totpStep() <= setupStep) await new Promise(done => setTimeout(done, 250));
+    await bootstrapRoom(4);
     await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
     await dialogSettled(a);
@@ -857,6 +894,7 @@ async function main() {
     await a.waitForSelector('#home-heading', { visible: true });
 
     stage = 'TWO_STEP_RECOVERY';
+    await bootstrapRoom(4);
     await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
     await a.waitForSelector('#auth-email', { visible: true });
     await dialogSettled(a);
@@ -921,5 +959,5 @@ try {
   const fixed = error?.code === 'ERR_ASSERTION' && error.generatedMessage === false && /^[a-zA-Z0-9 _.,:/()-]{1,120}$/.test(first)
     ? first : '';
   fail(error?.name === 'TimeoutError' ? '_TIMEOUT' : error?.code === 'ERR_ASSERTION' ? '_ASSERTION' : '_OTHER',
-    fixed || (typeof counts === 'string' && /^[A-Za-z0-9 ,]{1,320}$/.test(counts) ? counts : ''));
+    fixed || (typeof counts === 'string' && /^[A-Za-z0-9 ,/-]{1,640}$/.test(counts) ? counts : ''));
 }
