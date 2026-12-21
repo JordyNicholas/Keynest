@@ -59,7 +59,7 @@ describe('Account passkeys (ADR-0034 §7)', () => {
     expect(add.request.method).toBe('POST');
     expect(add.request.body).toEqual({ name: 'Work laptop', credential: RESPONSE });
     add.flush(LAPTOP);await adding;
-    expect(component.notice()).toContain('Work laptop');expect(changed).toHaveBeenCalled();
+    expect(component.notice()).toContain('Work laptop');expect(changed).toHaveBeenCalled();expect(component.busy()).toBe(false);
     http.expectOne(URL).flush({ required: false, passkeys: [LAPTOP] });await settle();fixture.detectChanges();
     expect(host.querySelector('#passkeys-list')?.textContent).toContain('Work laptop');
     expect(host.querySelector('#passkeys-list')?.textContent).toContain('Not used yet');
@@ -86,7 +86,7 @@ describe('Account passkeys (ADR-0034 §7)', () => {
     const request = http.expectOne(`${URL}/required`);
     expect(request.request.body).toEqual({ required: true, password: PASSWORD, passkey: RESPONSE });
     request.flush({ required: true });await on;
-    expect(component.notice()).toContain('Passkey required is on');
+    expect(component.notice()).toContain('Passkey required is on');expect(component.busy()).toBe(false);
     http.expectOne(URL).flush({ required: true, passkeys: [LAPTOP] });await settle();fixture.detectChanges();
     expect(host.querySelector('#passkey-required-state')?.textContent).toContain('On');
 

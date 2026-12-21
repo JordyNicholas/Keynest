@@ -6,7 +6,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { BrowserSessionService } from '../../auth/browser-session.service';
-import { PASSKEY_UNSUPPORTED, PasskeyOutcome, Passkeys } from '../../auth/passkey';
+import { PASSKEY_UNSUPPORTED, PasskeyOutcome, Passkeys, checkRefusal } from '../../auth/passkey';
 import { normalizedCode, normalizedRecoveryCode } from '../../auth/second-factor';
 import { InlineErrorComponent } from '../inline-error.component';
 
@@ -36,6 +36,7 @@ export class PasskeysComponent {
   private readonly url = `${inject(API_BASE_URL)}/account/passkeys`;
   private readonly session = this.auth.token();
   private attempt = 0;
+  private loadAttempt = 0;
   /** Recovery codes left, from the two-step status, for the hint beside turning the switch off. */
   readonly recoveryCodesLeft = input(0);
   /** Something that changes the two-step status happened (the switch, adding the first passkey). */
@@ -57,21 +58,22 @@ export class PasskeysComponent {
   constructor() {
     effect(() => {
       if (this.auth.token() === this.session) return;
-      ++this.attempt;this.clearTyped();this.listing.set(null);this.stage.set('list');this.busy.set(false);
+      ++this.attempt;++this.loadAttempt;this.clearTyped();this.listing.set(null);this.stage.set('list');this.busy.set(false);
       this.error.set('Your session changed. Close this section and open it again.');
     });
-    inject(DestroyRef).onDestroy(() => { ++this.attempt;this.clearTyped(); });
+    inject(DestroyRef).onDestroy(() => { ++this.attempt;++this.loadAttempt;this.clearTyped(); });
     void this.load();
   }
 
   async load(): Promise<void> {
     if (!this.current()) return;
-    const attempt = ++this.attempt;
+    // Its own counter: a reload after a change must not look like a newer change to that change's clean-up.
+    const attempt = ++this.loadAttempt;
     try {
       const listing = await firstValueFrom(this.http.get<Listing>(this.url, { headers: this.auth.authHeaders() }).pipe(timeout(15000)));
-      if (attempt === this.attempt && this.current()) this.listing.set(listing);
+      if (attempt === this.loadAttempt && this.current()) this.listing.set(listing);
     } catch (failure) {
-      if (attempt === this.attempt && this.current()) this.error.set(this.message(failure, 'Could not load your passkeys. Close this section and try again.'));
+      if (attempt === this.loadAttempt && this.current()) this.error.set(this.message(failure, 'Could not load your passkeys. Close this section and try again.'));
     }
   }
 
@@ -100,9 +102,9 @@ export class PasskeysComponent {
    */
   async add(): Promise<void> {
     const name = this.name().trim();
+    if (!name || name.length > 64) { this.error.set('Give the passkey a name of up to 64 characters, such as Work laptop.');return; }
     const password = this.takePassword();
     if (password === null) return;
-    if (!name || name.length > 64) { this.error.set('Give the passkey a name of up to 64 characters, such as Work laptop.');return; }
     const required = this.listing()?.required === true;
     const typed = this.code();this.code.set('');
     const code = required ? null : normalizedCode(typed);
@@ -184,9 +186,7 @@ export class PasskeysComponent {
     const check = await this.browserSessions.passkeyCheck(purpose);
     if (attempt !== this.attempt) return null;
     if (check.outcome !== 'ready') {
-      this.error.set(check.outcome === 'refused' && check.status === 409 ? 'Add a passkey first.'
-        : check.outcome === 'refused' && check.status === 401 ? 'Your session expired. Sign in again.'
-        : 'Keynest did not answer. Try again.');
+      this.error.set(checkRefusal(check, this.browserSessions, 'Add a passkey first.'));
       return null;
     }
     const passkey = await this.passkeys.get(check.options);

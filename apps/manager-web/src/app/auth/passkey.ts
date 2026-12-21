@@ -14,6 +14,24 @@ export type PasskeyOutcome = { outcome: 'done'; credential: string } | { outcome
 /** Shown when the browser has no WebAuthn at all. */
 export const PASSKEY_UNSUPPORTED = 'This browser cannot use passkeys. Use the code from your authenticator app or a recovery code.';
 
+/** Shown where Passkey required is on, so a code from the app would be refused, and the browser has no WebAuthn. */
+export const PASSKEY_REQUIRED_UNSUPPORTED =
+  'Passkey required is on, and this browser cannot use passkeys. Use a recovery code, or a browser that supports passkeys.';
+
+/** What to say when `/browser/passkey-check` gave no options. A stale page's CSRF value is refreshed for the next try. */
+export function checkRefusal(check: { outcome: string; status?: number; error?: string },
+  sessions: { refreshPresentation(): Promise<unknown> }, none: string): string {
+  if (check.outcome !== 'refused') return 'Keynest did not answer. Try again.';
+  if (check.status === 409) return check.error === 'browser_passkey_none' ? none : 'Your session changed. Try again.';
+  if (check.status === 404) return 'Passkeys are not available on this Keynest server.';
+  if (check.status === 401) return 'Your session expired. Sign in again.';
+  if (check.status === 403 && typeof check.error === 'string' && check.error.startsWith('browser_csrf')) {
+    void sessions.refreshPresentation();
+    return 'This request was refused because the page was out of date. Try again.';
+  }
+  return 'Keynest did not answer. Try again.';
+}
+
 export function passkeysSupported(): boolean {
   return typeof window !== 'undefined' && typeof window.PublicKeyCredential === 'function'
     && typeof navigator !== 'undefined' && !!navigator.credentials;

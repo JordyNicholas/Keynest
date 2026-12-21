@@ -7,7 +7,7 @@ import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { BrowserSessionService } from '../../auth/browser-session.service';
 import { groupedSecret, normalizedCode, normalizedRecoveryCode, SecondFactorProof } from '../../auth/second-factor';
-import { PASSKEY_UNSUPPORTED, Passkeys } from '../../auth/passkey';
+import { PASSKEY_REQUIRED_UNSUPPORTED, Passkeys, checkRefusal } from '../../auth/passkey';
 import { PasskeysComponent } from './passkeys.component';
 import { qrPath } from './qr-path';
 import { InlineErrorComponent } from '../inline-error.component';
@@ -121,6 +121,7 @@ export class TwoStepSignInComponent {
     const code = normalizedCode(this.code());this.code.set('');
     if (password === null) return;
     const required = this.passkeyRequired();
+    if (required && !this.passkeysSupported) { this.error.set(PASSKEY_REQUIRED_UNSUPPORTED);return; }
     if (!required && !code) { this.error.set('Enter the 6-digit code from your authenticator app.');return; }
     const proof = required ? await this.passkeyProof('recovery-codes') : { code: code as string };
     if (!proof) return;
@@ -210,16 +211,14 @@ export class TwoStepSignInComponent {
       const check = await this.browserSessions.passkeyCheck(purpose);
       if (attempt !== this.attempt || !this.current()) return null;
       if (check.outcome !== 'ready') {
-        this.error.set(check.outcome === 'refused' && check.status === 401 ? 'Your session expired. Sign in again.'
-          : check.outcome === 'refused' && check.status === 409 ? 'This account has no passkeys. Use a recovery code.'
-          : 'Keynest did not answer. Try again.');
+        this.error.set(checkRefusal(check, this.browserSessions, 'This account has no passkeys. Use a recovery code.'));
         return null;
       }
       const passkey = await this.passkeys.get(check.options);
       if (attempt !== this.attempt || !this.current()) return null;
       if (passkey.outcome === 'done') return { passkey: passkey.credential };
       this.error.set(passkey.outcome === 'cancelled' ? "Nothing was changed. The browser's passkey prompt was closed."
-        : passkey.outcome === 'unsupported' ? PASSKEY_UNSUPPORTED : 'Nothing was changed. The browser could not use a passkey here.');
+        : passkey.outcome === 'unsupported' ? PASSKEY_REQUIRED_UNSUPPORTED : 'Nothing was changed. The browser could not use a passkey here.');
       return null;
     } finally {
       if (attempt === this.attempt) this.busy.set(false);

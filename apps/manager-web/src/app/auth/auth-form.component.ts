@@ -9,7 +9,7 @@ import { API_READY_SIGN_IN_AGAIN, API_STARTING_WAIT, API_STILL_STARTING, ApiStar
 import { AuthService } from './auth.service';
 import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SESSIONS_OFF, BrowserCodeStep, BrowserSessionService } from './browser-session.service';
 import { SECOND_FACTOR_ATTEMPTS, SecondFactorProof, SecondFactorStep, isSecondFactorAnswer, normalizedCode, normalizedRecoveryCode, secondFactorStep } from './second-factor';
-import { PASSKEY_UNSUPPORTED, Passkeys } from './passkey';
+import { PASSKEY_REQUIRED_UNSUPPORTED, PASSKEY_UNSUPPORTED, Passkeys } from './passkey';
 
 export type AuthMode = 'signin' | 'signup';
 type SessionResponse = { userId: string; email: string; token: string; expiresAt: string };
@@ -221,9 +221,10 @@ export class AuthFormComponent {
     if (passkey.outcome !== 'done') {
       this.pending.set(false);
       if (passkey.outcome === 'cancelled') { this.error.set('The passkey was not used. Try again, or use another way to sign in.');return; }
-      this.browserSessions.spendCodeStepPasskey();this.passkeyOffered.set(false);
-      this.error.set(passkey.outcome === 'unsupported' ? PASSKEY_UNSUPPORTED
-        : 'The browser could not use a passkey here. Use another way to sign in.');
+      // The server spent nothing, so a passing failure keeps the option; a browser without passkeys drops it.
+      if (passkey.outcome === 'unsupported') { this.browserSessions.spendCodeStepPasskey();this.passkeyOffered.set(false); }
+      this.error.set(passkey.outcome === 'unsupported' ? (this.passkeyRequired() ? PASSKEY_REQUIRED_UNSUPPORTED : PASSKEY_UNSUPPORTED)
+        : 'The browser could not use a passkey here. Try again, or use another way to sign in.');
       return;
     }
     const result = await this.browserSessions.completeSignIn({ passkey: passkey.credential });

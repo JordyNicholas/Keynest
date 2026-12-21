@@ -5,7 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../auth/auth.service';
 import { BrowserSessionService } from '../../auth/browser-session.service';
 import { InlineErrorComponent } from '../inline-error.component';
-import { PASSKEY_UNSUPPORTED, Passkeys } from '../../auth/passkey';
+import { PASSKEY_UNSUPPORTED, Passkeys, checkRefusal } from '../../auth/passkey';
 
 /**
  * ADR-0033 §2: after 10 reveals in five minutes, this session asks for the account password again (and the code from the
@@ -77,7 +77,8 @@ export class UnlockRevealsDialogComponent {
     if (result.outcome === 'uncertain') { this.error.set('Keynest did not answer. Try again.');return; }
     this.error.set(result.error === 'browser_password_incorrect' ? 'The current password could not be verified.'
       : result.error === 'browser_code_incorrect' ? (recovery ? 'That recovery code is not valid or was already used.' : 'Enter the current code from your authenticator app.')
-      : result.error === 'browser_passkey_required' ? 'This account needs a passkey or a recovery code. Choose Continue with a passkey, or use a recovery code.'
+      : result.error === 'browser_passkey_required' ? (this.passkeys ? 'This account needs a passkey or a recovery code. Choose Continue with a passkey, or use a recovery code.'
+        : 'This account needs a passkey or a recovery code, and this browser cannot use passkeys. Use a recovery code.')
       : result.status === 429 ? 'Too many attempts. Wait a few minutes and try again.'
       : result.error === 'browser_password_busy' ? 'Keynest is busy. Wait a moment and try again.'
       : result.status === 400 ? 'Leave the code empty if two-step sign-in is off.'
@@ -91,15 +92,14 @@ export class UnlockRevealsDialogComponent {
     this.error.set('');
     if (!this.session || this.auth.token() !== this.session) return;
     if (!currentPassword || currentPassword.length > 32768) { this.error.set('Enter your current Keynest password, then choose Continue with a passkey.');return; }
+    // Like submit(): the field is cleared at once, not kept through the browser's passkey prompt.
+    this.clear();
     const attempt = ++this.attempt;this.busy.set(true);
     const check = await this.browser.passkeyCheck('unlock');
     if (attempt !== this.attempt || this.auth.token() !== this.session) return;
     if (check.outcome !== 'ready') {
       this.busy.set(false);
-      this.error.set(check.outcome === 'refused' && check.status === 409 ? 'No passkey is set up for this account. Use the code from your authenticator app or a recovery code.'
-        : check.outcome === 'refused' && check.status === 404 ? 'Passkeys are not available on this Keynest server.'
-        : check.outcome === 'refused' && check.status === 401 ? 'This session ended. Sign in again.'
-        : 'Keynest did not answer. Try again.');
+      this.error.set(checkRefusal(check, this.browser, 'No passkey is set up for this account. Use the code from your authenticator app or a recovery code.'));
       return;
     }
     const passkey = await this.passkeyPrompt.get(check.options);
