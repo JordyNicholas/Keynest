@@ -31,7 +31,9 @@ class ToolsControllerTest {
   @Test
   void health() throws Exception {
     mockMvc.perform(get(ApiPaths.TOOLS_HEALTH)).andExpect(status().isOk()).andExpect(jsonPath("$.status", is("ok")))
-      .andExpect(jsonPath("$.policyId", is("keynest.default.v1")));
+      .andExpect(jsonPath("$.policyId", is("keynest.default.v1")))
+      // The test defaults are the local ones: the demo key, imported into the keyring with its mark, and demo tools on.
+      .andExpect(jsonPath("$.demoKey", is(true))).andExpect(jsonPath("$.developmentTools", is(true)));
   }
 
   @Test

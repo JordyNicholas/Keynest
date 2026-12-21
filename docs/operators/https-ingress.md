@@ -46,7 +46,9 @@ Only `--probe` opts into connections. Targets reject credentials, query strings,
 fragments and unexpected paths before any connection. Proxy environment variables
 are ignored; the tool never reads browser sessions or supplies Authorization,
 cookies, API keys, passwords or request bodies. It makes one GET per selected
-check, with no retries. Do not put secrets in its arguments.
+check, with no retries. Do not put secrets in its arguments. If the local `openssl`
+is 3.5 or later, it also runs `openssl s_client` once per address, without a shell,
+to read the key exchange group (below); nothing is sent over that connection.
 
 ## Checks and output
 
@@ -56,10 +58,12 @@ check, with no retries. Do not put secrets in its arguments.
 | `WEB_DEEP_LINK` | HTTPS `/vault` serves the same policy contract as the root, without requiring an authenticated API call |
 | `API_HEALTH` | HTTPS `/api/v1/tools/health`, HTTP 200, JSON content type and exact API baseline headers |
 | `API_UNAUTHENTICATED` | HTTPS `/api/v1/vault/items`, HTTP 401, JSON content type, no-store and exact API baseline headers |
+| `API_DEMO_SETTINGS` | HTTPS `/api/v1/tools/health` says `"demoKey": false` (the vault does not read with the public demo key, imported into the keyring or set as `KEYNEST_VAULT_KEY_HEX`) and `"developmentTools": false` (the demo seal and open do not answer). It fails with `DEMO_KEY`, `DEVELOPMENT_TOOLS`, or `HEALTH_BODY` for an API older than these fields ([threat model T08](../security/threat-model.md)) |
+| `WEB_POST_QUANTUM`, `API_POST_QUANTUM`, with `--require-post-quantum` | The address negotiates a hybrid post-quantum group. It fails with `CLASSICAL_GROUP`, or with the reason no group could be read (`OPENSSL_TOO_OLD`, `OPENSSL_MISSING`, `NO_GROUP`, `TRANSPORT`). `API_POST_QUANTUM` runs only when the API has its own host or port |
 | `WEB_HTTP_REDIRECT`, when requested | Supplied HTTP root returns one redirect Location matching the HTTPS Web root |
 | `API_HTTP_REDIRECT`, when requested | Supplied HTTP health URL returns one redirect Location matching the HTTPS API health URL |
 
-All four HTTPS checks require exactly one `nosniff`, `no-referrer`, `DENY` and
+All the HTTPS response checks require exactly one `nosniff`, `no-referrer`, `DENY` and
 positive `max-age` HSTS header. Duplicate baseline/CSP/HSTS headers fail. The Web
 response CSP must be either the reviewed framing policy or the complete response
 policy generated in the trusted local artifact. Meta policy placement/content and
@@ -72,7 +76,11 @@ the trusted local artifact and real browser evidence remain prerequisites.
 
 Exit code 0 means all requested checks passed; exit code 1 means a failure. Output
 is one JSON object with a timestamp, declared candidate SHA and fixed check/result
-categories. Invalid arguments and unexpected exceptions are sanitized too. It
+categories. It also has `keyExchange`, one entry per address (`WEB`, and `API` when
+it has its own host or port): `{"result": "REPORTED", "group": "X25519MLKEM768",
+"postQuantum": true}`, or `{"result": "UNAVAILABLE", "category": "OPENSSL_TOO_OLD"}`
+when the group could not be read. A group the checker does not know is reported as
+`OTHER`. Without `--require-post-quantum` the key exchange never changes the result. Invalid arguments and unexpected exceptions are sanitized too. It
 never prints remote URLs, header values, response bodies or raw exception text.
 The report does not retain host identity: record the operator-controlled hostname,
 artifact provenance and deployment identifier separately in your private evidence.
@@ -89,7 +97,8 @@ A pass establishes only the observed response contract at that time. It does not
 run Angular, verify browser framing enforcement, test credentialed CORS/CSRF,
 demonstrate cookie transport, prove authenticated proxy/error/download paths,
 validate resolved client identity, certify every edge location, or prove artifact
-or application identity. HTTP JSON bodies are not interpreted as proof of health.
+or application identity. The health body is read only for its two demo fields; it is
+not interpreted as proof of health, and a pass cannot show which key the API uses.
 Keep the [real browser fixture](../security/controls/web-csp-verification.md) and
 the operator's disposable-account walkthrough alongside this result.
 
@@ -136,7 +145,7 @@ Offer the hybrid TLS 1.3 group `X25519MLKEM768`, which combines classical X25519
   - `openssl s_client -groups X25519MLKEM768 -tls1_3 -connect <host>:443` (OpenSSL 3.5 or later) should report `Negotiated TLS1.3 group: X25519MLKEM768`. Because only that group is offered, a handshake failure means the server does not offer it.
   - In Chrome or Edge, the developer tools' Security panel names the key exchange group.
 
-Keep a classical group such as `X25519` enabled as a fallback for older clients. This is deployment guidance; the ingress checker above does not verify the negotiated group.
+Keep a classical group such as `X25519` enabled as a fallback for older clients. The ingress checker reports the group each address negotiated when the machine running it has OpenSSL 3.5 or later, offering the hybrid groups first and `X25519`, `secp256r1` and `secp384r1` after them, as a current browser does; add `--require-post-quantum` to make a classical group fail the run. The group shown is the one this client got: a CDN can answer each region or client differently.
 
 The ingress covers the browser leg only. Keynest's own outbound TLS connections run on the Java 21 TLS stack, which has no hybrid group until [JEP 527](https://openjdk.org/jeps/527) is available. Those connections are to the AI provider, which receives the user's provider key; to SMTP, which receives SMTP credentials; and to a remote PostgreSQL over TLS. They remain exposed to later decryption (T22).
 
