@@ -58,8 +58,8 @@ to read the key exchange group (below); nothing is sent over that connection.
 | `WEB_DEEP_LINK` | HTTPS `/vault` serves the same policy contract as the root, without requiring an authenticated API call |
 | `API_HEALTH` | HTTPS `/api/v1/tools/health`, HTTP 200, JSON content type and exact API baseline headers |
 | `API_UNAUTHENTICATED` | HTTPS `/api/v1/vault/items`, HTTP 401, JSON content type, no-store and exact API baseline headers |
-| `API_DEMO_SETTINGS` | HTTPS `/api/v1/tools/health` says `"demoKey": false` (the vault does not read with the public demo key, imported into the keyring or set as `KEYNEST_VAULT_KEY_HEX`) and `"developmentTools": false` (the demo seal and open do not answer). It fails with `DEMO_KEY`, `DEVELOPMENT_TOOLS`, or `HEALTH_BODY` for an API older than these fields ([threat model T08](../security/threat-model.md)) |
-| `WEB_POST_QUANTUM`, `API_POST_QUANTUM`, with `--require-post-quantum` | The address negotiates a hybrid post-quantum group. It fails with `CLASSICAL_GROUP`, or with the reason no group could be read (`OPENSSL_TOO_OLD`, `OPENSSL_MISSING`, `NO_GROUP`, `TRANSPORT`). `API_POST_QUANTUM` runs only when the API has its own host or port |
+| `API_DEMO_SETTINGS` | HTTPS `/api/v1/tools/health` says `"demoKey": false` (no key marked as the public demo key is in the keyring, whatever its state, or the demo key is not `KEYNEST_VAULT_KEY_HEX` with the keyring off) and `"developmentTools": false` (the demo seal and open do not answer). It fails with `DEMO_KEY`, `DEVELOPMENT_TOOLS`, or `HEALTH_BODY` for an API older than these fields ([threat model T08](../security/threat-model.md)) |
+| `WEB_POST_QUANTUM`, `API_POST_QUANTUM`, with `--require-post-quantum` | The address negotiates a hybrid post-quantum group. It fails with `CLASSICAL_GROUP`, or with the reason no group could be read (`OPENSSL_TOO_OLD`; `OPENSSL_MISSING`; `OPENSSL_UNSUPPORTED` for LibreSSL, BoringSSL or another library; `NO_GROUP`; `TRANSPORT`; `ERROR`). `API_POST_QUANTUM` runs only when the API has its own host or port |
 | `WEB_HTTP_REDIRECT`, when requested | Supplied HTTP root returns one redirect Location matching the HTTPS Web root |
 | `API_HTTP_REDIRECT`, when requested | Supplied HTTP health URL returns one redirect Location matching the HTTPS API health URL |
 
@@ -97,7 +97,7 @@ A pass establishes only the observed response contract at that time. It does not
 run Angular, verify browser framing enforcement, test credentialed CORS/CSRF,
 demonstrate cookie transport, prove authenticated proxy/error/download paths,
 validate resolved client identity, certify every edge location, or prove artifact
-or application identity. The health body is read only for its two demo fields; it is
+or application identity. The health body is read only for its two demo fields. Those fields are public, like the rest of `/tools/health`: anyone who reaches the API can see whether it uses the demo key or answers the demo tools. Production profiles refuse both, so `true` shows only on a host that allows them on purpose, and it tells a visitor so; it is
 not interpreted as proof of health, and a pass cannot show which key the API uses.
 Keep the [real browser fixture](../security/controls/web-csp-verification.md) and
 the operator's disposable-account walkthrough alongside this result.

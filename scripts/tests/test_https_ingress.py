@@ -21,6 +21,7 @@ spec = importlib.util.spec_from_file_location('ingress', ROOT / 'scripts/check_h
 ingress = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ingress)
 SENTINEL = 'PRIVATE_SYNTHETIC_SENTINEL'
+RUN_OPENSSL = ingress.run_openssl
 HEALTH = b'{"status":"ok","product":"keynest-manager-api","demoKey":false,"developmentTools":false}'
 
 
@@ -307,6 +308,8 @@ class IngressTest(unittest.TestCase):
     outputs = {'Negotiated TLS1.3 group: X25519MLKEM768': {'group': 'X25519MLKEM768', 'postQuantum': True},
       'Negotiated TLS1.3 group: x25519': {'group': 'X25519', 'postQuantum': False},
       'Peer Temp Key: X25519, 253 bits': {'group': 'X25519', 'postQuantum': False},
+      'Peer Temp Key: ECDH, prime256v1, 256 bits': {'group': 'prime256v1', 'postQuantum': False},
+      'Negotiated TLS1.3 group: SecP384r1MLKEM1024': {'group': 'SecP384r1MLKEM1024', 'postQuantum': True},
       'Negotiated TLS1.3 group: ' + SENTINEL: {'group': 'OTHER', 'postQuantum': False}}
     for handshake, expected in outputs.items():
       with self.subTest(handshake=handshake):
@@ -322,7 +325,7 @@ class IngressTest(unittest.TestCase):
   def test_missing_or_silent_openssl_is_reported_not_failed(self):
     def missing(arguments, timeout):
       raise FileNotFoundError('openssl')
-    for fake, category in ((missing, 'OPENSSL_MISSING'), (openssl('LibreSSL 3.9.0'), 'OPENSSL_MISSING'),
+    for fake, category in ((missing, 'OPENSSL_MISSING'), (openssl('LibreSSL 3.9.0'), 'OPENSSL_UNSUPPORTED'),
       (openssl('OpenSSL 3.5.0 8 Apr 2025', 'handshake failure'), 'NO_GROUP')):
       with self.subTest(category=category), patch.object(ingress, 'run_openssl', fake):
         code, report = self.execute()
@@ -340,6 +343,38 @@ class IngressTest(unittest.TestCase):
       code, report = self.execute(args)
     self.assertEqual(code, 0)
     self.assertEqual(self.check_named(report, 'WEB_POST_QUANTUM')['result'], 'PASS')
+
+  def test_an_error_while_reading_the_key_exchange_keeps_the_check_results(self):
+    def broken(arguments, timeout):
+      if arguments == ['version']:
+        return subprocess.CompletedProcess(arguments, 0, 'OpenSSL 3.5.4', '')
+      raise UnicodeDecodeError('ascii', b'\x81', 0, 1, 'synthetic')
+    with patch.object(ingress, 'run_openssl', broken):
+      code, report = self.execute()
+    self.assertEqual(code, 0)
+    self.assertEqual(len(report['checks']), 5)
+    self.assertEqual(report['keyExchange'], [{'address': 'WEB', 'result': 'UNAVAILABLE', 'category': 'ERROR'}])
+
+  def test_addresses_name_ip_targets_without_sni_and_separate_api_hosts(self):
+    fake = openssl('OpenSSL 3.5.4', 'Negotiated TLS1.3 group: X25519MLKEM768')
+    with patch.object(ingress, 'run_openssl', fake):
+      for url, connect in (('https://192.0.2.7/', ['-connect', '192.0.2.7:443']),
+        ('https://[2001:db8::1]:8443/', ['-connect', '[2001:db8::1]:8443'])):
+        self.assertEqual(ingress.key_exchange(url, 1, None)['group'], 'X25519MLKEM768')
+        self.assertEqual(fake.calls[-1], ['s_client', *connect, '-groups', ingress.OFFERED_GROUPS, '-brief'])
+    self.assertEqual(ingress.address('https://Host.example/'), ingress.address('https://host.example:443/api/v1'))
+    self.assertNotEqual(ingress.address('https://host.example/'), ingress.address('https://api.host.example/'))
+
+  def test_run_openssl_reads_output_as_ascii_without_a_shell(self):
+    done = subprocess.CompletedProcess(['openssl', 'version'], 0, b'OpenSSL 3.5.4 \x81', b'')
+    with patch.object(ingress.subprocess, 'run', return_value=done) as run:
+      self.assertEqual(RUN_OPENSSL(['version'], 2).stdout, 'OpenSSL 3.5.4 \ufffd')
+    arguments, options = run.call_args
+    self.assertEqual(arguments[0], ['openssl', 'version'])
+    self.assertNotIn('shell', options)
+    self.assertNotIn('text', options)
+    self.assertEqual(set(options['env']) - {'SYSTEMROOT', 'SystemRoot'}, {'PATH', 'LC_ALL'})
+
 
 
 if __name__ == '__main__':

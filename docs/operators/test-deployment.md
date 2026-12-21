@@ -207,6 +207,8 @@ python scripts/check_https_ingress.py --probe --web-url WEB_ORIGIN/ --api-url WE
 
 On macOS or Linux, use `unset KEYNEST_SESSION_TRANSPORT KEYNEST_BEARER_BUILD` before the build, and `python3`. Save the checker's report.
 
+Run the checker from the same revision Render runs. A checker newer than the API fails `API_DEMO_SETTINGS` with `HEALTH_BODY`, because an older API's health answer lacks the demo fields; redeploy Render from that revision first. This setup passes that check: the Docker and `prod` profiles refuse the demo key and keep the demo seal and open off. The report's `keyExchange` says `UNAVAILABLE` when the machine has no OpenSSL 3.5 or later on its `PATH`, as on most Windows installs; that does not fail the run.
+
 ## 7. Walkthrough, browser-session mode (Chrome, then Firefox or Edge)
 
 Use the [walkthrough checklist](#walkthrough-checklist) below, in a normal window, in each browser.

@@ -23,7 +23,7 @@ MAX_JSON = 16 * 1024
 # reported as OTHER, so the report never repeats text the tool printed.
 GROUPS = {'X25519MLKEM768': True, 'SecP256r1MLKEM768': True, 'SecP384r1MLKEM1024': True, 'X25519': False,
   'X448': False, 'secp256r1': False, 'prime256v1': False, 'secp384r1': False, 'secp521r1': False}
-OFFERED_GROUPS = 'X25519MLKEM768:SecP256r1MLKEM768:X25519:secp256r1:secp384r1'
+OFFERED_GROUPS = 'X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024:X25519:secp256r1:secp384r1'
 BASE_HEADERS = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY'}
 WEB_CSP = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
 API_CSP = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
@@ -193,44 +193,65 @@ def redirect(opener, source, destination, timeout):
 
 
 def run_openssl(arguments, timeout):
-  """The one place the checker runs a program: the local openssl, never through a shell."""
-  return subprocess.run(['openssl', *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-    timeout=timeout, check=False, env={'PATH': os.environ.get('PATH', ''), 'LC_ALL': 'C'})
+  """The one place the checker runs a program: the local openssl, never through a shell. Output is read as ASCII."""
+  environment = {'PATH': os.environ.get('PATH', ''), 'LC_ALL': 'C'}
+  # Windows needs SYSTEMROOT for its socket library.
+  for name in ('SYSTEMROOT', 'SystemRoot'):
+    if name in os.environ:
+      environment[name] = os.environ[name]
+  done = subprocess.run(['openssl', *arguments], stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+    check=False, env=environment)
+  return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode('ascii', 'replace'),
+    done.stderr.decode('ascii', 'replace'))
 
 
-def key_exchange(url, timeout):
-  """ADR-0033 §5, T22: the group the ingress picks when offered hybrid and classical groups, through OpenSSL 3.5+."""
+def openssl_version(timeout):
+  """None when OpenSSL 3.5 or later can read the group, else the reason it cannot."""
   try:
     version = run_openssl(['version'], timeout)
   except (OSError, subprocess.SubprocessError):
-    return {'result': 'UNAVAILABLE', 'category': 'OPENSSL_MISSING'}
-  match = re.match(r'OpenSSL ([0-9]+)\.([0-9]+)', version.stdout or '')
-  if version.returncode != 0 or match is None:
-    return {'result': 'UNAVAILABLE', 'category': 'OPENSSL_MISSING'}
+    return 'OPENSSL_MISSING'
+  output = version.stdout or ''
+  if version.returncode != 0 or not output.strip():
+    return 'OPENSSL_MISSING'
+  match = re.match(r'OpenSSL ([0-9]+)\.([0-9]+)', output)
+  if match is None:
+    return 'OPENSSL_UNSUPPORTED'
   if (int(match.group(1)), int(match.group(2))) < (3, 5):
-    return {'result': 'UNAVAILABLE', 'category': 'OPENSSL_TOO_OLD'}
-  parsed = urlsplit(url)
-  host, port = parsed.hostname, parsed.port or 443
-  arguments = ['s_client', '-connect', ('[' + host + ']' if ':' in host else host) + ':' + str(port),
-    '-groups', OFFERED_GROUPS, '-brief']
+    return 'OPENSSL_TOO_OLD'
+  return None
+
+
+def key_exchange(url, timeout, unavailable):
+  """ADR-0033 §5, T22: the group the ingress picks when offered hybrid and classical groups, through OpenSSL 3.5+."""
+  if unavailable:
+    return {'result': 'UNAVAILABLE', 'category': unavailable}
   try:
-    ip_address(host)
-  except ValueError:
-    arguments += ['-servername', host]
-  try:
-    handshake = run_openssl(arguments, timeout)
-  except (OSError, subprocess.SubprocessError):
-    return {'result': 'UNAVAILABLE', 'category': 'TRANSPORT'}
-  output = (handshake.stdout or '') + '\n' + (handshake.stderr or '')
-  found = re.search(r'Negotiated (?:TLS1\.3 )?group: *([A-Za-z0-9_-]{1,40})', output) or re.search(
-    r'(?:Server|Peer) Temp Key: *([A-Za-z0-9_-]{1,40})', output)
-  if found is None:
-    return {'result': 'UNAVAILABLE', 'category': 'NO_GROUP'}
-  names = {name.lower(): name for name in GROUPS}
-  group = names.get(found.group(1).lower())
-  if group is None:
-    return {'result': 'REPORTED', 'group': 'OTHER', 'postQuantum': False}
-  return {'result': 'REPORTED', 'group': group, 'postQuantum': GROUPS[group]}
+    parsed = urlsplit(url)
+    host, port = parsed.hostname, parsed.port or 443
+    arguments = ['s_client', '-connect', ('[' + host + ']' if ':' in host else host) + ':' + str(port),
+      '-groups', OFFERED_GROUPS, '-brief']
+    try:
+      ip_address(host)
+    except ValueError:
+      arguments += ['-servername', host]
+    try:
+      handshake = run_openssl(arguments, timeout)
+    except (OSError, subprocess.SubprocessError):
+      return {'result': 'UNAVAILABLE', 'category': 'TRANSPORT'}
+    output = (handshake.stdout or '') + '\n' + (handshake.stderr or '')
+    found = re.search(r'Negotiated (?:TLS1\.3 )?group: *([A-Za-z0-9_-]{1,40})', output) or re.search(
+      r'(?:Server|Peer) Temp Key: *(?:ECDH, *)?([A-Za-z0-9_-]{1,40})', output)
+    if found is None:
+      return {'result': 'UNAVAILABLE', 'category': 'NO_GROUP'}
+    names = {name.lower(): name for name in GROUPS}
+    group = names.get(found.group(1).lower())
+    if group is None:
+      return {'result': 'REPORTED', 'group': 'OTHER', 'postQuantum': False}
+    return {'result': 'REPORTED', 'group': group, 'postQuantum': GROUPS[group]}
+  except Exception:
+    # The key exchange is a report: an error here must not cost the checks their results.
+    return {'result': 'UNAVAILABLE', 'category': 'ERROR'}
 
 
 def demo_settings(body):
@@ -243,6 +264,11 @@ def demo_settings(body):
     and isinstance(health.get('developmentTools'), bool), 'HEALTH_BODY')
   require(health['demoKey'] is False, 'DEMO_KEY')
   require(health['developmentTools'] is False, 'DEVELOPMENT_TOOLS')
+
+
+def address(url):
+  parsed = urlsplit(url)
+  return parsed.hostname.lower(), parsed.port or 443
 
 
 def run_checks(args):
@@ -297,9 +323,10 @@ def run_checks(args):
     check('WEB_HTTP_REDIRECT', lambda: redirect(opener, web_http, web, args.timeout))
   if api_http:
     check('API_HTTP_REDIRECT', lambda: redirect(opener, api_http, api + '/tools/health', args.timeout))
-  exchanges = [('WEB', key_exchange(web, args.timeout))]
-  if urlsplit(api).netloc.lower() != urlsplit(web).netloc.lower():
-    exchanges.append(('API', key_exchange(api, args.timeout)))
+  unavailable = openssl_version(args.timeout)
+  exchanges = [('WEB', key_exchange(web, args.timeout, unavailable))]
+  if address(api) != address(web):
+    exchanges.append(('API', key_exchange(api, args.timeout, unavailable)))
   if args.require_post_quantum:
     for name, exchange in exchanges:
       check(name + '_POST_QUANTUM', lambda exchange=exchange: require(exchange.get('postQuantum') is True,

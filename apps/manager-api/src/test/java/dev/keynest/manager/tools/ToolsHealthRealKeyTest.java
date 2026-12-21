@@ -15,7 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * ADR-0033 §5, T08: {@code /tools/health} says {@code demoKey: false} and {@code developmentTools: false} on a host
- * with its own vault key and no demo seal and open, so the HTTPS ingress checker passes it.
+ * with its own vault key and no demo seal and open, so the HTTPS ingress checker passes it, and true otherwise.
  */
 class ToolsHealthRealKeyTest {
 
@@ -51,6 +51,22 @@ class ToolsHealthRealKeyTest {
     void reportsNoDemoKeyAndNoDevelopmentTools() throws Exception {
       mockMvc.perform(get(ApiPaths.TOOLS_HEALTH)).andExpect(status().isOk()).andExpect(jsonPath("$.demoKey", is(false)))
         .andExpect(jsonPath("$.developmentTools", is(false)));
+    }
+  }
+
+  @Nested
+  @SpringBootTest(properties = {"keynest.keyring.enabled=false", "keynest.tools.public-access=signed-in"})
+  @AutoConfigureMockMvc
+  class KeyringOffDemoKeySignedIn {
+
+    @Autowired
+    MockMvc mockMvc;
+
+    /** The demo environment key with the keyring off, and demo tools that answer signed-in owners. */
+    @Test
+    void reportsTheDemoKeyAndDevelopmentTools() throws Exception {
+      mockMvc.perform(get(ApiPaths.TOOLS_HEALTH)).andExpect(status().isOk()).andExpect(jsonPath("$.demoKey", is(true)))
+        .andExpect(jsonPath("$.developmentTools", is(true)));
     }
   }
 }
