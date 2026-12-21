@@ -394,12 +394,13 @@ jobs:
           mkdir -p "$scan"
           # The vulnerability databases come from a registry, so allow for a passing outage.
           for attempt in 1 2 3; do
-            "$RUNNER_TEMP/trivy-bin/trivy" image --quiet --scanners vuln --list-all-pkgs --format json \
+            "$RUNNER_TEMP/trivy-bin/trivy" image --quiet --skip-version-check --disable-telemetry --scanners vuln \
+              --list-all-pkgs --format json \
               --output "$scan/manager-api.trivy.json" "$KEYNEST_API_IMAGE" && break
             [ "$attempt" = 3 ] && { echo "::error::the image scanner could not run"; exit 1; }
             sleep 30
           done
-          "$RUNNER_TEMP/trivy-bin/trivy" convert --quiet --format cyclonedx \
+          "$RUNNER_TEMP/trivy-bin/trivy" convert --quiet --skip-version-check --disable-telemetry --format cyclonedx \
             --output "$scan/manager-api.cdx.json" "$scan/manager-api.trivy.json"
           python3 scripts/check_image_findings.py "$scan/manager-api.trivy.json" config/image-accepted.json
 
@@ -413,6 +414,7 @@ jobs:
             ${{ runner.temp }}/image-scan/manager-api.cdx.json
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true
 
       - name: Verify hosted runtime and browser preflight
         run: |
@@ -486,6 +488,11 @@ jobs:
           sha="${digest#*@}"
           [ "$name" = "${image%:*}" ] && [[ "$sha" =~ ^sha256:[0-9a-f]{64}$ ]] \
             || { echo "::error::the pushed image reference is not the expected one"; exit 1; }
+          # The SBOM must describe these exact bytes: the scan report names the image it scanned.
+          scanned="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["Metadata"]["ImageID"])' \
+            "$RUNNER_TEMP/image-scan/manager-api.trivy.json")"
+          [ "$scanned" = "$(docker image inspect --format '{{.Id}}' keynest-manager-api:ci)" ] \
+            || { echo "::error::the image scan does not describe the image being published"; exit 1; }
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "digest=$sha" >> "$GITHUB_OUTPUT"
 

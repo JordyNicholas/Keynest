@@ -117,8 +117,8 @@ jobs:
         with:
           name: source-release-bundle
           path: ${{ runner.temp }}/source-release-bundle
-      # Before publication, so no release is ever out without them. An attestation for a run whose publication then
-      # stops names bytes no release carries, and nothing trusts it.
+      # Before publication, so no release is ever out without them. If the publication script then refuses the bundle,
+      # the attestation stays valid for bytes that no release carries; it says only where they were built, which is true.
       - name: Attest where every release asset was built (provenance)
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

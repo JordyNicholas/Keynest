@@ -1,6 +1,6 @@
 # Checking a release and the Manager API image
 
-Each GitHub release asset and each Manager API image that CI publishes comes with an **attestation**. An attestation is a signed statement, made by GitHub Actions and kept by GitHub, that says which workflow run on which commit of this repository built those exact bytes (ADR-0033 §5, T15). Anyone can check one with the GitHub CLI; no Keynest account or token is needed.
+Each of the six files uploaded to a GitHub release and each Manager API image that CI publishes comes with an **attestation**. An attestation is a signed statement, made by GitHub Actions and kept by GitHub, that says which workflow run on which commit of this repository built those exact bytes (ADR-0033 §5, T15). Anyone can check one with the GitHub CLI, signed in to any GitHub account; no Keynest account is needed. GitHub's automatic source archives are not attested.
 
 ## A release asset
 
@@ -35,7 +35,7 @@ Every CI run builds the Manager API image and scans it with Trivy before the hos
 
 ## What this does and does not show
 
-- It shows that the bytes came from this repository's workflow at a named commit, unchanged since. It does not show that the code at that commit is free of flaws. A compromised maintainer account or a compromised workflow would produce valid attestations too.
+- It shows that the bytes came from this repository's workflow at a named commit, unchanged since. A release attestation is made just before the release is created, so a run that stopped after it leaves a valid attestation for files that no release carries; check the file you downloaded from the release page. It does not show that the code at that commit is free of flaws. A compromised maintainer account or a compromised workflow would produce valid attestations too.
 - Manager Web's build and the Java library JARs are not release assets, because Web is built from source and Maven publication is deferred (D29). Each will be attested with an SBOM once it becomes one.
 - The browser companion zip holds only Keynest's own code, with no third-party package, so it gets provenance and no SBOM. Its build tools are development dependencies and are not in the zip.
 - An independent audit is still outside this evidence. It is the M3 budget decision.

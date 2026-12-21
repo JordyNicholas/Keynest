@@ -62,6 +62,8 @@ class ReleaseHardeningTest(unittest.TestCase):
     self.assertIn('sbom-path: ${{ runner.temp }}/image-scan/manager-api.cdx.json', text)
     self.assertEqual(text.count('push-to-registry: true'), 2)
     self.assertEqual(text.count('subject-digest: ${{ steps.push.outputs.digest }}'), 2)
+    # The SBOM is attested only if the scan report names the image being published.
+    self.assertLess(position(lines, '["Metadata"]["ImageID"]'), attests[0])
 
   def test_every_release_asset_is_attested_before_publication(self):
     lines = job('source-release.yml', 'publish')
