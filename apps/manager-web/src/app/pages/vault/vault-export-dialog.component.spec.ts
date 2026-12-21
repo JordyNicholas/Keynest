@@ -91,7 +91,7 @@ describe('Vault encrypted export dialog', () => {
     const hint = host.querySelector<HTMLElement>('#' + field.getAttribute('aria-describedby'))!;
     expect(hint).not.toBeNull();
     const text = hint.textContent!.replace(/\s+/g, ' ');
-    expect(text).toContain('try passphrases on their own computer');
+    expect(text).toContain('try passphrases offline, as fast as their hardware allows');
     expect(text).toContain('five or more random words');
     expect(text).toContain('Store it apart from the file');
   });
