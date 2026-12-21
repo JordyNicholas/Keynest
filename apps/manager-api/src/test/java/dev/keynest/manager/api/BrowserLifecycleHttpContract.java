@@ -1484,8 +1484,7 @@ abstract class BrowserLifecycleHttpContract {
     var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
     String credentials = JSON.createObjectNode().put("email", owner.email()).put("password", PASSWORD).toString();
     for (var page : List.<java.util.function.UnaryOperator<MockHttpServletRequestBuilder>>of(
-      request -> request.header("Origin", ORIGIN), request -> request.header("Sec-Fetch-Site", "same-origin"),
-      request -> request.header("sec-fetch-mode", "cors"))) {
+      request -> request.header("Origin", ORIGIN), request -> request.header("sec-fetch-site", "same-origin"))) {
       var login = send(page.apply(post(ApiPaths.AUTH_LOGIN).contentType("application/json").content(credentials)));
       assertThat(login.getStatus()).as("bearer sign-in from a page").isEqualTo(403);
       assertThat(login.getContentAsString()).isEqualTo("{\"error\":\"bearer_from_browser\"}");
@@ -1506,6 +1505,9 @@ abstract class BrowserLifecycleHttpContract {
       .isEqualTo(200);
     assertThat(send(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner.token())).getStatus())
       .isEqualTo(200);
+    // Node's built-in fetch sends Sec-Fetch-Mode but neither Origin nor Sec-Fetch-Site: still a script.
+    assertThat(send(post(ApiPaths.AUTH_LOGIN).header("Sec-Fetch-Mode", "cors").header("Sec-Fetch-Dest", "empty")
+      .contentType("application/json").content(credentials)).getStatus()).as("Node fetch").isEqualTo(200);
     // Anonymous account routes a cookie page uses stay open to it.
     assertThat(send(post(ApiPaths.REGISTRATION_REQUEST).header("Origin", ORIGIN).contentType("application/json")
       .content("{\"email\":\"someone@example.invalid\"}")).getContentAsString()).doesNotContain("bearer_from_browser");

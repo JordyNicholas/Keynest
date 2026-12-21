@@ -48,7 +48,7 @@ D16 (c): "We must avoid accepting known limitations if we can work on them." Mos
 
 With A, the API side closes the second way out:
 
-- **The bearer routes refuse requests that come from a browser page while browser sessions are on.** `/auth/login`, its second-factor step and every route that takes `Authorization: Bearer` answer `403 bearer_from_browser` when the request carries `Origin` or any `Sec-Fetch-*` header. Every current browser sends these on a script's `fetch` and a page cannot remove them; scripts, `curl` and the future CLI (ADR-0020 amendment, D4) do not send them. So an injected script that reads the password can no longer turn it into a token it carries away.
+- **The bearer routes refuse requests that come from a browser page while browser sessions are on.** `/auth/login`, its second-factor step and every route that takes `Authorization: Bearer` answer `403 bearer_from_browser` when the request carries `Origin` or `Sec-Fetch-Site` (narrowed from any `Sec-Fetch-*` header in the Safari step, because Node's built-in `fetch` sends `Sec-Fetch-Mode`). Every current browser sends these on a script's `fetch` and a page cannot remove them; scripts, `curl` and the future CLI (ADR-0020 amendment, D4) do not send them. So an injected script that reads the password can no longer turn it into a token it carries away.
 - **Same-origin without HTTPS is not a supported production setup.** The API already refuses a browser origin that is not HTTPS. Manager Web served over plain HTTP from anything but `localhost` cannot keep a `Secure` cookie, so it shows "This page must be served over HTTPS" and signs no one in.
 
 ### 2. Make an open page worth less to an injected script
@@ -65,6 +65,8 @@ What stays, said plainly: while the page is open and unlocked, an injected scrip
 ### 3. Safari: test it in real Safari on a GitHub Mac runner
 
 **Chosen: real Safari** on a `macos-latest` GitHub runner, free for a public repository. The browser-session fixture gets a Safari mode that drives Safari through `safaridriver`, the WebDriver server that ships with macOS, using the same steps it runs in Chrome and Firefox: cookie attributes, CSRF and Origin refusals, sign-in, add, rename and delete an item, reveal, the new reveal budget and unlock, idle expiry with a shortened test setting, sign-out across tabs, rollback mode. Puppeteer does not drive Safari, so this mode uses `selenium-webdriver` as a development dependency of the fixture only. Playwright's WebKit on Linux was considered and rejected as the evidence: it shares Safari's engine but not Safari's own cookie and tracking rules, which are what this test is about.
+
+*Build note (step 3):* the Safari check is its own script, `verify-safari-session.mjs`, using plain W3C WebDriver calls to `safaridriver` instead of `selenium-webdriver`, so no package is added. It runs the browser-specific steps: sign-in, the cookie as Safari stores it, reveal and the reveal prompt, adding an item, and sign-out across tabs. The refusals and the idle and lifetime limits are enforced by the API whatever the browser, so they stay with the API tests and the Chrome and Firefox fixtures. The API runs from its jar with the in-memory database, because GitHub's macOS runners have no Docker. The job pins `macos-15` rather than `macos-latest`, so a runner change is a reviewed edit. It also checks that a bearer request sent from the page is refused on Safari's own Fetch Metadata.
 
 The job runs on pull requests that touch the session code and once a day on `main`. A human walkthrough in Safari stays untested until a Mac or iPhone is available; §7 asks whether the CI run counts as the Safari check, as the CI run counted for the first-run time in D12.
 
@@ -137,7 +139,7 @@ T02's row is rewritten in build step 4 with the controls as built. Rows changed 
 | Threat | Control |
 | --- | --- |
 | A script reads the session token and uses it elsewhere | No token in page reach in production builds (HttpOnly cookie only); development builds say so on screen |
-| An injected script reads the typed password and mints a bearer | Bearer routes refuse any request carrying `Origin` or `Sec-Fetch-*` while browser sessions are on |
+| An injected script reads the typed password and mints a bearer | Bearer routes refuse any request carrying `Origin` or `Sec-Fetch-Site` while browser sessions are on |
 | An injected script reveals the whole Vault | 10 reveals per 5 minutes per session, then a password (and code) step; each reveal is an event the owner can see |
 | A script waits for the owner to walk away | 30 idle minutes end the session; 12 hours at most |
 | DOM injection through an unsafe sink | Trusted Types enforced where the browser supports it; existing `script-src 'self'` with no inline script |

@@ -76,15 +76,12 @@ final class BrowserCredentialBoundaryFilter extends OncePerRequestFilter {
     chain.doFilter(request, response);
   }
 
-  /** Every current browser sends Origin or Fetch Metadata on a script's request; scripts and curl send neither. */
+  /**
+   * Every current browser sends Origin or Sec-Fetch-Site on a script's request, and a page cannot remove them; scripts
+   * and curl send neither. Other Fetch Metadata headers alone don't count: Node's built-in fetch sends Sec-Fetch-Mode.
+   */
   private static boolean fromBrowserPage(HttpServletRequest request) {
-    if (request.getHeaders("Origin").hasMoreElements())
-      return true;
-    var names = request.getHeaderNames();
-    while (names != null && names.hasMoreElements())
-      if (names.nextElement().regionMatches(true, 0, "Sec-Fetch-", 0, 10))
-        return true;
-    return false;
+    return request.getHeaders("Origin").hasMoreElements() || request.getHeaders("Sec-Fetch-Site").hasMoreElements();
   }
 
   private static void refuse(HttpServletResponse response) throws IOException {
