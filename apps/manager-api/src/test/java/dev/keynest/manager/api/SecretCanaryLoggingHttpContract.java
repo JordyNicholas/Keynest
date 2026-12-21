@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.security.SecurityEventStore;
 import dev.keynest.manager.testing.TestAccounts;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -55,6 +56,8 @@ abstract class SecretCanaryLoggingHttpContract {
   TestAccounts accounts;
   @Autowired
   JdbcTemplate jdbc;
+  @Autowired
+  SecurityEventStore securityEvents;
 
   @Test
   void noCanaryReachesTheLogsSecurityEventsOrErrorBodies(CapturedOutput output) throws Exception {
@@ -132,6 +135,8 @@ abstract class SecretCanaryLoggingHttpContract {
       "checked password", candidate, "generated password", generatedPassword, "password hash", hash));
     for (int i = 0; i < recoveryCodes.size(); i++)
       canaries.put("recovery code " + (i + 1), recoveryCodes.get(i));
+    // Events are written by a background batch about once a second; write what is queued now before reading.
+    securityEvents.flush();
     String events = String.join("\n",
       jdbc.queryForList("SELECT * FROM security_events").stream().map(Object::toString).toList());
     assertThat(events).as("security events were recorded").isNotBlank();
