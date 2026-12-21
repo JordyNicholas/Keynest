@@ -9,6 +9,16 @@ COPY apps/manager-api ./apps/manager-api
 RUN mvn -pl apps/manager-api -am -DskipTests package
 
 FROM eclipse-temurin:21-jre
+# Take the distribution's security fixes the base image does not have yet, and remove Pebble, Canonical's service
+# manager, which the API never runs (its Go runtime carried fixable findings). The CI image scan fails on any high or
+# critical finding that has a fix (ADR-0033 T15).
+RUN apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
+  && if dpkg -s pebble >/dev/null 2>&1; then apt-get -y purge pebble; fi \
+  && rm -f /usr/bin/pebble \
+  && apt-get clean \
+  && rm -rf /var/lib/apt/lists/* \
+  && ! command -v pebble
 RUN groupadd --gid 10001 keynest \
   && useradd --uid 10001 --gid keynest --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin keynest \
   && install -d -o 10001 -g 10001 -m 0700 /var/lib/keynest/state
