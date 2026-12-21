@@ -1,6 +1,6 @@
 # Availability controls and saturation recovery
 
-Roadmap M1 H6 / #313. **[verified]** These controls already exist in Manager API. This document records their availability trade-offs; it introduces no runtime limit, shared service or acceptance of residual risk. T01, T09 and T13 in the [threat model](../threat-model.md) remain Medium/open. Exact-source test results belong on the issue/PR, separately from the source map below.
+Roadmap M1 H6 / #313. **[verified]** These controls already exist in Manager API. This document records their availability trade-offs and a reference edge configuration; it introduces no runtime limit or shared service. T01 in the [threat model](../threat-model.md) remains Medium/open; ADR-0033 accepted the application part of T09 and T13 and asks the edge to bound floods (below). Exact-source test results belong on the issue/PR, separately from the source map below.
 
 ## Admission, rejection and recovery
 
@@ -30,6 +30,77 @@ Before exposing an installation:
 4. Tune against disposable, representative workload measurements within CPU, native/heap memory, database and connection budgets. More slots consume more concurrent hashing resources; larger tables consume more memory; longer windows/cooldowns can prolong denial. Raising limits or restarting during an incident can amplify work/reset guessing budgets. This repository supplies no production throughput or DoS-immunity claim.
 
 For a 429, respect `Retry-After` and reassess after expiry; repeated requests are not a bypass. For password-work 503, allow current work to finish and reassess capacity; there is no slot-specific retry timer. Do not automatically replay an uncertain export/restore/account mutation: use the endpoint's documented refresh/sign-in/review recovery instead. Rate/slot rejection and liveness/readiness are different signals. The [health probes](../../operators/runtime.md) do not expose slot/table saturation and can remain UP while a protected operation is refused. Collect only bounded, payload-free outcome evidence; this document adds no identifier, password, hash, token, body or key telemetry.
+
+## Reference edge rate limits (ADR-0033 §5, T09 and T13)
+
+The application limits above are per client and share one table; they cannot stop a flood from many addresses, which can still fill the window table (T09) or keep the anonymous password-hashing slots busy (T13). ADR-0033 accepts that for the application and asks the edge to be the outer bound. These two configurations are a starting point, not tested evidence: tune the rates to your traffic and check them through your real ingress. They limit by the address the edge sees, so put them on the proxy that faces the internet, and keep `KEYNEST_RATE_LIMIT_TRUSTED_PROXIES` set to that proxy only ([proxy identity](../../operators/web-deployment.md#reverse-proxies-and-rate-limit-identity)).
+
+The rates sit just under the API's own: 30 requests a minute per client on the routes that cost password work (sign-in, sign-up, the browser session's sign-in, unlock and password check, and the public password tools), and a looser limit on the rest of the API. A refusal at the edge is a `429` like the API's own, so Manager Web treats it the same way. The body limit allows the largest restore file, 8 MiB of encrypted data encoded in a JSON request ([ADR-0015](../../architecture/decisions/ADR-0015-authenticated-native-restore.md)).
+
+**nginx** (`ngx_http_limit_req_module` and `ngx_http_limit_conn_module`, both built in):
+
+```nginx
+# In the http block.
+limit_req_zone  $binary_remote_addr zone=keynest_password:10m rate=30r/m;
+limit_req_zone  $binary_remote_addr zone=keynest_api:10m rate=10r/s;
+limit_conn_zone $binary_remote_addr zone=keynest_conn:10m;
+limit_req_status  429;
+limit_conn_status 429;
+
+server {
+  # ... TLS and the headers from the HTTPS ingress guide ...
+  client_max_body_size 12m;
+  client_header_timeout 10s;
+  client_body_timeout 10s;
+  limit_conn keynest_conn 20;
+
+  # The routes that cost password work.
+  location ~ ^/api/v1/(auth/(login|register|bootstrap|registrations/)|browser/(bootstrap|login|unlock|password)|tools/(validate|hash-password|verify-password)) {
+    limit_req zone=keynest_password burst=10 nodelay;
+    proxy_pass http://keynest_api;
+  }
+
+  location /api/ {
+    limit_req zone=keynest_api burst=40 nodelay;
+    proxy_pass http://keynest_api;
+  }
+}
+```
+
+**Caddy** has no rate limiter of its own. The `rate_limit` directive below comes from the third-party `caddy-ratelimit` module, which you build into Caddy with `xcaddy build --with github.com/mholt/caddy-ratelimit`; review that module like any dependency before you use it. Without it, limit at another layer, such as your host's firewall or the CDN in front.
+
+```caddyfile
+{
+  order rate_limit before reverse_proxy
+}
+
+keynest.example.com {
+  request_body {
+    max_size 12MB
+  }
+
+  @password path_regexp ^/api/v1/(auth/(login|register|bootstrap|registrations/)|browser/(bootstrap|login|unlock|password)|tools/(validate|hash-password|verify-password))
+  rate_limit @password {
+    zone keynest_password {
+      key    {remote_host}
+      events 30
+      window 1m
+    }
+  }
+
+  rate_limit /api/* {
+    zone keynest_api {
+      key    {remote_host}
+      events 600
+      window 1m
+    }
+  }
+
+  reverse_proxy /api/* 127.0.0.1:8080
+}
+```
+
+A per-address limit still lets many addresses through, so keep a CDN or provider flood protection in front of a public installation, and keep the database and the API's own limits as they are. With more than one API instance, edge limits are counted per edge node unless your edge shares them.
 
 ## One-at-a-time guards with more than one instance (ADR-0027 §5)
 
