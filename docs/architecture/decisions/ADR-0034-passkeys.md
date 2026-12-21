@@ -2,7 +2,13 @@
 
 ## Status
 
-**Proposed** — December 21, 2026 (America/Sao_Paulo). The first of the four "next ADR" items that ADR-0033 §5 listed and the owner accepted with it (D30): passkeys, metadata sealing, recently deleted and the zero-knowledge study, proposed one at a time. It answers the open part of threat-model rows **T01** (a phished password and code still sign in) and **T25** (the authenticator code can be phished). It authorizes no build until the owner accepts it.
+**Accepted** — December 21, 2026 (America/Sao_Paulo), #578, owner decision D33 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. The first of the four "next ADR" items that ADR-0033 §5 listed and the owner accepted with it (D30): passkeys, metadata sealing, recently deleted and the zero-knowledge study, proposed one at a time. It answers the open part of threat-model rows **T01** (a phished password and code still sign in) and **T25** (the authenticator code can be phished). 
+
+**Owner decision, December 21, 2026 (D33).** Asked whether to accept this ADR with the maintainer's four suggestions in §12, the owner answered: "Accept ADR-0034". So:
+1. Passkeys are a second factor after the password, not instead of it.
+2. Passkeys can be added only while two-step sign-in is on; the authenticator app and recovery codes stay as fallback, and an opt-in **Passkey required** switch stops authenticator codes on every route. Recovery codes stay phishable.
+3. webauthn4j-core is the one new runtime dependency, pinned and reviewed in build step 1.
+4. It is built now in the four steps of §11; each build PR still needs the owner's yes before it merges.
 
 ## Context
 
@@ -134,7 +140,7 @@ The previous release ignores both tables, the column and the user handle. An acc
 3. **Firefox and Safari**: the same fixture drives Firefox over WebDriver BiDi, which may not offer a virtual authenticator; geckodriver's classic WebDriver does. Build step 3 uses whichever works, otherwise a recorded walkthrough. A virtual authenticator is not available through `safaridriver` as far as known, so Safari is a walkthrough on a Mac, recorded as untested until done.
 4. **Docs**: user guide, operator page (RP ID, moving an installation, rollback), threat model, events, roadmap. Docs only (D16, D17).
 
-### 12. Questions for the owner, with the maintainer's suggestions
+### 12. Questions for the owner, with the maintainer's suggestions (answered: all four accepted, D33)
 
 1. **Passkeys as a second factor after the password, not instead of it**, as in §1 and §10. Suggestion: yes.
 2. **Passkeys only while two-step sign-in is on, with the authenticator app and recovery codes as fallback, and an opt-in "Passkey required" switch** that stops authenticator codes on every route. Suggestion: yes. The fallback keeps a rollback safe and gives a way back when every passkey is lost; the switch removes code phishing for owners who want it. Recovery codes stay as the lost-device way in, so they stay phishable.
