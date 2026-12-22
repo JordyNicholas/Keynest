@@ -56,7 +56,7 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0035 Sealing Vault item metadata](decisions/ADR-0035-metadata-sealing.md) was **accepted** on December 22, 2026 (#583, ADR-0033 §5, T07 and T27; owner decision D34). Seals each item's label, URL, username, own rules and full policy ID under the owner's data key, with search and sort in memory on the server; kinds, counts, links and dates stay plain. Built on December 22, 2026 (#584, #585).
 
-[0036 Recently deleted Vault items](decisions/ADR-0036-recently-deleted.md) is **proposed** (December 22, 2026; ADR-0033 §5, T23). Deleting moves an item to Recently deleted for 30 days (an operator setting from 1 to 90), where the owner can recover it without a password or delete it permanently with the account password; a job purges it after that. Waits for the owner's acceptance.
+[0036 Recently deleted Vault items](decisions/ADR-0036-recently-deleted.md) was **accepted** on December 22, 2026 (#586, ADR-0033 §5, T23; owner decision D35). Deleting moves an item to Recently deleted for 30 days (an operator setting from 1 to 90), where the owner can recover it without a password or delete it permanently with the account password; a job purges it after that.
 
 ## Proposed decisions
 

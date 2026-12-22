@@ -2,7 +2,13 @@
 
 ## Status
 
-**Proposed** — December 22, 2026 (America/Sao_Paulo). The third of the four "next ADR" items that ADR-0033 §5 listed and the owner accepted with it (D30): passkeys (ADR-0034, built), metadata sealing (ADR-0035, built), recently deleted and the zero-knowledge study, proposed one at a time. It answers threat-model row **T23**, where ADR-0033 recorded the residual "Deletion is permanent; a single delete needs no password" and the plan "'Recently deleted' for 30 days with restore, then purged". This is a new feature: each build step that changes code needs the owner's yes before it merges.
+**Accepted** — December 22, 2026 (America/Sao_Paulo), #586, owner decision D35 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. The third of the four "next ADR" items that ADR-0033 §5 listed and the owner accepted with it (D30): passkeys (ADR-0034, built), metadata sealing (ADR-0035, built), recently deleted and the zero-knowledge study, proposed one at a time. It answers threat-model row **T23**, where ADR-0033 recorded the residual "Deletion is permanent; a single delete needs no password" and the plan "'Recently deleted' for 30 days with restore, then purged". This is a new feature: each build step that changes code needs the owner's yes before it merges.
+
+**Owner decision, December 22, 2026 (D35).** Asked whether to accept this ADR with the maintainer's four suggestions in §9, the owner answered: "Accept ADR-0036". So:
+1. Deleted items stay in Recently deleted for 30 days, with an operator setting from 1 to 90 days and no way to turn it off.
+2. Recovering needs no password; deleting permanently and emptying need the account password.
+3. Batch delete moves items to Recently deleted too, keeping its password and count confirmation.
+4. It is built now in the three steps of §8. Each code step still needs his yes before it merges.
 
 ## Context
 
@@ -97,7 +103,7 @@ So before going back, every item in Recently deleted is recovered or deleted per
 2. **Manager Web** (feature, needs the owner's yes): the Recently deleted page with Recover, Delete permanently and Empty, the new dialog wording, the linked-login notice, and the Firefox and Safari checks in CI.
 3. **Guides**: the owner guide, the operator page for the setting and the rollback steps in §6, the API reference and the threat model.
 
-### 9. Questions for the owner, with the maintainer's suggestions
+### 9. Questions for the owner, with the maintainer's suggestions (answered: all four accepted, D35)
 
 1. **Keep deleted items for 30 days**, with an operator setting from 1 to 90 days and no way to turn it off. Suggestion: yes. It matches 1Password and Bitwarden.
 2. **Recover without a password; delete permanently and Empty with the account password**, as batch delete asks today. Suggestion: yes. It keeps everyday deletes as quick as now and makes the step that loses data the one that needs proof.
