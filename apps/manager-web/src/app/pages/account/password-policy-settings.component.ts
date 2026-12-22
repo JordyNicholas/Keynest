@@ -306,6 +306,8 @@ export class PasswordPolicySettingsComponent {
           if (!this.current()) return;
           this.impact.set('');
           if (failure?.status === 403 && failure.error?.error === 'reveal_unlock_required' && this.auth.browserCookie) {
+            // This check is over, so the one that runs after the unlock isn't turned away as still running.
+            this.checking.set(false);
             this.askToUnlock();
             return;
           }
