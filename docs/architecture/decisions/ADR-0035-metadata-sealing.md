@@ -4,6 +4,8 @@
 
 **Accepted** — December 22, 2026 (America/Sao_Paulo), #583, owner decision D34 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. The second of the four "next ADR" items that ADR-0033 §5 listed and the owner accepted with it (D30): passkeys (ADR-0034, built), metadata sealing, recently deleted and the zero-knowledge study, proposed one at a time. It answers threat-model row **T07** (a database or backup disclosure exposes metadata) and the part of **T27** that adds kinds and links to it. The owner asked for it on December 22 ("Write it").
 
+**Built** — December 22, 2026: steps 1 and 2 together in #584 (merged on the owner's "Merge #584"), step 3 with the [operator page](../../operators/metadata-sealing.md), the Seal format page and threat model rows T07 and T27.
+
 **Owner decision, December 22, 2026 (D34).** Asked whether to accept this ADR with the maintainer's four suggestions in §10, the owner answered: "Accept ADR-0035". So:
 1. The label is sealed too, with the URL, username, item rules and full policy ID; search and sort run in memory on the server.
 2. Kinds, the recovery-code count, links between items and all dates stay plain, as T07's stated residual.
