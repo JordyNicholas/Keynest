@@ -2,7 +2,13 @@
 
 ## Status
 
-**Proposed** — December 22, 2026 (America/Sao_Paulo). The second of the four "next ADR" items that ADR-0033 §5 listed and the owner accepted with it (D30): passkeys (ADR-0034, built), metadata sealing, recently deleted and the zero-knowledge study, proposed one at a time. It answers threat-model row **T07** (a database or backup disclosure exposes metadata) and the part of **T27** that adds kinds and links to it. The owner asked for it on December 22 ("Write it"). Nothing is built until the owner accepts it.
+**Accepted** — December 22, 2026 (America/Sao_Paulo), #583, owner decision D34 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. The second of the four "next ADR" items that ADR-0033 §5 listed and the owner accepted with it (D30): passkeys (ADR-0034, built), metadata sealing, recently deleted and the zero-knowledge study, proposed one at a time. It answers threat-model row **T07** (a database or backup disclosure exposes metadata) and the part of **T27** that adds kinds and links to it. The owner asked for it on December 22 ("Write it").
+
+**Owner decision, December 22, 2026 (D34).** Asked whether to accept this ADR with the maintainer's four suggestions in §10, the owner answered: "Accept ADR-0035". So:
+1. The label is sealed too, with the URL, username, item rules and full policy ID; search and sort run in memory on the server.
+2. Kinds, the recovery-code count, links between items and all dates stay plain, as T07's stated residual.
+3. The plain policy ID keeps only its family, with item AAD v3.
+4. It is built now in the three steps of §9, with rollback through the plain-again mode. Each code step still needs his yes before it merges.
 
 ## Context
 
@@ -136,7 +142,7 @@ The operator page gives the steps, and a new test runs them against the previous
 
 Manager Web needs no change. Each code step waits for the owner's yes before it merges.
 
-### 10. Questions for the owner, with the maintainer's suggestions
+### 10. Questions for the owner, with the maintainer's suggestions (answered: all four accepted, D34)
 
 1. **Seal the label too**, and search and sort in memory on the server (§1, §4), rather than leaving the label plain for SQL sorting. Suggestion: yes. The label usually names the bank or service, which is most of what T07 is about.
 2. **Keep kinds, the recovery-code count, the link between items and all dates plain** (§2), and state it as T07's residual. Suggestion: yes.
