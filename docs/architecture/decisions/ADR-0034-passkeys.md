@@ -4,6 +4,8 @@
 
 **Accepted** — December 21, 2026 (America/Sao_Paulo), #578, owner decision D33 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. The first of the four "next ADR" items that ADR-0033 §5 listed and the owner accepted with it (D30): passkeys, metadata sealing, recently deleted and the zero-knowledge study, proposed one at a time. It answers the open part of threat-model rows **T01** (a phished password and code still sign in) and **T25** (the authenticator code can be phished). 
 
+**Built** in the four steps of §11: the API (#579, December 21), Manager Web (#580, December 22), real Firefox in CI (#581, December 22) and the guides, with the [operator page](../../operators/passkeys.md). Passkeys in Safari are untested until a hand check on a Mac (§14).
+
 **Owner decision, December 21, 2026 (D33).** Asked whether to accept this ADR with the maintainer's four suggestions in §12, the owner answered: "Accept ADR-0034". So:
 1. Passkeys are a second factor after the password, not instead of it.
 2. Passkeys can be added only while two-step sign-in is on; the authenticator app and recovery codes stay as fallback, and an opt-in **Passkey required** switch stops authenticator codes on every route. Recovery codes stay phishable.

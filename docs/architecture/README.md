@@ -52,7 +52,7 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0033 Closing the open security risks: the browser credential (T02) first, then the rest of the register](decisions/ADR-0033-open-security-risks.md) was **accepted** on December 20, 2026 (#562, M1 closeout; owner decision D30). It removes the script-readable session token from production builds of Manager Web, closes the bearer routes to browser pages, adds Trusted Types, shorter browser sessions and a reveal budget with a password step, tests real Safari in CI, and sets a plan for every other open or accepted-with-gaps threat-model row.
 
-[0034 Passkeys as a second factor that cannot be phished](decisions/ADR-0034-passkeys.md) was **accepted** on December 21, 2026 (#578, ADR-0033 §5, T01 and T25; owner decision D33). Passkeys after the password, only while two-step sign-in is on, with an opt-in **Passkey required** switch that stops authenticator codes on every route; webauthn4j-core as the one new dependency; built in four steps.
+[0034 Passkeys as a second factor that cannot be phished](decisions/ADR-0034-passkeys.md) was **accepted** on December 21, 2026 (#578, ADR-0033 §5, T01 and T25; owner decision D33). Passkeys after the password, only while two-step sign-in is on, with an opt-in **Passkey required** switch that stops authenticator codes on every route; webauthn4j-core as the one new dependency. Built December 21–22 in four steps (#579, #580, #581 and the guides); Safari untested.
 
 ## Proposed decisions
 

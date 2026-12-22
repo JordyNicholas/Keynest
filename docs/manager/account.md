@@ -33,7 +33,7 @@ Owner-wide sign-out and password change are available on unreleased `main`. Vaul
 
 ## Two-step sign-in
 
-Two-step sign-in is optional. With it on, your password alone no longer signs in: Keynest also asks for a 6-digit code from an authenticator app on your phone (any app that supports time-based codes, for example Google Authenticator, Microsoft Authenticator, 1Password or Aegis). Someone who learns your password still can't sign in without your phone. It doesn't protect a device that is already signed in, and it can't stop a fake site that tricks you into typing a code.
+Two-step sign-in is optional. With it on, your password alone no longer signs in: Keynest also asks for a 6-digit code from an authenticator app on your phone (any app that supports time-based codes, for example Google Authenticator, Microsoft Authenticator, 1Password or Aegis). Someone who learns your password still can't sign in without your phone. It doesn't protect a device that is already signed in, and a code alone can't stop a fake site that tricks you into typing it: for that, add a [passkey](#passkeys) and turn on **Passkey required**.
 
 **Turn it on** in Account settings, under **Two-step sign-in**:
 
@@ -49,11 +49,32 @@ Turning it on signs out your other devices and browsers; this one stays signed i
 **After setup**, the section shows how many recovery codes you have left and warns when three or fewer are left.
 
 - **New recovery codes** asks for your password and a code from the app, then shows ten new codes. The old ones stop working.
-- **Turn off** asks for your password and a code from the app or a recovery code. Your password alone then signs you in, and your current sessions stay signed in.
+- **Turn off** asks for your password and a code from the app or a recovery code (with **Passkey required** on, a passkey or a recovery code). Your password alone then signs you in, your passkeys are removed from Keynest, and your current sessions stay signed in.
 - **New phone:** while you can still sign in, turn two-step sign-in off and on again with the new phone. If the old phone is gone, sign in with a recovery code first.
 - **Lost both the phone and every recovery code:** you can't turn it off yourself. The operator of your Keynest server can remove it after confirming who you are ([operator steps](../operators/second-factor.md)). Your account, password and Vault are kept, and you then sign in with your password and set it up again.
 
 Scripts that sign in to the Manager API with your password stop working while two-step sign-in is on.
+
+### Passkeys
+
+A passkey lets your phone, computer or security key confirm it's you, instead of typing a code. It only works on your Keynest server's own address, so a fake site can't use it. Your password is still asked for first. Passkeys need two-step sign-in on, and your Keynest server must use browser sessions; if the **Passkeys** section isn't under **Two-step sign-in**, ask the operator ([operator page](../operators/passkeys.md)).
+
+**Add a passkey** under **Two-step sign-in → Passkeys**: choose **Add a passkey**, give it a name you'll recognise (such as *Work laptop*), enter your password and a code from your authenticator app, then follow your browser's prompt. Where it asks, you can keep the passkey on this device, on your phone or in your password manager. You can add up to ten; adding a second one, on another device, means losing one device doesn't leave you with only codes. The list shows when each was added and last used, and whether it syncs to your other devices. **Rename** changes its name; **Remove** asks for your password. Removing it from Keynest doesn't delete it from your device or password manager, so remove it there too if you no longer use it.
+
+**Signing in** after your password, choose **Use your passkey** and follow your browser's prompt. You can still enter a code or use a recovery code instead, unless **Passkey required** is on. When the vault asks you to confirm it's you before revealing more passwords, **Continue with a passkey** works there too.
+
+**Passkey required** stops codes from your authenticator app from signing in, or confirming anything, anywhere. That is what stops a fake site that collects your password and a code. Turning it on asks for your password and a passkey, and signs out your other devices and browsers. While it's on:
+
+- signing in, confirming reveals, making new recovery codes and turning two-step sign-in off take a passkey instead of a code;
+- your recovery codes still work, in case you lose every passkey. Keynest never asks for one in an email or message, so only use one if you lost your passkeys or your phone;
+- your last passkey can't be removed; turn **Passkey required** off first;
+- scripts that sign in with your password and a code stop working.
+
+To turn it off, choose **Turn off** under **Passkey required**, enter your password and use a passkey, or choose **Use a recovery code** if you've lost them. Codes from the app then work again.
+
+If your Keynest server moves to a new address, your passkeys stop working there. Sign in with a code, or a recovery code if **Passkey required** is on, then remove the old passkeys and add new ones. If you've lost every passkey and every recovery code while **Passkey required** is on, the operator can remove two-step sign-in for you after confirming who you are, as for a lost phone.
+
+Passkeys are checked in Chrome and Firefox; Edge uses the same engine as Chrome. Safari hasn't been checked yet. If your browser can't use passkeys, the section says so, and codes still work unless **Passkey required** is on.
 
 ## What the overview means
 

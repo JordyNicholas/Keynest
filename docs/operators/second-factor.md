@@ -1,6 +1,6 @@
 # Two-step sign-in
 
-Owners can turn on two-step sign-in from **Account** in Manager Web: after the password, sign-in asks for a code from an authenticator app or one of ten single-use recovery codes. This page is the operator side of [ADR-0029](../architecture/decisions/ADR-0029-manager-second-factor.md). The owner side is in the [account guide](../manager/account.md#two-step-sign-in).
+Owners can turn on two-step sign-in from **Account** in Manager Web: after the password, sign-in asks for a code from an authenticator app or one of ten single-use recovery codes, or a passkey where the owner added one ([passkeys](passkeys.md)). This page is the operator side of [ADR-0029](../architecture/decisions/ADR-0029-manager-second-factor.md). The owner side is in the [account guide](../manager/account.md#two-step-sign-in).
 
 ## Settings
 
@@ -41,7 +41,7 @@ PGSERVICE=keynest-recovery psql --set=ON_ERROR_STOP=1 --set=owner_email='owner@e
   --file=apps/manager-api/src/main/resources/recovery/remove-second-factor.sql
 ```
 
-It deletes that owner's open challenges, recovery codes and second factor, then every session of that owner (bearer and browser; the browser CSRF bindings follow, and so does any email confirmation that owner had started, as with any sign-out). It refuses, and changes nothing, when:
+It deletes that owner's open challenges, recovery codes, passkeys (with their open challenges and **Passkey required**) and second factor, then every session of that owner (bearer and browser; the browser CSRF bindings follow, and so does any email confirmation that owner had started, as with any sign-out). It refuses, and changes nothing, when:
 
 - `owner_email` is missing;
 - the address (compared without case) is not exactly one account;
