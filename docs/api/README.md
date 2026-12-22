@@ -30,8 +30,11 @@ New signup requires a complete valid installation SMTP configuration on the unre
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET, POST | `/vault/items` | List items or create one. Create accepts `generate: true` and a [`kind`](vault-credential-kinds.md) |
-| GET, PUT, DELETE | `/vault/items/{id}` | Read metadata, update, or delete one item |
-| POST | `/vault/items/batch-delete` | [Delete up to 500 selected items](vault-batch-delete.md) after an account password check, all or nothing |
+| GET, PUT, DELETE | `/vault/items/{id}` | Read metadata, update, or delete one item. Delete moves it to [Recently deleted](vault-recently-deleted.md) |
+| POST | `/vault/items/batch-delete` | [Move up to 500 selected items to Recently deleted](vault-batch-delete.md) after an account password check, all or nothing |
+| GET | `/vault/recently-deleted` | [List items in Recently deleted](vault-recently-deleted.md#list) with the date each is deleted for good |
+| POST | `/vault/recently-deleted/{id}/recover` | [Recover one item](vault-recently-deleted.md#recover), no password |
+| POST | `/vault/recently-deleted/delete-permanently` | [Delete up to 500 items in Recently deleted for good](vault-recently-deleted.md#delete-for-good) after an account password check, all or nothing |
 | POST | `/vault/site-rules` | [Site rules and change-password link](vault-site-rules.md) for an item URL, from the pinned site list; no network call, no-store |
 | POST | `/vault/health` | [Vault health report](vault-health.md): passwords that fail the current rules, reused passwords, expiry and age, computed on demand and never stored |
 | POST | `/vault/items/{id}/recovery-codes/use` | [Mark one recovery code used](vault-credential-kinds.md#recovery-codes-mark-one-used) against the revealed generation |

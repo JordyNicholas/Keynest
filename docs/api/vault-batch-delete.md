@@ -1,6 +1,6 @@
 # Vault batch delete API
 
-Added for [#468](https://github.com/JordyNicholas/Keynest/issues/468). Manager Web uses it for **Delete selected** in the Vault selection bar.
+Added for [#468](https://github.com/JordyNicholas/Keynest/issues/468). Manager Web uses it for **Delete selected** in the Vault selection bar. Since [ADR-0036](../architecture/decisions/ADR-0036-recently-deleted.md) it moves the items to [Recently deleted](vault-recently-deleted.md) instead of removing them.
 
 ## Request
 
@@ -24,12 +24,12 @@ The request is all or nothing:
 
 1. The account password is checked first, outside any database transaction.
 2. One transaction locks the owner's account row and re-checks that the same session and the verified credential are still current.
-3. It reads the requested items by ID and owner. If any ID is missing, already deleted or belongs to another account, nothing is deleted and the answer does not say which ID failed.
-4. It deletes the items and checks the session and credential again before commit. A refusal at that point rolls the whole batch back.
+3. It reads the requested items by ID and owner. If any ID is missing, already in Recently deleted or belongs to another account, nothing is moved and the answer does not say which ID failed.
+4. It moves the items to Recently deleted, drops their pending expiry reminders, and checks the session and credential again before commit. A refusal at that point rolls the whole batch back.
 
 On success the response is `200` with `{"deletedCount": N}`, where `N` equals the number of IDs. Every answer, including size, rate-limit and authentication refusals, carries `Cache-Control: no-store`. Item IDs, labels and passwords are never echoed. The route is rate-limited like the other password-checking routes and records a fixed `VAULT_BATCH_DELETE` [security event](../security/events.md) without the count or any ID.
 
-Deletion is permanent. There is no trash or undo. Export the items first with the [encrypted export](vault-export.md) if they may be needed again.
+The owner can recover the items from Recently deleted for the installation's retention period (30 days by default), or delete them for good there with the account password. `deletedCount` counts the items moved.
 
 ## Stable error codes
 
@@ -38,9 +38,9 @@ Deletion is permanent. There is no trash or undo. Export the items first with th
 | 400 | `DELETE_INVALID_REQUEST` | Invalid, missing, duplicate or unknown fields, a count mismatch, or a malformed body. |
 | 401 | `DELETE_SESSION_REQUIRED` | Missing, invalid, expired, changed or revoked session. |
 | 403 | `DELETE_REAUTH_FAILED` | The account password check failed. For a bearer session it is also returned when the password changed during the request; a browser session gets 401 instead. |
-| 404 | `DELETE_SELECTION_UNAVAILABLE` | One or more IDs are not this owner's items. Nothing was deleted. |
+| 404 | `DELETE_SELECTION_UNAVAILABLE` | One or more IDs are not this owner's items. Nothing was moved. |
 | 413 | `DELETE_REQUEST_TOO_LARGE` / `DELETE_LIMIT_EXCEEDED` | The body is over 64 KiB, or more than 500 IDs were sent. |
 | 429 | (rate limiter) | Too many requests from this client; see `Retry-After`. |
-| 503 | `DELETE_FAILED` | Retry later. Nothing was deleted. |
+| 503 | `DELETE_FAILED` | Retry later. Nothing was moved. |
 
-Single-item delete (`DELETE /api/v1/vault/items/{id}`) is unchanged and does not ask for the account password.
+Single-item delete (`DELETE /api/v1/vault/items/{id}`) also moves the item to Recently deleted and does not ask for the account password.

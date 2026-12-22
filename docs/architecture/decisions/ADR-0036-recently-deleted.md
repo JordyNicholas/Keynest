@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — December 22, 2026 (America/Sao_Paulo), #586, owner decision D35 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. The third of the four "next ADR" items that ADR-0033 §5 listed and the owner accepted with it (D30): passkeys (ADR-0034, built), metadata sealing (ADR-0035, built), recently deleted and the zero-knowledge study, proposed one at a time. It answers threat-model row **T23**, where ADR-0033 recorded the residual "Deletion is permanent; a single delete needs no password" and the plan "'Recently deleted' for 30 days with restore, then purged". This is a new feature: each build step that changes code needs the owner's yes before it merges.
+**Accepted and built** — December 22, 2026 (America/Sao_Paulo), #586, built in #587 (API), #588 (Manager Web) and the guides with the [operator page](../../operators/recently-deleted.md), owner decision D35 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. The third of the four "next ADR" items that ADR-0033 §5 listed and the owner accepted with it (D30): passkeys (ADR-0034, built), metadata sealing (ADR-0035, built), recently deleted and the zero-knowledge study, proposed one at a time. It answers threat-model row **T23**, where ADR-0033 recorded the residual "Deletion is permanent; a single delete needs no password" and the plan "'Recently deleted' for 30 days with restore, then purged". This is a new feature: each build step that changes code needs the owner's yes before it merges.
 
 **Owner decision, December 22, 2026 (D35).** Asked whether to accept this ADR with the maintainer's four suggestions in §9, the owner answered: "Accept ADR-0036". So:
 1. Deleted items stay in Recently deleted for 30 days, with an operator setting from 1 to 90 days and no way to turn it off.
@@ -61,7 +61,7 @@ An item in Recently deleted is treated as absent everywhere except the new Recen
 | --- | --- | --- |
 | `GET /` | Lists deleted items: label, kind, the date it was deleted and the date it will be purged, computed from the current retention setting. Details are opened in memory as in the Vault list (ADR-0035 §4). | A signed-in session |
 | `POST /{id}/recover` | Clears `deleted_at`. Runs the duplicate check first and answers `409` like a create if an equal item now exists. | A signed-in session |
-| `POST /delete-permanently` | Deletes the given items permanently, up to 500 per request, or every item in Recently deleted with `all: true`, up to 500 per request (Manager Web repeats until none are left). | The account password, fresh, and a `confirmCount` equal to the number of items, as batch delete asks |
+| `POST /delete-permanently` | Deletes the given items permanently, up to 500 per request (as built, there is no `all` flag; see the build notes). | The account password, fresh, and a `confirmCount` equal to the number of items, as batch delete asks |
 
 Deleting permanently is a POST, like batch delete, so it falls under the same request rate limit and password-attempt budget. Each route gets the same plumbing as batch delete: the route access list, the no-store response headers and fixed-field security events (moved to Recently deleted, recovered, deleted permanently). The owner's Recent activity shows them, and its existing "Deleted an item" label becomes "Moved an item to Recently deleted".
 
@@ -107,7 +107,8 @@ So before going back, every item in Recently deleted is recovered or deleted per
 - Step 1 (API): `POST /delete-permanently` takes the item IDs, up to 500 per request, with the account password and `confirmCount`; it has no `all` flag. Manager Web's **Delete all for good** sends the listed IDs, up to 500 at a time, and with more than 500 items the button says it deletes the first 500 and the owner presses it again, so every permanent delete names what it deletes.
 - Moving an item to Recently deleted and deleting it permanently share batch delete's controller, request reader, size limit and session re-checks, so both keep the same rate limit and answers.
 - Step 2 (Manager Web): the page is **Vault → Recently deleted** (`/vault/recently-deleted`). Recover needs no password; **Delete for good** and **Delete all for good** reuse batch delete's dialog in a permanent mode, which asks for the count and the account password. An item whose login is in Recently deleted says so and links to the page. The Chrome and Firefox browser check and the Safari check each delete an item, recover it, delete it again and delete it for good.
-- The purge job runs hourly by default (`keynest.vault.recently-deleted.purge-interval-millis`), takes up to 100 owners and 100 items per transaction, and goes through the same purge as a permanent delete.
+- Step 3 (guides): the [operator page](../../operators/recently-deleted.md) with the setting, the purge job's log lines, the waiting-items query and the way back; the [owner guide](../../manager/vault.md#recently-deleted); the [API reference](../../api/vault-recently-deleted.md); the security events; T23 is Low, accepted.
+- The purge job runs hourly by default (`keynest.vault.recently-deleted.purge-interval-millis`), visits every owner with items due (reading owners 100 at a time), deletes each owner's items in transactions of up to 100 and retries a failing item alone, and goes through the same purge as a permanent delete.
 
 ### 9. Questions for the owner, with the maintainer's suggestions (answered: all four accepted, D35)
 
