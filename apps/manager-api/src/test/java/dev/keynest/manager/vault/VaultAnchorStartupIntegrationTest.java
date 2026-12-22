@@ -239,7 +239,7 @@ class VaultAnchorStartupIntegrationTest {
 
   @Test
   void itemsCreatedChangedOrDeletedWhileTheAnchorWasOffRefuseStartup() throws IOException {
-    for (String change : List.of("create", "rename", "delete")) {
+    for (String change : List.of("create", "rename", "delete", "delete-permanently")) {
       String database = database();
       Path state = directory("off-then-on-" + change);
       UserAccount owner;
@@ -254,7 +254,12 @@ class VaultAnchorStartupIntegrationTest {
           case "create" -> create(context, owner, "While off");
           case "rename" -> vault.update(owner, id,
             new VaultService.UpdateVaultItemRequest("Renamed", null, null, null, null, null, null, null));
-          default -> vault.delete(owner, id);
+          case "delete" -> vault.delete(owner, id);
+          default -> {
+            vault.delete(owner, id);
+            context.getBean(VaultBatchDeleteService.class).deletePermanently(owner.getId(), List.of(id), () -> {
+            });
+          }
         }
       }
 
@@ -262,6 +267,8 @@ class VaultAnchorStartupIntegrationTest {
         case "create" -> VaultAnchor.Mismatch.UNKNOWN;
         // ADR-0035 §1: a rename is a new generation.
         case "rename" -> VaultAnchor.Mismatch.NEWER;
+        // ADR-0036 §5: moving to Recently deleted changes the details at the same generation.
+        case "delete" -> VaultAnchor.Mismatch.CHANGED;
         default -> VaultAnchor.Mismatch.MISSING;
       };
       assertThatThrownBy(() -> start(database, state, "--keynest.vault.anchor.enabled=true")).as(change)
@@ -333,7 +340,8 @@ class VaultAnchorStartupIntegrationTest {
       assertThat(context.getBean(VaultAnchor.class).enabled()).isTrue();
       AnchorState anchored = log(context).load(owner).orElseThrow();
       assertThat(anchored.intents()).isEmpty();
-      assertThat(anchored.items()).hasSize(1);
+      // ADR-0036: the removed item is in Recently deleted, so the anchor still holds it.
+      assertThat(anchored.items()).hasSize(2);
     }
   }
 

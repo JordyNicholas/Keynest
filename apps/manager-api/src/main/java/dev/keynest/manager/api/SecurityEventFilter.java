@@ -28,6 +28,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
   private static final String UUID_PATH = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
   private static final Pattern ITEM = Pattern.compile(ApiPaths.VAULT_ITEMS + "/" + UUID_PATH);
   private static final Pattern REVEAL = Pattern.compile(ApiPaths.VAULT_ITEMS + "/" + UUID_PATH + "/reveal");
+  private static final Pattern RECOVER = Pattern
+    .compile(ApiPaths.VAULT_RECENTLY_DELETED + "/" + UUID_PATH + "/recover");
   private static final Pattern USE_RECOVERY_CODE = Pattern
     .compile(ApiPaths.VAULT_ITEMS + "/" + UUID_PATH + "/recovery-codes/use");
   private static final Pattern PASSKEY_RENAME = Pattern
@@ -94,6 +96,10 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.VAULT_RESTORE_APPLY;
       if (ApiPaths.VAULT_BATCH_DELETE.equals(path))
         return Action.VAULT_BATCH_DELETE;
+      if (ApiPaths.VAULT_RECENTLY_DELETED_DELETE.equals(path))
+        return Action.VAULT_DELETE_PERMANENTLY;
+      if (RECOVER.matcher(path).matches())
+        return Action.VAULT_RECOVER;
       if (ApiPaths.VAULT_HEALTH.equals(path))
         return Action.VAULT_HEALTH_CHECK;
       if (ApiPaths.VAULT_EXPORT_PREVIEW.equals(path))
@@ -173,6 +179,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
     }
     if (ApiPaths.VAULT_ITEMS.equals(path) && "GET".equals(method))
       return Action.VAULT_LIST;
+    if (ApiPaths.VAULT_RECENTLY_DELETED.equals(path) && "GET".equals(method))
+      return Action.VAULT_RECENTLY_DELETED_LIST;
     if (ITEM.matcher(path).matches()) {
       return switch (method) {
         case "GET" -> Action.VAULT_READ;

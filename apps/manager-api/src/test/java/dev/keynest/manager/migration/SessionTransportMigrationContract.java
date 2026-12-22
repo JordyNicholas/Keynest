@@ -46,7 +46,7 @@ abstract class SessionTransportMigrationContract {
         sql.setObject(5, expires);
         sql.executeUpdate();
       }
-      assertThat(latest.migrate().migrationsExecuted).isEqualTo(21);
+      assertThat(latest.migrate().migrationsExecuted).isEqualTo(22);
       latest.validate();
       try (var sql = db.createStatement(); var row = sql.executeQuery("SELECT * FROM auth_sessions")) {
         assertThat(row.next()).isTrue();

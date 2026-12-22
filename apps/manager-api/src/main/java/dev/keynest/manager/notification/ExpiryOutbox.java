@@ -19,6 +19,7 @@ class ExpiryOutbox {
   private static final String CANDIDATES = """
     SELECT id, user_id, expires_at, last_rotated_at, created_at, updated_at, notify_before_days, policy_id
     FROM vault_items
+    WHERE deleted_at IS NULL
     """;
 
   private final JdbcTemplate jdbc;
@@ -47,7 +48,8 @@ class ExpiryOutbox {
   }
 
   private List<Candidate> pageAfter(UUID cursor) {
-    String filter = cursor == null ? "" : "WHERE id > ? ";
+    // ADR-0036 §2: items in Recently deleted are skipped.
+    String filter = cursor == null ? "" : "AND id > ? ";
     Object[] args = cursor == null ? new Object[]{PAGE_SIZE} : new Object[]{cursor, PAGE_SIZE};
     return jdbc.query(CANDIDATES + filter + "ORDER BY id LIMIT ?",
       (rs, row) -> new Candidate(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class),
@@ -69,7 +71,7 @@ class ExpiryOutbox {
       jdbc.update("""
         INSERT INTO expiry_notification_outbox (vault_item_id, expires_at, queued_at)
         SELECT v.id, ?, ? FROM vault_items v
-        WHERE v.id = ? AND v.updated_at = ?
+        WHERE v.id = ? AND v.updated_at = ? AND v.deleted_at IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM expiry_notification_outbox n
             WHERE n.vault_item_id = v.id AND n.expires_at = ?

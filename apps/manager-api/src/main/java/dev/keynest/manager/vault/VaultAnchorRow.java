@@ -33,28 +33,34 @@ import java.util.UUID;
  * needs no open, and the kind, the count and the link are covered too.
  *
  * <p>
+ * While the item is in Recently deleted (ADR-0036 §5), either encoding is followed by {@value #DELETED_LABEL} and the
+ * deletion date, encoded as the other dates; a row not in Recently deleted has no such suffix.
+ *
+ * <p>
  * All values are the stored columns, never the opened details, so a row read back gives the same digest as the one
  * written.
  */
 record VaultAnchorRow(UUID id, UUID userId, long generation, byte[] envelope, String label, String username, String url,
   String policyId, Instant expiresAt, Instant lastRotatedAt, Integer notifyBeforeDays, Integer aadVersion,
   Instant createdAt, Instant updatedAt, byte[] metadataEnvelope, String kind, Integer codesLeft, UUID forItem,
-  String itemRules) {
+  String itemRules, Instant deletedAt) {
 
   static final String DETAILS_LABEL = "keynest-anchor/v1/details";
+  /** ADR-0036 §5: appended to either details encoding, with the date, only while the item is in Recently deleted. */
+  static final String DELETED_LABEL = "keynest-anchor/deleted-at";
   static final String DETAILS_LABEL_V2 = "keynest-anchor/v2/details";
 
   /** The columns {@link #read} expects, for a query on {@code vault_items}. */
   static final String COLUMNS = "id, user_id, generation, envelope_bytes, label, username, url, policy_id, expires_at, "
     + "last_rotated_at, notify_before_days, aad_version, created_at, updated_at, metadata_envelope, kind, codes_left, "
-    + "for_item, item_rules";
+    + "for_item, item_rules, deleted_at";
 
   static VaultAnchorRow of(VaultItem item) {
     return new VaultAnchorRow(item.getId(), item.getUserId(), item.getGeneration(), item.getEnvelopeBytes(),
       item.plainLabel(), item.plainUsername(), item.plainUrl(), item.storedPolicyId(), item.getExpiresAt(),
       item.getLastRotatedAt(), item.getNotifyBeforeDays(), item.getAadVersion(), item.getCreatedAt(),
       item.getUpdatedAt(), item.getMetadataEnvelope(), item.getKind(), item.getCodesLeft(), item.getForItem(),
-      item.plainItemRules());
+      item.plainItemRules(), item.getDeletedAt());
   }
 
   /** Reads one row selected with {@link #COLUMNS}. */
@@ -64,7 +70,7 @@ record VaultAnchorRow(UUID id, UUID userId, long generation, byte[] envelope, St
       row.getString("url"), row.getString("policy_id"), instant(row, "expires_at"), instant(row, "last_rotated_at"),
       integer(row, "notify_before_days"), integer(row, "aad_version"), instant(row, "created_at"),
       instant(row, "updated_at"), row.getBytes("metadata_envelope"), row.getString("kind"), integer(row, "codes_left"),
-      row.getObject("for_item", UUID.class), row.getString("item_rules"));
+      row.getObject("for_item", UUID.class), row.getString("item_rules"), instant(row, "deleted_at"));
   }
 
   /** The state the anchor records for this row. */
@@ -78,8 +84,18 @@ record VaultAnchorRow(UUID id, UUID userId, long generation, byte[] envelope, St
   }
 
   byte[] details() {
-    if (metadataEnvelope != null)
-      return detailsV2();
+    byte[] details = metadataEnvelope != null ? detailsV2() : detailsV1();
+    if (deletedAt == null)
+      return details;
+    // ADR-0036 §5: a row with no deleted_at keeps the encoding earlier releases compute.
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    out.writeBytes(details);
+    out.writeBytes(DELETED_LABEL.getBytes(StandardCharsets.US_ASCII));
+    date(out, deletedAt);
+    return out.toByteArray();
+  }
+
+  private byte[] detailsV1() {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     out.writeBytes(DETAILS_LABEL.getBytes(StandardCharsets.US_ASCII));
     text(out, label);

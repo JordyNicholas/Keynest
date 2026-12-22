@@ -52,7 +52,7 @@ abstract class VerificationTransportMigrationContract {
         + " FROM users ORDER BY id";
       var accounts = snapshot(db, accountQuery);
       var quotas = snapshot(db, "SELECT * FROM verification_admissions ORDER BY id");
-      assertThat(latest.migrate().migrationsExecuted).isEqualTo(19);
+      assertThat(latest.migrate().migrationsExecuted).isEqualTo(20);
       latest.validate();
       assertThat(snapshot(db, challengeQuery).equals(challenges)).isTrue();
       assertThat(snapshot(db, jobQuery).equals(jobs)).isTrue();

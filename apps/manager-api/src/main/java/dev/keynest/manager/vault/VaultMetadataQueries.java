@@ -48,7 +48,7 @@ public class VaultMetadataQueries {
       bucketCount(cb, expiry(cb, item, VaultSearch.Expiry.UPCOMING, asOf)),
       bucketCount(cb, expiry(cb, item, VaultSearch.Expiry.LATER, asOf)),
       bucketCount(cb, expiry(cb, item, VaultSearch.Expiry.UNSET, asOf)));
-    query.where(cb.equal(item.get("userId"), owner));
+    query.where(cb.equal(item.get("userId"), owner), inVault(cb, item));
     Tuple values = em.createQuery(query).getSingleResult();
     return new VaultMetadata.Counts(values.get(0, Long.class), values.get(1, Long.class), values.get(2, Long.class),
       values.get(3, Long.class), values.get(4, Long.class), values.get(5, Long.class));
@@ -104,6 +104,7 @@ public class VaultMetadataQueries {
     query.multiselect(listed(item));
     var predicates = new ArrayList<Predicate>();
     predicates.add(cb.equal(item.get("userId"), owner));
+    predicates.add(inVault(cb, item));
     if ("attention".equals(kind))
       predicates.add(expiry(cb, item, VaultSearch.Expiry.ATTENTION, asOf));
     if ("next".equals(kind))
@@ -131,12 +132,43 @@ public class VaultMetadataQueries {
     var item = query.from(VaultItem.class);
     query.multiselect(listed(item));
     query.where(kind == null
-      ? cb.equal(item.get("userId"), owner)
-      : cb.and(cb.equal(item.get("userId"), owner), cb.equal(item.get("kind"), kind)));
+      ? cb.and(cb.equal(item.get("userId"), owner), inVault(cb, item))
+      : cb.and(cb.equal(item.get("userId"), owner), inVault(cb, item), cb.equal(item.get("kind"), kind)));
     return em.createQuery(query).getResultList().stream().map(row -> row(owner, row)).toList();
   }
 
-  /** Every item ID of the owner, to find anchored items whose rows are gone. */
+  /**
+   * ADR-0036 §3: the owner's items in Recently deleted with their opened details, the most recently deleted first, then
+   * by ID.
+   */
+  List<Listed> deleted(UUID owner) {
+    var cb = em.getCriteriaBuilder();
+    CriteriaQuery<Tuple> query = cb.createTupleQuery();
+    var item = query.from(VaultItem.class);
+    query.multiselect(listed(item));
+    query.where(cb.equal(item.get("userId"), owner), cb.isNotNull(item.get("deletedAt")));
+    query.orderBy(cb.desc(item.get("deletedAt")), cb.asc(item.get("id")));
+    return em.createQuery(query).getResultList().stream().map(row -> row(owner, row)).toList();
+  }
+
+  /** ADR-0036 §2: the IDs of the owner's items in Recently deleted. */
+  java.util.Set<UUID> deletedIds(UUID owner) {
+    var cb = em.getCriteriaBuilder();
+    var query = cb.createQuery(UUID.class);
+    var item = query.from(VaultItem.class);
+    query.select(item.get("id")).where(cb.equal(item.get("userId"), owner), cb.isNotNull(item.get("deletedAt")));
+    return java.util.Set.copyOf(em.createQuery(query).getResultList());
+  }
+
+  /** ADR-0036 §2: an item in Recently deleted is absent from every list, count and check of the Vault. */
+  private static Predicate inVault(CriteriaBuilder cb, Root<VaultItem> item) {
+    return cb.isNull(item.get("deletedAt"));
+  }
+
+  /**
+   * Every item ID of the owner, items in Recently deleted included, to find anchored items whose rows are gone
+   * (ADR-0036 §2).
+   */
   List<UUID> ids(UUID owner) {
     var cb = em.getCriteriaBuilder();
     var query = cb.createQuery(UUID.class);
@@ -149,7 +181,7 @@ public class VaultMetadataQueries {
     return List.of(item.get("id"), item.get("generation"), item.get("label"), item.get("username"), item.get("url"),
       item.get("policyId"), item.get("expiresAt"), item.get("lastRotatedAt"), item.get("notifyBeforeDays"),
       item.get("aadVersion"), item.get("createdAt"), item.get("updatedAt"), item.get("kind"), item.get("codesLeft"),
-      item.get("forItem"), item.get("metadataEnvelope"), item.get("itemRules"));
+      item.get("forItem"), item.get("metadataEnvelope"), item.get("itemRules"), item.get("deletedAt"));
   }
 
   /** A listed row: every stored column but the password envelope, which stays {@code null}, and its opened details. */
@@ -160,7 +192,7 @@ public class VaultMetadataQueries {
       VaultItem.stored(values.get(7, Instant.class)), values.get(8, Integer.class), values.get(9, Integer.class),
       VaultItem.stored(values.get(10, Instant.class)), VaultItem.stored(values.get(11, Instant.class)),
       values.get(15, byte[].class), values.get(12, String.class), values.get(13, Integer.class),
-      values.get(14, UUID.class), values.get(16, String.class));
+      values.get(14, UUID.class), values.get(16, String.class), VaultItem.stored(values.get(17, Instant.class)));
     VaultItemMetadata metadata;
     try {
       metadata = seal.open(owner, row.id(), row.generation(), row.metadataEnvelope(), row.policyId(), row.aadVersion(),
@@ -228,6 +260,7 @@ public class VaultMetadataQueries {
   private Predicate[] filters(CriteriaBuilder cb, Root<VaultItem> item, UUID owner, VaultSearch search, Instant asOf) {
     var predicates = new ArrayList<Predicate>();
     predicates.add(cb.equal(item.get("userId"), owner));
+    predicates.add(inVault(cb, item));
     predicates.add(expiry(cb, item, search.expiry(), asOf));
     if (search.itemId() != null)
       predicates.add(cb.equal(item.get("id"), search.itemId()));

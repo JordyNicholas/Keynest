@@ -56,9 +56,11 @@ public class VaultQueryService {
     Map<UUID, VaultAnchor.Mismatch> mismatched = anchor.checkListed(owner.getId(),
       rows.stream().map(VaultMetadataQueries.Listed::row).toList());
     List<VaultMetadata> items = new ArrayList<>();
+    var deletedLogins = queries.deletedIds(owner.getId());
     for (VaultMetadataQueries.Listed row : rows)
-      items.add(
-        mismatched.containsKey(row.row().id()) ? VaultMetadata.unavailable(row.row().id()) : VaultMetadata.of(row));
+      items.add(mismatched.containsKey(row.row().id())
+        ? VaultMetadata.unavailable(row.row().id())
+        : VaultMetadata.of(row, deletedLogins));
     return new SearchPage(asOf, items, count, page, search.size(), pages, queries.counts(owner.getId(), asOf),
       missing(owner.getId()));
   }
@@ -76,7 +78,13 @@ public class VaultQueryService {
 
   /** ADR-0025: anchored items whose rows are gone; never hidden, so lists show their count. */
   private long missing(UUID user) {
-    return anchor.enabled() ? anchor.missing(user, queries.ids(user)).size() : 0;
+    if (!anchor.enabled())
+      return 0;
+    // ADR-0036 §5: a row in Recently deleted that differs from the anchor may have had its deletion date written behind
+    // the anchor, so it counts as unavailable here too rather than hiding.
+    List<VaultMetadataQueries.Listed> deleted = queries.deleted(user);
+    long tampered = anchor.checkListed(user, deleted.stream().map(VaultMetadataQueries.Listed::row).toList()).size();
+    return anchor.missing(user, queries.ids(user)).size() + tampered;
   }
 
   /** {@code missingItems}: items the rollback anchor holds whose rows are gone (ADR-0025). */

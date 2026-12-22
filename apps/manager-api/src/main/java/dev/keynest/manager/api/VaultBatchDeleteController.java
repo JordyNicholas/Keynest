@@ -12,6 +12,8 @@ import dev.keynest.manager.vault.VaultBatchDeleteService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Collections;
 import java.util.Map;
+import java.util.UUID;
+import java.util.List;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -42,25 +44,43 @@ public class VaultBatchDeleteController {
     this.batch = batch;
   }
 
+  /** Moves the selected items to Recently deleted (ADR-0036 §3); the checks are unchanged. */
   @PostMapping(path = ApiPaths.VAULT_BATCH_DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<VaultBatchDeleteService.Result> delete(HttpServletRequest request) {
+    return run(request, batch::delete);
+  }
+
+  /** ADR-0036 §3: deletes items in Recently deleted permanently, with the same password and session checks. */
+  @PostMapping(path = ApiPaths.VAULT_RECENTLY_DELETED_DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<VaultBatchDeleteService.Result> deletePermanently(HttpServletRequest request) {
+    return run(request, batch::deletePermanently);
+  }
+
+  private interface Action {
+    VaultBatchDeleteService.Result apply(UUID owner, List<UUID> ids, Runnable authorizationCheck);
+  }
+
+  private ResponseEntity<VaultBatchDeleteService.Result> run(HttpServletRequest request, Action action) {
     var browser = RequestOwner.browserSession(request);
-    VaultBatchDeleteService.Result result = browser != null ? deleteBrowser(request, browser) : deleteBearer(request);
+    VaultBatchDeleteService.Result result = browser != null
+      ? deleteBrowser(request, browser, action)
+      : deleteBearer(request, action);
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
   }
 
-  private VaultBatchDeleteService.Result deleteBearer(HttpServletRequest request) {
+  private VaultBatchDeleteService.Result deleteBearer(HttpServletRequest request, Action action) {
     String authorization = authorization(request);
     UserAccount initial = auth.requireUser(authorization);
     try (var body = VaultBatchDeleteRequest.read(request)) {
       if (!passwords.verifyAndClear(PasswordHashingService.Work.owner(initial.getId()), body.accountPassword,
         initial.getPasswordHash()))
         throw new VaultBatchDeleteFailure(DELETE_REAUTH_FAILED);
-      return batch.delete(initial.getId(), body.itemIds, () -> requireCurrent(authorization, initial));
+      return action.apply(initial.getId(), body.itemIds, () -> requireCurrent(authorization, initial));
     }
   }
 
-  private VaultBatchDeleteService.Result deleteBrowser(HttpServletRequest request, AuthenticatedSession browser) {
+  private VaultBatchDeleteService.Result deleteBrowser(HttpServletRequest request, AuthenticatedSession browser,
+    Action action) {
     try (var body = VaultBatchDeleteRequest.read(request)) {
       String verified;
       try {
@@ -72,7 +92,7 @@ public class VaultBatchDeleteController {
         throw new VaultBatchDeleteFailure(DELETE_FAILED);
       }
       // Inside the deleting transaction: a fresh persisted check of this session and the verified credential.
-      return batch.delete(browser.ownerId(), body.itemIds, () -> {
+      return action.apply(browser.ownerId(), body.itemIds, () -> {
         if (!proof.current(browser, verified))
           throw new VaultBatchDeleteFailure(DELETE_SESSION_REQUIRED);
       });

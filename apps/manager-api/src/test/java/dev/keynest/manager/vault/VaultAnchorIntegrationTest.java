@@ -39,6 +39,9 @@ class VaultAnchorIntegrationTest {
   private static final String PASSWORD = "Vq7!mZ2#pL9$wX4&kR";
 
   @Autowired
+  private VaultBatchDeleteService batchDelete;
+
+  @Autowired
   VaultService vault;
   @Autowired
   VaultItemRepository items;
@@ -123,7 +126,16 @@ class VaultAnchorIntegrationTest {
     assertThat(rotated.sameEnvelope(renamed)).isFalse();
     assertThat(rotated).isEqualTo(committedState(id));
 
+    // ADR-0036 §5: moving to Recently deleted is recorded as a change of the details at the same generation.
     vault.delete(owner, id);
+    AnchorItemState moved = anchored(owner).item(id).orElseThrow();
+    assertThat(moved.generation()).isEqualTo(3);
+    assertThat(moved.sameEnvelope(rotated)).isTrue();
+    assertThat(moved.sameDetails(rotated)).isFalse();
+    assertThat(moved).isEqualTo(committedState(id));
+
+    batchDelete.deletePermanently(owner.getId(), java.util.List.of(id), () -> {
+    });
     AnchorState deleted = anchored(owner);
     assertThat(deleted.item(id)).isEmpty();
     assertThat(deleted.intents()).isEmpty();
