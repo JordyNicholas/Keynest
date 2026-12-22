@@ -64,6 +64,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0039 Policy help](decisions/ADR-0039-policy-help.md) is **proposed** (December 22, 2026; step 1 of ADR-0038, D37). An impact preview for account rules without AI, and Password Rules suggested from a site's pasted text, checked by two parsers before the owner applies them, behind its own off-by-default switch.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
