@@ -342,11 +342,11 @@ def seal_rollout(phase, state_path, compose_file):
     _, signed_in = expect('POST', API + '/auth/login', {'email': email, 'password': FIXTURE_PASSWORD})
     _, item = expect('POST', API + '/vault/items', {'label': 'Seal v2 writer item', 'generate': True}, signed_in['token'])
     _, secret = expect('POST', API + '/vault/items/' + item['id'] + '/reveal', token=signed_in['token'])
-    # Only a Seal v2 write is on item AAD v2, the only AAD that reports a generation (ADR-0025 §3).
-    check(secret.get('generation') == 1, 'the v2 writer must seal a new item on item AAD v2 at generation 1')
+    # Item AAD v2 and v3 report a generation (ADR-0025 §3, ADR-0035 §3); a new item is sealed for generation 1.
+    check(secret.get('generation') == 1, 'the v2 writer must seal a new item at an authenticated generation 1')
     expect('DELETE', API + '/vault/items/' + item['id'], token=signed_in['token'])
     expect('POST', API + '/auth/logout', token=signed_in['token'])
-    print('PASS: the v2 writer seals new items on Seal v2 with item AAD v2')
+    print('PASS: the v2 writer seals new items on Seal v2 with an authenticated generation')
     return
   if phase == 'before':
     email = 'compose-' + secrets.token_hex(12) + '@example.invalid'
@@ -356,7 +356,8 @@ def seal_rollout(phase, state_path, compose_file):
     for label in ('Seal rollout item 1', 'Seal rollout item 2'):
       _, item = expect('POST', API + '/vault/items', {'label': label, 'generate': True}, signed_in['token'])
       _, secret = expect('POST', API + '/vault/items/' + item['id'] + '/reveal', token=signed_in['token'])
-      check(secret.get('generation') is None, 'a v1 write must not report an authenticated generation')
+      # Run with the plain metadata mode, as an earlier release wrote: item AAD v1, which reports no generation.
+      check(secret.get('generation') is None, 'a v1 write on item AAD v1 must not report an authenticated generation')
       saved.append({'id': item['id'], 'sha256': digest(secret['password'])})
     with open(os.open(state_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as state:
       json.dump({'email': email, 'items': saved}, state)
@@ -370,14 +371,15 @@ def seal_rollout(phase, state_path, compose_file):
   for item in saved['items']:
     _, secret = expect('POST', API + '/vault/items/' + item['id'] + '/reveal', token=token)
     check(digest(secret['password']) == item['sha256'], 'a migrated item must open with the same secret')
-    # Only item AAD v2 reports a generation (ADR-0025 §3), and the migration's rewrite is the item's second one.
-    check(secret.get('generation') == 2, 'a migrated item must be on item AAD v2 at its next generation')
+    # The migrations rewrite the item under item AAD v3 (ADR-0035 §6), which reports the generation; each rewrite is
+    # a new one, so it is past the first.
+    check((secret.get('generation') or 0) >= 2, 'a migrated item must report an authenticated later generation')
   _, fresh = expect('POST', API + '/vault/items', {'label': 'Seal rollout new item', 'generate': True}, token)
   _, secret = expect('POST', API + '/vault/items/' + fresh['id'] + '/reveal', token=token)
-  check(secret.get('generation') == 1, 'a new item must be sealed on item AAD v2 at generation 1')
+  check(secret.get('generation') == 1, 'a new item must be sealed at an authenticated generation 1')
   expect('DELETE', API + '/vault/items/' + fresh['id'], token=token)
   expect('POST', API + '/auth/logout', token=token)
-  print('PASS: items saved by the v1 writer open on Seal v2 with item AAD v2, and new items are written as v2')
+  print('PASS: items saved by the v1 writer open on Seal v2 with item AAD v3, and new items are written as v2')
 
 
 if __name__ == '__main__':
