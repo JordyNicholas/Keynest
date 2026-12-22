@@ -60,6 +60,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0037 Zero-knowledge study: where Vault items are opened](decisions/ADR-0037-zero-knowledge-study.md) is **proposed** (December 22, 2026, ADR-0033 §5, T06). A study, not a build plan: it compares staying server-managed, full zero knowledge in the browser and opt-in client-sealed items, and suggests staying server-managed for now and designing the AI plan for that.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
