@@ -1,7 +1,11 @@
-import { Component, computed, effect, input, model, output, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, model, output, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription, finalize } from 'rxjs';
+import { AuthService } from '../../auth/auth.service';
 import { MatButtonModule } from '@angular/material/button';
 import { CompanionReading, itemRulesInputError, itemRulesMessage, normalizeItemRules } from './item-rules';
 import { SiteRulesLookup, siteRulesDifferences } from './site-rules';
+import { RulesSuggestion, SUGGEST_TEXT_MAX_LENGTH, SuggestionNotes, suggestTextError, suggestionFailure, suggestionNotes } from './rules-suggestion';
 
 /** Why confirmed rules do not apply, by the server's answer (ADR-0032 §4). */
 const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
@@ -43,10 +47,39 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
       }
       <label>Password rules for this item
         <input type="text" name="itemRules" spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"
-               maxlength="4096" [value]="text()" [disabled]="disabled()" (input)="edited($any($event.target).value)" />
+               maxlength="4096" [value]="text()" [disabled]="disabled()" (input)="typed($any($event.target).value)" />
       </label>
       <p class="hint">For a website that isn’t on the shared list of site rules. Write them in the Password Rules
         language, for example <code>minlength: 8; maxlength: 12; required: lower; required: digit; allowed: ascii-printable;</code></p>
+      @if (suggestion.offered()) {
+        <div class="rules-suggest" role="group" aria-labelledby="rules-suggest-heading">
+          <p id="rules-suggest-heading"><strong>Suggest from the site’s text</strong></p>
+          <label>The website’s password rules, as its page shows them
+            <textarea name="siteText" rows="4" spellcheck="false" [attr.maxlength]="maxText" [value]="siteText()"
+                      [disabled]="disabled() || suggesting()" (input)="siteTextEdited($any($event.target).value)"></textarea>
+          </label>
+          <label>OpenAI API key
+            <input #aiKey type="password" name="aiKey" autocomplete="off" spellcheck="false" autocapitalize="none"
+                   autocorrect="off" maxlength="4096" [disabled]="disabled() || suggesting()" />
+          </label>
+          <p class="hint">Only the text above goes to OpenAI, with your key, including anything it says, such as the
+            site’s name. Not this item’s name, address, username or password.</p>
+          <button type="button" mat-stroked-button [disabled]="disabled() || suggesting()" (click)="suggest(aiKey)">Suggest rules</button>
+          <p role="status">{{ suggesting() ? 'Asking OpenAI…' : '' }}</p>
+          @if (suggestError(); as message) { <p class="item-rules-error" role="alert">{{ message }}</p> }
+          @if (notes(); as found) {
+            <div class="item-rules-applied" role="status">
+              <p>Keynest put these rules in the field above. Nothing applies until you choose
+                <strong>Use these rules for this item</strong>.</p>
+              @if (found.lines.length) { <ul>@for (line of found.lines; track line) { <li>{{ line }}</li> }</ul> }
+              @if (found.weaker.length) { <p>Weaker than your account rules: {{ found.weaker.join(', ') }}.</p> }
+              @if (found.notCarried.length) { <p>Password Rules can’t say: {{ found.notCarried.join(', ') }}.</p> }
+              @if (found.short) { <p><strong>These rules allow passwords shorter than 8 characters.</strong> Check them
+                against the website before you use them.</p> }
+            </div>
+          }
+        </div>
+      }
       <div class="row">
         @if (confirmed() && confirmed() === normalized()) {
           <button type="button" mat-stroked-button [disabled]="disabled()" (click)="stop()">Stop using these rules</button>
@@ -85,6 +118,8 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
     code { overflow-wrap: anywhere; }
     .item-rules-error { color: var(--kn-color-danger); margin: 0.25rem 0; }
     .checkbox { display: block; }
+    .rules-suggest { border-left: 3px solid var(--kn-color-muted); padding: 0.25rem 0 0.25rem 0.75rem; margin: 0.5rem 0; }
+    .rules-suggest textarea { width: 100%; }
   `,
 })
 export class ItemRulesEditorComponent {
@@ -96,6 +131,11 @@ export class ItemRulesEditorComponent {
   readonly confirmed = model<string | null>(null);
   /** The item's address in the form, to say when a page reading comes from another site. */
   readonly url = input('');
+  /**
+   * ADR-0039 §2 step 3: the form's password and username at the moment of sending, so pasted text that contains either
+   * is refused in the browser. On rotation the saved password isn't in the page, so only the new one is given.
+   */
+  readonly secrets = input<() => readonly string[]>(() => []);
   /** The owner pressed **Stop using these rules**. */
   readonly stopped = output<void>();
   readonly text = signal('');
@@ -123,7 +163,20 @@ export class ItemRulesEditorComponent {
     return code ? itemRulesMessage(code) : null;
   });
 
+  readonly suggestion = inject(RulesSuggestion);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+  readonly maxText = SUGGEST_TEXT_MAX_LENGTH;
+  readonly siteText = signal('');
+  readonly suggesting = signal(false);
+  readonly suggestError = signal<string | null>(null);
+  readonly notes = signal<SuggestionNotes | null>(null);
+  private request?: Subscription;
+
   constructor() {
+    // Whether the server offers suggestions is read once per session, when the owner first opens this section.
+    effect(() => { if (this.open()) untracked(() => this.suggestion.check()); });
+    this.destroyRef.onDestroy(() => this.request?.unsubscribe());
     // The confirmed rules show in the field; a page reading with one field fills it, unconfirmed.
     effect(() => {
       const confirmed = this.confirmed();
@@ -159,6 +212,48 @@ export class ItemRulesEditorComponent {
     const error = itemRulesInputError(this.text());
     this.inputError.set(error);
     if (!error) this.confirmed.set(this.normalized());
+  }
+
+  /** The owner's own typing in the rules field: notes about a suggestion no longer describe it. */
+  typed(value: string): void {
+    this.notes.set(null);
+    this.edited(value);
+  }
+
+  siteTextEdited(value: string): void {
+    this.siteText.set(value);
+    this.suggestError.set(null);
+  }
+
+  /** ADR-0039 §2: asks for rules from the pasted text; the answer only fills the field. The key is cleared at once. */
+  suggest(keyInput: HTMLInputElement): void {
+    if (this.suggesting() || this.disabled()) return;
+    const key = keyInput.value;
+    keyInput.value = '';
+    this.notes.set(null);
+    const text = this.siteText();
+    const refused = suggestTextError(text, this.secrets()());
+    if (refused) { this.suggestError.set(refused);return; }
+    if (!/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set('Enter an OpenAI API key without spaces.');return; }
+    const session = this.auth.token();
+    this.suggestError.set(null);
+    this.suggesting.set(true);
+    this.request = this.suggestion.suggest(text, key)
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.suggesting.set(false)))
+      .subscribe({
+        next: (answer) => {
+          if (this.auth.token() !== session) return;
+          if (!answer.found || !answer.rules) {
+            this.suggestError.set('Keynest couldn’t turn this text into rules. You can type them instead.');
+            return;
+          }
+          this.edited(answer.rules);
+          this.notes.set(suggestionNotes(answer));
+        },
+        error: (failure) => {
+          if (this.auth.token() === session) this.suggestError.set(suggestionFailure(failure?.status ?? 0, failure?.error?.error));
+        },
+      });
   }
 
   stop(): void {

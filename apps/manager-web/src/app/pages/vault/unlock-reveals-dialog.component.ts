@@ -1,6 +1,6 @@
 import { Component, DestroyRef, ElementRef, HostListener, effect, inject, signal, viewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../auth/auth.service';
 import { BrowserSessionService } from '../../auth/browser-session.service';
@@ -16,7 +16,12 @@ import { PASSKEY_UNSUPPORTED, Passkeys, checkRefusal } from '../../auth/passkey'
   selector: 'kn-unlock-reveals-dialog',
   imports: [MatButtonModule, MatDialogModule, InlineErrorComponent],
   template: `<h2 mat-dialog-title id="unlock-reveals-title">Confirm it's you</h2><mat-dialog-content>
-    <p>You revealed several passwords in a few minutes. To reveal more, enter your Keynest password again.</p>
+    @if (impact) {
+      <p>Each impact check counts like revealing a password, because its counts can tell something about your passwords.
+        You've used several in a few minutes. To check again, enter your Keynest password.</p>
+    } @else {
+      <p>You revealed several passwords in a few minutes. To reveal more, enter your Keynest password again.</p>
+    }
     <kn-inline-error [(message)]="error" />
     <form id="unlock-reveals-form" (submit)="submit($event)" [attr.aria-busy]="busy()">
       <label for="unlock-reveals-password">Current Keynest password</label>
@@ -44,6 +49,8 @@ import { PASSKEY_UNSUPPORTED, Passkeys, checkRefusal } from '../../auth/passkey'
 })
 export class UnlockRevealsDialogComponent {
   readonly dialog = inject<MatDialogRef<UnlockRevealsDialogComponent, boolean>>(MatDialogRef);
+  /** ADR-0039 §1: opened by the impact check, which counts as a reveal; the reveal wording otherwise. */
+  readonly impact = inject<{ reason?: string } | null>(MAT_DIALOG_DATA, { optional: true })?.reason === 'impact';
   private readonly auth = inject(AuthService);
   private readonly browser = inject(BrowserSessionService);
   private readonly session = this.auth.token();

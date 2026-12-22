@@ -57,6 +57,8 @@ export class VaultUpdatePageComponent {
   private readonly policy = computed(() => this.currentRules()?.policy ?? null);
   private readonly generatorOptions = viewChild(PasswordGeneratorOptionsComponent);
   private readonly replacementInput = viewChild<ElementRef<HTMLInputElement>>('replacement');
+  /** ADR-0039 §2: pasted rule text must not contain the new password or the username; the saved one isn't here. */
+  readonly ruleSecrets = (): string[] => [this.replacementInput()?.nativeElement.value ?? '', this.username()];
 
   readonly rotating = this.route.snapshot.data['rotate'] === true;
   readonly item = signal<VaultItem | null>(null);

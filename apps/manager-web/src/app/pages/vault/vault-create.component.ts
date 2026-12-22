@@ -2,7 +2,7 @@ import { ExpiryDatePickerComponent } from '../../ui/expiry-date-picker.component
 import { expiryInstant, localDateAfterDays } from '../../ui/expiry-date';
 import { SessionFailures } from '../session-failure';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -38,6 +38,9 @@ export class VaultCreatePageComponent {
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly session = this.auth.token();
   private readonly options = viewChild(PasswordGeneratorOptionsComponent);
+  private readonly passwordField = viewChild<ElementRef<HTMLInputElement>>('password');
+  /** ADR-0039 §2: pasted rule text must not contain the password or username typed here. */
+  readonly ruleSecrets = (): string[] => [this.passwordField()?.nativeElement.value ?? '', this.username()];
   /** ADR-0031 §1: the kind is picked first and fixed once the item is saved. */
   readonly kind = signal<CredentialKind>('login');
   readonly kinds = credentialKinds;

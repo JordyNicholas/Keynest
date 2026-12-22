@@ -24,6 +24,7 @@ const LABELS: Record<string, string> = {
   BROWSER_UNLOCK_RECOVERY_CODE: 'Used a recovery code to reveal more', PASSKEY_ADD: 'Added a passkey',
   PASSKEY_RENAME: 'Renamed a passkey', PASSKEY_REMOVE: 'Removed a passkey', PASSKEY_REQUIRED_ON: 'Turned on Passkey required',
   PASSKEY_REQUIRED_OFF: 'Turned off Passkey required', PASSKEY_COUNTER_REFUSED: 'Refused a passkey that may be a copy',
+  ACCOUNT_POLICY_PREVIEW: 'Checked the impact of new password rules',
 };
 
 /** Why an entry did not succeed: refused by Keynest, or failed on its side. */

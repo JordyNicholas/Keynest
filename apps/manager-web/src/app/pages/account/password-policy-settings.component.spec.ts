@@ -5,6 +5,9 @@ import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
 import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { CharacterSets } from '../tools/character-rules';
 import { PasswordPolicySettingsComponent, ruleChanges } from './password-policy-settings.component';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { of } from 'rxjs';
+import { UnlockRevealsDialogComponent } from '../vault/unlock-reveals-dialog.component';
 
 describe('Account password policy settings', () => {
   it('loads and saves authenticated rules and can restore the default selection', () => {
@@ -72,6 +75,23 @@ describe('Account password policy settings', () => {
       save.flush({ id: 'owner-a.custom', rules });
     });
 
+    it('asks for the password when impact checks used up the reveal budget, then checks again (ADR-0039 §1)', () => {
+      const fixture = TestBed.createComponent(PasswordPolicySettingsComponent);
+      const component = fixture.componentInstance, http = TestBed.inject(HttpTestingController);
+      http.expectOne('/api/v1/account/password-policy').flush({ id: 'owner-a.custom', rules });
+      const opened = vi.spyOn(TestBed.inject(MatDialog), 'open')
+        .mockReturnValue({ afterClosed: () => of(true) } as unknown as MatDialogRef<unknown>);
+      component.checkImpact();
+      http.expectOne('/api/v1/account/password-policy/preview').flush({ error: 'reveal_unlock_required' },
+        { status: 403, statusText: 'Forbidden' });
+      expect(opened).toHaveBeenCalledWith(UnlockRevealsDialogComponent, expect.objectContaining({ data: { reason: 'impact' } }));
+      const again = http.expectOne('/api/v1/account/password-policy/preview');
+      expect(again.request.headers.get(BROWSER_CSRF_HEADER)).toBe('csrf-a');
+      again.flush({ checkedCount: 2, failingNowCount: 0, wouldFailCount: 0, byReason: {}, notAffectedCount: 2, uncheckedCount: 0 });
+      expect(component.impact()).toBe('All of your 2 checked items would meet these rules.');
+      expect(component.error()).toBe('');
+    });
+
     it('drops a late response and clears loaded rules when another tab switches accounts', () => {
       const fixture = TestBed.createComponent(PasswordPolicySettingsComponent);
       const component = fixture.componentInstance, http = TestBed.inject(HttpTestingController), auth = TestBed.inject(AuthService);
@@ -117,6 +137,28 @@ describe('Account password policy settings', () => {
       http.expectOne('/api/v1/account/password-policy').flush(policy);
       return fixture.componentInstance;
     }
+
+    it('checks the impact of the rules in the form without saving them (ADR-0039 §1)', () => {
+      const component = open();
+      component.mode = 'length-blocklist';
+      component.blocked = 'keynest';
+      component.checkImpact();
+      expect(component.impact()).toBe('Still counting…');
+      const preview = http.expectOne('/api/v1/account/password-policy/preview');
+      expect(preview.request.method).toBe('POST');
+      expect(preview.request.body).toEqual({ mode: 'length-blocklist', bannedSubstrings: ['keynest'] });
+      http.expectNone(request => request.method === 'PUT');
+      preview.flush({ checkedCount: 120, failingNowCount: 11, wouldFailCount: 14,
+        byReason: { 'password.too_short': 9, 'password.require_digit': 6 }, notAffectedCount: 31, uncheckedCount: 0 });
+      expect(component.impact()).toBe(
+        '14 of your 120 checked items wouldn’t meet these rules, 3 more than today (9 too short, 6 missing a number).');
+      expect(component.checking()).toBe(false);
+      component.checkImpact();
+      http.expectOne('/api/v1/account/password-policy/preview').flush({ code: 'VAULT_HEALTH_BUSY' },
+        { status: 429, statusText: 'Too Many Requests' });
+      expect(component.impact()).toBe('');
+      expect(component.error()).toContain('already checking');
+    });
 
     it('saves the length and blocklist preset with only the blocked strings', () => {
       const component = open();

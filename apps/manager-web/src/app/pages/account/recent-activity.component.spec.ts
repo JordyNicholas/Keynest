@@ -6,6 +6,7 @@ describe('activityLabel', () => {
     expect(activityLabel('VAULT_REVEAL')).toBe('Revealed a password');
     expect(activityLabel('PASSKEY_REQUIRED_ON')).toBe('Turned on Passkey required');
     expect(activityLabel('AUTH_SECOND_FACTOR_PASSKEY')).toBe('Signed in with a passkey');
+    expect(activityLabel('ACCOUNT_POLICY_PREVIEW')).toBe('Checked the impact of new password rules');
     expect(activityLabel('BROWSER_UNLOCK')).toBe('Confirmed the password to reveal more');
   });
 

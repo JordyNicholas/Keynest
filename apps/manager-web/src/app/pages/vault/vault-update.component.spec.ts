@@ -37,6 +37,8 @@ describe('Vault update routes', () => {
   });
 
   afterEach(() => {
+    // Opening an item's own rules reads whether rule suggestions are offered (ADR-0039 §2).
+    TestBed.inject(HttpTestingController).match('/api/v1/account/password-policy');
     TestBed.inject(HttpTestingController).verify();
     TestBed.inject(AuthService).clearSession();
   });
