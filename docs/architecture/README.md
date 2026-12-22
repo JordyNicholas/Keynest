@@ -62,6 +62,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0038 The AI plan](decisions/ADR-0038-ai-plan.md) is **proposed** (December 22, 2026; after ADR-0037, D36). It orders the AI and agent work: policy help (rules from pasted text checked by two parsers, plus an impact preview without AI), then the owner's own model, `keynest run` with scoped tokens, read-only MCP tools, and grants approved with fresh proof, each with its own ADR and the owner's yes.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
