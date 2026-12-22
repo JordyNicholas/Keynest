@@ -110,15 +110,16 @@ class VaultAnchorIntegrationTest {
     vault.update(owner, id,
       new VaultService.UpdateVaultItemRequest("Mail, renamed", null, null, null, null, null, null));
     AnchorItemState renamed = anchored(owner).item(id).orElseThrow();
-    assertThat(renamed.generation()).isEqualTo(1);
-    assertThat(renamed.sameEnvelope(created.item(id).orElseThrow())).isTrue();
+    // ADR-0035 §1: a rename is a new generation, with the same secret sealed again beside the new metadata.
+    assertThat(renamed.generation()).isEqualTo(2);
+    assertThat(renamed.sameEnvelope(created.item(id).orElseThrow())).isFalse();
     assertThat(renamed.sameDetails(created.item(id).orElseThrow())).isFalse();
     assertThat(renamed).isEqualTo(committedState(id));
 
     vault.update(owner, id,
       new VaultService.UpdateVaultItemRequest("Mail, renamed", null, null, PASSWORD, null, null, null));
     AnchorItemState rotated = anchored(owner).item(id).orElseThrow();
-    assertThat(rotated.generation()).isEqualTo(2);
+    assertThat(rotated.generation()).isEqualTo(3);
     assertThat(rotated.sameEnvelope(renamed)).isFalse();
     assertThat(rotated).isEqualTo(committedState(id));
 
@@ -273,7 +274,8 @@ class VaultAnchorIntegrationTest {
         throw new IllegalStateException("disk full");
     });
     assertThatThrownBy(() -> transaction().executeWithoutResult(status -> {
-      items.findById(first).orElseThrow().setLabel("Rolled back");
+      // A plain column: a sealed detail would wait in memory for the seal and write nothing (ADR-0035 §1).
+      items.findById(first).orElseThrow().setNotifyBeforeDays(99);
       TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
         @Override
         public void beforeCommit(boolean readOnly) {

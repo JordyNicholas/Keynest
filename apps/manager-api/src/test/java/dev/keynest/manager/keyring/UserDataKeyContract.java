@@ -82,7 +82,8 @@ abstract class UserDataKeyContract {
     List<Map<String, Object>> rows = dataKeyRows(owner.getId());
     assertThat(rows).hasSize(1);
     assertThat(rows.get(0)).containsEntry("DATA_KEY_ID", keyId).containsEntry("STATE", "active");
-    assertThat(((Number) rows.get(0).get("ENCRYPTION_COUNT")).longValue()).isEqualTo(2);
+    // Two items, each sealing its password and its metadata (ADR-0035 §1).
+    assertThat(((Number) rows.get(0).get("ENCRYPTION_COUNT")).longValue()).isEqualTo(4);
     assertThat(rows.get(0).get("MASTER_KEY_ID")).isEqualTo(runtime.keyring().orElseThrow().active().id());
     assertThat(vault.reveal(owner, first).password()).isEqualTo("dK7#firstSecretWord$9");
     assertThat(vault.reveal(owner, second).password()).isEqualTo("dK8#secondSecretWord$9");
@@ -115,7 +116,8 @@ abstract class UserDataKeyContract {
     }
     List<Map<String, Object>> rows = dataKeyRows(owner.getId());
     assertThat(rows).hasSize(1);
-    assertThat(((Number) rows.get(0).get("ENCRYPTION_COUNT")).longValue()).isEqualTo(writers);
+    // Each item write seals its password and its metadata under the key (ADR-0035 §1).
+    assertThat(((Number) rows.get(0).get("ENCRYPTION_COUNT")).longValue()).isEqualTo(2L * writers);
   }
 
   @Test
@@ -222,7 +224,8 @@ abstract class UserDataKeyContract {
       other.destroy();
     }
     assertThat(dataKeyRows(owner.getId())).extracting(row -> ((Number) row.get("ENCRYPTION_COUNT")).longValue())
-      .containsExactly(1L);
+      // One item write seals its password and its metadata under the key (ADR-0035 §1).
+      .containsExactly(2L);
   }
 
   @Test

@@ -149,7 +149,10 @@ class VaultSealMigrationIntegrationTest {
       VaultItem row = items.findById(id).orElseThrow();
       assertThat(row.getEnvelopeBytes()[0]).isEqualTo((byte) 2);
       assertThat(row.getSealVersion()).isEqualTo((short) 2);
-      assertThat(row.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V2);
+      // ADR-0035: the migration writes the target format with the item's metadata sealed, on item AAD v3; the row that
+      // was already on its target keeps item AAD v2 and plain metadata for the metadata job.
+      assertThat(row.getAadVersion())
+        .isEqualTo(id.equals(done) ? VaultItemAad.VERSION_ITEM_V2 : VaultItemAad.VERSION_ITEM_V3);
     }
     // Each rewrite is a new generation; the row already on its target is untouched.
     assertThat(items.findById(v2).orElseThrow().getGeneration()).isEqualTo(2);
@@ -233,7 +236,7 @@ class VaultSealMigrationIntegrationTest {
       new VaultService.UpdateVaultItemRequest(null, null, null, "aB2#mangoC3$deF4%", null, null, null, null));
     VaultItem row = items.findById(id).orElseThrow();
     assertThat(row.getSealVersion()).isEqualTo((short) 2);
-    assertThat(row.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V2);
+    assertThat(row.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V3);
     assertThat(items.countSealMigrationPending()).isZero();
     assertThat(vault.reveal(owner, id).password()).isEqualTo("aB2#mangoC3$deF4%");
   }

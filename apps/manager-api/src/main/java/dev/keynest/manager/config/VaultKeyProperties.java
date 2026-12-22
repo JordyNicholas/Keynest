@@ -34,13 +34,25 @@ public class VaultKeyProperties {
    * settings above and ignores the record, for a deliberate rollback rehearsal.
    */
   private boolean automaticFloors = true;
+  /**
+   * ADR-0035: {@code sealed} (the default) seals each item's label, URL, username, own rules and full policy ID under
+   * the owner's data key wherever passwords are written as Seal v2; {@code plain} writes them back into the plain
+   * columns, the documented way back to an earlier release (§7).
+   */
+  private MetadataMode metadata = MetadataMode.SEALED;
   private final SealMigration sealMigration = new SealMigration();
+  private final MetadataMigration metadataMigration = new MetadataMigration();
 
   private final Anchor anchor = new Anchor();
 
   /** Item AAD floors (ADR-0025 §1). {@code v1} accepts every row Manager can open. */
   public enum AadFloor {
     V1, V2
+  }
+
+  /** How item metadata is stored (ADR-0035). */
+  public enum MetadataMode {
+    SEALED, PLAIN
   }
 
   /** Seal formats Manager can write or require. */
@@ -94,6 +106,18 @@ public class VaultKeyProperties {
 
   public void setAadFloor(AadFloor aadFloor) {
     this.aadFloor = aadFloor;
+  }
+
+  public MetadataMode getMetadata() {
+    return metadata;
+  }
+
+  public void setMetadata(MetadataMode metadata) {
+    this.metadata = metadata;
+  }
+
+  public MetadataMigration getMetadataMigration() {
+    return metadataMigration;
   }
 
   public SealMigration getSealMigration() {
@@ -221,5 +245,30 @@ public class VaultKeyProperties {
 
   public void setAllowDemoKey(boolean allowDemoKey) {
     this.allowDemoKey = allowDemoKey;
+  }
+
+  /**
+   * ADR-0035 §6: the background job that seals the metadata of existing items, or in the plain mode writes it back.
+   * {@code enabled=false} only for tests that place rows by hand; it uses the Seal migration's batch size.
+   */
+  public static class MetadataMigration {
+    private boolean enabled = true;
+    private long intervalMillis = 5000;
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    public long getIntervalMillis() {
+      return intervalMillis;
+    }
+
+    public void setIntervalMillis(long intervalMillis) {
+      this.intervalMillis = intervalMillis;
+    }
   }
 }

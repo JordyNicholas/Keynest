@@ -39,6 +39,31 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
 class VaultCredentialKindsHttpIntegrationTest {
+  /**
+   * ADR-0035 §5: the anchor's details digest covers the kind, so with the anchor on it refuses a row whose kind a
+   * database writer changed before the policy ID check sees it. {@link VaultCredentialKindsWithoutAnchorHttpIntegrationTest}
+   * runs the same tests with the anchor off, where the policy ID check refuses it.
+   */
+  String mismatchReason() {
+    return "rollback_anchor";
+  }
+
+  String mismatchCode() {
+    return "VAULT_ITEM_UNAVAILABLE";
+  }
+
+  String mismatchHealthReason() {
+    return "VAULT_ITEM_UNAVAILABLE";
+  }
+
+  /**
+   * What deleting such a row, or creating a login with its username and URL, answers: the anchor refuses every write
+   * to a row that differs from it, and the duplicate check meets the row (ADR-0025).
+   */
+  int mismatchWriteStatus() {
+    return 409;
+  }
+
   private static final String MASTER = "MasterPassphrase!42 kinds";
   private static final String TOKEN = "ghp_SyntheticToken1234567890abcdEFGH";
   private static final String KEY = "JBSWY3DPEHPK3PXP";
@@ -198,22 +223,21 @@ class VaultCredentialKindsHttpIntegrationTest {
     String owner = register("kinds-mismatch");
     String token = id(create(owner, "{\"label\":\"Tok\",\"kind\":\"api-token\",\"password\":\"%s\"}".formatted(TOKEN))
       .andReturn().getResponse().getContentAsString());
-    // Only a database writer can do this; the anchor does not cover the kind column, the policy ID check does.
+    // Only a database writer can do this.
     jdbc.update("UPDATE vault_items SET kind = 'login' WHERE id = ?", UUID.fromString(token));
 
     String listed = mvc.perform(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + owner))
       .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     assertThat(JsonPath.<List<String>>read(listed, "$[?(@.id == '" + token + "')].unavailableReason"))
-      .containsExactly("kind_mismatch");
+      .containsExactly(mismatchReason());
     assertThat(listed).doesNotContain("\"Tok\"");
-    reveal(owner, token).andExpect(status().isConflict()).andExpect(jsonPath("$.code", is("VAULT_ITEM_KIND_MISMATCH")));
+    reveal(owner, token).andExpect(status().isConflict()).andExpect(jsonPath("$.code", is(mismatchCode())));
     update(owner, token, "{\"label\":\"Renamed\"}").andExpect(status().isConflict());
     String report = mvc.perform(post(ApiPaths.VAULT_HEALTH).header("Authorization", "Bearer " + owner))
       .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-    assertThat(JsonPath.<List<String>>read(report, "$.unchecked[*].reason"))
-      .containsExactly("VAULT_ITEM_KIND_MISMATCH");
+    assertThat(JsonPath.<List<String>>read(report, "$.unchecked[*].reason")).containsExactly(mismatchHealthReason());
     mvc.perform(delete(ApiPaths.VAULT_ITEMS + "/" + token).header("Authorization", "Bearer " + owner))
-      .andExpect(status().isOk());
+      .andExpect(status().is(mismatchWriteStatus()));
   }
 
   @Test
@@ -273,11 +297,11 @@ class VaultCredentialKindsHttpIntegrationTest {
     jdbc.update("UPDATE vault_items SET kind = 'login' WHERE id = ?", UUID.fromString(token));
     String after = search(owner, "{}").andReturn().getResponse().getContentAsString();
     assertThat(JsonPath.<List<String>>read(after, "$.items[?(@.id == '" + token + "')].unavailableReason"))
-      .containsExactly("kind_mismatch");
+      .containsExactly(mismatchReason());
     assertThat(after).doesNotContain("ci.example");
     create(owner,
       "{\"label\":\"Same place\",\"url\":\"https://ci.example\",\"username\":\"bot\"," + "\"generate\":true}")
-      .andExpect(status().isOk());
+      .andExpect(status().is(mismatchWriteStatus() == 409 ? 409 : 200));
   }
 
   private ResultActions search(String token, String body) throws Exception {

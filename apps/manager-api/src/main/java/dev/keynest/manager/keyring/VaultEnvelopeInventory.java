@@ -62,6 +62,15 @@ record VaultEnvelopeInventory(long rows, long dataKeyEnvelopes, long legacyEnvel
           else
             counts[1]++;
         });
+        // ADR-0035 §5: sealed metadata is written under the same key as its row's password, so it counts only when it
+        // names the legacy key where the password does not (a database writer or a mixed restore): that row still needs
+        // the legacy key.
+        scan(connection,
+          "SELECT envelope_bytes, metadata_envelope FROM vault_items WHERE metadata_envelope IS NOT NULL",
+          (password, metadata) -> {
+            if (refersToDataKey(password) && !refersToDataKey(metadata))
+              counts[1]++;
+          });
         // Second-factor secrets (ADR-0029) are sealed with the same keys, so they count as stored items here: they
         // hold the legacy floor and keep the legacy key needed until they move.
         scan(connection, "SELECT sealed_secret FROM account_second_factor", envelope -> {
@@ -91,10 +100,13 @@ record VaultEnvelopeInventory(long rows, long dataKeyEnvelopes, long legacyEnvel
    */
   static int clearStaleDataKeyMarks(JdbcTemplate jdbc) {
     List<UUID> stale = new ArrayList<>();
-    jdbc.query("SELECT id, envelope_bytes FROM vault_items WHERE data_key_sealed = TRUE", resultSet -> {
-      if (!refersToDataKey(resultSet.getBytes(2)))
-        stale.add(resultSet.getObject(1, UUID.class));
-    });
+    jdbc.query("SELECT id, envelope_bytes, metadata_envelope FROM vault_items WHERE data_key_sealed = TRUE",
+      resultSet -> {
+        byte[] metadata = resultSet.getBytes(3);
+        // ADR-0035 §5: the mark covers both envelopes.
+        if (!refersToDataKey(resultSet.getBytes(2)) || metadata != null && !refersToDataKey(metadata))
+          stale.add(resultSet.getObject(1, UUID.class));
+      });
     int changed = 0;
     for (UUID id : stale)
       changed += jdbc.update("UPDATE vault_items SET data_key_sealed = NULL WHERE id = ?", id);
@@ -103,6 +115,20 @@ record VaultEnvelopeInventory(long rows, long dataKeyEnvelopes, long legacyEnvel
 
   private interface RowBytes {
     void accept(byte[] bytes);
+  }
+
+  private interface RowPair {
+    void accept(byte[] first, byte[] second);
+  }
+
+  private static void scan(Connection connection, String sql, RowPair rows) throws java.sql.SQLException {
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setFetchSize(FETCH_SIZE);
+      try (ResultSet resultSet = statement.executeQuery()) {
+        while (resultSet.next())
+          rows.accept(resultSet.getBytes(1), resultSet.getBytes(2));
+      }
+    }
   }
 
   private static void scan(Connection connection, String sql, RowBytes rows) throws java.sql.SQLException {

@@ -33,7 +33,8 @@ class VaultSealMixedRolloutV1WriterIntegrationTest extends VaultSealMixedRollout
         VaultItemAad.itemV2(row.getUserId(), id, row.getPolicyId(), next))
       .toBytes();
     // The production write path, with its generation check.
-    VaultService.store(row, new VaultService.Sealed(envelope, VaultItemAad.VERSION_ITEM_V2, next));
+    VaultService.store(row,
+      new VaultService.Sealed(envelope, VaultItemAad.VERSION_ITEM_V2, next, null, VaultItemMetadata.of(row)));
     items.save(row);
     assertThat(items.findById(id).orElseThrow().getGeneration()).isEqualTo(next);
   }

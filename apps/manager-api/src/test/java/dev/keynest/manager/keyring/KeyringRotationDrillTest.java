@@ -262,7 +262,8 @@ class KeyringRotationDrillTest {
       assertRevealsAll(floored, secrets, tokens);
       assertThat(floored.getBean(VaultItemRepository.class).findAll())
         .allSatisfy(row -> assertThat(SealV2Envelope.fromBytes(row.getEnvelopeBytes()).keyId()).startsWith("dk:"))
-        .allSatisfy(row -> assertThat(row.getAadVersion()).isEqualTo(2));
+        // The migration seals each item's metadata too, on item AAD v3 (ADR-0035).
+        .allSatisfy(row -> assertThat(row.getAadVersion()).isEqualTo(3));
       restoreDatabase(floored, databaseBackup);
     }
 

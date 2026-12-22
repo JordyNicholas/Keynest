@@ -84,6 +84,13 @@ public class VaultController {
   }
 
   /** ADR-0031 §2: the item's kind and policy ID disagree, so it is neither opened nor changed. */
+  /** ADR-0035: the item's sealed details do not open; nothing of it is shown. */
+  @ExceptionHandler(VaultItemMetadataUnreadable.class)
+  ResponseEntity<Map<String, String>> metadataUnreadable() {
+    return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
+      .body(Map.of("code", "VAULT_ITEM_METADATA_UNREADABLE"));
+  }
+
   @ExceptionHandler(VaultItemKindMismatch.class)
   ResponseEntity<Map<String, String>> kindMismatch() {
     return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())

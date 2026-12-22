@@ -51,6 +51,10 @@ public class VaultBatchDeleteService {
         List<VaultItem> owned = items.findByUserIdAndIdIn(owner, ids);
         if (owned.size() != ids.size())
           throw new VaultBatchDeleteFailure(DELETE_SELECTION_UNAVAILABLE);
+        // ADR-0031 §3 and ADR-0035 §5: links to a deleted login are cleared through the entity, so the anchor records it.
+        for (VaultItem linked : items.findByUserIdAndForItemIn(owner, ids))
+          if (!ids.contains(linked.getId()))
+            linked.setForItem(null);
         items.deleteAll(owned);
         em.flush();
         authorizationCheck.run();

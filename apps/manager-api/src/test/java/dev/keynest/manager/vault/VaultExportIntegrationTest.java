@@ -38,6 +38,10 @@ class VaultExportIntegrationTest {
   private static final String SECRET = "aB2#cD3$eF4%gH5&jK6*";
   private static final ObjectMapper JSON = new ObjectMapper();
   @Autowired
+  org.springframework.jdbc.core.JdbcTemplate jdbc;
+  @Autowired
+  org.springframework.transaction.PlatformTransactionManager transactions;
+  @Autowired
   MockMvc mvc;
   @Autowired
   AuthService auth;
@@ -214,11 +218,12 @@ class VaultExportIntegrationTest {
   void ciphertextChangesInvalidateTheMarkerEvenWhenTimestampsAreUnchanged() throws Exception {
     ObjectNode selection = selected(first);
     JsonNode before = preview(selection);
-    VaultItem item = items.findById(first).orElseThrow();
-    byte[] changed = item.getEnvelopeBytes().clone();
-    changed[changed.length - 1] ^= 1;
-    item.setEnvelopeBytes(changed);
-    items.saveAndFlush(item);
+    // The same secret sealed again, as the metadata job or a data key reseal does: a new envelope (and a new generation,
+    // ADR-0035) with the timestamps unchanged.
+    new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+      VaultItem item = items.findById(first).orElseThrow();
+      VaultService.store(item, vault.resealMetadata(item));
+    });
     changed(selection, before);
     verify(seal, never()).open(any(), any(byte[].class), any(byte[].class));
   }
@@ -309,9 +314,7 @@ class VaultExportIntegrationTest {
 
   @Test
   void corruptOrOversizedCiphertextFailsClosedWithoutBeingCopiedToAFile() throws Exception {
-    VaultItem item = items.findById(first).orElseThrow();
-    item.setEnvelopeBytes(new byte[8193]);
-    items.saveAndFlush(item);
+    jdbc.update("UPDATE vault_items SET envelope_bytes = ? WHERE id = ?", new byte[8193], first);
     mvc
       .perform(post(ApiPaths.VAULT_EXPORT_PREVIEW).header("Authorization", bearer)
         .contentType(MediaType.APPLICATION_JSON).content(all().toString()))

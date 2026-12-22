@@ -65,6 +65,7 @@ class KeyringMigrationIntegrationTest {
     String database = "keyring-migration-" + UUID.randomUUID();
     Map<UUID, String> secrets = new LinkedHashMap<>();
     byte[] legacySecond;
+    byte[] legacySecondMetadata;
     long legacySecondGeneration;
     byte[] migratedFirst;
     String firstToken;
@@ -102,8 +103,10 @@ class KeyringMigrationIntegrationTest {
       VaultItem second = on.getBean(VaultItemRepository.class).findById(List.copyOf(secrets.keySet()).get(1))
         .orElseThrow();
       legacySecond = second.getEnvelopeBytes().clone();
-      // Item AAD v2 binds the envelope to its generation, so a restore puts back both (ADR-0025 §1).
-      assertThat(second.getAadVersion()).isEqualTo(2);
+      // Item AAD v3 binds the envelope to its generation, and the sealed metadata beside it (ADR-0025 §1, ADR-0035), so
+      // a restore puts back all three.
+      assertThat(second.getAadVersion()).isEqualTo(3);
+      legacySecondMetadata = jdbcBytes(on, second.getId());
       legacySecondGeneration = second.getGeneration();
     }
 
@@ -134,11 +137,12 @@ class KeyringMigrationIntegrationTest {
       assertThat(output).contains("Keyring migration complete").contains(
         "raise keynest.vault.seal-floor=v2, then keynest.vault.aad-floor=v2, then keynest.keyring.legacy-floor=refuse");
 
-      // One target per row: Seal v2, item AAD v2, the owner's data key; every item still reveals.
+      // One target per row: Seal v2, item AAD v3 with the metadata sealed (ADR-0035), the owner's data key; every item
+      // still reveals.
       for (VaultItem row : items.findAll()) {
         assertThat(row.getEnvelopeBytes()[0]).isEqualTo((byte) 2);
         assertThat(row.getSealVersion()).isEqualTo((short) 2);
-        assertThat(row.getAadVersion()).isEqualTo(2);
+        assertThat(row.getAadVersion()).isEqualTo(3);
         assertThat(row.getDataKeySealed()).isTrue();
         assertThat(dataKeyId(row)).startsWith("dk:");
       }
@@ -173,6 +177,7 @@ class KeyringMigrationIntegrationTest {
     // that opens with the legacy key, and one that does not open at all. Startup under the floor refuses both.
     List<UUID> ids = List.copyOf(secrets.keySet());
     setEnvelope(database, ids.get(1), legacySecond);
+    setMetadata(database, ids.get(1), legacySecondMetadata);
     setGeneration(database, ids.get(1), legacySecondGeneration);
     setEnvelope(database, ids.get(0), legacyEnvelope());
     assertThatThrownBy(() -> floored(database, state, OTHER_KEY_HEX)).rootCause()
@@ -265,6 +270,21 @@ class KeyringMigrationIntegrationTest {
       PreparedStatement update = connection
         .prepareStatement("UPDATE vault_items SET envelope_bytes = ?, data_key_sealed = TRUE WHERE id = ?")) {
       update.setBytes(1, envelope);
+      update.setObject(2, id);
+      assertThat(update.executeUpdate()).isEqualTo(1);
+    }
+  }
+
+  private static byte[] jdbcBytes(ConfigurableApplicationContext context, UUID id) {
+    return context.getBean(org.springframework.jdbc.core.JdbcTemplate.class)
+      .queryForObject("SELECT metadata_envelope FROM vault_items WHERE id = ?", byte[].class, id);
+  }
+
+  private static void setMetadata(String database, UUID id, byte[] metadata) throws SQLException {
+    try (Connection connection = DriverManager.getConnection(url(database), "sa", "");
+      PreparedStatement update = connection
+        .prepareStatement("UPDATE vault_items SET metadata_envelope = ? WHERE id = ?")) {
+      update.setBytes(1, metadata);
       update.setObject(2, id);
       assertThat(update.executeUpdate()).isEqualTo(1);
     }

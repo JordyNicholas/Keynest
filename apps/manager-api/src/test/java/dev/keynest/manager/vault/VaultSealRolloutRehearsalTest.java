@@ -73,7 +73,7 @@ class VaultSealRolloutRehearsalTest {
     for (int i = 0; i < ids.size(); i++) {
       assertThat(vault.reveal(owner, ids.get(i)).password()).isEqualTo("aB2#mango" + "rst".charAt(i) + "C3$deF4%");
       assertThat(items.findById(ids.get(i)).orElseThrow().getEnvelopeBytes()[0]).isEqualTo((byte) 2);
-      assertThat(items.findById(ids.get(i)).orElseThrow().getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V2);
+      assertThat(items.findById(ids.get(i)).orElseThrow().getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V3);
     }
   }
 
@@ -89,8 +89,11 @@ class VaultSealRolloutRehearsalTest {
         .sealV2(("aB2#mango" + "rst".charAt(i) + "C3$deF4%").getBytes(StandardCharsets.UTF_8), key, keys.getKeyId(),
           VaultItemAad.itemV1(row.getUserId(), row.getId(), row.getPolicyId()))
         .toBytes();
-      jdbc.update("update vault_items set envelope_bytes = ?, seal_version = 2, aad_version = 1 where id = ?", envelope,
-        row.getId());
+      // An earlier release kept the details plain (ADR-0035 §6).
+      jdbc.update(
+        "update vault_items set envelope_bytes = ?, seal_version = 2, aad_version = 1, label = ?, url = ?, "
+          + "username = ?, item_rules = ?, policy_id = ?, metadata_envelope = NULL where id = ?",
+        envelope, row.getLabel(), row.getUrl(), row.getUsername(), row.getItemRules(), row.getPolicyId(), row.getId());
     }
   }
 

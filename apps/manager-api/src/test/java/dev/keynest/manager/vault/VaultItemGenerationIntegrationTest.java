@@ -73,7 +73,8 @@ class VaultItemGenerationIntegrationTest {
   void writesAreBoundToEachNewGenerationAndStillReveal() {
     UUID id = create(FIRST);
     VaultItem created = items.findById(id).orElseThrow();
-    assertThat(created.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V2);
+    // ADR-0035 §3: item AAD v3 binds the generation as v2 does.
+    assertThat(created.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V3);
     assertThat(created.getGeneration()).isEqualTo(1);
     assertThat(vault.reveal(owner, id).password()).isEqualTo(FIRST);
     // ADR-0025 §3: the reveal reports the generation the decryption proved, for the browser check.
@@ -82,16 +83,19 @@ class VaultItemGenerationIntegrationTest {
     rotate(id, SECOND);
     VaultItem rotated = items.findById(id).orElseThrow();
     assertThat(rotated.getGeneration()).isEqualTo(2);
-    assertThat(rotated.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V2);
+    assertThat(rotated.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V3);
     assertThat(vault.reveal(owner, id).password()).isEqualTo(SECOND);
     assertThat(vault.reveal(owner, id).generation()).isEqualTo(2L);
 
-    // An edit that keeps the secret keeps the envelope and its generation.
+    // ADR-0035 §1: an edit that keeps the secret is a new generation too, with the same secret sealed again.
+    byte[] beforeRename = envelope(id);
     vault.update(owner, id,
       new VaultService.UpdateVaultItemRequest("Renamed", null, null, null, null, null, null, null));
-    assertThat(items.findById(id).orElseThrow().getGeneration()).isEqualTo(2);
+    assertThat(items.findById(id).orElseThrow().getGeneration()).isEqualTo(3);
+    assertThat(envelope(id)).isNotEqualTo(beforeRename);
     assertThat(vault.reveal(owner, id).password()).isEqualTo(SECOND);
-    assertThat(vault.reveal(owner, id).generation()).isEqualTo(2L);
+    assertThat(vault.reveal(owner, id).generation()).isEqualTo(3L);
+    assertThat(vault.get(owner, id).label()).isEqualTo("Renamed");
   }
 
   @Test
@@ -109,10 +113,11 @@ class VaultItemGenerationIntegrationTest {
     UUID id = create(FIRST);
     rotate(id, SECOND);
     jdbc.update("update vault_items set generation = 1 where id = ?", id);
-    assertThatThrownBy(() -> vault.reveal(owner, id)).isInstanceOf(SealAuthenticationException.class);
+    // ADR-0035 §1: the sealed metadata binds the generation too, so it is refused before the password is opened.
+    assertThatThrownBy(() -> vault.reveal(owner, id)).isInstanceOf(VaultItemMetadataUnreadable.class);
     // A later generation than the envelope was sealed for fails the same way.
     jdbc.update("update vault_items set generation = 3 where id = ?", id);
-    assertThatThrownBy(() -> vault.reveal(owner, id)).isInstanceOf(SealAuthenticationException.class);
+    assertThatThrownBy(() -> vault.reveal(owner, id)).isInstanceOf(VaultItemMetadataUnreadable.class);
   }
 
   @Test
@@ -121,8 +126,11 @@ class VaultItemGenerationIntegrationTest {
     // generation opens, which is what the per-user anchor and the browser check are for. Pinned so a change is seen.
     UUID id = create(FIRST);
     byte[] older = envelope(id);
+    byte[] olderMetadata = items.findById(id).orElseThrow().getMetadataEnvelope().clone();
     rotate(id, SECOND);
-    jdbc.update("update vault_items set envelope_bytes = ?, generation = 1 where id = ?", older, id);
+    // ADR-0035: the whole row includes its sealed metadata.
+    jdbc.update("update vault_items set envelope_bytes = ?, metadata_envelope = ?, generation = 1 where id = ?", older,
+      olderMetadata, id);
     VaultService.VaultItemSecretView rolledBack = vault.reveal(owner, id);
     assertThat(rolledBack.password()).isEqualTo(FIRST);
     // The reveal reports the lower generation, which is what the browser check compares (ADR-0025 §3).

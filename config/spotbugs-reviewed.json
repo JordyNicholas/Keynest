@@ -601,7 +601,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultController",
-    "source_sha256": "15d9c26e5a6a076e63bc49510ebf505c7cb68df85a728b096c0df150f971eb4c",
+    "source_sha256": "29e62d7a4f3e09317753cedbc15aaf08ee5d7abe6397549d18b3c317a633dfda",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -654,7 +654,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultItem",
-    "source_sha256": "4809db0c69b8410b5df1a13a3979ff88c755e88acd6d10d2d0e338d8e78dc417",
+    "source_sha256": "c5dc68d3908a5d285c810115f7a6f268d3986466fd45c4558bebb68cfadc0c4f",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -685,7 +685,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultMetadataQueries",
-    "source_sha256": "60586612acd13ffc1ab9d2754cfd43ec202468d50f9b18254e6e2cc3423962e6",
+    "source_sha256": "152209f8d5e43a7f8acf1265911c3ac000600201f0d810f2ccb67ffa8859c744",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -700,7 +700,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultQueryService",
-    "source_sha256": "a78aa416bacac88b96e066b8711831b071b415b1226fcf7907df63fc9cd7935f",
+    "source_sha256": "c65d16e5a0a6cdba9c6573f1ff5c73034491257af4bec4f8fc27c6b3db667e02",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -715,7 +715,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultQueryService$Overview",
-    "source_sha256": "a78aa416bacac88b96e066b8711831b071b415b1226fcf7907df63fc9cd7935f",
+    "source_sha256": "c65d16e5a0a6cdba9c6573f1ff5c73034491257af4bec4f8fc27c6b3db667e02",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -754,7 +754,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultQueryService$SearchPage",
-    "source_sha256": "a78aa416bacac88b96e066b8711831b071b415b1226fcf7907df63fc9cd7935f",
+    "source_sha256": "c65d16e5a0a6cdba9c6573f1ff5c73034491257af4bec4f8fc27c6b3db667e02",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -815,7 +815,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultRestoreService",
-    "source_sha256": "faaee3f365baecaa58137899659e48332ea1f9427e05e4ce4442723538f38a24",
+    "source_sha256": "715227d402aa2a4056e3e0c9897b36b9b52a0c13689cc4a8f2d615f33a9390fb",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -876,7 +876,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyProperties",
-    "source_sha256": "ef692c614fe9301a6a7f4cbfd47b91f7ab17ba34c3e60729a2b3a05031248e1d",
+    "source_sha256": "6692f489dd391a6aa6813222b621900b7203126124c733fe2266c3da79e17502",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -893,13 +893,21 @@
         "field": "anchor",
         "count": 1,
         "reason": "operator-configuration-binding"
+      },
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "getMetadataMigration",
+        "field": "metadataMigration",
+        "count": 1,
+        "reason": "operator-configuration-binding"
       }
     ]
   },
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.config.VaultKeyProperties$Anchor",
-    "source_sha256": "ef692c614fe9301a6a7f4cbfd47b91f7ab17ba34c3e60729a2b3a05031248e1d",
+    "source_sha256": "6692f489dd391a6aa6813222b621900b7203126124c733fe2266c3da79e17502",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -936,8 +944,46 @@
   },
   {
     "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultMetadataMigration",
+    "source_sha256": "94b6273f2a1eb563ce92e73164606742d6a8fc9114cd3f16ffd734fd35940747",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "migrator",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "keys",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultMetadataSeal",
+    "source_sha256": "67ccd3fcd3891ded8792783cf86be47e7a3b58b072767d39541056feb4356304",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "keys",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultSealMigrator",
-    "source_sha256": "be3756aeb4548294b3bdf1f242e515502a664cbf430746a36e2c18b342674773",
+    "source_sha256": "ebd8bcb3341988f4ca1e511db9fba224a8d7b8c3e4c63318a6c46249fe7c33db",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -991,7 +1037,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultDataKeyReseal",
-    "source_sha256": "5df8be8f36bfa0f998822c924816db3097242cf38b80776d0f7fcf97d73ad2eb",
+    "source_sha256": "c9031ac8636aaccb578eca662e903496d2fcacddc99fe315f977bc61594926fd",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1014,7 +1060,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultService",
-    "source_sha256": "d14f6bfaeecc59b97f7e1e1cda2e5d8672d1af6bb76c5cb555ccf53b19bb3447",
+    "source_sha256": "13cb8749b4128fb15cb56fb569b2ec7556ecb979374bb6132e0108941d46ce63",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1159,7 +1205,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultBatchDeleteService",
-    "source_sha256": "101616ca0ace09a7264ab8fdc3a15f3ec780171e706886226d76bce161532808",
+    "source_sha256": "7f49c4fea87961224a04e1cb6eee84e3b3d380499a7a53a8532e5c6b7c8e4a6e",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1174,7 +1220,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultHealthService",
-    "source_sha256": "c7fd27e81097a7e7923b6c06c98a1b8e5d31fa566760d3dff61ae13e95e2937e",
+    "source_sha256": "94f2b0d1682391841300541d9c06329f092573994e1ef68e1832c69b2f762486",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

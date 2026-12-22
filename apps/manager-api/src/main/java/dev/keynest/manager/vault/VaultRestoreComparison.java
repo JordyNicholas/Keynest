@@ -2,7 +2,6 @@ package dev.keynest.manager.vault;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.criteria.Predicate;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -27,9 +26,11 @@ final class VaultRestoreComparison {
   static final int MAX_CANDIDATES = 5000, MAX_MATCHES = 5000, MAX_REVIEW_BYTES = 8 * 1024 * 1024;
   private final EntityManager em;
   private final VaultService vault;
-  VaultRestoreComparison(EntityManager em, VaultService vault) {
+  private final VaultMetadataQueries queries;
+  VaultRestoreComparison(EntityManager em, VaultService vault, VaultMetadataQueries queries) {
     this.em = em;
     this.vault = vault;
+    this.queries = queries;
   }
 
   State inspect(UUID owner, JsonNode rows) throws Exception {
@@ -48,21 +49,15 @@ final class VaultRestoreComparison {
       reviewBytes += 256L + 6L * (length(fields.label) + length(fields.url) + length(fields.username));
     }
     checkReviewBytes(reviewBytes);
-    // Complete website/username pairs identify candidates. Missing identifiers also require a label match.
-    var cb = em.getCriteriaBuilder();
-    var query = cb.createQuery(UUID.class);
-    var item = query.from(VaultItem.class);
-    List<Predicate> alternatives = new ArrayList<>();
-    for (Location location : locations.keySet())
-      alternatives.add(cb.and(location.label == null ? cb.conjunction() : cb.equal(item.get("label"), location.label),
-        location.url == null ? cb.isNull(item.get("url")) : cb.equal(item.get("url"), location.url),
-        location.username == null
-          ? cb.isNull(item.get("username"))
-          : cb.equal(item.get("username"), location.username)));
-    query.select(item.get("id"))
-      .where(cb.and(cb.equal(item.get("userId"), owner), cb.or(alternatives.toArray(Predicate[]::new))))
-      .orderBy(cb.asc(item.get("id")));
-    List<UUID> ids = em.createQuery(query).setMaxResults(MAX_CANDIDATES + 1).getResultList();
+    // Complete website/username pairs identify candidates. Missing identifiers also require a label match. ADR-0035 §4:
+    // the details are sealed, so the owner's rows are opened in memory and matched on the same keys.
+    List<UUID> ids = new ArrayList<>();
+    for (VaultMetadataQueries.Listed listed : queries.all(owner)) {
+      VaultItemMetadata details = listed.metadata();
+      if (details != null && locations.containsKey(location(details.label(), details.url(), details.username())))
+        ids.add(listed.row().id());
+    }
+    ids.sort(java.util.Comparator.naturalOrder());
     if (ids.size() > MAX_CANDIDATES)
       throw new VaultRestoreFailure(RESTORE_COMPARISON_LIMIT);
     if (!ids.isEmpty()) {

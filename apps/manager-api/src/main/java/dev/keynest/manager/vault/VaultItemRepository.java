@@ -8,45 +8,43 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Stream;
 
 public interface VaultItemRepository extends JpaRepository<VaultItem, UUID> {
   List<VaultItem> findByUserIdOrderByUpdatedAtDesc(UUID userId);
 
   Optional<VaultItem> findByIdAndUserId(UUID id, UUID userId);
 
+  /**
+   * The owner's items that link to one of {@code ids} (ADR-0031 §3), so deleting a login clears their link through the
+   * entity and the rollback anchor records it (ADR-0035 §5 covers the link).
+   */
+  List<VaultItem> findByUserIdAndForItemIn(UUID userId, Collection<UUID> ids);
+
   /** Owner-scoped batch read: ids owned by another account are simply absent. */
   List<VaultItem> findByUserIdAndIdIn(UUID userId, Collection<UUID> ids);
 
-  @Query("""
-    select item from VaultItem item where item.userId = :userId
-    and coalesce(trim(item.username), '') = :username
-    and coalesce(trim(item.url), '') = :url
-    and item.kind = :kind
-    """)
-  Stream<VaultItem> streamLoginCandidates(UUID userId, String username, String url, String kind);
-
   /**
    * Rows the Seal v2 migration still has to visit (ADR-0024 §5, ADR-0025 §1): not recorded as v2, or not on item AAD
-   * v2.
+   * v2 or v3 (ADR-0035 §3, which the metadata job moves between).
    */
   String SEAL_MIGRATION_PENDING = """
-    (item.sealVersion is null or item.sealVersion <> 2 or item.aadVersion is null or item.aadVersion <> 2)
+    (item.sealVersion is null or item.sealVersion <> 2 or item.aadVersion is null or item.aadVersion not in (2, 3))
     """;
 
   /**
-   * Rows the Seal floor refuses (ADR-0024 §5): not recorded as v2, or not on item AAD v1 or v2 (the legacy
+   * Rows the Seal floor refuses (ADR-0024 §5): not recorded as v2, or not on item AAD v1, v2 or v3 (the legacy
    * {@code policyId} AAD, or an unknown version). Rows on item AAD v1 pass, so raising the Seal floor does not wait for
    * the item AAD v2 migration.
    */
   @Query("""
     select count(item) from VaultItem item
-    where item.sealVersion is null or item.sealVersion <> 2 or item.aadVersion is null or item.aadVersion not in (1, 2)
+    where item.sealVersion is null or item.sealVersion <> 2 or item.aadVersion is null
+    or item.aadVersion not in (1, 2, 3)
     """)
   long countSealFloorPending();
 
-  /** Rows the item AAD floor refuses (ADR-0025 §1): any version other than item AAD v2. */
-  @Query("select count(item) from VaultItem item where item.aadVersion is null or item.aadVersion <> 2")
+  /** Rows the item AAD floor refuses (ADR-0025 §1): any version other than item AAD v2 or v3 (ADR-0035 §3). */
+  @Query("select count(item) from VaultItem item where item.aadVersion is null or item.aadVersion not in (2, 3)")
   long countAadFloorPending();
 
   @Query("select item.id from VaultItem item where " + SEAL_MIGRATION_PENDING + " order by item.id")
@@ -76,17 +74,51 @@ public interface VaultItemRepository extends JpaRepository<VaultItem, UUID> {
   @Query("select count(item) from VaultItem item where " + DATA_KEY_MIGRATION_PENDING)
   long countDataKeyMigrationPending();
 
-  /** One stored envelope: the item ID and its bytes, for scans that read only the envelope's key ID. */
+  /**
+   * One stored row's envelopes: the item ID, the password envelope's bytes and the sealed metadata's (ADR-0035 §5,
+   * {@code null} for plain metadata), for scans that read only the envelopes' key IDs.
+   */
   interface EnvelopeRow {
     UUID getId();
 
     byte[] getEnvelopeBytes();
+
+    byte[] getMetadataEnvelope();
   }
 
   /** The envelopes of one user's items, for the data key reseal (ADR-0026 §3). */
-  @Query("select item.id as id, item.envelopeBytes as envelopeBytes from VaultItem item where item.userId = :userId "
-    + "order by item.id")
+  @Query("select item.id as id, item.envelopeBytes as envelopeBytes, item.metadataEnvelope as metadataEnvelope "
+    + "from VaultItem item where item.userId = :userId order by item.id")
   List<EnvelopeRow> findEnvelopesByUserId(UUID userId);
+
+  /**
+   * ADR-0035 §6: rows whose metadata is not sealed yet. With data key writes ({@code dataKeys}) only rows already on a
+   * data key: the keyring migration moves the others first.
+   */
+  String METADATA_SEAL_PENDING = """
+    (item.metadataEnvelope is null and (:dataKeys = false or item.dataKeySealed = true))
+    """;
+
+  @Query("select item.id from VaultItem item where " + METADATA_SEAL_PENDING + " order by item.id")
+  List<UUID> findMetadataSealCandidates(boolean dataKeys, Limit limit);
+
+  @Query("select item.id from VaultItem item where " + METADATA_SEAL_PENDING + " and item.id > :after order by item.id")
+  List<UUID> findMetadataSealCandidatesAfter(boolean dataKeys, UUID after, Limit limit);
+
+  /** ADR-0035 §6: every row whose metadata is not sealed, whether or not the job can seal it yet. */
+  @Query("select count(item) from VaultItem item where item.metadataEnvelope is null")
+  long countMetadataNotSealed();
+
+  /** ADR-0035 §7: in the plain-again mode, rows whose metadata is still sealed. */
+  @Query("select item.id from VaultItem item where item.metadataEnvelope is not null order by item.id")
+  List<UUID> findMetadataPlainCandidates(Limit limit);
+
+  @Query("select item.id from VaultItem item where item.metadataEnvelope is not null and item.id > :after "
+    + "order by item.id")
+  List<UUID> findMetadataPlainCandidatesAfter(UUID after, Limit limit);
+
+  @Query("select count(item) from VaultItem item where item.metadataEnvelope is not null")
+  long countMetadataSealed();
 
   /** The stored kind of one owned item, read without loading the entity (ADR-0031 §4: before the owner lock). */
   @Query("select item.kind from VaultItem item where item.id = :id and item.userId = :userId")

@@ -19,27 +19,42 @@ import java.util.UUID;
  * read back from the database, so both give the same state.
  *
  * <p>
- * The details encoding starts with {@value #DETAILS_LABEL} and then holds, in this order: label, username, URL, policy
- * ID, expiry, last rotation, reminder days, AAD version, creation date and last-update date. Each value is one byte, 0
- * for absent or 1 for present, followed when present by a text as a 4-byte big-endian length and its UTF-8 bytes, a
- * date as 8 bytes of UTC microseconds since the epoch, or a number as 4 bytes, all big-endian. The owning user is
- * covered by the log the row belongs to, and the Seal format by the envelope digest.
+ * For a row with plain metadata the details encoding starts with {@value #DETAILS_LABEL} and then holds, in this
+ * order: label, username, URL, policy ID, expiry, last rotation, reminder days, AAD version, creation date and
+ * last-update date. Each value is one byte, 0 for absent or 1 for present, followed when present by a text as a 4-byte
+ * big-endian length and its UTF-8 bytes, a date as 8 bytes of UTC microseconds since the epoch, or a number as 4 bytes,
+ * all big-endian. The owning user is covered by the log the row belongs to, and the Seal format by the envelope digest.
+ *
+ * <p>
+ * For a row with sealed metadata (ADR-0035 §5) it starts with {@value #DETAILS_LABEL_V2} and holds: the metadata
+ * envelope's bytes (as a 4-byte length and the bytes), the plain label, username and URL columns (NULL on such a row),
+ * the plain policy family, expiry, last rotation, reminder days, AAD version, creation date, last-update date, kind,
+ * recovery codes left, the For link (as text) and the plain item rules column, encoded the same way. A list check still
+ * needs no open, and the kind, the count and the link are covered too.
+ *
+ * <p>
+ * All values are the stored columns, never the opened details, so a row read back gives the same digest as the one
+ * written.
  */
 record VaultAnchorRow(UUID id, UUID userId, long generation, byte[] envelope, String label, String username, String url,
   String policyId, Instant expiresAt, Instant lastRotatedAt, Integer notifyBeforeDays, Integer aadVersion,
-  Instant createdAt, Instant updatedAt) {
+  Instant createdAt, Instant updatedAt, byte[] metadataEnvelope, String kind, Integer codesLeft, UUID forItem,
+  String itemRules) {
 
   static final String DETAILS_LABEL = "keynest-anchor/v1/details";
+  static final String DETAILS_LABEL_V2 = "keynest-anchor/v2/details";
 
   /** The columns {@link #read} expects, for a query on {@code vault_items}. */
   static final String COLUMNS = "id, user_id, generation, envelope_bytes, label, username, url, policy_id, expires_at, "
-    + "last_rotated_at, notify_before_days, aad_version, created_at, updated_at";
+    + "last_rotated_at, notify_before_days, aad_version, created_at, updated_at, metadata_envelope, kind, codes_left, "
+    + "for_item, item_rules";
 
   static VaultAnchorRow of(VaultItem item) {
     return new VaultAnchorRow(item.getId(), item.getUserId(), item.getGeneration(), item.getEnvelopeBytes(),
-      item.getLabel(), item.getUsername(), item.getUrl(), item.getPolicyId(), item.getExpiresAt(),
+      item.plainLabel(), item.plainUsername(), item.plainUrl(), item.storedPolicyId(), item.getExpiresAt(),
       item.getLastRotatedAt(), item.getNotifyBeforeDays(), item.getAadVersion(), item.getCreatedAt(),
-      item.getUpdatedAt());
+      item.getUpdatedAt(), item.getMetadataEnvelope(), item.getKind(), item.getCodesLeft(), item.getForItem(),
+      item.plainItemRules());
   }
 
   /** Reads one row selected with {@link #COLUMNS}. */
@@ -48,7 +63,8 @@ record VaultAnchorRow(UUID id, UUID userId, long generation, byte[] envelope, St
       row.getLong("generation"), row.getBytes("envelope_bytes"), row.getString("label"), row.getString("username"),
       row.getString("url"), row.getString("policy_id"), instant(row, "expires_at"), instant(row, "last_rotated_at"),
       integer(row, "notify_before_days"), integer(row, "aad_version"), instant(row, "created_at"),
-      instant(row, "updated_at"));
+      instant(row, "updated_at"), row.getBytes("metadata_envelope"), row.getString("kind"), integer(row, "codes_left"),
+      row.getObject("for_item", UUID.class), row.getString("item_rules"));
   }
 
   /** The state the anchor records for this row. */
@@ -62,6 +78,8 @@ record VaultAnchorRow(UUID id, UUID userId, long generation, byte[] envelope, St
   }
 
   byte[] details() {
+    if (metadataEnvelope != null)
+      return detailsV2();
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     out.writeBytes(DETAILS_LABEL.getBytes(StandardCharsets.US_ASCII));
     text(out, label);
@@ -74,6 +92,29 @@ record VaultAnchorRow(UUID id, UUID userId, long generation, byte[] envelope, St
     number(out, aadVersion);
     date(out, createdAt);
     date(out, updatedAt);
+    return out.toByteArray();
+  }
+
+  private byte[] detailsV2() {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    out.writeBytes(DETAILS_LABEL_V2.getBytes(StandardCharsets.US_ASCII));
+    out.write(1);
+    out.writeBytes(ByteBuffer.allocate(4).putInt(metadataEnvelope.length).array());
+    out.writeBytes(metadataEnvelope);
+    text(out, label);
+    text(out, username);
+    text(out, url);
+    text(out, policyId);
+    date(out, expiresAt);
+    date(out, lastRotatedAt);
+    number(out, notifyBeforeDays);
+    number(out, aadVersion);
+    date(out, createdAt);
+    date(out, updatedAt);
+    text(out, kind);
+    number(out, codesLeft);
+    text(out, forItem == null ? null : forItem.toString());
+    text(out, itemRules);
     return out.toByteArray();
   }
 
