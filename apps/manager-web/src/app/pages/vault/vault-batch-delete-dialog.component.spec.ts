@@ -6,7 +6,7 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
-import { VaultBatchDeleteDialogComponent } from './vault-batch-delete-dialog.component';
+import { BatchDeleteData, VaultBatchDeleteDialogComponent } from './vault-batch-delete-dialog.component';
 
 const ids = ['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'];
 
@@ -37,8 +37,8 @@ describe('Vault batch delete dialog', () => {
 
   it('names the count and sends the exact ids, the confirmed count and the password once', () => {
     const { fixture, component, http, host, fill } = open();
-    expect(host.querySelector('h2')!.textContent).toContain('Delete 2 items?');
-    expect(host.textContent).toContain('Keynest cannot undo this');
+    expect(host.querySelector('h2')!.textContent).toContain('Move 2 items to Recently deleted?');
+    expect(host.textContent).toContain('to Recently deleted');
     const { account } = fill('2', 'Synthetic current credential');
     component.confirm(new Event('submit'));
     expect(account.value).toBe('');expect(ref.disableClose).toBe(true);
@@ -70,7 +70,7 @@ describe('Vault batch delete dialog', () => {
       http.expectOne('/api/v1/vault/items/batch-delete').flush(code ? { code } : null, { status, statusText: 'Refused' });
       fixture.detectChanges();
       expect(component.error(), String(code)).toContain(text);
-      expect(component.error()).toContain('Nothing was deleted');
+      expect(component.error()).toContain('Nothing was moved');
       expect(component.busy()).toBe(false);expect(ref.disableClose).toBe(false);
     }
     expect(ref.close).not.toHaveBeenCalled();
@@ -100,5 +100,17 @@ describe('Vault batch delete dialog', () => {
     expect(auth.token()).toBe('');expect(ref.close).toHaveBeenCalledWith();
     ref.close.mockClear();auth.setSession('another-synthetic-session', 'sample@example.test');fixture.detectChanges();
     expect(ref.close).toHaveBeenCalled();
+  });
+
+  it('deletes items in Recently deleted for good through their own route (ADR-0036)', () => {
+    (TestBed.inject(MAT_DIALOG_DATA) as BatchDeleteData).permanent = true;
+    const { fixture, component, http, host, fill } = open();
+    expect(host.querySelector('h2')!.textContent).toContain('Delete 2 items for good?');
+    expect(host.textContent).toContain('cannot be recovered');
+    fill('2', 'Synthetic current credential');component.confirm(new Event('submit'));
+    const request = http.expectOne('/api/v1/vault/recently-deleted/delete-permanently');
+    expect(request.request.body).toEqual({ itemIds: ids, confirmCount: 2, accountPassword: 'Synthetic current credential' });
+    request.flush({ deletedCount: 2 });fixture.detectChanges();
+    expect(ref.close).toHaveBeenCalledWith({ deletedCount: 2 });
   });
 });

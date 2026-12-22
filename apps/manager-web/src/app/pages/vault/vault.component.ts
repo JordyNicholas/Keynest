@@ -173,14 +173,14 @@ export class VaultPageComponent implements OnDestroy {
       if (this.destroyRef.destroyed || this.auth.token() !== token || !result) return;
       if ('stale' in result) {
         this.clearExportSelection();
-        this.selectionError.set('Nothing was deleted because some selected items are no longer in your Vault. Select the items again.');
+        this.selectionError.set('Nothing was moved because some selected items are no longer in your Vault. Select the items again.');
       } else if ('uncertain' in result) {
         this.clearExportSelection();if (ids.includes(this.selectedItem() ?? '')) this.clearSelectedItem();
-        this.selectionError.set('Keynest could not confirm whether the items were deleted. Your Vault was reloaded, so check it before trying again.');
+        this.selectionError.set('Keynest could not confirm whether the items were moved to Recently deleted. Your Vault was reloaded, so check it before trying again.');
       } else {
         const deleted = result.deletedCount;
         this.clearExportSelection();if (ids.includes(this.selectedItem() ?? '')) this.clearSelectedItem();
-        this.restoreStatus.set(deleted === 1 ? 'Deleted 1 item.' : `Deleted ${deleted} items.`);
+        this.restoreStatus.set(deleted === 1 ? 'Moved 1 item to Recently deleted.' : `Moved ${deleted} items to Recently deleted.`);
       }
       this.refreshVault();this.changeDetector.detectChanges();this.selectionSummary()?.nativeElement.focus();
     });

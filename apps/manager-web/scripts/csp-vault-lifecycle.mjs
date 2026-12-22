@@ -230,7 +230,7 @@ export async function vaultLifecycle(page, browser, profile, accountPassword, st
   stage('DELETE_SOURCE');
   const [deleted] = await Promise.all([
     response(`/api/v1/vault/items/${originalId}`, 'DELETE'),
-    confirmClick(`${card} .delete-button`, 'Permanently delete this vault item?'),
+    confirmClick(`${card} .delete-button`, 'Move this vault item to Recently deleted? You can recover it there for 30 days, or for the time your Keynest installation sets.'),
   ]);
   assert.ok(deleted.ok());
   await page.waitForFunction(() => document.querySelector('.result-count')?.textContent.includes('0 matching items'));

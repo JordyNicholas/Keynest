@@ -8,7 +8,8 @@
  * runner's keychain, because Safari has no option to accept an untrusted one.
  *
  * Steps: sign-in from the home page; the session cookie's attributes as Safari stores them; reveal; the reveal
- * budget and the password prompt that lifts it; add an item; a second tab that shares the session; sign-out in one
+ * budget and the password prompt that lifts it; add an item; delete it, recover it from Recently deleted, delete it
+ * again and delete it for good; a second tab that shares the session; sign-out in one
  * tab ending the other; and that a bearer sent from the page is refused. Output is a stage name, plus on failure the
  * page's origin, path and title, element counts, the app's alert and status text, cookie names and the API paths,
  * statuses and error codes it forwarded: never cookie values, tokens, response bodies or credentials.
@@ -54,7 +55,7 @@ async function main() {
     const { secret } = await seed(process.env.KEYNEST_SAFARI_API_LOG, email, PASSWORD, 'Safari fixture');
 
     stage = 'LAUNCH';
-    await start({ browserName: 'safari' });
+    await start({ browserName: 'safari', unhandledPromptBehavior: 'ignore' });
 
     stage = 'HOME';
     await command('POST', '/url', { url: ORIGIN + '/' });
@@ -112,6 +113,36 @@ async function main() {
     await click('form button[type="submit"]');
     await eventually(async () => assert.equal(await path(), '/vault'));
     await eventually(async () => assert.ok((await elements("//mat-panel-title[contains(., 'Safari-added item')]", 'xpath')).length));
+
+    // ADR-0036 step 2: deleting moves the item to Recently deleted; recover it, delete it again, then delete it for good.
+    stage = 'RECENTLY_DELETED_MOVE';
+    const deleteItem = async () => {
+      await click("//mat-expansion-panel-header[contains(., 'Safari-added item')]", 'xpath');
+      // The delete asks with a native confirm. Click until it is open, without a retry dismissing it (prompts are
+      // left alone for this session), then accept it.
+      await eventually(async () => {
+        if (await command('GET', '/alert/text').then(() => true, () => false)) return;
+        await command('POST', `/element/${await find('button[aria-label="Delete item Safari-added item"]')}/click`, {});
+      });
+      await eventually(async () => command('POST', '/alert/accept', {}));
+      await eventually(async () => assert.equal((await elements("//mat-panel-title[contains(., 'Safari-added item')]", 'xpath')).length, 0));
+    };
+    await deleteItem();
+    stage = 'RECENTLY_DELETED_RECOVER';
+    await click('a[href="/vault/recently-deleted"]');
+    await click('button[aria-label="Recover Safari-added item"]');
+    await gone('button[aria-label="Recover Safari-added item"]');
+    await click('nav a[href="/vault"]');
+    await eventually(async () => assert.ok((await elements("//mat-panel-title[contains(., 'Safari-added item')]", 'xpath')).length));
+    stage = 'RECENTLY_DELETED_FOR_GOOD';
+    await deleteItem();
+    await click('a[href="/vault/recently-deleted"]');
+    await click('button[aria-label="Delete Safari-added item for good"]');
+    await type('#batch-delete-count', '1');
+    await type('#batch-delete-account-password', PASSWORD);
+    await click('[role="dialog"] button[type="submit"]');
+    await gone('#batch-delete-count');
+    await gone('button[aria-label="Delete Safari-added item for good"]');
 
     stage = 'SECOND_TAB';
     const first = await command('GET', '/window');

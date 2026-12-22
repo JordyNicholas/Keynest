@@ -14,6 +14,9 @@ import { InlineErrorComponent } from '../inline-error.component';
  */
 export type BatchDeleteResult = { deletedCount: number } | { stale: true } | { uncertain: true };
 
+/** {@code permanent}: the IDs are items in Recently deleted, to delete for good (ADR-0036 §3). */
+export interface BatchDeleteData { ids: string[]; permanent?: boolean }
+
 /** Every refusal the server documents, with the only status it is sent with; anything else leaves the outcome unknown. */
 const REFUSALS: Readonly<Record<string, number>> = { DELETE_INVALID_REQUEST: 400, DELETE_REAUTH_FAILED: 403,
   DELETE_SELECTION_UNAVAILABLE: 404, DELETE_REQUEST_TOO_LARGE: 413, DELETE_LIMIT_EXCEEDED: 413, DELETE_FAILED: 503 };
@@ -35,7 +38,10 @@ export class VaultBatchDeleteDialogComponent {
   private readonly api = inject(API_BASE_URL);
   private readonly destroyRef = inject(DestroyRef);
   private readonly session = this.auth.token();
-  readonly ids = Object.freeze([...inject<{ ids: string[] }>(MAT_DIALOG_DATA).ids]);
+  private readonly data = inject<BatchDeleteData>(MAT_DIALOG_DATA);
+  readonly ids = Object.freeze([...this.data.ids]);
+  /** ADR-0036 §3: deleting items in Recently deleted for good, rather than moving Vault items there. */
+  readonly permanent = this.data.permanent === true;
   readonly busy = signal(false);
   readonly error = signal('');
   private request?: Subscription;
@@ -56,10 +62,11 @@ export class VaultBatchDeleteDialogComponent {
     const typed = (this.count()?.nativeElement.value ?? '').trim();
     this.clearPassword();this.error.set('');
     if (this.busy() || !this.session || this.auth.token() !== this.session || !this.ids.length || this.ids.length > 500) return;
-    if (typed !== String(this.ids.length)) { this.error.set(`Type ${this.ids.length} to confirm how many items to delete.`);return; }
+    if (typed !== String(this.ids.length)) { this.error.set(`Type ${this.ids.length} to confirm how many items to ${this.permanent ? 'delete for good' : 'delete'}.`);return; }
     if (!accountPassword || accountPassword.length > 32768) { this.error.set('Enter your account password to delete these items.');return; }
     this.busy.set(true);this.dialog.disableClose = true;
-    this.request = this.http.post<{ deletedCount: number }>(`${this.api}/vault/items/batch-delete`,
+    const path = this.permanent ? '/vault/recently-deleted/delete-permanently' : '/vault/items/batch-delete';
+    this.request = this.http.post<{ deletedCount: number }>(`${this.api}${path}`,
       { itemIds: [...this.ids], confirmCount: this.ids.length, accountPassword }, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: result => {
@@ -87,9 +94,9 @@ export class VaultBatchDeleteDialogComponent {
     const known = status === 429 || (typeof code === 'string' && Object.hasOwn(REFUSALS, code) && REFUSALS[code] === status);
     if (!known) { this.dialog.close({ uncertain: true });return; }
     if (status === 404) { this.dialog.close({ stale: true });return; }
-    this.error.set(status === 403 ? 'Account password verification failed. Nothing was deleted.'
-      : status === 413 ? 'You can delete at most 500 items at once. Nothing was deleted.'
-      : status === 429 || status === 503 ? 'Deleting is busy or unavailable. Nothing was deleted. Wait and try again.'
-      : 'The request could not be checked. Nothing was deleted. Select the items again and try again.');
+    this.error.set(status === 403 ? `Account password verification failed. Nothing was ${this.permanent ? 'deleted' : 'moved'}.`
+      : status === 413 ? `You can delete at most 500 items at once. Nothing was ${this.permanent ? 'deleted' : 'moved'}.`
+      : status === 429 || status === 503 ? `Deleting is busy or unavailable. Nothing was ${this.permanent ? 'deleted' : 'moved'}. Wait and try again.`
+      : `The request could not be checked. Nothing was ${this.permanent ? 'deleted' : 'moved'}. Select the items again and try again.`);
   }
 }

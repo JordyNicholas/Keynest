@@ -3,7 +3,8 @@
   @if (kind() !== 'login') { <dt>Kind</dt><dd>{{ text().name }}</dd> }
   @if (details.url) { <dt>Website</dt><dd>{{ details.url }} <kn-change-password-link [url]="changePasswordUrl()" /></dd> }
   @if (details.username) { <dt>Username</dt><dd>{{ details.username }}</dd> }
-  @if (details.forItem) { <dt>For</dt><dd><a [routerLink]="['/vault']" [queryParams]="{ item: details.forItem }">Show the login it belongs to</a></dd> }
+  @if (details.forItem && details.forItemDeleted) { <dt>For</dt><dd>The login it belongs to is in <a routerLink="/vault/recently-deleted">Recently deleted</a>. Recover it to keep them together.</dd> }
+  @else if (details.forItem) { <dt>For</dt><dd><a [routerLink]="['/vault']" [queryParams]="{ item: details.forItem }">Show the login it belongs to</a></dd> }
   @if (details.itemRules) { <dt>Password rules</dt><dd>Its own, confirmed by you: <code class="item-rules">{{ details.itemRules }}</code></dd> }
   @else if (details.itemRulesUnavailable) { <dt>Password rules</dt><dd>Its own rules no longer match what Keynest recorded, so the rules its address finds apply. Rotate the password to set them again.</dd> }
   @if (kind() === 'recovery-codes' && details.codesLeft != null) { <dt>Codes left</dt><dd>{{ details.codesLeft }}</dd> }

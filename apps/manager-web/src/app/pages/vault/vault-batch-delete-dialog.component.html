@@ -1,14 +1,23 @@
-<h2 mat-dialog-title id="batch-delete-title">Delete {{ label }}?</h2>
+@if (permanent) {
+  <h2 mat-dialog-title id="batch-delete-title">Delete {{ label }} for good?</h2>
+} @else {
+  <h2 mat-dialog-title id="batch-delete-title">Move {{ label }} to Recently deleted?</h2>
+}
 <mat-dialog-content>
-  <p>This permanently deletes the {{ label }} you selected, across all pages and filters. Keynest cannot undo this. Export them first if you may need them again.</p>
-  <p>If any selected item has already been deleted or changed hands, nothing is deleted.</p>
+  @if (permanent) {
+    <p>This deletes the {{ label }} you selected for good. Keynest can't undo this, and they cannot be recovered.</p>
+    <p>If any selected item has already been recovered or deleted, nothing is deleted.</p>
+  } @else {
+    <p>This moves the {{ label }} you selected, across all pages and filters, to Recently deleted. You can recover them there for 30 days, or for the time your Keynest installation sets.</p>
+    <p>If any selected item has already been deleted or changed hands, nothing is moved.</p>
+  }
   <kn-inline-error [(message)]="error" />
   <form ngNativeValidate (submit)="confirm($event)">
-    <label for="batch-delete-count">Type {{ ids.length }} to confirm how many items to delete</label>
+    <label for="batch-delete-count">Type {{ ids.length }} to confirm how many items to {{ permanent ? 'delete for good' : 'delete' }}</label>
     <input #count id="batch-delete-count" type="text" inputmode="numeric" autocomplete="off" required maxlength="3" [disabled]="busy()" />
     <label for="batch-delete-account-password">Keynest account password</label>
     <input #account id="batch-delete-account-password" type="password" autocomplete="current-password" required maxlength="32768" [disabled]="busy()" />
-    <button mat-stroked-button class="danger-action" type="submit" [disabled]="busy()">{{ busy() ? 'Deleting…' : 'Delete ' + label }}</button>
+    <button mat-stroked-button class="danger-action" type="submit" [disabled]="busy()">{{ busy() ? (permanent ? 'Deleting…' : 'Moving…') : (permanent ? 'Delete ' + label + ' for good' : 'Move ' + label) }}</button>
   </form>
 </mat-dialog-content>
 <mat-dialog-actions align="end"><button mat-stroked-button type="button" mat-dialog-close [disabled]="busy()">Cancel</button></mat-dialog-actions>
