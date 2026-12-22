@@ -28,6 +28,9 @@ class VaultMetadataSealingIntegrationTest {
   private static final String SECRET = "aB2#peachC3$deF4%";
   private static final String OTHER = "aB2#mangoC3$deF4%";
   @Autowired
+  private VaultBatchDeleteService batchDelete;
+
+  @Autowired
   TestAccounts accounts;
   @Autowired
   AuthService auth;
@@ -103,8 +106,11 @@ class VaultMetadataSealingIntegrationTest {
     changed[changed.length - 1] ^= 1;
     jdbc.update("UPDATE vault_items SET metadata_envelope = ? WHERE id = ?", changed, id);
     assertUnreadable(id);
-    // The owner can still delete it.
+    // The owner can still delete it, and delete it for good.
     vault.delete(owner, id);
+    assertThat(items.findById(id).orElseThrow().isDeleted()).isTrue();
+    batchDelete.deletePermanently(owner.getId(), List.of(id), () -> {
+    });
     assertThat(items.findById(id)).isEmpty();
   }
 
@@ -258,7 +264,12 @@ class VaultMetadataSealingIntegrationTest {
     UUID login = create("Login", "https://login.example", "me", SECRET);
     UUID codes = vault.create(owner, new VaultService.CreateVaultItemRequest("Codes", null, null,
       "aaaa-1111\nbbbb-2222", false, null, null, 14, null, "recovery-codes", login.toString())).id();
+    // ADR-0036 §2: in Recently deleted the login keeps its links, flagged; deleting it for good clears them.
     vault.delete(owner, login);
+    assertThat(vault.get(owner, codes).forItem()).isEqualTo(login);
+    assertThat(vault.get(owner, codes).forItemDeleted()).isTrue();
+    batchDelete.deletePermanently(owner.getId(), List.of(login), () -> {
+    });
     assertThat(vault.get(owner, codes).forItem()).isNull();
     assertThat(vault.get(owner, codes).label()).isEqualTo("Codes");
     assertThat(List.of(vault.reveal(owner, codes).password())).containsExactly("aaaa-1111\nbbbb-2222");

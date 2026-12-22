@@ -20,12 +20,15 @@ import org.springframework.web.util.pattern.PathPatternParser;
 @Order(Ordered.HIGHEST_PRECEDENCE + 30)
 public class VaultBatchDeleteHttpFilter extends OncePerRequestFilter {
   private static final PathPattern PATH = PathPatternParser.defaultInstance.parse(ApiPaths.VAULT_BATCH_DELETE);
+  /** ADR-0036 §3: deleting permanently reads the same body. */
+  private static final PathPattern PERMANENT = PathPatternParser.defaultInstance
+    .parse(ApiPaths.VAULT_RECENTLY_DELETED_DELETE);
 
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
     throws IOException, ServletException {
     PathContainer path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication();
-    if (!PATH.matches(path)) {
+    if (!PATH.matches(path) && !PERMANENT.matches(path)) {
       chain.doFilter(request, response);
       return;
     }

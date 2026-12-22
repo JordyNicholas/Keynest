@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -95,8 +96,8 @@ public class VaultExportSnapshots {
         // ADR-0031 §6: only a non-login item names its kind, so a login-only backup reads as before in older releases.
         if (!"login".equals(item.getKind())) {
           row.put("kind", item.getKind());
-          if (item.getForItem() != null)
-            put(row, "forItem", item.getForItem());
+          if (state.linkOf(item) != null)
+            put(row, "forItem", state.linkOf(item));
           if (item.getCodesLeft() != null)
             row.put("codesLeft", item.getCodesLeft());
         }
@@ -167,6 +168,11 @@ public class VaultExportSnapshots {
     } finally {
       Arrays.fill(policyBytes, (byte) 0);
     }
+    var deletedQuery = cb.createQuery(UUID.class);
+    var deletedItem = deletedQuery.from(VaultItem.class);
+    deletedQuery.select(deletedItem.get("id")).where(cb.equal(deletedItem.get("userId"), owner),
+      cb.isNotNull(deletedItem.get("deletedAt")));
+    Set<UUID> deletedLogins = Set.copyOf(em.createQuery(deletedQuery).getResultList());
     for (VaultItem row : rows) {
       add(digest, row.getId());
       add(digest, row.getLabel());
@@ -183,13 +189,13 @@ public class VaultExportSnapshots {
       if (!"login".equals(row.getKind())) {
         add(digest, row.getKind());
         add(digest, row.getCodesLeft());
-        add(digest, row.getForItem());
+        add(digest, linkOf(row, deletedLogins));
       }
       // ADR-0032 §5: written to the file when in force, so a change between preview and download is seen.
       add(digest, VaultItemRules.forBackup(row));
       bytes(digest, row.getEnvelopeBytes());
     }
-    return new State(rows, policy, HexFormat.of().formatHex(digest.digest()));
+    return new State(rows, policy, HexFormat.of().formatHex(digest.digest()), deletedLogins);
   }
 
   /** Native binary length avoids Hibernate's string-only octet_length descriptor.
@@ -202,7 +208,8 @@ public class VaultExportSnapshots {
 
   @SuppressWarnings("unchecked")
   List<Number> ciphertextLengths(UUID owner, VaultExportSelection selection) {
-    String sql = "select octet_length(envelope_bytes) from vault_items where user_id = :owner";
+    // ADR-0036 §2: items in Recently deleted are not exported.
+    String sql = "select octet_length(envelope_bytes) from vault_items where user_id = :owner and deleted_at is null";
     if (selection.scope() == VaultExportSelection.Scope.SELECTED)
       sql += " and id in (:ids)";
     var query = em.createNativeQuery(sql).setParameter("owner", owner);
@@ -213,7 +220,7 @@ public class VaultExportSnapshots {
 
   private Predicate owned(Root<VaultItem> item, UUID owner, VaultExportSelection selection) {
     var cb = em.getCriteriaBuilder();
-    Predicate result = cb.equal(item.get("userId"), owner);
+    Predicate result = cb.and(cb.equal(item.get("userId"), owner), cb.isNull(item.get("deletedAt")));
     return selection.scope() == VaultExportSelection.Scope.ALL
       ? result
       : cb.and(result, item.get("id").in(selection.ids()));
@@ -257,7 +264,16 @@ public class VaultExportSnapshots {
     return view;
   }
 
-  private record State(List<VaultItem> items, ObjectNode policy, String snapshot) {
+  /** ADR-0036 §2: a link to a login in Recently deleted is left out, since the file doesn't hold that login. */
+  private static UUID linkOf(VaultItem item, Set<UUID> deletedLogins) {
+    return item.getForItem() == null || deletedLogins.contains(item.getForItem()) ? null : item.getForItem();
+  }
+
+  private record State(List<VaultItem> items, ObjectNode policy, String snapshot, Set<UUID> deletedLogins) {
+    UUID linkOf(VaultItem item) {
+      return VaultExportSnapshots.linkOf(item, deletedLogins);
+    }
+
   }
   /**
    * {@code itemsWithOwnRules} counts the selected items whose own password rules are in force (ADR-0032 §5); with

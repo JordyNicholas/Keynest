@@ -63,7 +63,8 @@ final class VaultRestoreComparison {
     if (!ids.isEmpty()) {
       var sizes = em
         .createNativeQuery(
-          "select octet_length(envelope_bytes) from vault_items where user_id = :owner and id in (:ids)")
+          "select octet_length(envelope_bytes) from vault_items where user_id = :owner and id in (:ids) "
+            + "and deleted_at is null")
         .setParameter("owner", owner).setParameter("ids", ids).setMaxResults(MAX_CANDIDATES + 1).getResultList();
       if (sizes.size() != ids.size())
         throw new VaultRestoreFailure(RESTORE_CHANGED);
@@ -78,7 +79,8 @@ final class VaultRestoreComparison {
     int matches = 0;
     for (int offset = 0; offset < ids.size(); offset += 64) {
       List<VaultItem> candidates = em
-        .createQuery("select v from VaultItem v where v.userId = :owner and v.id in :ids order by v.id",
+        .createQuery(
+          "select v from VaultItem v where v.userId = :owner and v.id in :ids and v.deletedAt is null order by v.id",
           VaultItem.class)
         .setParameter("owner", owner).setParameter("ids", ids.subList(offset, Math.min(offset + 64, ids.size())))
         .getResultList();

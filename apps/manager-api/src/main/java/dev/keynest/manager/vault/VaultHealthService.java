@@ -113,6 +113,9 @@ public class VaultHealthService {
     }
     try {
       for (VaultItem item : found) {
+        // ADR-0036 §2 and §5: checked against the anchor above and not reported, unless it differs from the anchor.
+        if (item.isDeleted() && !mismatched.containsKey(item.getId()))
+          continue;
         if (mismatched.containsKey(item.getId())) {
           unchecked.add(new Unchecked(item.getId(), null, UncheckedReason.VAULT_ITEM_UNAVAILABLE));
           continue;

@@ -107,6 +107,10 @@ public class VaultItem implements Persistable<UUID> {
   @Column(name = "notify_before_days")
   private Integer notifyBeforeDays;
 
+  /** ADR-0036 §1: when the item was moved to Recently deleted; {@code null} for an item in the Vault. */
+  @Column(name = "deleted_at")
+  private Instant deletedAt;
+
   /** ADR-0031 §1: the kind of secret, fixed when the item is created ({@code login} for every older row). */
   @Column(name = "kind", nullable = false, length = 32)
   private String kind = CredentialKind.LOGIN.wireValue();
@@ -312,6 +316,25 @@ public class VaultItem implements Persistable<UUID> {
     copyToPlainColumns(details);
     metadataGeneration = generation;
     dataKeySealed = onDataKey();
+  }
+
+  public Instant getDeletedAt() {
+    return deletedAt;
+  }
+
+  /** Whether the item is in Recently deleted (ADR-0036). */
+  public boolean isDeleted() {
+    return deletedAt != null;
+  }
+
+  /** ADR-0036 §1: moves the item to Recently deleted; nothing else about the row changes. */
+  void moveToRecentlyDeleted(Instant now) {
+    deletedAt = stored(now);
+  }
+
+  /** ADR-0036 §3: brings the item back to the Vault. */
+  void recover() {
+    deletedAt = null;
   }
 
   public byte[] getEnvelopeBytes() {

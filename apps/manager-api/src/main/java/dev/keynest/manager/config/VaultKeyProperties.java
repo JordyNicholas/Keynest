@@ -42,6 +42,7 @@ public class VaultKeyProperties {
   private MetadataMode metadata = MetadataMode.SEALED;
   private final SealMigration sealMigration = new SealMigration();
   private final MetadataMigration metadataMigration = new MetadataMigration();
+  private final RecentlyDeleted recentlyDeleted = new RecentlyDeleted();
 
   private final Anchor anchor = new Anchor();
 
@@ -118,6 +119,10 @@ public class VaultKeyProperties {
 
   public MetadataMigration getMetadataMigration() {
     return metadataMigration;
+  }
+
+  public RecentlyDeleted getRecentlyDeleted() {
+    return recentlyDeleted;
   }
 
   public SealMigration getSealMigration() {
@@ -269,6 +274,36 @@ public class VaultKeyProperties {
 
     public void setIntervalMillis(long intervalMillis) {
       this.intervalMillis = intervalMillis;
+    }
+  }
+
+  /**
+   * ADR-0036 §4: how long an item stays in Recently deleted before the purge job deletes it for good, 1 to 90 days, and
+   * how often the job looks. There is no way to turn Recently deleted off.
+   */
+  public static class RecentlyDeleted {
+    private int days = 30;
+    private long purgeIntervalMillis = 3_600_000;
+
+    public int getDays() {
+      return days;
+    }
+
+    public void setDays(int days) {
+      if (days < 1 || days > 90)
+        throw new IllegalArgumentException("keynest.vault.recently-deleted.days must be from 1 to 90");
+      this.days = days;
+    }
+
+    public long getPurgeIntervalMillis() {
+      return purgeIntervalMillis;
+    }
+
+    public void setPurgeIntervalMillis(long purgeIntervalMillis) {
+      if (purgeIntervalMillis < 1000)
+        throw new IllegalArgumentException(
+          "keynest.vault.recently-deleted.purge-interval-millis must be at least 1000");
+      this.purgeIntervalMillis = purgeIntervalMillis;
     }
   }
 }

@@ -2,6 +2,7 @@ package dev.keynest.manager.vault;
 
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.Collection;
@@ -13,6 +14,47 @@ public interface VaultItemRepository extends JpaRepository<VaultItem, UUID> {
   List<VaultItem> findByUserIdOrderByUpdatedAtDesc(UUID userId);
 
   Optional<VaultItem> findByIdAndUserId(UUID id, UUID userId);
+
+  /** ADR-0036 §2: the owner's item, only while it is in the Vault, not in Recently deleted. */
+  Optional<VaultItem> findByIdAndUserIdAndDeletedAtIsNull(UUID id, UUID userId);
+
+  /** ADR-0036 §2: 1 when the owner's item is in Recently deleted, read without loading the entity. */
+  @Query("select count(item) from VaultItem item where item.id = :id and item.userId = :userId "
+    + "and item.deletedAt is not null")
+  long countDeleted(UUID id, UUID userId);
+
+  /** ADR-0036 §4: owners with items deleted before {@code cutoff} whose ID follows {@code after}. */
+  @Query("select distinct item.userId from VaultItem item where item.deletedAt < :cutoff and item.userId > :after "
+    + "order by item.userId")
+  List<UUID> findOwnersWithDeletedBeforeAfter(java.time.Instant cutoff, UUID after, Limit limit);
+
+  /** ADR-0036 §3: the owner's items in Recently deleted among {@code ids}. */
+  List<VaultItem> findByUserIdAndIdInAndDeletedAtIsNotNull(UUID userId, Collection<UUID> ids);
+
+  /** ADR-0036 §3: every item of the owner in Recently deleted, for Empty, oldest first, then by ID. */
+  List<VaultItem> findByUserIdAndDeletedAtIsNotNullOrderByDeletedAtAscIdAsc(UUID userId, Limit limit);
+
+  /**
+   * ADR-0036 §2: drops the reminders not yet sent for these items, so recovering one queues its reminder again; the
+   * record of reminders already sent stays, so none is sent twice.
+   */
+  @Modifying(flushAutomatically = true)
+  @Query(value = "DELETE FROM expiry_notification_outbox WHERE vault_item_id IN (:ids) AND status IN ('PENDING', 'CLAIMED')", nativeQuery = true)
+  int dropPendingReminders(Collection<UUID> ids);
+
+  /** ADR-0036 §4: owners with items deleted before {@code cutoff}, for the purge job. */
+  @Query("select distinct item.userId from VaultItem item where item.deletedAt < :cutoff order by item.userId")
+  List<UUID> findOwnersWithDeletedBefore(java.time.Instant cutoff, Limit limit);
+
+  /** ADR-0036 §4: the IDs alone, oldest first, so an item that can't be loaded can be skipped. */
+  @Query("select item.id from VaultItem item where item.userId = :owner and item.deletedAt < :cutoff "
+    + "order by item.deletedAt, item.id")
+  List<UUID> findDeletedIdsBefore(UUID owner, java.time.Instant cutoff, Limit limit);
+
+  /** ADR-0036 §4: one owner's items deleted before {@code cutoff}, oldest first. */
+  @Query("select item from VaultItem item where item.userId = :owner and item.deletedAt < :cutoff "
+    + "order by item.deletedAt, item.id")
+  List<VaultItem> findDeletedBefore(UUID owner, java.time.Instant cutoff, Limit limit);
 
   /**
    * The owner's items that link to one of {@code ids} (ADR-0031 §3), so deleting a login clears their link through the
@@ -121,7 +163,7 @@ public interface VaultItemRepository extends JpaRepository<VaultItem, UUID> {
   long countMetadataSealed();
 
   /** The stored kind of one owned item, read without loading the entity (ADR-0031 §4: before the owner lock). */
-  @Query("select item.kind from VaultItem item where item.id = :id and item.userId = :userId")
+  @Query("select item.kind from VaultItem item where item.id = :id and item.userId = :userId and item.deletedAt is null")
   Optional<String> findKindByIdAndUserId(UUID id, UUID userId);
 
   @Query("select item.userId from VaultItem item where item.id = :id")

@@ -10,9 +10,21 @@ import java.util.UUID;
  */
 public record VaultMetadata(UUID id, String label, String url, String username, String policyId, Instant expiresAt,
   Instant lastRotatedAt, Integer notifyBeforeDays, Instant createdAt, Instant updatedAt, boolean unavailable,
-  String kind, Integer codesLeft, UUID forItem, String unavailableReason) {
+  String kind, Integer codesLeft, UUID forItem, String unavailableReason, Boolean forItemDeleted) {
+
+  VaultMetadata(UUID id, String label, String url, String username, String policyId, Instant expiresAt,
+    Instant lastRotatedAt, Integer notifyBeforeDays, Instant createdAt, Instant updatedAt, boolean unavailable,
+    String kind, Integer codesLeft, UUID forItem, String unavailableReason) {
+    this(id, label, url, username, policyId, expiresAt, lastRotatedAt, notifyBeforeDays, createdAt, updatedAt,
+      unavailable, kind, codesLeft, forItem, unavailableReason, null);
+  }
 
   static VaultMetadata of(VaultMetadataQueries.Listed listed) {
+    return of(listed, java.util.Set.of());
+  }
+
+  /** {@code deletedLogins}: the owner's logins in Recently deleted, so a link to one is flagged (ADR-0036 §2). */
+  static VaultMetadata of(VaultMetadataQueries.Listed listed, java.util.Set<UUID> deletedLogins) {
     VaultAnchorRow row = listed.row();
     VaultItemMetadata details = listed.metadata();
     if (details == null)
@@ -23,7 +35,8 @@ public record VaultMetadata(UUID id, String label, String url, String username, 
         VaultService.VaultItemView.KIND_MISMATCH);
     return new VaultMetadata(row.id(), details.label(), details.url(), details.username(), details.policyId(),
       row.expiresAt(), row.lastRotatedAt(), row.notifyBeforeDays(), row.createdAt(), row.updatedAt(), false,
-      listed.kind(), listed.codesLeft(), listed.forItem(), null);
+      listed.kind(), listed.codesLeft(), listed.forItem(), null,
+      listed.forItem() != null && deletedLogins.contains(listed.forItem()) ? Boolean.TRUE : null);
   }
 
   static VaultMetadata unavailable(UUID id) {

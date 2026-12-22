@@ -10,6 +10,7 @@ import dev.keynest.manager.tools.ToolsController;
 import dev.keynest.manager.vault.VaultController;
 import dev.keynest.manager.vault.VaultHealthController;
 import dev.keynest.manager.vault.VaultQueryController;
+import dev.keynest.manager.vault.VaultRecentlyDeletedController;
 import java.util.List;
 import java.util.Set;
 import java.util.Map;
@@ -89,6 +90,12 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.VAULT_RESTORE_PREVIEW, VaultRestoreController.class, "preview", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_RESTORE_APPLY, VaultRestoreController.class, "apply", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_BATCH_DELETE, VaultBatchDeleteController.class, "delete", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.VAULT_RECENTLY_DELETED_DELETE, VaultBatchDeleteController.class, "deletePermanently",
+      Access.AUTHENTICATED),
+    new Route("GET", ApiPaths.VAULT_RECENTLY_DELETED, VaultRecentlyDeletedController.class, "list",
+      Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.VAULT_RECENTLY_DELETED + "/{id}/recover", VaultRecentlyDeletedController.class,
+      "recover", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_HEALTH, VaultHealthController.class, "check", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_SITE_RULES, SiteRulesController.class, "lookup", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED),
@@ -139,6 +146,10 @@ public class RouteAccessCatalog {
     "POST " + ApiPaths.VAULT_RESTORE_PREVIEW, "POST " + ApiPaths.VAULT_RESTORE_APPLY,
     // Batch delete (#468) re-checks the account password and this exact session inside the deleting transaction.
     "POST " + ApiPaths.VAULT_BATCH_DELETE,
+    // ADR-0036 §3: deleting permanently takes the same password and session checks as batch delete; the list and
+    // recovering are plain owner routes.
+    "POST " + ApiPaths.VAULT_RECENTLY_DELETED_DELETE, "GET " + ApiPaths.VAULT_RECENTLY_DELETED,
+    "POST " + ApiPaths.VAULT_RECENTLY_DELETED + "/{id}/recover",
     // The Vault health report (ADR-0028) opens items in memory and returns no secret; same per-use checks.
     "POST " + ApiPaths.VAULT_HEALTH,
     // Account password policy and AI explanations (slice 8a): plain owner routes, same per-use checks.

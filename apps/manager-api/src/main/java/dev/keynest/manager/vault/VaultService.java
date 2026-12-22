@@ -35,6 +35,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -95,9 +96,15 @@ public class VaultService {
     Map<UUID, VaultAnchor.Mismatch> mismatched = new HashMap<>();
     List<VaultItem> found = anchor.listing(mismatched, () -> items.findByUserIdOrderByUpdatedAtDesc(user.getId()));
     List<VaultItemView> views = new ArrayList<>();
+    Set<UUID> deleted = deletedIds(found);
     for (VaultItem item : found)
-      // ADR-0031 §2: toView lists a row whose kind and policy ID disagree as unavailable too.
-      views.add(mismatched.containsKey(item.getId()) ? VaultItemView.unavailable(item.getId()) : toView(item));
+      // ADR-0036 §2 and §5: an item in Recently deleted is checked against the anchor but not listed, unless it differs
+      // from the anchor: its deletion date may have been written behind it, so it is listed as unavailable.
+      if (mismatched.containsKey(item.getId()))
+        views.add(VaultItemView.unavailable(item.getId()));
+      else if (!item.isDeleted())
+        // ADR-0031 §2: toView lists a row whose kind and policy ID disagree as unavailable too.
+        views.add(toView(item, deleted));
     for (UUID missing : anchor.missing(user.getId(), found.stream().map(VaultItem::getId).toList()))
       views.add(VaultItemView.unavailable(missing));
     return views;
@@ -222,7 +229,12 @@ public class VaultService {
     if (request.kind() != null && !request.kind().equals(kind.wireValue()))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An item's kind cannot be changed");
     if (request.forItem() != null)
-      item.setForItem(request.forItem().isBlank() ? null : forItemOf(user, kind, request.forItem()));
+      // ADR-0036 §2: an existing link to a login in Recently deleted stays; a new one is refused.
+      item.setForItem(request.forItem().isBlank()
+        ? null
+        : sameLink(request.forItem(), item.getForItem())
+          ? item.getForItem()
+          : forItemOf(user, kind, request.forItem()));
     // ADR-0032 §5: null keeps the item's own rules, empty removes them, a string replaces them. They change only with a
     // new password, which is sealed under the policy ID that names them.
     String offeredRules = request.itemRules() == null ? null : itemRulesOf(request.itemRules());
@@ -275,12 +287,16 @@ public class VaultService {
     return toView(item);
   }
 
+  /**
+   * ADR-0036 §1: moves the item to Recently deleted. Its links stay, so recovering a login brings them back; the purge
+   * or a permanent delete clears them.
+   */
   @Transactional
   public void delete(UserAccount user, UUID id) {
     lockOwner(user);
     VaultItem item = requireOwned(user, id);
-    unlink(user.getId(), List.of(id));
-    items.delete(item);
+    item.moveToRecentlyDeleted(Instant.now());
+    items.dropPendingReminders(List.of(id));
   }
 
   /**
@@ -443,7 +459,7 @@ public class VaultService {
     } catch (IllegalArgumentException malformed) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a login item to link");
     }
-    VaultItem login = items.findByIdAndUserId(target, user.getId())
+    VaultItem login = items.findByIdAndUserIdAndDeletedAtIsNull(target, user.getId())
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "vault item not found"));
     if (!CredentialKind.LOGIN.wireValue().equals(login.getKind()) || !VaultItemKinds.agrees(login))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a login item to link");
@@ -813,12 +829,60 @@ public class VaultService {
     return resealToWriteKey(item, writeSealV2);
   }
 
+  /**
+   * ADR-0036 §3: brings an item back from Recently deleted. An equal item added since answers as a duplicate, as a create
+   * would; the item, its envelope and its links are otherwise as they were.
+   */
+  @Transactional
+  public VaultItemView recover(UserAccount user, UUID id) {
+    lockOwner(user);
+    VaultItem item = items.findByIdAndUserId(id, user.getId()).filter(VaultItem::isDeleted)
+      .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "vault item not found"));
+    CredentialKind kind = VaultItemKinds.require(item);
+    byte[] plaintext = openEnvelope(item);
+    try {
+      rejectDuplicate(user.getId(), kind, item.getUsername(), item.getUrl(),
+        new String(plaintext, StandardCharsets.UTF_8));
+    } finally {
+      Arrays.fill(plaintext, (byte) 0);
+    }
+    item.recover();
+    return toView(item);
+  }
+
+  /** The owner's item in the Vault; an item in Recently deleted answers as missing (ADR-0036 §2). */
   private VaultItem requireOwned(UserAccount user, UUID id) {
-    return items.findByIdAndUserId(id, user.getId())
+    return items.findByIdAndUserIdAndDeletedAtIsNull(id, user.getId())
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "vault item not found"));
   }
 
+  private static Set<UUID> deletedIds(List<VaultItem> rows) {
+    Set<UUID> deleted = new HashSet<>();
+    for (VaultItem row : rows)
+      if (row.isDeleted())
+        deleted.add(row.getId());
+    return deleted;
+  }
+
+  /** ADR-0036 §2: whether the login this item links to is in Recently deleted, read by ID alone. */
+  private boolean linkedLoginDeleted(VaultItem item) {
+    return item.getForItem() != null && items.countDeleted(item.getForItem(), item.getUserId()) > 0;
+  }
+
+  private static boolean sameLink(String requested, UUID current) {
+    try {
+      return current != null && UUID.fromString(requested).equals(current);
+    } catch (IllegalArgumentException malformed) {
+      return false;
+    }
+  }
+
   private VaultItemView toView(VaultItem item) {
+    return toView(item, linkedLoginDeleted(item) ? Set.of(item.getForItem()) : Set.of());
+  }
+
+  /** {@code deletedLogins}: IDs of the owner's logins in Recently deleted, so a link to one is flagged (ADR-0036 §2). */
+  private VaultItemView toView(VaultItem item, Set<UUID> deletedLogins) {
     if (item.isMetadataUnreadable())
       return VaultItemView.metadataUnreadable(item.getId());
     if (!VaultItemKinds.agrees(item))
@@ -826,7 +890,8 @@ public class VaultService {
     return new VaultItemView(item.getId(), item.getLabel(), item.getUrl(), item.getUsername(), item.getPolicyId(),
       item.getExpiresAt(), item.getLastRotatedAt(), item.getNotifyBeforeDays(), item.getCreatedAt(),
       item.getUpdatedAt(), false, item.getKind(), item.getCodesLeft(), item.getForItem(), null,
-      VaultItemRules.active(item), VaultItemRules.unavailable(item) ? Boolean.TRUE : null);
+      VaultItemRules.active(item), VaultItemRules.unavailable(item) ? Boolean.TRUE : null,
+      item.getForItem() != null && deletedLogins.contains(item.getForItem()) ? Boolean.TRUE : null);
   }
 
   private static String blankToNull(String value) {
@@ -892,7 +957,15 @@ public class VaultService {
   public record VaultItemView(UUID id, String label, String url, String username, String policyId, Instant expiresAt,
     Instant lastRotatedAt, Integer notifyBeforeDays, Instant createdAt, Instant updatedAt, boolean unavailable,
     String kind, Integer codesLeft, UUID forItem, String unavailableReason, String itemRules,
-    Boolean itemRulesUnavailable) {
+    Boolean itemRulesUnavailable, Boolean forItemDeleted) {
+
+    public VaultItemView(UUID id, String label, String url, String username, String policyId, Instant expiresAt,
+      Instant lastRotatedAt, Integer notifyBeforeDays, Instant createdAt, Instant updatedAt, boolean unavailable,
+      String kind, Integer codesLeft, UUID forItem, String unavailableReason, String itemRules,
+      Boolean itemRulesUnavailable) {
+      this(id, label, url, username, policyId, expiresAt, lastRotatedAt, notifyBeforeDays, createdAt, updatedAt,
+        unavailable, kind, codesLeft, forItem, unavailableReason, itemRules, itemRulesUnavailable, null);
+    }
 
     public VaultItemView(UUID id, String label, String url, String username, String policyId, Instant expiresAt,
       Instant lastRotatedAt, Integer notifyBeforeDays, Instant createdAt, Instant updatedAt, boolean unavailable,

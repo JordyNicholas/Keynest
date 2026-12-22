@@ -186,11 +186,16 @@ class VaultCredentialKindsHttpIntegrationTest {
     update(owner, key, "{\"forItem\":\"\"}").andExpect(status().isOk()).andExpect(jsonPath("$.forItem", nullValue()));
     update(owner, key, "{\"forItem\":\"%s\"}".formatted(login)).andExpect(jsonPath("$.forItem", is(login)));
 
-    // Deleting the login clears the link.
+    // ADR-0036 §2: deleting the login moves it to Recently deleted; the link stays, flagged, and can't be made anew.
     mvc.perform(delete(ApiPaths.VAULT_ITEMS + "/" + login).header("Authorization", "Bearer " + owner))
       .andExpect(status().isOk());
     mvc.perform(get(ApiPaths.VAULT_ITEMS + "/" + key).header("Authorization", "Bearer " + owner))
-      .andExpect(status().isOk()).andExpect(jsonPath("$.forItem", nullValue()));
+      .andExpect(status().isOk()).andExpect(jsonPath("$.forItem", is(login)))
+      .andExpect(jsonPath("$.forItemDeleted", is(true)));
+    update(owner, key, "{\"label\":\"Key, again\",\"forItem\":\"%s\"}".formatted(login)).andExpect(status().isOk())
+      .andExpect(jsonPath("$.forItem", is(login)));
+    update(owner, key, "{\"forItem\":\"\"}").andExpect(status().isOk());
+    update(owner, key, "{\"forItem\":\"%s\"}".formatted(login)).andExpect(status().isNotFound());
   }
 
   @Test

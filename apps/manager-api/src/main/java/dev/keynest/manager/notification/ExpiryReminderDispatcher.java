@@ -60,6 +60,7 @@ final class ExpiryReminderDispatcher {
              v.notify_before_days, n.attempts
       FROM expiry_notification_outbox n JOIN vault_items v ON v.id = n.vault_item_id
       WHERE n.vault_item_id = ? AND n.expires_at = ? AND n.claim_token = ? AND n.lease_until > ?
+        AND v.deleted_at IS NULL
       """,
       (rs, row) -> new ClaimedRow(rs.getObject(1, UUID.class), rs.getObject(2, OffsetDateTime.class),
         rs.getObject(3, OffsetDateTime.class), rs.getObject(4, OffsetDateTime.class), rs.getString(5),
