@@ -160,6 +160,13 @@ What build step 1 settled where this ADR left room, or changed on review:
 - **User handle** is kept in `account_passkey_handles`, made the first time the owner adds a passkey.
 - **Tests** use a software authenticator written for the tests (ES256), not webauthn4j's test module, so every field a phishing page, a frame or a cloned key could bend is bent: `PasskeyVerifierTest` and `PasskeyHttpContract` (H2 and PostgreSQL), with `PasskeysOffHttpIntegrationTest` and `PasskeyMaintenanceTest`.
 
+### 14. Build steps 2 and 3 notes (Manager Web and browsers, December 21 and 22, 2026)
+
+- **Manager Web (#580).** The passkeys section sits inside Account → Two-step sign-in and shows only when the status says `passkeysAvailable`. With Passkey required on, the sign-in step hides the code field and offers a recovery code instead, and new recovery codes and turning two-step sign-in off take a passkey. A browser without WebAuthn is told to use a recovery code where Passkey required is on, since a code would be refused. Closing the browser's prompt sends nothing; a passing browser failure keeps the sign-in's passkey option, because the server spent nothing.
+- **Chrome** is tested in CI: the HTTPS browser fixture adds a Chrome DevTools virtual authenticator and walks through adding a passkey, unlocking reveals, Passkey required on, signing in with the passkey and with a recovery code, the switch off and removing it. Chrome allowed WebAuthn on the fixture's self-signed `localhost` front with certificate errors ignored.
+- **Firefox** is tested in CI by its own workflow (`firefox-passkeys.yml`): Puppeteer's WebDriver BiDi connection to Firefox has no virtual authenticator, so `scripts/verify-firefox-passkeys.mjs` drives Firefox through geckodriver with plain W3C WebDriver calls and the WebDriver WebAuthn extension commands. It shares the TLS front and WebDriver helpers with the Safari check (`scripts/webdriver-fixture.mjs`).
+- **Safari** stays **untested** for passkeys. `safaridriver` has no virtual authenticator and a GitHub macOS runner has no Touch ID, so it needs a walkthrough by hand on a Mac (add a passkey with Touch ID or iCloud Keychain, sign in with it, unlock reveals). The Safari workflow still checks the cookie session on every pull request.
+
 ## Consequences
 
 - An owner who adds a passkey and turns **Passkey required** on can no longer be signed in by a phishing page that collects the password and an authenticator code. A phished recovery code still works, once.

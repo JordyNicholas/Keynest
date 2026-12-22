@@ -1,0 +1,112 @@
+name: Firefox passkeys
+
+# ADR-0034 build step 3: real Firefox, driven through geckodriver with a WebDriver virtual authenticator, adds a passkey
+# in Manager Web and uses it to sign in and to unlock reveals. Runs on pull requests that touch the session code or the
+# Web, once a day on main, and on demand. Disposable: in-memory API, synthetic owner, a one-day localhost certificate.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/manager-api/src/main/java/dev/keynest/manager/api/**"
+      - "apps/manager-api/src/main/java/dev/keynest/manager/auth/**"
+      - "apps/manager-api/src/main/java/dev/keynest/manager/config/**"
+      - "apps/manager-api/src/main/java/dev/keynest/manager/http/**"
+      - "apps/manager-api/src/main/java/dev/keynest/manager/security/**"
+      - "apps/manager-api/src/main/resources/**"
+      - "apps/manager-web/**"
+      - "apps/manager-api/pom.xml"
+      - "pom.xml"
+      - ".github/workflows/firefox-passkeys.yml"
+  schedule:
+    - cron: "53 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firefox:
+    name: Firefox passkeys
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      KEYNEST_FIREFOX_REVEAL_BUDGET: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/manager-web/package-lock.json
+
+      - name: Build the API and the same-origin Web (browser cookies by default)
+        run: |
+          mvn -B -q -pl apps/manager-api -am package -DskipTests
+          npm ci --prefix apps/manager-web
+          npm run build --prefix apps/manager-web
+
+      - name: Make a one-day localhost certificate, find Firefox and geckodriver, and have Firefox trust the certificate
+        run: |
+          dir="$RUNNER_TEMP/firefox-tls"; mkdir -p "$dir"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext subjectAltName=DNS:localhost -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
+          launcher="$(readlink -f "$(command -v firefox)")"; test -x "$launcher"
+          case "$launcher" in /snap/*) echo "snap Firefox is not supported"; exit 1;; esac
+          # The command on the path can be a launcher script; the install directory is the one holding omni.ja.
+          install=""
+          for candidate in "$(dirname "$launcher")" /usr/lib/firefox /opt/firefox /usr/lib64/firefox; do
+            if [ -f "$candidate/omni.ja" ] && [ -x "$candidate/firefox" ]; then install="$candidate"; break; fi
+          done
+          test -n "$install" || { echo "no Firefox install directory found"; exit 1; }
+          FIREFOX_BIN="$install/firefox"
+          echo "FIREFOX_BIN=$FIREFOX_BIN" >> "$GITHUB_ENV"
+          # Firefox blocks WebAuthn on a page opened through a certificate override, so this runner's Firefox trusts the
+          # one-day certificate through an enterprise policy. The runner is discarded after the job.
+          policies="$install/distribution"
+          sudo mkdir -p "$policies"
+          printf '{"policies":{"Certificates":{"Install":["%s"]}}}\n' "$dir/cert.pem" | sudo tee "$policies/policies.json" > /dev/null
+          GECKODRIVER="${GECKOWEBDRIVER:+$GECKOWEBDRIVER/}geckodriver"; command -v "$GECKODRIVER" || test -x "$GECKODRIVER"
+          echo "GECKODRIVER=$GECKODRIVER" >> "$GITHUB_ENV"
+          "$FIREFOX_BIN" --version
+          "$GECKODRIVER" --version | head -1
+
+      - name: Start the disposable API and geckodriver
+        run: |
+          log="$RUNNER_TEMP/api.log"
+          KEYNEST_BROWSER_ORIGIN=https://localhost:8443 \
+          KEYNEST_CORS_ALLOWED_ORIGINS=https://localhost:8443 \
+          KEYNEST_BROWSER_REVEAL_BUDGET="$KEYNEST_FIREFOX_REVEAL_BUDGET" \
+          KEYNEST_KEYRING_ENABLED=false \
+          KEYNEST_VAULT_KEY_HEX="$(openssl rand -hex 32)" \
+          KEYNEST_VAULT_KEY_ID=vault-v1 \
+          KEYNEST_PASSWORD_HASHING_MAX_CONCURRENT=2 \
+            nohup java -jar apps/manager-api/target/manager-api-*.jar > "$log" 2>&1 &
+          nohup "$GECKODRIVER" --port 4444 > /dev/null 2>&1 &
+          for attempt in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8080/actuator/health/readiness > /dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/actuator/health/readiness > /dev/null
+          curl -fsS http://127.0.0.1:4444/status > /dev/null
+
+      - name: Drive Firefox through adding and using a passkey
+        env:
+          KEYNEST_FIREFOX_CERT: ${{ runner.temp }}/firefox-tls/cert.pem
+          KEYNEST_FIREFOX_KEY: ${{ runner.temp }}/firefox-tls/key.pem
+          KEYNEST_FIREFOX_API_LOG: ${{ runner.temp }}/api.log
+        run: node apps/manager-web/scripts/verify-firefox-passkeys.mjs --disposable
+
+      - name: Remove the certificate and the policy
+        if: always()
+        run: |
+          if [ -n "${FIREFOX_BIN:-}" ]; then sudo rm -f "$(dirname "$FIREFOX_BIN")/distribution/policies.json"; fi
+          rm -rf "$RUNNER_TEMP/firefox-tls"
