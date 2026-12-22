@@ -166,7 +166,7 @@ describe('Bounded Vault browsing', () => {
     vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue(dialog as never);
     component.openBatchDelete();closed.next({ uncertain: true });http.expectOne(endpoint).flush(page([second]));closed.complete();
     expect(component.exportIds().size).toBe(0);expect(component.restoreStatus()).toBe('');
-    expect(component.selectionError()).toContain('could not confirm whether the items were deleted');
+    expect(component.selectionError()).toContain('could not confirm whether the items were moved to Recently deleted');
   });
 
   it('clears the selection from the bar and keeps keyboard focus on the bar summary', () => {
