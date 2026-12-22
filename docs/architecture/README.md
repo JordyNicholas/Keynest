@@ -60,8 +60,10 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0037 Zero-knowledge study: where Vault items are opened](decisions/ADR-0037-zero-knowledge-study.md) was **accepted** on December 22, 2026 (#590, ADR-0033 §5, T06; owner decision D36). Keynest stays server-managed and says so; full zero knowledge is a later project that needs a store-signed extension or native app and an outside review; opt-in items sealed on the owner's device may follow the AI plan; the AI plan uses names, addresses, rules and dates, never secrets.
 
+[0038 The AI plan](decisions/ADR-0038-ai-plan.md) was **accepted** on December 22, 2026 (#591; owner decision D37). It orders the AI and agent work: policy help (rules from pasted text checked by two parsers, plus an impact preview without AI), then the owner's own model, `keynest run` with scoped tokens, read-only MCP tools and grants approved with fresh proof, each with its own ADR and the owner's yes.
+
 ## Proposed decisions
 
-[0038 The AI plan](decisions/ADR-0038-ai-plan.md) is **proposed** (December 22, 2026; after ADR-0037, D36). It orders the AI and agent work: policy help (rules from pasted text checked by two parsers, plus an impact preview without AI), then the owner's own model, `keynest run` with scoped tokens, read-only MCP tools, and grants approved with fresh proof, each with its own ADR and the owner's yes.
+None is open.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.

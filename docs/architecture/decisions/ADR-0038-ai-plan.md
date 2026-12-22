@@ -2,7 +2,13 @@
 
 ## Status
 
-**Proposed** — December 22, 2026 (America/Sao_Paulo). Asked for by the owner on December 22 ("start designing the AI plan based on the ideas we had and the latest research"), after the zero-knowledge study (ADR-0037, D36) chose a server-managed Vault and limited AI features to names, addresses, rules and dates, never secrets. It builds on the [idea catalog](../../design/ideas/CATALOG.md), the December 22 market research, roadmap Phases 9 and 10, and the accepted AI boundaries in ADR-0010, ADR-0019 and ADR-0020.
+**Accepted** — December 22, 2026 (America/Sao_Paulo), #591, owner decision D37 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. Asked for by the owner on December 22 ("start designing the AI plan based on the ideas we had and the latest research"), after the zero-knowledge study (ADR-0037, D36) chose a server-managed Vault and limited AI features to names, addresses, rules and dates, never secrets. It builds on the [idea catalog](../../design/ideas/CATALOG.md), the December 22 market research, roadmap Phases 9 and 10, and the accepted AI boundaries in ADR-0010, ADR-0019 and ADR-0020.
+
+**Owner decision, December 22, 2026 (D37).** Asked whether to accept this ADR with the maintainer's four suggestions, the owner answered: "Accept ADR-0038". So:
+1. The order is policy help, the owner's own model, `keynest run` with scoped tokens, read-only MCP tools, then grants approved with fresh proof, each with its own ADR or build PR and his yes.
+2. Step 1 is designed next as described, with its ADR-0019/0010 amendment for the pasted-text field.
+3. No Vault names, addresses or usernames go to any provider under this plan.
+4. The companion keeps not filling fields.
 
 This is a plan, not a build. It orders the AI and agent work and fixes the rules every step keeps. Each step that changes code gets its own ADR or build PR and the owner's yes before it merges.
 
@@ -32,7 +38,7 @@ These are the catalog's standing constraints and ADR-0019/0020, restated so a bu
 5. **Off by default, BYOK, bounded.** Each AI feature is off until the operator turns it on, uses the owner's own key for one request where a key is needed, and keeps ADR-0010's size, time, rate and no-retry limits.
 6. **Every agent transport joins the default-deny route inventory** (or an equal reviewed gate) before it can be turned on.
 
-## Decision (proposed)
+## Decision
 
 Build in five steps. Steps 1 and 2 are Phase 9 (milestone M2, Track B). Steps 3 to 5 are Phase 10 and C8 (milestone M3), and none of them is turned on by default before the independent security review that M3 requires.
 
