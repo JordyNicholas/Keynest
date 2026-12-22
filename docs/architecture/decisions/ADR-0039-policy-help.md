@@ -2,7 +2,14 @@
 
 ## Status
 
-**Proposed** — December 22, 2026 (America/Sao_Paulo). Step 1 of the AI plan ([ADR-0038](ADR-0038-ai-plan.md), owner decision D37), roadmap Phase 9 first slice (M2, Track B), ideas IDEA-004 (text to policy) and IDEA-002 (impact preview). On acceptance it amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](ADR-0019-ai-egress-boundaries.md) for exactly one new kind of AI input, described in §3. This is a new feature: each build step that changes code needs the owner's yes before it merges.
+**Accepted** — December 22, 2026 (America/Sao_Paulo), #592, owner decision D38 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. Step 1 of the AI plan ([ADR-0038](ADR-0038-ai-plan.md), owner decision D37), roadmap Phase 9 first slice (M2, Track B), ideas IDEA-004 (text to policy) and IDEA-002 (impact preview). On acceptance it amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](ADR-0019-ai-egress-boundaries.md) for exactly one new kind of AI input, described in §3. This is a new feature: each build step that changes code needs the owner's yes before it merges.
+
+**Owner decision, December 22, 2026 (D38).** Asked whether to accept this ADR with the maintainer's five suggestions, the owner answered: "Accept ADR-0039". So:
+1. The design is accepted, including the ADR-0010 and ADR-0019 exception for one pasted-text field and its own off-by-default switch.
+2. The impact preview needs no password, shows counts only and counts as a reveal for the browser reveal budget.
+3. Suggestions appear only in an item's own rules field for now.
+4. The success test is 20 real rule texts, 16 or more matching and faster than typing, with a test key he provides and a cost he approves when it runs.
+5. It is built in the three steps of §6, each with his yes.
 
 ## Context
 

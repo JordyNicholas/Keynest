@@ -62,8 +62,10 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0038 The AI plan](decisions/ADR-0038-ai-plan.md) was **accepted** on December 22, 2026 (#591; owner decision D37). It orders the AI and agent work: policy help (rules from pasted text checked by two parsers, plus an impact preview without AI), then the owner's own model, `keynest run` with scoped tokens, read-only MCP tools and grants approved with fresh proof, each with its own ADR and the owner's yes.
 
+[0039 Policy help](decisions/ADR-0039-policy-help.md) was **accepted** on December 22, 2026 (#592, step 1 of ADR-0038; owner decision D38). An impact preview for account rules without AI, and Password Rules suggested from a site's pasted text, checked by two parsers before the owner applies them, behind its own off-by-default switch; built in three steps.
+
 ## Proposed decisions
 
-[0039 Policy help](decisions/ADR-0039-policy-help.md) is **proposed** (December 22, 2026; step 1 of ADR-0038, D37). An impact preview for account rules without AI, and Password Rules suggested from a site's pasted text, checked by two parsers before the owner applies them, behind its own off-by-default switch.
+None is open.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
