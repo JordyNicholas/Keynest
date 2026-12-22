@@ -13,6 +13,7 @@
 | Run more than one API instance on one database (keyring off) | [Running more than one instance](multi-instance.md) |
 | Configure probes and investigate saturation or session issues | [Runtime operations](runtime.md) |
 | Configure two-step sign-in, keep the clock right, or remove it for an owner who lost the authenticator and every recovery code | [Two-step sign-in](second-factor.md) |
+| Set the passkey RP ID, move an installation that has passkeys, or roll back past passkeys | [Passkeys](passkeys.md) |
 | Know what the bundled site rules list does, or update it | [Site rules list](site-rules.md) |
 | Refuse common passwords under the length-and-blocklist preset | [Common passwords file](common-passwords.md) |
 | Go back to the previous release after the browser companion build, and make backups it can restore | [Rolling back the browser companion build](companion-rollback.md) |

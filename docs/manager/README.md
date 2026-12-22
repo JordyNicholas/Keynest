@@ -1,6 +1,6 @@
 # Manager user guide
 
-- [Account and workspace](account.md) covers signup, sign-in, two-step sign-in, password changes, signing out devices, and the overview.
+- [Account and workspace](account.md) covers signup, sign-in, two-step sign-in and passkeys, password changes, signing out devices, and the overview.
 - [Password tools](password-tools.md) covers guest and signed-in generation and checking, account rules, AI explanations, and connection diagnostics.
 - [Vault items and expiry](vault.md) covers finding, adding, revealing, editing, rotating, and deleting items, websites' own password rules, the [browser companion](vault.md#the-browser-companion), and the Overview's password health check.
 - [Backup and restore](backup-and-restore.md) covers choosing items, exporting a `.keynest` file, and reviewing a restore.

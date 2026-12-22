@@ -19,6 +19,10 @@ const LABELS: Record<string, string> = {
   SECOND_FACTOR_DISABLE: 'Turned off two-step sign-in', SECOND_FACTOR_RECOVERY_CODES: 'Made new recovery codes',
   AUTH_SECOND_FACTOR_RECOVERY_CODE: 'Used a recovery code', AUTH_LOGOUT: 'Signed out', SECOND_FACTOR_SETUP: 'Started setting up two-step sign-in',
   OWNER_VERIFICATION_REQUEST: 'Asked for a verification email', OWNER_VERIFICATION_CONFIRM: 'Verified the email address',
+  AUTH_SECOND_FACTOR_PASSKEY: 'Signed in with a passkey', BROWSER_UNLOCK_PASSKEY: 'Used a passkey to reveal more',
+  BROWSER_UNLOCK_RECOVERY_CODE: 'Used a recovery code to reveal more', PASSKEY_ADD: 'Added a passkey',
+  PASSKEY_RENAME: 'Renamed a passkey', PASSKEY_REMOVE: 'Removed a passkey', PASSKEY_REQUIRED_ON: 'Turned on Passkey required',
+  PASSKEY_REQUIRED_OFF: 'Turned off Passkey required', PASSKEY_COUNTER_REFUSED: 'Refused a passkey that may be a copy',
 };
 
 /** Why an entry did not succeed: refused by Keynest, or failed on its side. */
