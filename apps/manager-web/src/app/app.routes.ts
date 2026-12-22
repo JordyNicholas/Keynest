@@ -24,6 +24,7 @@ export const routes: Routes = [
       { path: 'vault/new', loadComponent: () => import('./pages/vault/vault-create.component').then(page => page.VaultCreatePageComponent) },
       { path: 'vault/edit/:itemId', loadComponent: () => import('./pages/vault/vault-update.component').then(page => page.VaultUpdatePageComponent) },
       { path: 'vault/rotate/:itemId', loadComponent: () => import('./pages/vault/vault-update.component').then(page => page.VaultUpdatePageComponent), data: { rotate: true } },
+      { path: 'vault/recently-deleted', loadComponent: () => import('./pages/vault/recently-deleted.component').then(page => page.RecentlyDeletedPageComponent) },
       {
         path: 'vault',
         data: { wide: true },

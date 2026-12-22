@@ -144,7 +144,7 @@ describe('Bounded Vault browsing', () => {
     closed.next(undefined);closed.complete();http.expectNone(endpoint);expect(component.exportIds().size).toBe(2);
     closed = new Subject<BatchDeleteResult | undefined>();component.openBatchDelete();expect(launch).toHaveBeenCalledTimes(2);
     closed.next({ deletedCount: 2 });http.expectOne(endpoint).flush(page([]));fixture.detectChanges();closed.complete();
-    expect(component.exportIds().size).toBe(0);expect(component.restoreStatus()).toBe('Deleted 2 items.');
+    expect(component.exportIds().size).toBe(0);expect(component.restoreStatus()).toBe('Moved 2 items to Recently deleted.');
     expect(document.activeElement).toBe(host.querySelector('.selection-bar [role=status]'));
   });
 
@@ -153,7 +153,7 @@ describe('Bounded Vault browsing', () => {
     let closed = new Subject<BatchDeleteResult | undefined>();const dialog = { afterClosed: () => closed, close: vi.fn() };
     vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue(dialog as never);
     component.openBatchDelete();closed.next({ stale: true });http.expectOne(endpoint).flush(page([sample]));closed.complete();
-    expect(component.exportIds().size).toBe(0);expect(component.selectionError()).toContain('Nothing was deleted');
+    expect(component.exportIds().size).toBe(0);expect(component.selectionError()).toContain('Nothing was moved');
     component.selectForExport(sample.id, true);closed = new Subject<BatchDeleteResult | undefined>();component.openBatchDelete();
     TestBed.inject(AuthService).setSession('different-session', 'other@example.test');fixture.detectChanges();expect(dialog.close).toHaveBeenCalled();
     http.match(endpoint).forEach(request => request.flush(page()));

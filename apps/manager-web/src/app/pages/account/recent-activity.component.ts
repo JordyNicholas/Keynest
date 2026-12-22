@@ -10,7 +10,8 @@ export type ActivityEvent = { occurredAt: string; action: string; outcome: strin
 
 const LABELS: Record<string, string> = {
   VAULT_REVEAL: 'Revealed a password', VAULT_CREATE: 'Added an item', VAULT_UPDATE: 'Changed an item',
-  VAULT_DELETE: 'Deleted an item', VAULT_BATCH_DELETE: 'Deleted several items', VAULT_EXPORT_DOWNLOAD: 'Downloaded a backup',
+  VAULT_DELETE: 'Moved an item to Recently deleted', VAULT_BATCH_DELETE: 'Moved several items to Recently deleted',
+  VAULT_RECOVER: 'Recovered an item', VAULT_DELETE_PERMANENTLY: 'Deleted items for good', VAULT_EXPORT_DOWNLOAD: 'Downloaded a backup',
   VAULT_EXPORT_PREVIEW: 'Prepared a backup', VAULT_RESTORE_APPLY: 'Restored a backup', VAULT_RESTORE_PREVIEW: 'Checked a backup',
   VAULT_HEALTH_CHECK: 'Checked password health', BROWSER_LOGIN: 'Signed in', AUTH_LOGIN: 'Signed in with a token',
   AUTH_SECOND_FACTOR: 'Entered a two-step code', BROWSER_LOGOUT: 'Signed out', BROWSER_LOGOUT_ALL: 'Signed out everywhere',

@@ -657,6 +657,31 @@ async function main() {
     const gone = await call('GET', `/api/v1/vault/items/${addedId}`, { headers: { Authorization: 'Bearer ' + bearer } });
     assert.equal(gone.status, 404, 'cookie delete persisted');
 
+    // ADR-0036 step 2: the deleted item waits in Recently deleted; recover it, delete it again, then delete it for good.
+    stage = 'VAULT_RECENTLY_DELETED';
+    const bearerHeaders = { headers: { Authorization: 'Bearer ' + bearer } };
+    await a.goto(ORIGIN + '/vault/recently-deleted', { waitUntil: 'networkidle0' });
+    await settled(a, 'button[aria-label="Recover Cookie-renamed item"]');
+    const recoverResponse = a.waitForResponse(response => response.request().method() === 'POST'
+      && new URL(response.url()).pathname === `/api/v1/vault/recently-deleted/${addedId}/recover`);
+    await clickOn(a, 'button[aria-label="Recover Cookie-renamed item"]');
+    assert.equal((await recoverResponse).status(), 200, 'cookie recover');
+    assert.equal((await call('GET', `/api/v1/vault/items/${addedId}`, bearerHeaders)).status, 200, 'cookie recover persisted');
+    assert.equal((await call('DELETE', `/api/v1/vault/items/${addedId}`, bearerHeaders)).status, 200, 'second delete');
+    await a.goto(ORIGIN + '/vault/recently-deleted', { waitUntil: 'networkidle0' });
+    await settled(a, 'button[aria-label="Delete Cookie-renamed item for good"]');
+    await clickOn(a, 'button[aria-label="Delete Cookie-renamed item for good"]');
+    await a.waitForSelector('#batch-delete-count', { visible: true });
+    await dialogSettled(a);
+    await fillIn(a, '#batch-delete-count', '1');
+    await fillIn(a, '#batch-delete-account-password', PASSWORD);
+    const purgeResponse = a.waitForResponse(response => response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/v1/vault/recently-deleted/delete-permanently');
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
+    assert.equal((await purgeResponse).status(), 200, 'cookie delete for good');
+    const listing = JSON.parse((await call('GET', '/api/v1/vault/recently-deleted', bearerHeaders)).text);
+    assert.ok(!listing.items.some(item => item.id === addedId), 'cookie delete for good persisted');
+
     // #413 slice 7: export, then restore that file, from the page with the browser session (no bearer in the page).
     stage = 'VAULT_EXPORT_RESTORE';
     const phrase = remember(`Synthetic backup phrase ${randomUUID()}`);
