@@ -1,0 +1,128 @@
+<kn-inline-error [(message)]="error" />
+@if (notice()) { <p role="status" id="passkeys-notice">{{ notice() }}</p> }
+@if (listing(); as current) {
+  @switch (stage()) {
+    @case ('list') {
+      <p id="passkeys-intro">A passkey can take the place of the code from your authenticator app when you sign in and when you unlock reveals. Your password is still asked for first.</p>
+      @if (!supported) {
+        <p role="status" class="two-step-warning" id="passkeys-unsupported">This browser cannot use passkeys. Codes from your authenticator app still work.</p>
+      }
+      @if (current.passkeys.length) {
+        <ul class="passkeys" id="passkeys-list">
+          @for (passkey of current.passkeys; track passkey.id) {
+            <li>
+              <strong>{{ passkey.name }}</strong>
+              <span class="passkey-detail">Added {{ date(passkey.createdAt) }}. {{ lastUsed(passkey) }}.@if (passkey.backedUp) { Synced to other devices. }</span>
+              <span class="row">
+                <button mat-stroked-button type="button" class="passkey-rename" [attr.aria-label]="'Rename ' + passkey.name" (click)="begin('rename', passkey)">Rename</button>
+                <button mat-stroked-button type="button" class="passkey-remove" [attr.aria-label]="'Remove ' + passkey.name" (click)="begin('remove', passkey)">Remove</button>
+              </span>
+            </li>
+          }
+        </ul>
+      } @else {
+        <p id="passkeys-none">No passkeys yet.</p>
+      }
+      <div class="row">
+        @if (supported && current.passkeys.length < max) {
+          <button mat-stroked-button type="button" id="passkeys-add" (click)="begin('add')">Add a passkey</button>
+        }
+      </div>
+      <h3 id="passkey-required-heading">Passkey required</h3>
+      @if (current.required) {
+        <p id="passkey-required-state"><strong>On.</strong> Only a passkey or a recovery code completes sign-in. Codes from your authenticator app are refused.</p>
+        @if (supported) {
+          <button mat-stroked-button type="button" id="passkey-required-off" (click)="begin('required-off')">Turn off</button>
+        } @else {
+          <button mat-stroked-button type="button" id="passkey-required-off" (click)="begin('required-off')">Turn off with a recovery code</button>
+        }
+      } @else {
+        <p id="passkey-required-state"><strong>Off.</strong> A passkey or a code from your authenticator app completes sign-in. Turning this on refuses codes, which stops someone who tricks you into typing a code on a fake site.</p>
+        @if (supported && current.passkeys.length) {
+          <button mat-stroked-button type="button" id="passkey-required-on" (click)="begin('required-on')">Turn on</button>
+        } @else if (!current.passkeys.length) {
+          <p id="passkey-required-needs">Add a passkey first.</p>
+        }
+      }
+    }
+    @case ('add') {
+      <form ngNativeValidate (ngSubmit)="add()" [attr.aria-busy]="busy()">
+        <p>{{ current.required ? 'Enter your account password. Then use one of your passkeys, and your browser will ask where to keep the new one.' : 'Enter your account password and a code from your authenticator app. Then your browser will ask where to keep the passkey.' }}</p>
+        <label for="passkey-name">Name</label>
+        <input id="passkey-name" type="text" name="name" maxlength="64" required autocomplete="off"
+               [disabled]="busy()" [ngModel]="name()" (ngModelChange)="name.set($event)" />
+        <label for="passkey-password">Account password</label>
+        <input id="passkey-password" type="password" name="password" autocomplete="current-password" required
+               [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
+        @if (!current.required) {
+          <label for="passkey-code">Code from your authenticator app</label>
+          <input id="passkey-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required
+                 [disabled]="busy()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
+        }
+        <div class="row">
+          <button mat-flat-button type="submit" id="passkey-add-submit" [disabled]="busy()">Add passkey</button>
+          <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
+        </div>
+      </form>
+    }
+    @case ('rename') {
+      <form ngNativeValidate (ngSubmit)="rename()" [attr.aria-busy]="busy()">
+        <label for="passkey-name">New name</label>
+        <input id="passkey-name" type="text" name="name" maxlength="64" required autocomplete="off"
+               [disabled]="busy()" [ngModel]="name()" (ngModelChange)="name.set($event)" />
+        <div class="row">
+          <button mat-flat-button type="submit" id="passkey-rename-submit" [disabled]="busy()">Rename</button>
+          <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
+        </div>
+      </form>
+    }
+    @case ('remove') {
+      <form ngNativeValidate (ngSubmit)="remove()" [attr.aria-busy]="busy()">
+        <p>Remove “{{ selected()?.name }}”? It will no longer sign in to Keynest. Enter your account password.</p>
+        <label for="passkey-password">Account password</label>
+        <input id="passkey-password" type="password" name="password" autocomplete="current-password" required
+               [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
+        <div class="row">
+          <button mat-flat-button type="submit" id="passkey-remove-submit" [disabled]="busy()">Remove</button>
+          <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
+        </div>
+      </form>
+    }
+    @case ('required-on') {
+      <form ngNativeValidate (ngSubmit)="requireOn()" [attr.aria-busy]="busy()">
+        <p>With Passkey required on, codes from your authenticator app no longer sign in. Keep your recovery codes: they still work if you lose every passkey. Your other sessions will be signed out.</p>
+        <label for="passkey-password">Account password</label>
+        <input id="passkey-password" type="password" name="password" autocomplete="current-password" required
+               [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
+        <div class="row">
+          <button mat-flat-button type="submit" id="passkey-required-on-submit" [disabled]="busy()">Continue with a passkey</button>
+          <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
+        </div>
+      </form>
+    }
+    @case ('required-off') {
+      <form ngNativeValidate (ngSubmit)="requireOff()" [attr.aria-busy]="busy()">
+        <p>Codes from your authenticator app will sign in again. Enter your account password, then use a passkey{{ supported ? ', or a recovery code if you lost them' : '' }}.</p>
+        <label for="passkey-password">Account password</label>
+        <input id="passkey-password" type="password" name="password" autocomplete="current-password" required
+               [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
+        @if (useRecoveryCode() || !supported) {
+          <label for="passkey-recovery-code">Recovery code</label>
+          <input id="passkey-recovery-code" type="text" name="recoveryCode" autocomplete="off" maxlength="64" required
+                 [disabled]="busy()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
+          <p class="passkey-detail">{{ recoveryCodesLeft() }} of 10 recovery codes left. This uses one.</p>
+        }
+        <div class="row">
+          <button mat-flat-button type="submit" id="passkey-required-off-submit" [disabled]="busy()">{{ useRecoveryCode() || !supported ? 'Turn off' : 'Continue with a passkey' }}</button>
+          @if (supported) {
+            <button mat-stroked-button type="button" (click)="toggleRecoveryCode()" [disabled]="busy()">{{ useRecoveryCode() ? 'Use a passkey' : 'Use a recovery code' }}</button>
+          }
+          <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
+        </div>
+      </form>
+    }
+  }
+  @if (busy()) { <p role="status">Working…</p> }
+} @else if (!error()) {
+  <p role="status">Loading…</p>
+}

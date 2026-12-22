@@ -5,21 +5,33 @@
 <form (ngSubmit)="submit()" [attr.aria-busy]="pending()">
   @if (step() === 'code') {
   <h3 id="auth-code-heading" class="auth-code-heading">Two-step sign-in</h3>
+  @if (passkeyOffered()) {
+    <p id="auth-passkey-help">Your password was correct. Use your passkey to finish signing in.</p>
+    <div class="auth-actions">
+      <button #passkeyButton mat-flat-button type="button" id="auth-passkey" (click)="usePasskey()" [disabled]="pending()">Use your passkey</button>
+    </div>
+  }
+  @if (codeFieldShown()) {
   @if (useRecoveryCode()) {
     <label for="auth-code">Recovery code</label>
     <input #codeInput id="auth-code" type="text" name="recoveryCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" required
            aria-describedby="auth-code-help" [disabled]="pending()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
-    <p id="auth-code-help">Enter one of the recovery codes you saved when you turned on two-step sign-in. Each code works once.</p>
+    <p id="auth-code-help">Enter one of the recovery codes you saved when you turned on two-step sign-in. Each code works once. Use one only if you lost your phone or passkey: Keynest never asks for one in an email or message.</p>
   } @else {
     <label for="auth-code">Code from your authenticator app</label>
     <input #codeInput id="auth-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="10" required
            aria-describedby="auth-code-help" [disabled]="pending()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
-    <p id="auth-code-help">Your password was correct. Enter the 6-digit code your authenticator app shows for Keynest.</p>
+    <p id="auth-code-help">{{ passkeyOffered() ? 'Or enter' : 'Your password was correct. Enter' }} the 6-digit code your authenticator app shows for Keynest.</p>
   }
-  @if (pending()) { <p role="status">Checking the code…</p> }
+  }
+  @if (pending()) { <p role="status">Checking…</p> }
   <div class="auth-actions">
-    <button mat-flat-button type="submit" [disabled]="pending()">Verify</button>
-    <button mat-stroked-button type="button" id="auth-code-switch" (click)="toggleRecoveryCode()" [disabled]="pending()">{{ useRecoveryCode() ? 'Use the authenticator app' : 'Use a recovery code' }}</button>
+    @if (codeFieldShown()) { <button mat-flat-button type="submit" [disabled]="pending()">Verify</button> }
+    @if (passkeyRequired()) {
+      <button mat-stroked-button type="button" id="auth-code-switch" (click)="toggleRecoveryCode()" [disabled]="pending()">{{ useRecoveryCode() ? 'Hide the recovery code' : 'Use a recovery code' }}</button>
+    } @else {
+      <button mat-stroked-button type="button" id="auth-code-switch" (click)="toggleRecoveryCode()" [disabled]="pending()">{{ useRecoveryCode() ? 'Use the authenticator app' : 'Use a recovery code' }}</button>
+    }
     <button mat-stroked-button type="button" id="auth-code-start-over" (click)="startOver()" [disabled]="pending()">Start over</button>
   </div>
   } @else {

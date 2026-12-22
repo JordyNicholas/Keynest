@@ -9,6 +9,7 @@ import { API_READY_SIGN_IN_AGAIN, API_STARTING_WAIT, API_STILL_STARTING, ApiStar
 import { AuthService } from './auth.service';
 import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SESSIONS_OFF, BrowserCodeStep, BrowserSessionService } from './browser-session.service';
 import { SECOND_FACTOR_ATTEMPTS, SecondFactorProof, SecondFactorStep, isSecondFactorAnswer, normalizedCode, normalizedRecoveryCode, secondFactorStep } from './second-factor';
+import { PASSKEY_REQUIRED_UNSUPPORTED, PASSKEY_UNSUPPORTED, Passkeys } from './passkey';
 
 export type AuthMode = 'signin' | 'signup';
 type SessionResponse = { userId: string; email: string; token: string; expiresAt: string };
@@ -33,6 +34,7 @@ export class AuthFormComponent {
   private readonly api = inject(API_BASE_URL);
   private readonly auth = inject(AuthService);
   private readonly browserSessions = inject(BrowserSessionService);
+  private readonly passkeys = inject(Passkeys);
   /** Browser-cookie builds (#413): sign-in uses the cookie session; signup is not available there yet. */
   readonly browserCookie = this.browserSessions.enabled;
   readonly insecureMessage = INSECURE_PAGE;
@@ -57,10 +59,15 @@ export class AuthFormComponent {
   readonly step = signal<'password' | 'code'>('password');
   readonly useRecoveryCode = signal(false);
   readonly code = signal('');
+  /** ADR-0034 §7: a browser sign-in of an owner with a passkey offers it first; its options work once. */
+  readonly passkeyOffered = signal(false);
+  /** ADR-0034 §1: Passkey required is on, so the code field is not offered; a recovery code still is. */
+  readonly passkeyRequired = signal(false);
   /** Bearer builds keep the challenge here; browser builds keep it in the session service. Memory only. */
   private bearerStep?: SecondFactorStep;
   private readonly injector = inject(Injector);
   private readonly codeInput = viewChild<ElementRef<HTMLInputElement>>('codeInput');
+  private readonly passkeyButton = viewChild<ElementRef<HTMLButtonElement>>('passkeyButton');
   private codeExpiresAt = 0;
   private wrongCodes = 0;
 
@@ -168,7 +175,9 @@ export class AuthFormComponent {
       }
       this.pending.set(false);
       if (result.outcome === 'signed-in') { this.error.set('');this.authenticated.emit();return; }
-      if (result.outcome === 'code-needed') { this.error.set('');this.enterCodeStep(result.expiresAt);return; }
+      if (result.outcome === 'code-needed') {
+        this.error.set('');this.enterCodeStep(result.expiresAt, result.passkey, result.passkeyRequired);return;
+      }
       this.error.set(result.outcome === 'unsupported' ? BROWSER_SESSION_UNSUPPORTED
         : result.outcome === 'off' ? BROWSER_SESSIONS_OFF
         : result.outcome === 'unknown'
@@ -179,11 +188,53 @@ export class AuthFormComponent {
     });
   }
 
-  private enterCodeStep(expiresAt: number): void {
-    this.code.set('');this.useRecoveryCode.set(false);this.wrongCodes = 0;
+  private enterCodeStep(expiresAt: number, passkey = false, passkeyRequired = false): void {
+    this.code.set('');this.wrongCodes = 0;
+    this.passkeyOffered.set(passkey);this.passkeyRequired.set(passkeyRequired);
+    // With Passkey required on and no passkey to offer (none usable here), only a recovery code is left.
+    this.useRecoveryCode.set(passkeyRequired && !passkey);
     this.codeExpiresAt = expiresAt;
     this.step.set('code');
-    afterNextRender(() => this.codeInput()?.nativeElement.focus(), { injector: this.injector });
+    afterNextRender(() => (this.passkeyOffered() ? this.passkeyButton() : this.codeInput())?.nativeElement.focus(),
+      { injector: this.injector });
+  }
+
+  /** Whether the code (or recovery code) field shows: always, unless Passkey required leaves only the passkey. */
+  codeFieldShown(): boolean {
+    return !this.passkeyRequired() || this.useRecoveryCode();
+  }
+
+  /**
+   * ADR-0034 §7: finish the browser sign-in with a passkey. Closing the browser's prompt sends nothing; a passkey the
+   * server refuses spent this step's passkey options, so the code or a recovery code finishes it.
+   */
+  async usePasskey(): Promise<void> {
+    if (this.pending() || !this.browserCookie) return;
+    const options = this.browserSessions.codeStepPasskey();
+    if (!options) { this.passkeyOffered.set(false);return; }
+    if (Date.now() >= this.codeExpiresAt) { this.startOver('This sign-in step expired. Sign in again.');return; }
+    this.error.set('');
+    const attempt = ++this.attempt;
+    this.pending.set(true);
+    const passkey = await this.passkeys.get(options);
+    if (attempt !== this.attempt) return;
+    if (passkey.outcome !== 'done') {
+      this.pending.set(false);
+      if (passkey.outcome === 'cancelled') { this.error.set('The passkey was not used. Try again, or use another way to sign in.');return; }
+      // The server spent nothing, so a passing failure keeps the option; a browser without passkeys drops it.
+      if (passkey.outcome === 'unsupported') { this.browserSessions.spendCodeStepPasskey();this.passkeyOffered.set(false); }
+      this.error.set(passkey.outcome === 'unsupported' ? (this.passkeyRequired() ? PASSKEY_REQUIRED_UNSUPPORTED : PASSKEY_UNSUPPORTED)
+        : 'The browser could not use a passkey here. Try again, or use another way to sign in.');
+      return;
+    }
+    const result = await this.browserSessions.completeSignIn({ passkey: passkey.credential });
+    if (attempt !== this.attempt) return;
+    if (result.outcome === 'retry' && result.status === 401) {
+      this.browserSessions.spendCodeStepPasskey();this.passkeyOffered.set(false);
+      this.afterCodeRefused(401, true, true);
+      return;
+    }
+    this.afterBrowserCode(result);
   }
 
   /** Switch between the authenticator code and a recovery code; the typed value is dropped. */
@@ -252,7 +303,7 @@ export class AuthFormComponent {
     this.afterCodeRefused(result.status, result.outcome === 'retry');
   }
 
-  private afterCodeRefused(status: number, sameStep: boolean): void {
+  private afterCodeRefused(status: number, sameStep: boolean, passkey = false): void {
     this.pending.set(false);this.code.set('');
     if (status === 401) this.wrongCodes++;
     if (!sameStep || this.wrongCodes >= SECOND_FACTOR_ATTEMPTS) {
@@ -260,7 +311,12 @@ export class AuthFormComponent {
         : 'This sign-in step ended. Sign in again with your password.');
       return;
     }
-    this.error.set(status === 401
+    this.error.set(status === 401 && passkey
+      ? (this.passkeyRequired() ? 'That passkey was not accepted. Use a recovery code, or start over to try the passkey again.'
+        : 'That passkey was not accepted. Use your authenticator app or a recovery code, or start over to try the passkey again.')
+      : status === 401 && this.passkeyRequired() && !this.useRecoveryCode()
+      ? 'This account accepts a passkey or a recovery code, not an authenticator code.'
+      : status === 401
       ? (this.useRecoveryCode() ? 'That recovery code was not accepted. Check it and try again, or use your authenticator app.'
         : 'That code was not accepted. Enter the current code from your authenticator app.')
       : signInError(status));
@@ -300,6 +356,7 @@ export class AuthFormComponent {
     this.waiting.set(false);this.pending.set(false);this.password.set('');this.error.set('');this.notice.set('');
     this.bearerStep = undefined;this.codeExpiresAt = 0;this.wrongCodes = 0;
     this.code.set('');this.useRecoveryCode.set(false);this.step.set('password');
+    this.passkeyOffered.set(false);this.passkeyRequired.set(false);
     if (this.browserCookie) this.browserSessions.cancelCodeStep();
   }
 }

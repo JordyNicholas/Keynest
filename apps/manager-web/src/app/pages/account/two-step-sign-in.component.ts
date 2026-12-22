@@ -6,11 +6,16 @@ import { Observable, Subscription, timeout } from 'rxjs';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { BrowserSessionService } from '../../auth/browser-session.service';
-import { groupedSecret, normalizedCode, normalizedRecoveryCode } from '../../auth/second-factor';
+import { groupedSecret, normalizedCode, normalizedRecoveryCode, SecondFactorProof } from '../../auth/second-factor';
+import { PASSKEY_REQUIRED_UNSUPPORTED, Passkeys, checkRefusal } from '../../auth/passkey';
+import { PasskeysComponent } from './passkeys.component';
 import { qrPath } from './qr-path';
 import { InlineErrorComponent } from '../inline-error.component';
 
-interface Status { enabled: boolean; enabledAt: string | null; recoveryCodesLeft: number; setupAvailable: boolean }
+interface Status {
+  enabled: boolean; enabledAt: string | null; recoveryCodesLeft: number; setupAvailable: boolean;
+  passkeysAvailable?: boolean; passkeys?: number; passkeyRequired?: boolean;
+}
 interface Setup { otpauthUri: string; secret: string; expiresAt: string }
 
 /** Codes left at or below which the section asks the owner to make new recovery codes (ADR-0029 §7). */
@@ -24,7 +29,7 @@ type Stage = 'status' | 'password' | 'scan' | 'codes' | 'regenerate' | 'disable'
  */
 @Component({
   selector: 'kn-two-step-sign-in',
-  imports: [FormsModule, MatButtonModule, InlineErrorComponent],
+  imports: [FormsModule, MatButtonModule, InlineErrorComponent, PasskeysComponent],
   styleUrls: ['../page-shared.css', './two-step-sign-in.component.css'],
   templateUrl: './two-step-sign-in.component.html',
 })
@@ -37,6 +42,9 @@ export class TwoStepSignInComponent {
   private request?: Subscription;
   private downloadUrl = '';
   readonly lowCodes = LOW_RECOVERY_CODES;
+  private readonly passkeys = inject(Passkeys);
+  readonly passkeysSupported = this.passkeys.supported();
+  private attempt = 0;
   readonly status = signal<Status | null>(null);
   readonly stage = signal<Stage>('status');
   readonly busy = signal(false);
@@ -55,7 +63,7 @@ export class TwoStepSignInComponent {
   constructor() {
     effect(() => {
       if (this.auth.token() === this.session) return;
-      this.clearSecrets();this.request?.unsubscribe();this.status.set(null);this.stage.set('status');this.busy.set(false);
+      ++this.attempt;this.clearSecrets();this.request?.unsubscribe();this.status.set(null);this.stage.set('status');this.busy.set(false);
       this.error.set('Your session changed. Close this section and open it again.');
     });
     inject(DestroyRef).onDestroy(() => { this.request?.unsubscribe();this.clearSecrets(); });
@@ -78,7 +86,7 @@ export class TwoStepSignInComponent {
 
   cancel(): void {
     if (this.busy()) return;
-    this.clearSecrets();this.error.set('');this.stage.set('status');
+    ++this.attempt;this.clearSecrets();this.error.set('');this.stage.set('status');
   }
 
   toggleRecoveryCode(): void {
@@ -107,25 +115,34 @@ export class TwoStepSignInComponent {
     }, 'That code was not accepted. Check the time on your phone and enter the current code.');
   }
 
-  regenerate(): void {
+  /** New recovery codes: the password and a current code, or a passkey when Passkey required is on (ADR-0034 §5). */
+  async regenerate(): Promise<void> {
     const password = this.takePassword();
     const code = normalizedCode(this.code());this.code.set('');
     if (password === null) return;
-    if (!code) { this.error.set('Enter the 6-digit code from your authenticator app.');return; }
-    this.send(this.post<{ recoveryCodes: string[] }>('/recovery-codes', { password, code }),
+    const required = this.passkeyRequired();
+    if (required && !this.passkeysSupported) { this.error.set(PASSKEY_REQUIRED_UNSUPPORTED);return; }
+    if (!required && !code) { this.error.set('Enter the 6-digit code from your authenticator app.');return; }
+    const proof = required ? await this.passkeyProof('recovery-codes') : { code: code as string };
+    if (!proof) return;
+    this.send(this.post<{ recoveryCodes: string[] }>('/recovery-codes', { password, ...proof }),
       issued => this.showCodes(issued.recoveryCodes, 'regenerated'),
-      'The password or code was not accepted. Try again.');
+      required ? 'The password or passkey was not accepted. Try again.' : 'The password or code was not accepted. Try again.');
   }
 
-  disable(): void {
+  /** Turning it off: the password and a code or recovery code, or a passkey or recovery code with Passkey required on. */
+  async disable(): Promise<void> {
     const password = this.takePassword();
     const typed = this.code();this.code.set('');
     if (password === null) return;
-    const recovery = this.useRecoveryCode();
-    if (recovery ? !normalizedRecoveryCode(typed) : !normalizedCode(typed)) {
+    const required = this.passkeyRequired();
+    const recovery = this.useRecoveryCode() || (required && !this.passkeysSupported);
+    if (recovery ? !normalizedRecoveryCode(typed) : !required && !normalizedCode(typed)) {
       this.error.set(recovery ? 'Enter one of your recovery codes.' : 'Enter the 6-digit code from your authenticator app.');return;
     }
-    const proof = recovery ? { recoveryCode: typed.trim() } : { code: normalizedCode(typed) as string };
+    const proof: SecondFactorProof | null = recovery ? { recoveryCode: typed.trim() }
+      : required ? await this.passkeyProof('disable') : { code: normalizedCode(typed) as string };
+    if (!proof) return;
     this.send(this.post<{ enabled: false }>('/disable', { password, ...proof }), () => {
       this.clearSecrets();this.stage.set('status');
       this.notice.set('Two-step sign-in is off. Your password alone signs in again.');
@@ -167,6 +184,12 @@ export class TwoStepSignInComponent {
     this.load();
   }
 
+  /** Passkey required is on, so codes from the app are refused for these steps. */
+  passkeyRequired(): boolean { return this.status()?.passkeyRequired === true; }
+
+  /** The passkey section shows once two-step sign-in is on and this server offers passkeys. */
+  passkeysShown(status: Status): boolean { return status.enabled && status.passkeysAvailable === true; }
+
   enabledSince(status: Status): string {
     if (!status.enabledAt) return '';
     const date = new Date(status.enabledAt);
@@ -178,6 +201,28 @@ export class TwoStepSignInComponent {
   private showCodes(codes: string[], after: 'enabled' | 'regenerated'): void {
     this.recoveryCodes.set(Array.isArray(codes) ? codes.filter(code => typeof code === 'string') : []);
     this.saved.set(false);this.codesAfter = after;this.stage.set('codes');
+  }
+
+  /** A passkey for one step, from this session's check, or null after saying why not. Nothing is sent if cancelled. */
+  private async passkeyProof(purpose: 'recovery-codes' | 'disable'): Promise<{ passkey: string } | null> {
+    const attempt = ++this.attempt;
+    this.busy.set(true);
+    try {
+      const check = await this.browserSessions.passkeyCheck(purpose);
+      if (attempt !== this.attempt || !this.current()) return null;
+      if (check.outcome !== 'ready') {
+        this.error.set(checkRefusal(check, this.browserSessions, 'This account has no passkeys. Use a recovery code.'));
+        return null;
+      }
+      const passkey = await this.passkeys.get(check.options);
+      if (attempt !== this.attempt || !this.current()) return null;
+      if (passkey.outcome === 'done') return { passkey: passkey.credential };
+      this.error.set(passkey.outcome === 'cancelled' ? "Nothing was changed. The browser's passkey prompt was closed."
+        : passkey.outcome === 'unsupported' ? PASSKEY_REQUIRED_UNSUPPORTED : 'Nothing was changed. The browser could not use a passkey here.');
+      return null;
+    } finally {
+      if (attempt === this.attempt) this.busy.set(false);
+    }
   }
 
   private takePassword(): string | null {
@@ -225,6 +270,8 @@ export class TwoStepSignInComponent {
       case 'SECOND_FACTOR_NOT_ON': return 'Two-step sign-in is already off.';
       case 'SECOND_FACTOR_SETUP_REQUIRED': return 'The setup step expired. Choose Turn on two-step sign-in to start again.';
       case 'SECOND_FACTOR_INVALID_REQUEST': return 'Check what you entered and try again.';
+      case 'SECOND_FACTOR_PASSKEY_REQUIRED': return 'Passkey required is on, so use a passkey or a recovery code for this step.';
+      case 'PASSKEY_INVALID': return 'The passkey was not accepted. Try again.';
     }
     if (status === 429) return 'Too many attempts. Wait a minute and try again.';
     if (status === 503) return 'Password operations are busy. Wait a moment and try again.';

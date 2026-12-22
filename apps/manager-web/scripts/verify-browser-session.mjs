@@ -6,7 +6,8 @@
  * scripts/fixtures/compose.browser-session.yml (origin set, flag left at its auto default). A real headless
  * browser (Chrome by default; Firefox with KEYNEST_FIXTURE_BROWSER=firefox and FIREFOX_BIN, D20) then checks cookie
  * attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out, delayed-response ordering,
- * the clear route, two-step sign-in (setup on the Account page, a code and a recovery code at sign-in, ADR-0029) and
+ * the clear route, two-step sign-in (setup on the Account page, a code and a recovery code at sign-in, ADR-0029),
+ * passkeys in Chrome with a virtual authenticator (add, unlock, Passkey required, sign-in, remove; ADR-0034) and
  * bounded maintenance. `--rollback` checks the clear-only mode instead.
  *
  * Output is a fixed stage name only: never cookies, CSRF values, response bodies, DOM or credentials.
@@ -223,6 +224,146 @@ async function rollback() {
 async function settled(page, selector) {
   await waitHitTestable(page, selector);
   await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+}
+
+/**
+ * ADR-0034 step 2: passkeys from Manager Web, with a Chrome virtual authenticator (CDP WebAuthn domain) standing in for a
+ * phone or security key. Adds a passkey with the password and a code, unlocks reveals with it, turns Passkey required
+ * on (the code field goes away), signs in with the passkey and with a recovery code, then turns the switch off with the
+ * passkey and removes it. Chrome only: Firefox has no virtual authenticator over BiDi yet, and Safari is checked by hand.
+ */
+async function passkeys(a, { email, owned, replacement, key, recoveryCodes, codeStepUsed, secret, bootstrapRoom, cookies }) {
+  const passkeyRows = () => sql(`SELECT COUNT(*) FROM account_passkeys WHERE ${owned};`);
+  const answered = (path, method = 'POST') => a.waitForResponse(response => new URL(response.url()).pathname === path
+    && response.request().method() === method);
+  const signInWithPassword = async () => {
+    await bootstrapRoom(4);
+    await clickOn(a, 'kn-public-header a[href*="auth=signin"]');
+    await a.waitForSelector('#auth-email', { visible: true });
+    await dialogSettled(a);
+    await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', replacement);
+    const passwordStep = answered('/api/v1/browser/login');
+    await clickOn(a, '[role="dialog"] button[type="submit"]');
+    assert.equal((await passwordStep).status(), 200, 'password step answered');
+  };
+  const signOut = async () => {
+    await clickOn(a, '.session-controls button');
+    await a.waitForSelector('#home-heading', { visible: true });
+  };
+
+  stage = 'PASSKEY_AUTHENTICATOR';
+  const cdp = await a.createCDPSession();
+  await cdp.send('WebAuthn.enable', { enableUI: false });
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2',
+    transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true,
+    automaticPresenceSimulation: true } });
+
+  stage = 'PASSKEY_ADD';
+  await signInWithPassword();
+  await clickOn(a, '#auth-code-switch');
+  await fillIn(a, '#auth-code', recoveryCodes[1]);
+  const recoveryAnswer = answered('/api/v1/browser/login/second-factor');
+  await clickOn(a, '[role="dialog"] button[type="submit"]');
+  assert.equal((await recoveryAnswer).status(), 200, 'a second recovery code signs in');
+  await a.waitForSelector('.shell.authenticated', { visible: true });
+  await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
+  await a.waitForSelector('#passkeys-none', { visible: true });
+  await clickOn(a, '#passkeys-add');
+  await fillIn(a, '#passkey-name', 'Fixture passkey');
+  await fillIn(a, '#passkey-password', replacement);
+  // A code is taken once per 30 s step, so use a step after the one that signed in earlier.
+  while (totpStep() <= codeStepUsed) await new Promise(done => setTimeout(done, 250));
+  await fillIn(a, '#passkey-code', totp(key, totpStep()));
+  const options = answered('/api/v1/account/passkeys/options');
+  const added = answered('/api/v1/account/passkeys');
+  await clickOn(a, '#passkey-add-submit');
+  assert.equal((await options).status(), 200, 'creation options issued');
+  const addedAnswer = await added;
+  assert.equal(addedAnswer.status(), 200, `passkey added (${addedAnswer.status()})`);
+  assert.equal(addedAnswer.headers()['cache-control'], 'no-store');
+  await a.waitForFunction(() => document.querySelector('#passkeys-list')?.textContent?.includes('Fixture passkey'));
+  assert.equal(passkeyRows(), '1', 'one passkey stored');
+  const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
+  assert.equal(credentials.length, 1, 'the authenticator holds the passkey');
+
+  stage = 'PASSKEY_UNLOCK';
+  // Spend this session's reveals, as ten quick reveals would, so the next reveal asks to unlock (ADR-0033 §2).
+  sql(`INSERT INTO browser_session_reveals (session_digest, revealed_at) SELECT s.token_digest, now() FROM auth_sessions s,
+    generate_series(1, 10) WHERE s.user_id = (SELECT id FROM users WHERE email = '${email}') AND s.transport_kind = 'BROWSER_COOKIE';`);
+  await clickOn(a, 'nav a[href="/vault"]');
+  await a.waitForSelector('.vault-card mat-expansion-panel-header', { visible: true });
+  await clickOn(a, '.vault-card mat-expansion-panel-header ::-p-text(Browser session fixture)');
+  await settled(a, 'mat-expansion-panel.mat-expanded .reveal-action');
+  const refused = a.waitForResponse(response => /\/reveal$/.test(new URL(response.url()).pathname));
+  await clickOn(a, 'mat-expansion-panel.mat-expanded .reveal-action');
+  assert.equal((await refused).status(), 403, 'the spent budget asks to unlock');
+  await a.waitForSelector('#unlock-reveals-passkey', { visible: true });
+  await dialogSettled(a);
+  await fillIn(a, '#unlock-reveals-password', replacement);
+  const check = answered('/api/v1/browser/passkey-check');
+  const unlocked = answered('/api/v1/browser/unlock');
+  await clickOn(a, '#unlock-reveals-passkey');
+  assert.equal((await check).status(), 200, 'passkey check issued');
+  const unlockAnswer = await unlocked;
+  assert.ok(unlockAnswer.status() >= 200 && unlockAnswer.status() < 300, `unlocked with the passkey (${unlockAnswer.status()})`);
+  await a.waitForFunction(value => document.querySelector('output.secret')?.textContent === value, {}, secret);
+  await clickOn(a, 'mat-expansion-panel.mat-expanded .reveal-action');await a.waitForSelector('output.secret', { hidden: true });
+
+  stage = 'PASSKEY_REQUIRED_ON';
+  await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
+  await clickOn(a, '#passkey-required-on');
+  await fillIn(a, '#passkey-password', replacement);
+  const on = answered('/api/v1/account/passkeys/required');
+  await clickOn(a, '#passkey-required-on-submit');
+  assert.equal((await on).status(), 200, 'Passkey required turned on');
+  await a.waitForFunction(() => document.querySelector('#passkey-required-state')?.textContent?.startsWith('On.'));
+  assert.equal(sql(`SELECT passkey_required FROM account_second_factor WHERE ${owned};`), 't', 'switch stored');
+  await signOut();
+
+  stage = 'PASSKEY_SIGN_IN';
+  await signInWithPassword();
+  await a.waitForSelector('#auth-passkey', { visible: true });
+  assert.equal(await a.$('#auth-code'), null, 'no code field while Passkey required is on');
+  const passkeyAnswer = answered('/api/v1/browser/login/second-factor');
+  await clickOn(a, '#auth-passkey');
+  const signedIn = await passkeyAnswer;
+  assert.equal(signedIn.status(), 200, 'the passkey signs in');
+  assert.equal(signedIn.headers()['cache-control'], 'no-store');
+  remember(JSON.parse(await signedIn.text()).csrf);
+  await a.waitForSelector('.shell.authenticated', { visible: true });
+  for (const entry of await cookies()) remember(entry.value);
+  assert.equal(sql(`SELECT COUNT(*) FROM account_passkeys WHERE last_used_at IS NOT NULL AND ${owned};`), '1', 'last use kept');
+  await signOut();
+
+  stage = 'PASSKEY_RECOVERY';
+  await signInWithPassword();
+  await a.waitForSelector('#auth-passkey', { visible: true });
+  await clickOn(a, '#auth-code-switch');
+  await fillIn(a, '#auth-code', recoveryCodes[2]);
+  const recovery = answered('/api/v1/browser/login/second-factor');
+  await clickOn(a, '[role="dialog"] button[type="submit"]');
+  assert.equal((await recovery).status(), 200, 'a recovery code still signs in');
+  await a.waitForSelector('.shell.authenticated', { visible: true });
+
+  stage = 'PASSKEY_REMOVE';
+  await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
+  await clickOn(a, '#passkey-required-off');
+  await fillIn(a, '#passkey-password', replacement);
+  const off = answered('/api/v1/account/passkeys/required');
+  await clickOn(a, '#passkey-required-off-submit');
+  assert.equal((await off).status(), 200, 'Passkey required turned off with the passkey');
+  await a.waitForFunction(() => document.querySelector('#passkey-required-state')?.textContent?.startsWith('Off.'));
+  await clickOn(a, '.passkey-remove');
+  await fillIn(a, '#passkey-password', replacement);
+  const removed = a.waitForResponse(response => /\/api\/v1\/account\/passkeys\/[^/]+\/remove$/.test(new URL(response.url()).pathname));
+  await clickOn(a, '#passkey-remove-submit');
+  assert.equal((await removed).status(), 200, 'passkey removed');
+  await a.waitForSelector('#passkeys-none', { visible: true });
+  assert.equal(passkeyRows(), '0', 'no passkey left');
+  await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
+  await cdp.send('WebAuthn.disable');
+  await cdp.detach();
+  await signOut();
 }
 
 async function main() {
@@ -877,7 +1018,8 @@ async function main() {
     assert.ok(!(await cookies()).some(entry => entry.name === SESSION), 'no session after a wrong code');
 
     stage = 'TWO_STEP_CODE';
-    await fillIn(a, '#auth-code', totp(key, totpStep()));
+    const codeStepUsed = totpStep();
+    await fillIn(a, '#auth-code', totp(key, codeStepUsed));
     const codeResponse = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/browser/login/second-factor');
     await clickOn(a, '[role="dialog"] button[type="submit"]');
     const codeAnswer = await codeResponse;
@@ -911,6 +1053,8 @@ async function main() {
       'the recovery code is spent');
     await clickOn(a, '.session-controls button');
     await a.waitForSelector('#home-heading', { visible: true });
+
+    if (BROWSER === 'chrome') await passkeys(a, { email, owned, replacement, key, recoveryCodes, codeStepUsed, secret, bootstrapRoom, cookies });
 
     stage = 'MAINTENANCE';
     const rows = Array.from({ length: 250 }, () => `('fixture-${randomBytes(28).toString('hex')}', 'fixture', `

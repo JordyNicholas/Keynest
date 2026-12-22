@@ -36,7 +36,7 @@ export const BROWSER_SESSION_UNSUPPORTED =
  */
 export type BrowserSignIn = { outcome: 'signed-in' } | { outcome: 'refused'; status: number }
   | { outcome: 'unknown' } | { outcome: 'unsupported' } | { outcome: 'starting'; starting: ApiStarting }
-  | { outcome: 'off' } | { outcome: 'code-needed'; expiresAt: number };
+  | { outcome: 'off' } | { outcome: 'code-needed'; expiresAt: number; passkey: boolean; passkeyRequired: boolean };
 
 /**
  * Result of the code step (ADR-0029 §3). `retry`: the code was refused and the same step can take another one.
@@ -62,6 +62,10 @@ function browserRoutesAbsent(failure: unknown): boolean {
 export type BrowserSignOut = 'signed-out' | 'uncertain';
 /** Owner operations on the browser session (#413 slice 8c). `refused` carries the HTTP status; no answer is `uncertain`. */
 export type BrowserOwnerOperation = { outcome: 'done' } | { outcome: 'refused'; status: number; error?: string }
+  | { outcome: 'uncertain' };
+
+/** ADR-0034: passkey request options for one later step, or why there are none (404 off, 409 no passkey). */
+export type PasskeyCheck = { outcome: 'ready'; options: unknown } | { outcome: 'refused'; status: number; error?: string }
   | { outcome: 'uncertain' };
 
 /** Shown when sign-out was not confirmed. */
@@ -145,7 +149,8 @@ export class BrowserSessionService implements OnDestroy {
         if (isSecondFactorAnswer(body)) {
           // The password was right; the bootstrap stays and the session waits for the code step.
           this.codeStep = { ...secondFactorStep(body), csrf };
-          return { outcome: 'code-needed', expiresAt: this.codeStep.expiresAt };
+          return { outcome: 'code-needed', expiresAt: this.codeStep.expiresAt, passkey: this.codeStep.passkey !== undefined,
+            passkeyRequired: this.codeStep.passkeyRequired === true };
         }
         this.codeStep = undefined;
         this.auth.setBrowserSession(body.email ?? email, body.csrf, body.emailVerified);
@@ -167,6 +172,33 @@ export class BrowserSessionService implements OnDestroy {
   /** Drop the open code step; nothing is sent. The bootstrap expires on its own or with the next sign-in. */
   cancelCodeStep(): void {
     this.codeStep = undefined;
+  }
+
+  /**
+   * ADR-0034: the passkey request options of the open code step. They work once: a passkey refused by the server spent
+   * them, so the caller drops them with {@link spendCodeStepPasskey} and the code or a recovery code finishes the step.
+   */
+  codeStepPasskey(): unknown {
+    return this.hasCodeStep() ? this.codeStep?.passkey : undefined;
+  }
+
+  spendCodeStepPasskey(): void {
+    if (this.codeStep) this.codeStep = { ...this.codeStep, passkey: undefined };
+  }
+
+  /**
+   * ADR-0034 §5: passkey request options for one later step of this session (`POST /browser/passkey-check`): `unlock`,
+   * `add`, `required`, `recovery-codes` or `disable`. The challenge works once, for that step, this session and the
+   * current password.
+   */
+  passkeyCheck(purpose: 'unlock' | 'add' | 'required' | 'recovery-codes' | 'disable'): Promise<PasskeyCheck> {
+    let options: unknown;
+    return this.ownerOperation(async headers => {
+      const body = await firstValueFrom(this.http.post<{ passkey?: unknown }>(`${this.api}/browser/passkey-check`,
+        { purpose }, { headers }).pipe(timeout(15000)));
+      if (typeof body?.passkey !== 'object' || body.passkey === null) throw { status: 0 };
+      options = body.passkey;
+    }).then(result => result.outcome === 'done' ? { outcome: 'ready', options } : result);
   }
 
   /**
@@ -248,9 +280,11 @@ export class BrowserSessionService implements OnDestroy {
    * Prove the password again (and a code with two-step sign-in on) to reveal more passwords in this session
    * (`POST /browser/unlock`, ADR-0033 §2). Only a 204 confirms it; nothing else about the session changes.
    */
-  unlockReveals(currentPassword: string, proof: { code?: string; recoveryCode?: string } = {}): Promise<BrowserOwnerOperation> {
+  unlockReveals(currentPassword: string, proof: { code?: string; recoveryCode?: string; passkey?: string } = {}):
+    Promise<BrowserOwnerOperation> {
     const body = proof.code ? { currentPassword, code: proof.code }
-      : proof.recoveryCode ? { currentPassword, recoveryCode: proof.recoveryCode } : { currentPassword };
+      : proof.recoveryCode ? { currentPassword, recoveryCode: proof.recoveryCode }
+      : proof.passkey ? { currentPassword, passkey: proof.passkey } : { currentPassword };
     return this.ownerOperation(async headers => {
       await firstValueFrom(this.http.post(`${this.api}/browser/unlock`, body, { headers }).pipe(timeout(15000)));
     });
