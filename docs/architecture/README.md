@@ -54,7 +54,9 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0034 Passkeys as a second factor that cannot be phished](decisions/ADR-0034-passkeys.md) was **accepted** on December 21, 2026 (#578, ADR-0033 §5, T01 and T25; owner decision D33). Passkeys after the password, only while two-step sign-in is on, with an opt-in **Passkey required** switch that stops authenticator codes on every route; webauthn4j-core as the one new dependency. Built December 21 in four steps (#579, #580, #581 and the guides); Safari untested.
 
-[0035 Sealing Vault item metadata](decisions/ADR-0035-metadata-sealing.md) was **accepted** on December 22, 2026 (#583, ADR-0033 §5, T07 and T27; owner decision D34). Seals each item's label, URL, username, own rules and full policy ID under the owner's data key, with search and sort in memory on the server; kinds, counts, links and dates stay plain.
+[0035 Sealing Vault item metadata](decisions/ADR-0035-metadata-sealing.md) was **accepted** on December 22, 2026 (#583, ADR-0033 §5, T07 and T27; owner decision D34). Seals each item's label, URL, username, own rules and full policy ID under the owner's data key, with search and sort in memory on the server; kinds, counts, links and dates stay plain. Built on December 22, 2026 (#584, #585).
+
+[0036 Recently deleted Vault items](decisions/ADR-0036-recently-deleted.md) is **proposed** (December 22, 2026; ADR-0033 §5, T23). Deleting moves an item to Recently deleted for 30 days (an operator setting from 1 to 90), where the owner can recover it without a password or delete it permanently with the account password; a job purges it after that. Waits for the owner's acceptance.
 
 ## Proposed decisions
 
