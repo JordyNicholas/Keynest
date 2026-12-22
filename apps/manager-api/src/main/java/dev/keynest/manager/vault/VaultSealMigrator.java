@@ -57,11 +57,32 @@ public class VaultSealMigrator {
       // database writer), so the row leaves the pending set.
       byte[] envelope = item.getEnvelopeBytes();
       if (!Objects.equals(item.getSealVersion(), VaultItem.sealVersionOf(envelope))
-        || !Objects.equals(item.getDataKeySealed(), VaultKeys.namesDataKey(envelope)))
+        || !Objects.equals(item.getDataKeySealed(), item.onDataKey()))
         item.setEnvelopeBytes(envelope);
       return Outcome.ALREADY_CURRENT;
     }
     VaultService.store(item, vault.resealForMigration(item));
+    return Outcome.MIGRATED;
+  }
+
+  /**
+   * ADR-0035 §6 and §7: seals one row's metadata (or in the plain mode writes it back plain), with the password sealed
+   * again beside it for the row's next generation, in its own transaction, under the owner lock. A row the Seal
+   * migration has not moved yet, or whose details cannot be read, is left alone.
+   */
+  @Transactional
+  public Outcome migrateMetadata(UUID itemId) {
+    UUID owner = items.findOwnerIdById(itemId).orElse(null);
+    if (owner == null || users.findForPolicyUpdate(owner).isEmpty())
+      return Outcome.GONE;
+    VaultItem item = items.findById(itemId).orElse(null);
+    if (item == null || !owner.equals(item.getUserId()))
+      return Outcome.GONE;
+    if (item.isMetadataUnreadable())
+      throw new VaultItemMetadataUnreadable();
+    if (!vault.needsMetadataMigration(item))
+      return Outcome.ALREADY_CURRENT;
+    VaultService.store(item, vault.resealMetadata(item));
     return Outcome.MIGRATED;
   }
 
@@ -104,8 +125,12 @@ public class VaultSealMigrator {
     if (retiring.isEmpty())
       return new RetiringKeys(0, Set.of());
     Set<String> named = new HashSet<>();
-    for (VaultItemRepository.EnvelopeRow row : items.findEnvelopesByUserId(userId))
+    for (VaultItemRepository.EnvelopeRow row : items.findEnvelopesByUserId(userId)) {
       VaultKeys.dataKeyIdOf(row.getEnvelopeBytes()).ifPresent(named::add);
+      // ADR-0035 §5: the sealed metadata keeps its data key in use too.
+      if (row.getMetadataEnvelope() != null)
+        VaultKeys.dataKeyIdOf(row.getMetadataEnvelope()).ifPresent(named::add);
+    }
     // The owner's second-factor secret (ADR-0029) is sealed with the same data keys.
     secondFactors.dataKeyIdOf(userId).ifPresent(named::add);
     int deleted = 0;

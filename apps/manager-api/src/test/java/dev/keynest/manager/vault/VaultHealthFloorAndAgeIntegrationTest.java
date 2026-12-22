@@ -70,7 +70,8 @@ class VaultHealthFloorAndAgeIntegrationTest {
 
     assertThat(report.unchecked()).singleElement().satisfies(item -> {
       assertThat(item.id()).isEqualTo(refused);
-      assertThat(item.label()).isEqualTo("Below the floor");
+      // ADR-0035: a sealed row's metadata opens only on item AAD v3, so a row moved below it shows no label.
+      assertThat(item.label()).isNull();
       assertThat(item.reason()).isEqualTo(VaultHealthService.UncheckedReason.VAULT_ITEM_UNREADABLE);
     });
     assertThat(report.checkedCount()).isEqualTo(3);

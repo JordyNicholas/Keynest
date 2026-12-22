@@ -33,6 +33,11 @@ import org.springframework.test.web.servlet.ResultActions;
 @SpringBootTest(properties = "keynest.rate-limit.enabled=false")
 @AutoConfigureMockMvc
 class VaultItemRulesIntegrationTest {
+  /** Whether items are written with sealed metadata (ADR-0035); the plain-again mode runs these tests too. */
+  boolean sealed() {
+    return true;
+  }
+
   /** What a page might declare: at most 12 characters, so the Keynest default (16) cannot be met. */
   private static final String RULES = "minlength: 8; maxlength: 12; required: lower; required: digit; allowed: ascii-printable;";
   private static final String PAGE_ID = ItemRulesText.policyId(RULES);
@@ -65,9 +70,10 @@ class VaultItemRulesIntegrationTest {
       .andExpect(status().isOk()).andExpect(jsonPath("$.policyId", is(PAGE_ID)))
       .andExpect(jsonPath("$.itemRules", is(RULES))).andExpect(jsonPath("$.itemRulesUnavailable", nullValue()))
       .andReturn().getResponse().getContentAsString(), "$.id");
+    // ADR-0035: sealed with the item's other details, so the plain column stays empty.
     assertThat(
       jdbc.queryForObject("SELECT item_rules FROM vault_items WHERE id = ?", String.class, UUID.fromString(id)))
-      .isEqualTo(RULES);
+      .isEqualTo(sealed() ? null : RULES);
 
     // Generation follows them, and a client cannot name other rules for them.
     String generated = JsonPath.read(
@@ -181,6 +187,15 @@ class VaultItemRulesIntegrationTest {
       .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
     jdbc.update("UPDATE vault_items SET item_rules = ? WHERE id = ?", "minlength: 1; maxlength: 12;",
       UUID.fromString(id));
+    if (sealed()) {
+      // ADR-0035: a sealed row keeps no detail in the clear, so one written there makes the whole item unreadable.
+      // The rollback anchor's details digest covers the plain column too (§5), so it refuses the item first.
+      mvc.perform(get(ApiPaths.vaultItem(id)).header("Authorization", owner)).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code", is("VAULT_ITEM_UNAVAILABLE")));
+      mvc.perform(post(ApiPaths.vaultItemReveal(id)).header("Authorization", owner)).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code", is("VAULT_ITEM_UNAVAILABLE")));
+      return;
+    }
 
     mvc.perform(get(ApiPaths.vaultItem(id)).header("Authorization", owner)).andExpect(status().isOk())
       .andExpect(jsonPath("$.policyId", is(PAGE_ID))).andExpect(jsonPath("$.itemRules", nullValue()))

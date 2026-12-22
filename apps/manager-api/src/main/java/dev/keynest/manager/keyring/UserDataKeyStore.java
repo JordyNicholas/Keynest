@@ -55,10 +55,15 @@ final class UserDataKeyStore {
 
   /** Counts one encryption with the user's active key. False when that key is no longer the active one. */
   boolean countEncryption(UUID userId, String dataKeyId, Instant now) {
+    return countEncryption(userId, dataKeyId, now, 1);
+  }
+
+  /** Counts {@code encryptions} seals under the user's active key; false when it is no longer the active key. */
+  boolean countEncryption(UUID userId, String dataKeyId, Instant now, int encryptions) {
     return jdbc.update(
-      "UPDATE user_data_keys SET encryption_count = encryption_count + 1, updated_at = ? "
+      "UPDATE user_data_keys SET encryption_count = encryption_count + ?, updated_at = ? "
         + "WHERE active_user_id = ? AND data_key_id = ?",
-      OffsetDateTime.ofInstant(now, ZoneOffset.UTC), userId, dataKeyId) == 1;
+      encryptions, OffsetDateTime.ofInstant(now, ZoneOffset.UTC), userId, dataKeyId) == 1;
   }
 
   /** Moves the user's active key to {@code retiring}, which frees the active slot for the next key. */

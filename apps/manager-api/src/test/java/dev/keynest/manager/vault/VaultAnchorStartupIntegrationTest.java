@@ -260,7 +260,8 @@ class VaultAnchorStartupIntegrationTest {
 
       VaultAnchor.Mismatch kind = switch (change) {
         case "create" -> VaultAnchor.Mismatch.UNKNOWN;
-        case "rename" -> VaultAnchor.Mismatch.CHANGED;
+        // ADR-0035 §1: a rename is a new generation.
+        case "rename" -> VaultAnchor.Mismatch.NEWER;
         default -> VaultAnchor.Mismatch.MISSING;
       };
       assertThatThrownBy(() -> start(database, state, "--keynest.vault.anchor.enabled=true")).as(change)

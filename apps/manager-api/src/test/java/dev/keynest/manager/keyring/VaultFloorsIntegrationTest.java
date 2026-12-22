@@ -106,7 +106,7 @@ class VaultFloorsIntegrationTest {
     // The deliberate way past it: the operator switches automatic floors off, which ignores the record, with a warning.
     try (ConfigurableApplicationContext rehearsal = start(database, state, "--keynest.vault.automatic-floors=false")) {
       assertThat(output).contains("keynest.vault.automatic-floors=false: the floors Manager raised and recorded in "
-        + "vault-floors are ignored");
+        + "vault-floors and vault-metadata-floor are ignored");
       VaultFloors floors = rehearsal.getBean(VaultFloors.class);
       assertThat(floors.sealV2()).isFalse();
       assertThat(floors.aadV2()).isFalse();

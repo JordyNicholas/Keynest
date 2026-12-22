@@ -46,10 +46,13 @@ public class VaultQueryService {
   public SearchPage search(UserAccount owner, SearchRequest body) {
     VaultSearch search = VaultSearch.of(body);
     Instant asOf = clock.instant();
-    long count = queries.countMatches(owner.getId(), search, asOf);
+    // ADR-0035 §4: every matching row is opened to search and order it; only one page is returned.
+    List<VaultMetadataQueries.Listed> matching = queries.matching(owner.getId(), search, asOf);
+    long count = matching.size();
     int pages = (int) Math.min(Integer.MAX_VALUE, (count + search.size() - 1) / search.size());
     int page = Math.min(search.page(), Math.max(0, pages - 1));
-    List<VaultMetadataQueries.Listed> rows = queries.page(owner.getId(), search, asOf, page);
+    int from = (int) Math.min(count, (long) page * search.size());
+    List<VaultMetadataQueries.Listed> rows = matching.subList(from, (int) Math.min(count, from + search.size()));
     Map<UUID, VaultAnchor.Mismatch> mismatched = anchor.checkListed(owner.getId(),
       rows.stream().map(VaultMetadataQueries.Listed::row).toList());
     List<VaultMetadata> items = new ArrayList<>();

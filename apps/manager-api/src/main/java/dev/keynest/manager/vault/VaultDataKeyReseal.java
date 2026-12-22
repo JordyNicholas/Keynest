@@ -83,8 +83,11 @@ public class VaultDataKeyReseal {
     boolean usersDone = true;
     for (UUID user : users) {
       List<String> retiring = keys.retiringDataKeyIds(user);
+      // ADR-0035 §5: an item whose password or sealed metadata names a retiring key moves.
       List<UUID> pending = items.findEnvelopesByUserId(user).stream()
-        .filter(row -> VaultKeys.dataKeyIdOf(row.getEnvelopeBytes()).filter(retiring::contains).isPresent())
+        .filter(row -> VaultKeys.dataKeyIdOf(row.getEnvelopeBytes()).filter(retiring::contains).isPresent()
+          || row.getMetadataEnvelope() != null
+            && VaultKeys.dataKeyIdOf(row.getMetadataEnvelope()).filter(retiring::contains).isPresent())
         .map(VaultItemRepository.EnvelopeRow::getId).filter(id -> !failedIds.contains(id)).toList();
       if (visited + pending.size() > batchSize && visited > 0) {
         // This user's items do not fit in what is left of the batch: the next batch starts with them.

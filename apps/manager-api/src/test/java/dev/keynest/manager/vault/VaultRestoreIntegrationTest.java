@@ -81,8 +81,9 @@ class VaultRestoreIntegrationTest {
     var restored = items.findByUserIdOrderByUpdatedAtDesc(receiver.getId()).getFirst();
     assertThat(restored.getId()).isNotEqualTo(original);
     assertThat(restored.getUserId()).isEqualTo(receiver.getId());
-    // ADR-0025 §1: every variant writes Seal v2 (the keyring is on by default) on item AAD v2, at generation 1.
-    assertThat(restored.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V2);
+    // ADR-0025 §1: every variant writes Seal v2 (the keyring is on by default) at generation 1, on item AAD v3 with its
+    // metadata sealed (ADR-0035).
+    assertThat(restored.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V3);
     assertThat(restored.getGeneration()).isEqualTo(1);
     assertThat(restored.getLabel()).isEqualTo(sourceItem.getLabel());
     assertThat(restored.getUrl()).isEqualTo(sourceItem.getUrl());
@@ -131,7 +132,7 @@ class VaultRestoreIntegrationTest {
         throw new IllegalStateException("synthetic provider detail");
       }
       return call.callRealMethod();
-    }).when(vault).sealPassword(anyString(), eq(receiver.getId()), any(), anyString(), anyLong());
+    }).when(vault).sealPassword(anyString(), any(), eq(receiver.getId()), any(), anyLong());
     assertThatThrownBy(() -> restore.restore(receiver.getId(), file, PHRASE.toCharArray(), preview.snapshot()))
       .isInstanceOf(VaultRestoreFailure.class).hasMessage("RESTORE_FAILED").hasNoCause();
     assertThat(items.findByUserIdOrderByUpdatedAtDesc(receiver.getId())).isEmpty();
@@ -198,7 +199,7 @@ class VaultRestoreIntegrationTest {
     assertThat(unchanged.skippedCount()).isEqualTo(1);
     assertThat(items.findByUserIdOrderByUpdatedAtDesc(source.getId())).hasSize(1);
     assertThat(Arrays.equals(envelope, items.findById(original).orElseThrow().getEnvelopeBytes())).isTrue();
-    verify(vault, never()).sealPassword(anyString(), any(), any(), anyString(), anyLong());
+    verify(vault, never()).sealPassword(anyString(), any(), any(), any(), anyLong());
 
     var first = restore.preview(receiver.getId(), file, PHRASE.toCharArray());
     assertThat(first.newItemCount()).isEqualTo(1);
@@ -271,9 +272,10 @@ class VaultRestoreIntegrationTest {
     var arguments = new java.util.ArrayList<Object[]>();
     for (int index = 0; index <= VaultRestoreComparison.MAX_CANDIDATES; index++)
       arguments.add(new Object[]{UUID.randomUUID(), receiver.getId(), original});
+    // Rows with plain metadata, as an earlier release wrote them (ADR-0035 §6), matching the source item's details.
     jdbc.batchUpdate(
       "insert into vault_items (id,user_id,label,url,username,envelope_bytes,policy_id,aad_version,expires_at,last_rotated_at,notify_before_days,created_at,updated_at) "
-        + "select ?,?,label,url,username,envelope_bytes,policy_id,aad_version,expires_at,last_rotated_at,notify_before_days,created_at,updated_at from vault_items where id=?",
+        + "select ?,?,'Synthetic source','https://example.invalid','sample',envelope_bytes,'keynest.default.v1',2,expires_at,last_rotated_at,notify_before_days,created_at,updated_at from vault_items where id=?",
       arguments);
     char[] phrase = PHRASE.toCharArray();
     assertCode(() -> restore.preview(receiver.getId(), file, phrase),
@@ -379,7 +381,7 @@ class VaultRestoreIntegrationTest {
         throw new IllegalStateException("Synthetic later seal failure");
       }
       return call.callRealMethod();
-    }).when(vault).sealPassword(anyString(), eq(receiver.getId()), any(), anyString(), anyLong());
+    }).when(vault).sealPassword(anyString(), any(), eq(receiver.getId()), any(), anyLong());
     assertCode(() -> restore.restore(receiver.getId(), mixed, PHRASE.toCharArray(), preview.snapshot(),
       preview.decisions(), () -> {
       }), VaultRestoreFailure.Code.RESTORE_FAILED);

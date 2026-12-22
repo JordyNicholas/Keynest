@@ -152,7 +152,10 @@ public class VaultRestoreService {
             }
             // Preserve historical passwords rather than applying today's receiving policy. The envelope is sealed for
             // the generation the row will have (ADR-0025 §1): 1 for a new row, one more for an overwrite.
-            VaultService.Sealed sealed = vault.sealPassword(row.path("password").textValue(), receiver, id, policyId,
+            // ADR-0035: the row's details are sealed beside its password, for the same generation.
+            VaultItemMetadata details = new VaultItemMetadata(text(row, "label"), text(row, "url"),
+              text(row, "username"), itemRulesOf(row), policyId);
+            VaultService.Sealed sealed = vault.sealPassword(row.path("password").textValue(), details, receiver, id,
               target == null ? 1 : VaultService.nextGeneration(target));
             if (sealed.envelope().length > 8192)
               throw new VaultRestoreFailure(RESTORE_LIMIT_EXCEEDED);
@@ -165,7 +168,7 @@ public class VaultRestoreService {
               created.setKind(kind);
               applyKindDetails(created, kind, row, restoredIds);
               created.setItemRules(itemRulesOf(row));
-              VaultService.requireGeneration(created, sealed);
+              VaultService.store(created, sealed);
               em.persist(created);
             } else {
               target.setLabel(text(row, "label"));

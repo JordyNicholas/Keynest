@@ -142,6 +142,15 @@ The operator page gives the steps, and a new test runs them against the previous
 
 Manager Web needs no change. Each code step waits for the owner's yes before it merges.
 
+**Build notes (December 22, 2026).**
+- Steps 1 and 2 are built as one change. Item AAD v3 binds the plain family, so writing the full ID first and the family later would rewrite every item twice.
+- Measured on PostgreSQL 16 with 10,000 sealed items for one owner (median of 7): a list page by label 108 ms, a text search 67 ms, a sort by expiry 101 ms, the overview 15 ms, and a new item 74 ms (its duplicate check opens the owner's items of the same kind). Within the §4 budget. CI repeats the measurement in `PostgresVaultMetadataListTimingIntegrationTest`.
+- Each field is folded as PostgreSQL's `lower()` folds it (one code point at a time), so a search finds what the database's `LIKE` found; a test checks it on PostgreSQL and on H2, non-ASCII labels included. Labels sort with a root-locale collator, which puts accented letters beside their base letter, then by ID.
+- The anchor's v2 details also cover the plain label, username and URL columns, which a sealed row keeps empty, and a sealed row with a value there is refused. Because the digest now covers the For link, deleting a login clears links to it through the entity rather than leaving it to the database.
+- New items start with plain details until the write seals them, and a sealed row is written only with its metadata sealed for the row's generation. An edit waits in memory until the write seals it, so a flush in the middle of an edit writes no detail in the clear.
+- The metadata envelope is always Seal v2. With the keyring off, the metadata is sealed whichever Seal format the installation writes passwords in; a password written as Seal v1 still moves to item AAD v3, which Seal v1 carries like any other AAD.
+- The plain-again mode removes the metadata floor even with `keynest.vault.automatic-floors=false`, so a later start in the sealed mode reads the rows written back plain and seals them again instead of refusing them.
+
 ### 10. Questions for the owner, with the maintainer's suggestions (answered: all four accepted, D34)
 
 1. **Seal the label too**, and search and sort in memory on the server (§1, §4), rather than leaving the label plain for SQL sorting. Suggestion: yes. The label usually names the bank or service, which is most of what T07 is about.

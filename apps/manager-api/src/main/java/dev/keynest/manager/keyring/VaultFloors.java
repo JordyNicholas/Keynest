@@ -25,8 +25,11 @@ public final class VaultFloors {
 
   private static final Logger LOG = LoggerFactory.getLogger(VaultFloors.class);
   private static final String SEAL_FLOOR_PENDING = "SELECT COUNT(*) FROM vault_items WHERE seal_version IS NULL "
-    + "OR seal_version <> 2 OR aad_version IS NULL OR aad_version NOT IN (1, 2)";
-  private static final String AAD_FLOOR_PENDING = "SELECT COUNT(*) FROM vault_items WHERE aad_version IS NULL OR aad_version <> 2";
+    + "OR seal_version <> 2 OR aad_version IS NULL OR aad_version NOT IN (1, 2, 3)";
+  private static final String AAD_FLOOR_PENDING = "SELECT COUNT(*) FROM vault_items WHERE aad_version IS NULL "
+    + "OR aad_version NOT IN (2, 3)";
+  /** ADR-0035 §6: rows whose metadata is not sealed yet. */
+  private static final String METADATA_FLOOR_PENDING = "SELECT COUNT(*) FROM vault_items WHERE metadata_envelope IS NULL";
 
   private final StateDirectory directory;
   private final JdbcTemplate jdbc;
@@ -34,12 +37,17 @@ public final class VaultFloors {
   private final boolean configuredAad;
   private final boolean legacyAtStart;
   private final boolean dataKeyWrites;
+  private final boolean metadataSealing;
   private final Object raising = new Object();
   private volatile VaultFloorRecord recorded;
+  private volatile boolean metadataRecorded;
 
   private VaultFloors(StateDirectory directory, JdbcTemplate jdbc, boolean configuredSeal, boolean configuredAad,
-    boolean legacyAtStart, boolean dataKeyWrites, VaultFloorRecord recorded) {
+    boolean legacyAtStart, boolean dataKeyWrites, VaultFloorRecord recorded, boolean metadataSealing,
+    boolean metadataRecorded) {
     this.dataKeyWrites = dataKeyWrites;
+    this.metadataSealing = metadataSealing;
+    this.metadataRecorded = metadataRecorded;
     this.directory = directory;
     this.jdbc = jdbc;
     this.configuredSeal = configuredSeal;
@@ -51,7 +59,23 @@ public final class VaultFloors {
   /** Only the operator's settings: the keyring is off, or automatic floors are switched off. */
   public static VaultFloors configured(VaultKeyProperties vault, KeyringProperties keyring) {
     return new VaultFloors(null, null, sealFloor(vault), aadFloor(vault),
-      keyring.isEnabled() && keyring.legacyRefused(), false, VaultFloorRecord.NONE);
+      keyring.isEnabled() && keyring.legacyRefused(), false, VaultFloorRecord.NONE, false, false);
+  }
+
+  /**
+   * ADR-0035 §7: the plain-again mode is the documented way back, so it is the one mode that lowers a floor. It removes
+   * the metadata floor whether or not {@code keynest.vault.automatic-floors} is on, so a later start in the sealed mode
+   * reads the rows written back plain and seals them again.
+   */
+  static void removeMetadataFloorIfPlain(KeyringRuntime runtime, VaultKeyProperties vault) {
+    if (!runtime.enabled() || vault.getMetadata() != VaultKeyProperties.MetadataMode.PLAIN)
+      return;
+    StateDirectory directory = runtime.stateDirectory().orElseThrow();
+    if (!VaultMetadataFloorRecord.read(directory))
+      return;
+    VaultMetadataFloorRecord.remove(directory);
+    LOG.warn("keynest.vault.metadata=plain: the metadata floor recorded in {} was removed, so rows with plain "
+      + "metadata are read again while every item is written back plain.", VaultMetadataFloorRecord.FILE);
   }
 
   /**
@@ -67,8 +91,11 @@ public final class VaultFloors {
       throw new IllegalStateException("the Seal floor Manager raised (recorded in " + VaultFloorRecord.FILE + " in the "
         + "state directory) requires keynest.vault.seal-format=v2 while new items use the legacy key; set it, or turn "
         + "the keyring migration back on");
+    boolean metadataSealing = vault.getMetadata() == VaultKeyProperties.MetadataMode.SEALED;
+    removeMetadataFloorIfPlain(runtime, vault);
+    boolean metadataRecorded = VaultMetadataFloorRecord.read(directory);
     var floors = new VaultFloors(directory, jdbc, sealFloor(vault), aadFloor(vault), runtime.legacyRefused(),
-      runtime.dataKeyWrites(), record);
+      runtime.dataKeyWrites(), record, metadataSealing, metadataRecorded);
     floors.raiseIfReady();
     return floors;
   }
@@ -89,6 +116,11 @@ public final class VaultFloors {
   /** Whether rows below item AAD v2 are refused on every read. */
   public boolean aadV2() {
     return configuredAad || recorded.aad();
+  }
+
+  /** Whether rows with plain metadata are refused on every read (ADR-0035 §6). */
+  public boolean metadataSealed() {
+    return metadataRecorded;
   }
 
   /** Whether the legacy key is refused in this run (decided at startup). */
@@ -140,6 +172,29 @@ public final class VaultFloors {
       "No stored vault item is below a raised floor, so Manager raised it and recorded it in {}: {}. Floors are "
         + "never lowered automatically; see docs/operators/seal-format.md.",
       VaultFloorRecord.FILE, String.join("; ", raised));
+  }
+
+  /**
+   * ADR-0035 §6: once no row has plain metadata, rows with plain metadata are refused. Called by the metadata job when a
+   * pass leaves nothing pending, so the job has run at least once; never in the plain mode, and only with the keyring on.
+   */
+  public void raiseMetadataIfReady() {
+    if (directory == null || !dataKeyWrites)
+      return;
+    synchronized (raising) {
+      raiseMetadata();
+    }
+  }
+
+  private void raiseMetadata() {
+    if (!metadataSealing || metadataRecorded || count(METADATA_FLOOR_PENDING) != 0)
+      return;
+    VaultMetadataFloorRecord.write(directory);
+    metadataRecorded = true;
+    LOG.info(
+      "Every stored vault item's metadata is sealed, so Manager raised the metadata floor and recorded it in {}: "
+        + "rows with plain metadata are refused. See docs/operators/metadata-sealing.md.",
+      VaultMetadataFloorRecord.FILE);
   }
 
   private long count(String sql) {

@@ -166,7 +166,9 @@ abstract class BrowserNativeExportContract {
     for (int change = 0; change < 3; change++) {
       String marker = exports.previewBrowser(browser, all).snapshot();
       if (change == 0)
-        jdbc.update("UPDATE vault_items SET label=? WHERE id=?", "changed-" + UUID.randomUUID(), first);
+        // ADR-0035: the label is sealed, so it changes through the API (a database edit makes the row unreadable).
+        vault.update(users.findById(browser.ownerId()).orElseThrow(), first, new VaultService.UpdateVaultItemRequest(
+          "changed-" + UUID.randomUUID(), null, null, null, null, null, null, null));
       else if (change == 1) {
         var owner = users.findById(browser.ownerId()).orElseThrow();
         policies.update(owner, new AccountPasswordPolicyService.Settings("custom", policies.inspect(owner).rules()));

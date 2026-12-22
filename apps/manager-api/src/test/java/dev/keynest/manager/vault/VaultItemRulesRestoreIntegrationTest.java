@@ -21,6 +21,11 @@ import org.springframework.boot.test.context.SpringBootTest;
  */
 @SpringBootTest(properties = "keynest.rate-limit.enabled=false")
 class VaultItemRulesRestoreIntegrationTest {
+  /** Whether items are written with sealed metadata (ADR-0035); the plain-again mode runs these tests too. */
+  boolean sealed() {
+    return true;
+  }
+
   private static final String ACCOUNT = "Synthetic master passphrase!42";
   private static final String PHRASE = "Synthetic portable file passphrase";
   private static final String RULES = "minlength: 8; maxlength: 12; required: lower; required: digit; allowed: ascii-printable;";
@@ -118,6 +123,13 @@ class VaultItemRulesRestoreIntegrationTest {
     UserAccount receiver = owner();
     UUID id = vault.create(source, request("Shop", SHORT, RULES)).id();
     jdbc.update("UPDATE vault_items SET item_rules = ? WHERE id = ?", "minlength: 1; maxlength: 12;", id);
+    if (sealed()) {
+      // ADR-0035: a sealed row keeps no detail in the clear, so one written there makes the item unreadable, and an
+      // export refuses it rather than copying an item it cannot vouch for.
+      assertThatThrownBy(() -> payload(source)).isInstanceOf(VaultExportFailure.class)
+        .hasMessage("EXPORT_DATA_UNAVAILABLE");
+      return;
+    }
     ObjectNode payload = payload(source);
     assertThat(payload.get("items").get(0).has("itemRules")).isFalse();
     restoreAll(receiver, payload);

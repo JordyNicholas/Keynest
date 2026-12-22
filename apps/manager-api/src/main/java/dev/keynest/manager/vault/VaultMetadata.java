@@ -14,12 +14,16 @@ public record VaultMetadata(UUID id, String label, String url, String username, 
 
   static VaultMetadata of(VaultMetadataQueries.Listed listed) {
     VaultAnchorRow row = listed.row();
+    VaultItemMetadata details = listed.metadata();
+    if (details == null)
+      return new VaultMetadata(row.id(), null, null, null, null, null, null, null, null, null, true, null, null, null,
+        VaultService.VaultItemView.METADATA_UNREADABLE);
     if (!agrees(listed))
       return new VaultMetadata(row.id(), null, null, null, null, null, null, null, null, null, true, null, null, null,
         VaultService.VaultItemView.KIND_MISMATCH);
-    return new VaultMetadata(row.id(), row.label(), row.url(), row.username(), row.policyId(), row.expiresAt(),
-      row.lastRotatedAt(), row.notifyBeforeDays(), row.createdAt(), row.updatedAt(), false, listed.kind(),
-      listed.codesLeft(), listed.forItem(), null);
+    return new VaultMetadata(row.id(), details.label(), details.url(), details.username(), details.policyId(),
+      row.expiresAt(), row.lastRotatedAt(), row.notifyBeforeDays(), row.createdAt(), row.updatedAt(), false,
+      listed.kind(), listed.codesLeft(), listed.forItem(), null);
   }
 
   static VaultMetadata unavailable(UUID id) {
@@ -28,7 +32,7 @@ public record VaultMetadata(UUID id, String label, String url, String username, 
   }
 
   static boolean agrees(VaultMetadataQueries.Listed listed) {
-    return VaultItemKinds.agrees(listed.kind(), listed.row().policyId());
+    return listed.metadata() != null && VaultItemKinds.agrees(listed.kind(), listed.metadata().policyId());
   }
 
   public record Summary(UUID id, String label, String url, Instant expiresAt, Instant createdAt, Instant updatedAt,
@@ -38,8 +42,8 @@ public record VaultMetadata(UUID id, String label, String url, String username, 
       VaultAnchorRow row = listed.row();
       if (!agrees(listed))
         return unavailable(row.id());
-      return new Summary(row.id(), row.label(), row.url(), row.expiresAt(), row.createdAt(), row.updatedAt(), false,
-        listed.kind());
+      return new Summary(row.id(), listed.metadata().label(), listed.metadata().url(), row.expiresAt(), row.createdAt(),
+        row.updatedAt(), false, listed.kind());
     }
 
     static Summary unavailable(UUID id) {

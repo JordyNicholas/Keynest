@@ -205,10 +205,14 @@ class KeyringConfiguration {
   @Bean
   VaultFloors vaultFloors(KeyringRuntime runtime, VaultKeyProperties vaultProperties,
     KeyringProperties keyringProperties, JdbcTemplate jdbc) {
+    VaultFloors.removeMetadataFloorIfPlain(runtime, vaultProperties);
     if (runtime.enabled() && !vaultProperties.isAutomaticFloors()
-      && Files.exists(VaultFloorRecord.file(runtime.stateDirectory().orElseThrow())))
-      LOG.warn("keynest.vault.automatic-floors=false: the floors Manager raised and recorded in {} are ignored. Remove "
-        + "the setting once the restore and the migration are done.", VaultFloorRecord.FILE);
+      && (Files.exists(VaultFloorRecord.file(runtime.stateDirectory().orElseThrow()))
+        || Files.exists(VaultMetadataFloorRecord.file(runtime.stateDirectory().orElseThrow()))))
+      LOG.warn(
+        "keynest.vault.automatic-floors=false: the floors Manager raised and recorded in {} and {} are ignored. "
+          + "Remove the setting once the restore and the migration are done.",
+        VaultFloorRecord.FILE, VaultMetadataFloorRecord.FILE);
     if (!runtime.enabled() || !vaultProperties.isAutomaticFloors())
       return VaultFloors.configured(vaultProperties, keyringProperties);
     return VaultFloors.automatic(runtime, vaultProperties, jdbc);

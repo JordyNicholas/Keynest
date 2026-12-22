@@ -117,6 +117,11 @@ public class VaultHealthService {
           unchecked.add(new Unchecked(item.getId(), null, UncheckedReason.VAULT_ITEM_UNAVAILABLE));
           continue;
         }
+        if (item.isMetadataUnreadable()) {
+          // ADR-0035: details that do not open are never shown, so the item is listed without its label.
+          unchecked.add(new Unchecked(item.getId(), null, UncheckedReason.VAULT_ITEM_UNREADABLE));
+          continue;
+        }
         byte[] plaintext;
         try {
           plaintext = vault.openPasswordBytes(item);

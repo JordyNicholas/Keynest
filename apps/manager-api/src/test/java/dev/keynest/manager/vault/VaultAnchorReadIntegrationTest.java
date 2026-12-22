@@ -205,7 +205,8 @@ class VaultAnchorReadIntegrationTest {
   void aMismatchedRowBlocksTheDuplicateCheck() {
     UserAccount owner = user();
     UUID id = create(owner, "Changed", "same").id();
-    jdbc.update("UPDATE vault_items SET label = ? WHERE id = ?", "Changed behind the API", id);
+    // A plain column the anchor covers: an edited sealed detail would make the row unreadable instead (ADR-0035).
+    jdbc.update("UPDATE vault_items SET notify_before_days = ? WHERE id = ?", 99, id);
     long before = items.count();
 
     assertThatThrownBy(() -> create(owner, "Another", "same")).isInstanceOf(VaultItemUnavailable.class);
@@ -300,8 +301,8 @@ class VaultAnchorReadIntegrationTest {
     UUID added = UUID.randomUUID();
 
     String label = new TransactionTemplate(transactions).execute(status -> {
-      VaultItem item = items.findById(id).orElseThrow();
-      item.setLabel("Renamed in this transaction");
+      // ADR-0035 §1: a rename is sealed with the next password envelope, as the API writes it.
+      vault.update(owner, id, rename("Renamed in this transaction", null));
       Instant now = Instant.now();
       items.save(new VaultItem(added, owner.getId(), "Added", "https://example.test/added", "added@example.test",
         new byte[]{1, 2, 3}, "keynest.default.v1", 1, null, now, 14, now, now));

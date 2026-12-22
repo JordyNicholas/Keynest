@@ -118,7 +118,9 @@ class VaultSealMixedRolloutIntegrationTest {
       VaultItem row = items.findById(id).orElseThrow();
       assertThat(row.getEnvelopeBytes()[0]).isEqualTo((byte) 2);
       assertThat(row.getSealVersion()).isEqualTo((short) 2);
-      assertThat(row.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V2);
+      // ADR-0035: item AAD v3 exactly when the metadata is sealed beside the password.
+      assertThat(row.getAadVersion())
+        .isEqualTo(row.getMetadataEnvelope() != null ? VaultItemAad.VERSION_ITEM_V3 : VaultItemAad.VERSION_ITEM_V2);
       assertThat(row.getGeneration()).isEqualTo(2);
     }
     Map<UUID, String> secrets = Map.of(fromLegacy, "rewrap-legacy-Secret-1!", fromItemV1, "rewrap-itemv1-Secret-2@");
@@ -218,8 +220,12 @@ class VaultSealMixedRolloutIntegrationTest {
       // Export and restore go through the plaintext, so the receiving writer seals each restored item.
       assertThat(row.getEnvelopeBytes()[0]).isEqualTo((byte) writerSealVersion());
       assertThat(row.getSealVersion()).isEqualTo((short) writerSealVersion());
-      assertThat(row.getAadVersion())
-        .isEqualTo(writerSealVersion() == 2 ? VaultItemAad.VERSION_ITEM_V2 : VaultItemAad.VERSION_ITEM_V1);
+      // ADR-0035: with the keyring off, either writer seals the metadata (always Seal v2) under the environment key,
+      // and the password is on item AAD v3 in the writer's own Seal format.
+      assertThat(row.getAadVersion()).isEqualTo(VaultItemAad.VERSION_ITEM_V3);
+      assertThat(row.getMetadataEnvelope()).isNotNull();
+      assertThat(row.getMetadataEnvelope()[0]).isEqualTo((byte) 2);
+      assertThat(row.getLabel()).isNotNull();
       assertThat(row.getGeneration()).isEqualTo(1);
     });
     assertThat(restored.stream().map(row -> vault.reveal(to, row.getId()).password()).toList())

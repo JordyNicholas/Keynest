@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LegacySchemaMigrationTest {
 
   @Test
-  void baselinesLegacySchemaAndPreservesRowsThroughV29() throws Exception {
+  void baselinesLegacySchemaAndPreservesRowsThroughV30() throws Exception {
     String url = "jdbc:h2:mem:legacy-" + UUID.randomUUID()
       + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
     UUID userId = UUID.randomUUID();
@@ -33,9 +33,9 @@ class LegacySchemaMigrationTest {
     Flyway flyway = Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration")
       .baselineOnMigrate(true).baselineVersion("1").validateMigrationNaming(true).load();
 
-    // V1 is a baseline record; only V2 through V29 execute.
-    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(28);
-    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("29");
+    // V1 is a baseline record; only V2 through V30 execute.
+    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(29);
+    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("30");
 
     try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
       assertThat(singleString(connection, "SELECT token_digest FROM auth_sessions WHERE id = '" + sessionId + "'"))
@@ -45,7 +45,7 @@ class LegacySchemaMigrationTest {
       assertThat(singleLong(connection, """
         SELECT COUNT(*) FROM flyway_schema_history
         WHERE success = TRUE AND version IS NOT NULL
-        """)).isEqualTo(29);
+        """)).isEqualTo(30);
       // V14: existing rows keep their envelope; their Seal format is recorded later by the application.
       assertThat(
         singleLong(connection, "SELECT COUNT(*) FROM vault_items WHERE seal_version IS NULL AND id = '" + itemId + "'"))
@@ -65,6 +65,9 @@ class LegacySchemaMigrationTest {
       // V29: no passkeys yet, and Passkey required starts off (ADR-0034 §6).
       assertThat(singleLong(connection, "SELECT COUNT(*) FROM account_passkeys")).isEqualTo(0);
       assertThat(singleLong(connection, "SELECT COUNT(*) FROM passkey_ceremonies")).isEqualTo(0);
+      // V30: existing rows keep their plain metadata until the metadata job seals it (ADR-0035 §6).
+      assertThat(singleLong(connection, "SELECT COUNT(*) FROM vault_items WHERE metadata_envelope IS NULL AND label "
+        + "IS NOT NULL AND id = '" + itemId + "'")).isEqualTo(1);
       // V17: existing rows start at generation 1, the first state the rollback anchor can record.
       assertThat(
         singleLong(connection, "SELECT COUNT(*) FROM vault_items WHERE generation = 1 AND id = '" + itemId + "'"))

@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -58,11 +59,16 @@ public class VaultService {
   private final PasswordHashingService hashing;
   private final RateLimitWindows windows;
   private final RateLimitProperties rateLimits;
+  private final VaultMetadataSeal metadata;
+  private final VaultMetadataQueries queries;
 
   public VaultService(VaultItemRepository items, PasswordGenerator passwordGenerator, KeynestSeal seal,
     VaultKeyProperties vaultKeyProperties, VaultKeys keys, AccountPasswordPolicyService accountPolicies,
     UserAccountRepository users, VaultAnchor anchor, ItemPasswordPolicies itemPolicies, PasswordChecks checks,
-    PasswordHashingService hashing, RateLimitWindows windows, RateLimitProperties rateLimits, VaultFloors floors) {
+    PasswordHashingService hashing, RateLimitWindows windows, RateLimitProperties rateLimits, VaultFloors floors,
+    VaultMetadataSeal metadata, VaultMetadataQueries queries) {
+    this.metadata = metadata;
+    this.queries = queries;
     this.floors = floors;
     this.items = items;
     this.hashing = hashing;
@@ -125,7 +131,8 @@ public class VaultService {
           ? "Replace the list instead of using its last code"
           : "No recovery code at that position");
     }
-    store(item, sealPassword(remaining, item.getUserId(), item.getId(), item.getPolicyId(), nextGeneration(item)));
+    store(item,
+      sealPassword(remaining, VaultItemMetadata.of(item), item.getUserId(), item.getId(), nextGeneration(item)));
     item.setCodesLeft(CredentialKinds.recoveryCodes(remaining).size());
     item.setUpdatedAt(Instant.now());
     items.save(item);
@@ -146,7 +153,9 @@ public class VaultService {
    * older AAD reports none, so the browser never records an unauthenticated generation.
    */
   static Long revealedGeneration(VaultItem item) {
-    return Integer.valueOf(VaultItemAad.VERSION_ITEM_V2).equals(item.getAadVersion())
+    Integer aad = item.getAadVersion();
+    // Item AAD v3 (ADR-0035 §3) binds the generation as v2 does.
+    return aad != null && (aad == VaultItemAad.VERSION_ITEM_V2 || aad == VaultItemAad.VERSION_ITEM_V3)
       ? Long.valueOf(item.getGeneration())
       : null;
   }
@@ -178,17 +187,19 @@ public class VaultService {
     rejectDuplicate(user.getId(), kind, username, url, password);
 
     UUID itemId = UUID.randomUUID();
-    // A new row starts at generation 1 (ADR-0025 §1), so it is sealed for generation 1.
-    Sealed sealed = sealPassword(password, user.getId(), itemId, policyId, 1);
-    VaultItem item = new VaultItem(itemId, user.getId(), request.label().trim(), url, username, sealed.envelope(),
-      policyId, sealed.aadVersion(), expiresAt, now,
+    String label = request.label().trim();
+    // A new row starts at generation 1 (ADR-0025 §1), so it is sealed for generation 1, with its metadata (ADR-0035).
+    Sealed sealed = sealPassword(password, new VaultItemMetadata(label, url, username, check.itemRules(), policyId),
+      user.getId(), itemId, 1);
+    VaultItem item = new VaultItem(itemId, user.getId(), label, url, username, sealed.envelope(), policyId,
+      sealed.aadVersion(), expiresAt, now,
       request.notifyBeforeDays() == null ? Integer.valueOf(14) : request.notifyBeforeDays(), now, now);
     item.setKind(kind);
     item.setForItem(forItem);
     item.setItemRules(check.itemRules());
     if (kind == CredentialKind.RECOVERY_CODES)
       item.setCodesLeft(CredentialKinds.recoveryCodes(password).size());
-    requireGeneration(item, sealed);
+    store(item, sealed);
     items.save(item);
     return toView(item);
   }
@@ -243,10 +254,15 @@ public class VaultService {
       assertValid(check, request.password(), item.getUsername());
       item.setPolicyId(policyId);
       item.setItemRules(check.itemRules());
-      store(item, sealPassword(request.password(), item.getUserId(), item.getId(), policyId, nextGeneration(item)));
+      store(item, sealPassword(request.password(), VaultItemMetadata.of(item), item.getUserId(), item.getId(),
+        nextGeneration(item)));
       if (kind == CredentialKind.RECOVERY_CODES)
         item.setCodesLeft(CredentialKinds.recoveryCodes(request.password()).size());
       item.setLastRotatedAt(Instant.now());
+    } else {
+      // ADR-0035 §1: every edit is a new generation, so the metadata sealed for it, and the password sealed again
+      // beside it, replace the earlier envelopes, which no longer open.
+      store(item, resealToWriteKey(item, writeSealV2));
     }
     if (expiresAt != null) {
       item.setExpiresAt(expiresAt);
@@ -262,7 +278,19 @@ public class VaultService {
   @Transactional
   public void delete(UserAccount user, UUID id) {
     lockOwner(user);
-    items.delete(requireOwned(user, id));
+    VaultItem item = requireOwned(user, id);
+    unlink(user.getId(), List.of(id));
+    items.delete(item);
+  }
+
+  /**
+   * Clears the For link of the owner's items that name one of {@code deleted} (ADR-0031 §3). The database would clear it
+   * too, but behind the rollback anchor, whose details digest covers the link (ADR-0035 §5).
+   */
+  void unlink(UUID owner, Collection<UUID> deleted) {
+    for (VaultItem linked : items.findByUserIdAndForItemIn(owner, deleted))
+      if (!deleted.contains(linked.getId()))
+        linked.setForItem(null);
   }
 
   private void lockOwner(UserAccount user) {
@@ -496,10 +524,19 @@ public class VaultService {
   private void rejectDuplicate(UUID userId, CredentialKind kind, String username, String url, String password) {
     byte[] expected = password.getBytes(StandardCharsets.UTF_8);
     // ADR-0031 §6: only items of the same kind count as duplicates.
-    try (var candidates = items.streamLoginCandidates(userId, Objects.toString(username, ""), Objects.toString(url, ""),
-      kind.wireValue())) {
-      if (candidates.anyMatch(item -> matchesPassword(item, expected))) {
-        throw new DuplicateItem();
+    // ADR-0035 §4: the details are sealed, so the owner's items of this kind are matched on username and URL in
+    // memory, and only the matching ones are loaded and opened, as the database query did before.
+    String wantedUsername = Objects.toString(username, "");
+    String wantedUrl = Objects.toString(url, "");
+    try {
+      for (VaultMetadataQueries.Listed listed : queries.all(userId, kind.wireValue())) {
+        VaultItemMetadata details = listed.metadata();
+        if (details == null || !Objects.toString(details.username(), "").trim().equals(wantedUsername)
+          || !Objects.toString(details.url(), "").trim().equals(wantedUrl))
+          continue;
+        VaultItem item = items.findByIdAndUserId(listed.row().id(), userId).orElse(null);
+        if (item != null && matchesPassword(item, expected))
+          throw new DuplicateItem();
       }
     } finally {
       Arrays.fill(expected, (byte) 0);
@@ -549,9 +586,14 @@ public class VaultService {
 
   /**
    * A freshly sealed envelope, the item AAD version it was sealed under and the generation that AAD names (item AAD v2
-   * only). {@link #store} writes all three to a row together.
+   * and v3). {@code metadataEnvelope} holds {@code details} sealed for the same generation (ADR-0035), or is
+   * {@code null} when the metadata is written plain. {@link #store} writes them all to a row together.
    */
-  record Sealed(byte[] envelope, int aadVersion, long generation) {
+  record Sealed(byte[] envelope, int aadVersion, long generation, byte[] metadataEnvelope, VaultItemMetadata details) {
+    @Override
+    public String toString() {
+      return "Sealed[redacted]";
+    }
   }
 
   /**
@@ -559,13 +601,18 @@ public class VaultService {
    * encryption, so callers run it inside their write transaction, under the owner lock. {@code generation} is the
    * generation the row will have once it holds this envelope: 1 for a new row, {@link #nextGeneration} otherwise.
    */
-  Sealed sealPassword(String password, UUID userId, UUID itemId, String policyId, long generation) {
+  Sealed sealPassword(String password, VaultItemMetadata details, UUID userId, UUID itemId, long generation) {
     byte[] plaintext = password.getBytes(StandardCharsets.UTF_8);
-    try (VaultKeys.WriteKey key = keys.forWrite(userId)) {
-      return sealWith(key, plaintext, userId, itemId, policyId, generation, writeSealV2);
+    try (VaultKeys.WriteKey key = keys.forWrite(userId, encryptions(writeSealV2))) {
+      return sealWith(key, plaintext, userId, itemId, details, generation, writeSealV2);
     } finally {
       Arrays.fill(plaintext, (byte) 0);
     }
+  }
+
+  /** The seals one write makes under its key: the password, and its metadata when that is sealed (ADR-0035 §1). */
+  private int encryptions(boolean sealV2) {
+    return metadata.sealsMetadata() ? 2 : 1;
   }
 
   /**
@@ -573,14 +620,23 @@ public class VaultService {
    * use item AAD v2, which binds the generation (ADR-0025 §1); Seal v1 writes keep item AAD v1, so an installation that
    * stays on v1 keeps rows that an older build can read.
    */
-  private Sealed sealWith(VaultKeys.WriteKey key, byte[] plaintext, UUID userId, UUID itemId, String policyId,
+  private Sealed sealWith(VaultKeys.WriteKey key, byte[] plaintext, UUID userId, UUID itemId, VaultItemMetadata details,
     long generation, boolean sealV2) {
+    String policyId = details.policyId();
+    if (metadata.sealsWith(key, sealV2)) {
+      // ADR-0035 §3: item AAD v3 binds the plain family and the digest of the full ID, which the metadata holds.
+      byte[] aad = VaultItemAad.itemV3(userId, itemId, PolicyFamilies.of(policyId), policyId, generation);
+      // The password keeps the installation's Seal format (always v2 under a data key); item AAD v3 binds either.
+      byte[] envelope = key.seal(seal, plaintext, aad, sealV2);
+      return new Sealed(envelope, VaultItemAad.VERSION_ITEM_V3, generation,
+        metadata.seal(key, userId, itemId, generation, details), details);
+    }
     boolean v2 = key.writesSealV2(sealV2);
     byte[] aad = v2
       ? VaultItemAad.itemV2(userId, itemId, policyId, generation)
       : VaultItemAad.itemV1(userId, itemId, policyId);
     return new Sealed(key.seal(seal, plaintext, aad, sealV2),
-      v2 ? VaultItemAad.VERSION_ITEM_V2 : VaultItemAad.VERSION_ITEM_V1, generation);
+      v2 ? VaultItemAad.VERSION_ITEM_V2 : VaultItemAad.VERSION_ITEM_V1, generation, null, details);
   }
 
   /** The generation a row will have once it holds a new envelope (ADR-0025 §1). */
@@ -593,9 +649,16 @@ public class VaultService {
    * by one, which must be the generation the envelope was sealed for.
    */
   static void store(VaultItem item, Sealed sealed) {
+    // The metadata sealed beside the password must be the item's details as they are now (ADR-0035 §1).
+    if (!sealed.details().equals(VaultItemMetadata.of(item)))
+      throw new IllegalStateException("vault item details changed after they were sealed");
     item.setEnvelopeBytes(sealed.envelope());
     item.setAadVersion(sealed.aadVersion());
     requireGeneration(item, sealed);
+    if (sealed.metadataEnvelope() != null)
+      item.storeSealedMetadata(sealed.metadataEnvelope());
+    else
+      item.storePlainMetadata();
   }
 
   /** Refuses a write whose envelope was sealed for another generation than the row has (ADR-0025 §1). */
@@ -637,6 +700,9 @@ public class VaultService {
       case VaultItemAad.VERSION_ITEM_V1 -> VaultItemAad.itemV1(item.getUserId(), item.getId(), item.getPolicyId());
       case VaultItemAad.VERSION_ITEM_V2 ->
         VaultItemAad.itemV2(item.getUserId(), item.getId(), item.getPolicyId(), item.getGeneration());
+      // ADR-0035 §3: the family of the full ID the sealed metadata holds, which loading checked against the column.
+      case VaultItemAad.VERSION_ITEM_V3 -> VaultItemAad.itemV3(item.getUserId(), item.getId(),
+        PolicyFamilies.of(item.getPolicyId()), item.getPolicyId(), item.getGeneration());
       default -> throw new IllegalStateException("unsupported vault item AAD version: " + item.getAadVersion());
     };
     // Dual read (ADR-0024 §5): v1 and v2 rows open whichever format new writes use, down to the operator floor.
@@ -660,8 +726,10 @@ public class VaultService {
    */
   static boolean needsSealMigration(VaultItem item) {
     byte[] envelope = item.getEnvelopeBytes();
-    return envelope.length == 0 || envelope[0] != 2 || item.getAadVersion() == null
-      || item.getAadVersion() != VaultItemAad.VERSION_ITEM_V2;
+    Integer aad = item.getAadVersion();
+    // Item AAD v3 (ADR-0035 §3) is current too; moving between v2 and v3 is the metadata job's.
+    return envelope.length == 0 || envelope[0] != 2 || aad == null
+      || aad != VaultItemAad.VERSION_ITEM_V2 && aad != VaultItemAad.VERSION_ITEM_V3;
   }
 
   /**
@@ -669,7 +737,7 @@ public class VaultService {
    * the owner's data key (ADR-0026 §4).
    */
   boolean needsMigration(VaultItem item) {
-    return needsSealMigration(item) || keys.dataKeyWrites() && !VaultKeys.namesDataKey(item.getEnvelopeBytes());
+    return needsSealMigration(item) || keys.dataKeyWrites() && !item.onDataKey();
   }
 
   /** Whether the migration pass also moves rows to per-user data keys. */
@@ -690,7 +758,9 @@ public class VaultService {
 
   /** Whether this row is sealed with one of its owner's retiring data keys (ADR-0026 §3). */
   boolean needsDataKeyReseal(VaultItem item) {
-    return keys.namesRetiringDataKey(item.getUserId(), item.getEnvelopeBytes());
+    // ADR-0035 §5: the sealed metadata moves with the password; both are sealed under one key per write.
+    return keys.namesRetiringDataKey(item.getUserId(), item.getEnvelopeBytes())
+      || item.getMetadataEnvelope() != null && keys.namesRetiringDataKey(item.getUserId(), item.getMetadataEnvelope());
   }
 
   /**
@@ -705,12 +775,42 @@ public class VaultService {
   }
 
   private Sealed resealToWriteKey(VaultItem item) {
+    return resealToWriteKey(item, true);
+  }
+
+  /** {@code sealV2}: the Seal format to write unless the key is a data key, which always writes v2. */
+  private Sealed resealToWriteKey(VaultItem item, boolean sealV2) {
     byte[] plaintext = openEnvelope(item);
-    try (VaultKeys.WriteKey key = keys.forWrite(item.getUserId())) {
-      return sealWith(key, plaintext, item.getUserId(), item.getId(), item.getPolicyId(), nextGeneration(item), true);
+    try (VaultKeys.WriteKey key = keys.forWrite(item.getUserId(), encryptions(sealV2))) {
+      return sealWith(key, plaintext, item.getUserId(), item.getId(), VaultItemMetadata.of(item), nextGeneration(item),
+        sealV2);
     } finally {
       Arrays.fill(plaintext, (byte) 0);
     }
+  }
+
+  /**
+   * ADR-0035 §6 and §7: whether the metadata job still has to rewrite this row. In the sealed mode, a row with plain
+   * metadata, once it is on its owner's data key when new items use data keys; in the plain mode, a row with sealed
+   * metadata. Rows the keyring migration has not moved yet are left to it.
+   */
+  boolean needsMetadataMigration(VaultItem item) {
+    if (item.isMetadataUnreadable())
+      return false;
+    if (!metadata.sealsMetadata())
+      return item.getMetadataEnvelope() != null;
+    if (item.getMetadataEnvelope() != null)
+      return false;
+    // With data key writes the keyring migration moves a row to its owner's data key first (§6).
+    return !keys.dataKeyWrites() || VaultKeys.namesDataKey(item.getEnvelopeBytes());
+  }
+
+  /**
+   * ADR-0035 §6 and §7: opens the row with its recorded AAD and seals the same password, with its metadata sealed or
+   * plain as the mode says, for the row's next generation. The caller stores it with {@link #store}.
+   */
+  Sealed resealMetadata(VaultItem item) {
+    return resealToWriteKey(item, writeSealV2);
   }
 
   private VaultItem requireOwned(UserAccount user, UUID id) {
@@ -719,6 +819,8 @@ public class VaultService {
   }
 
   private VaultItemView toView(VaultItem item) {
+    if (item.isMetadataUnreadable())
+      return VaultItemView.metadataUnreadable(item.getId());
     if (!VaultItemKinds.agrees(item))
       return VaultItemView.kindMismatch(item.getId());
     return new VaultItemView(item.getId(), item.getLabel(), item.getUrl(), item.getUsername(), item.getPolicyId(),
@@ -803,10 +905,17 @@ public class VaultService {
     public static final String ROLLBACK_ANCHOR = "rollback_anchor";
     /** Why an item is unavailable: its kind and policy ID disagree. */
     public static final String KIND_MISMATCH = "kind_mismatch";
+    /** Why an item is unavailable: its sealed details cannot be read (ADR-0035). */
+    public static final String METADATA_UNREADABLE = "metadata_unreadable";
 
     static VaultItemView unavailable(UUID id) {
       return new VaultItemView(id, null, null, null, null, null, null, null, null, null, true, null, null, null,
         ROLLBACK_ANCHOR);
+    }
+
+    static VaultItemView metadataUnreadable(UUID id) {
+      return new VaultItemView(id, null, null, null, null, null, null, null, null, null, true, null, null, null,
+        METADATA_UNREADABLE);
     }
 
     static VaultItemView kindMismatch(UUID id) {

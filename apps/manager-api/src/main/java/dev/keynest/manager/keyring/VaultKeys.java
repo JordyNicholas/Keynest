@@ -177,7 +177,17 @@ public final class VaultKeys implements AutoCloseable {
    * the encryption, so it must run inside the item's write transaction, under the owner lock.
    */
   public WriteKey forWrite(UUID userId) {
+    return forWrite(userId, 1);
+  }
+
+  /**
+   * As {@link #forWrite(UUID)}, counting {@code encryptions} seals under the key: an item write seals its password and
+   * its metadata with one key (ADR-0035 §1), so both count.
+   */
+  public WriteKey forWrite(UUID userId, int encryptions) {
     Objects.requireNonNull(userId, "userId");
+    if (encryptions < 1)
+      throw new IllegalArgumentException("encryptions must be at least 1");
     if (!dataKeyWrites)
       return new WriteKey(legacy.keyId(), legacy.keyCopy(), false);
     if (!TransactionSynchronizationManager.isActualTransactionActive())
@@ -222,7 +232,7 @@ public final class VaultKeys implements AutoCloseable {
     }
     boolean counted;
     try {
-      counted = store.countEncryption(userId, dataKeyId, now);
+      counted = store.countEncryption(userId, dataKeyId, now, encryptions);
     } catch (RuntimeException e) {
       Arrays.fill(key, (byte) 0);
       throw e;
