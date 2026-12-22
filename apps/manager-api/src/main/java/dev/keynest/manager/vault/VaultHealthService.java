@@ -26,6 +26,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -141,35 +142,16 @@ public class VaultHealthService {
           continue;
         }
         CredentialKind kind = CredentialKind.fromWire(item.getKind());
-        // ADR-0031 §6: a login is checked against the rules its URL resolves to; any other kind against its own rules,
-        // and only logins get a change-password link.
-        // ADR-0032 §5: a login under its own rules is checked against them while they still apply, with no cache.
-        String itemRules = kind == CredentialKind.LOGIN ? VaultItemRules.active(item) : null;
-        ItemPasswordPolicies.ItemRules rules = kind != CredentialKind.LOGIN
-          ? null
-          : itemRules == null
-            ? byUrl.computeIfAbsent(String.valueOf(item.getUrl()),
-              ignored -> itemPolicies.resolve(account, item.getUrl()))
-            : itemRulesOrUrl(account, item.getUrl(), itemRules, byUrl);
-        String link = rules == null ? null : rules.changePasswordUrl();
+        String link = null;
         byte[] tag = null;
         try {
           // A fault in the rules check or the tag is a server fault and fails the request.
           String secret = new String(plaintext, StandardCharsets.UTF_8);
-          PasswordPolicy policy;
-          ValidationResult result;
-          if (rules != null) {
-            policy = rules.policy();
-            result = checks.validate(secret, policy, item.getUsername(), account.policy());
-          } else {
-            policy = CredentialKinds.policy(kind);
-            if (kind == CredentialKind.BACKUP_PASSPHRASE && !account.policy().bannedSubstrings().isEmpty())
-              policy = VaultService.withBlockedStrings(policy, account.policy().bannedSubstrings());
-            result = CredentialKinds.validate(kind, secret, item.getUsername(), policy);
-          }
-          if (!result.valid())
-            failing.add(new RuleFailure(item.getId(), item.getLabel(), item.getPolicyId(), policy.id(),
-              result.violations(), link));
+          Evaluation evaluation = evaluate(kind, item, secret, account, byUrl);
+          link = evaluation.rules() == null ? null : evaluation.rules().changePasswordUrl();
+          if (!evaluation.result().valid())
+            failing.add(new RuleFailure(item.getId(), item.getLabel(), item.getPolicyId(), evaluation.policy().id(),
+              evaluation.result().violations(), link));
           if (REUSE_KINDS.contains(kind))
             tag = mac.doFinal(plaintext);
         } finally {
@@ -217,6 +199,95 @@ public class VaultHealthService {
     int needsAttention = (int) attention.stream().distinct().count();
     return new Report(asOf, account.policy().id(), checked, needsAttention, failing, reused, expired, expiresSoon,
       unchanged, unchecked, fewCodesLeft, tokensWithoutExpiry);
+  }
+
+  /** The rules an item resolved to, the policy it was checked against and the result. */
+  private record Evaluation(ItemPasswordPolicies.ItemRules rules, PasswordPolicy policy, ValidationResult result) {
+  }
+
+  /**
+   * Checks one opened secret the way the report does: a login against the rules its URL or its own rules resolve to
+   * under {@code account} (ADR-0030 §3, ADR-0032 §5), any other kind against its kind's rules (ADR-0031 §6).
+   */
+  private Evaluation evaluate(CredentialKind kind, VaultItem item, String secret,
+    AccountPasswordPolicyService.AccountRules account, Map<String, ItemPasswordPolicies.ItemRules> byUrl) {
+    String itemRules = kind == CredentialKind.LOGIN ? VaultItemRules.active(item) : null;
+    ItemPasswordPolicies.ItemRules rules = kind != CredentialKind.LOGIN
+      ? null
+      : itemRules == null
+        ? byUrl.computeIfAbsent(String.valueOf(item.getUrl()), ignored -> itemPolicies.resolve(account, item.getUrl()))
+        : itemRulesOrUrl(account, item.getUrl(), itemRules, byUrl);
+    if (rules != null)
+      return new Evaluation(rules, rules.policy(),
+        checks.validate(secret, rules.policy(), item.getUsername(), account.policy()));
+    PasswordPolicy policy = CredentialKinds.policy(kind);
+    if (kind == CredentialKind.BACKUP_PASSPHRASE && !account.policy().bannedSubstrings().isEmpty())
+      policy = VaultService.withBlockedStrings(policy, account.policy().bannedSubstrings());
+    return new Evaluation(null, policy, CredentialKinds.validate(kind, secret, item.getUsername(), policy));
+  }
+
+  /** ADR-0031: kinds whose rules never come from the account, so no draft of the account rules changes them. */
+  private static final Set<CredentialKind> OWN_RULES_KINDS = EnumSet.of(CredentialKind.AUTHENTICATOR_KEY,
+    CredentialKind.RECOVERY_CODES, CredentialKind.API_TOKEN);
+
+  /**
+   * ADR-0039 §1: what saving {@code draft} as the account rules would change, in counts only. Every item is
+   * re-resolved under both the saved rules and the draft and checked against each, exactly as the report checks it;
+   * nothing is stored and no label, ID, length or password leaves this method.
+   */
+  @Transactional(readOnly = true)
+  public Impact impact(UserAccount owner, AccountPasswordPolicyService.AccountRules draft) {
+    AccountPasswordPolicyService.AccountRules saved = policies.forItemsRead(owner.getId());
+    Map<String, ItemPasswordPolicies.ItemRules> savedByUrl = new HashMap<>(), draftByUrl = new HashMap<>();
+    Map<UUID, VaultAnchor.Mismatch> mismatched = new HashMap<>();
+    List<VaultItem> found = anchor.listing(mismatched, () -> items.findByUserIdOrderByUpdatedAtDesc(owner.getId()));
+    int checked = 0, failingNow = 0, wouldFail = 0, notAffected = 0, unchecked = 0;
+    Map<String, Integer> byReason = new TreeMap<>();
+    for (VaultItem item : found) {
+      if (item.isDeleted() && !mismatched.containsKey(item.getId()))
+        continue;
+      if (mismatched.containsKey(item.getId()) || item.isMetadataUnreadable()) {
+        unchecked++;
+        continue;
+      }
+      byte[] plaintext;
+      try {
+        plaintext = vault.openPasswordBytes(item);
+      } catch (VaultItemKindMismatch | DataKeyWrapFailure | IllegalArgumentException | IllegalStateException refused) {
+        unchecked++;
+        continue;
+      }
+      try {
+        CredentialKind kind = CredentialKind.fromWire(item.getKind());
+        String secret = new String(plaintext, StandardCharsets.UTF_8);
+        Evaluation now = evaluate(kind, item, secret, saved, savedByUrl);
+        Evaluation then = evaluate(kind, item, secret, draft, draftByUrl);
+        // A login's rules take the account's in; its check also uses the account's common-password list.
+        if (OWN_RULES_KINDS.contains(kind) || AccountPasswordPolicyService.sameRules(now.policy(), then.policy())
+          && (now.rules() == null || AccountPasswordPolicyService.sameCommonList(saved.policy(), draft.policy())))
+          notAffected++;
+        if (!now.result().valid())
+          failingNow++;
+        if (!then.result().valid()) {
+          wouldFail++;
+          then.result().violations().stream().distinct().forEach(code -> byReason.merge(code, 1, Integer::sum));
+        }
+      } finally {
+        Arrays.fill(plaintext, (byte) 0);
+      }
+      checked++;
+    }
+    unchecked += anchor.missing(owner.getId(), found.stream().map(VaultItem::getId).toList()).size();
+    return new Impact(checked, failingNow, wouldFail, java.util.Collections.unmodifiableMap(byReason), notAffected,
+      unchecked);
+  }
+
+  /**
+   * The impact preview's answer: counts only (ADR-0039 §1). {@code byReason} counts the draft's failures by violation
+   * code, so one item can count under several codes.
+   */
+  public record Impact(int checkedCount, int failingNowCount, int wouldFailCount, Map<String, Integer> byReason,
+    int notAffectedCount, int uncheckedCount) {
   }
 
   /** The item's own rules where they still apply, else the rules its URL resolves to (ADR-0032 §5). */

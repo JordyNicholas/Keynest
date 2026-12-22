@@ -45,7 +45,9 @@ public class AccountActivityController {
     "SECOND_FACTOR_DISABLE",
     // ADR-0034 §7: passkeys and the Passkey required switch, and how a sign-in or unlock was proven.
     "AUTH_SECOND_FACTOR_PASSKEY", "BROWSER_UNLOCK_PASSKEY", "BROWSER_UNLOCK_RECOVERY_CODE", "PASSKEY_ADD",
-    "PASSKEY_RENAME", "PASSKEY_REMOVE", "PASSKEY_REQUIRED_ON", "PASSKEY_REQUIRED_OFF", "PASSKEY_COUNTER_REFUSED");
+    "PASSKEY_RENAME", "PASSKEY_REMOVE", "PASSKEY_REQUIRED_ON", "PASSKEY_REQUIRED_OFF", "PASSKEY_COUNTER_REFUSED",
+    // ADR-0039 §1: an impact preview counts as a reveal, so it is listed like one.
+    "ACCOUNT_POLICY_PREVIEW");
   private static final String EVENTS = "SELECT occurred_at, action, outcome FROM security_events"
     + " WHERE account_id = ? AND occurred_at > ? AND action IN ("
     + String.join(", ", Collections.nCopies(SHOWN.size(), "?")) + ") ORDER BY occurred_at DESC FETCH FIRST " + LIMIT

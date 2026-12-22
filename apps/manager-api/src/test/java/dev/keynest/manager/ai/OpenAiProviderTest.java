@@ -234,6 +234,46 @@ class OpenAiProviderTest {
       .isInstanceOf(IllegalArgumentException.class);
   }
 
+  @Test
+  void suggestRulesSendsOnlyTheDelimitedTextWithANullableSchema() throws Exception {
+    String text = "At least 10 characters, one digit.";
+    handler = exchange -> respond(exchange, 200, response("{\"rules\":\"minlength: 10; required: digit;\"}"));
+    try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThat(provider.suggestRules(text, credential)).isEqualTo("minlength: 10; required: digit;");
+      var body = AiJson.MAPPER.readTree(requestBody.get());
+      assertThat(body.get("input").textValue()).isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
+      assertThat(body.get("store").booleanValue()).isFalse();
+      assertThat(body.get("max_output_tokens").intValue()).isEqualTo(512);
+      assertThat(body.get("tools").isEmpty()).isTrue();
+      assertThat(body.at("/text/format/strict").booleanValue()).isTrue();
+      assertThat(body.at("/text/format/schema/properties/rules/type").toString()).isEqualTo("[\"string\",\"null\"]");
+      assertThat(body.at("/text/format/schema/additionalProperties").booleanValue()).isFalse();
+      assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY, "previous_response_id", "conversation");
+    }
+  }
+
+  @Test
+  void suggestRulesAnswersNullWhenTheTextHasNoRules() throws Exception {
+    handler = exchange -> respond(exchange, 200, response("{\"rules\":null}"));
+    try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThat(provider.suggestRules("Welcome!", credential)).isNull();
+    }
+  }
+
+  @Test
+  void suggestRulesRefusesOtherShapesLongTextAndTheKey() throws Exception {
+    for (byte[] invalid : List.of(response("{\"rules\":\"minlength: 10;\",\"apply\":true}"), response("{\"rules\":10}"),
+      response("{\"rules\":\"   \"}"), response("{\"rules\":\"" + "x".repeat(1025) + "\"}"),
+      response("{\"rules\":\"minlength: 10; " + AiCoreTest.KEY + "\"}"), response("{\"other\":\"x\"}"),
+      valid("an explanation instead"), "not-json".getBytes(StandardCharsets.UTF_8))) {
+      handler = exchange -> respond(exchange, 200, invalid);
+      try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+        assertThatThrownBy(() -> provider.suggestRules("8 or more", credential)).hasMessage("AI_INVALID_OUTPUT")
+          .hasNoCause();
+      }
+    }
+  }
+
   private static byte[] valid(String explanation) throws Exception {
     return response(AiJson.MAPPER.writeValueAsString(Map.of("explanation", explanation)));
   }

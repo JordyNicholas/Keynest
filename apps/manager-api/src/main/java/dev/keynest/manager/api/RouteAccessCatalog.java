@@ -2,6 +2,7 @@ package dev.keynest.manager.api;
 
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.ai.AiExplanationController;
+import dev.keynest.manager.ai.AiRulesSuggestionController;
 import dev.keynest.manager.auth.AuthController;
 import dev.keynest.manager.auth.BootstrapController;
 import dev.keynest.manager.policy.AccountPasswordPolicyController;
@@ -9,6 +10,7 @@ import dev.keynest.manager.policy.SiteRulesController;
 import dev.keynest.manager.tools.ToolsController;
 import dev.keynest.manager.vault.VaultController;
 import dev.keynest.manager.vault.VaultHealthController;
+import dev.keynest.manager.vault.PolicyImpactController;
 import dev.keynest.manager.vault.VaultQueryController;
 import dev.keynest.manager.vault.VaultRecentlyDeletedController;
 import java.util.List;
@@ -99,6 +101,9 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.VAULT_HEALTH, VaultHealthController.class, "check", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_SITE_RULES, SiteRulesController.class, "lookup", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.AI_RULES_SUGGEST, AiRulesSuggestionController.class, "suggest", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW, PolicyImpactController.class, "preview",
+      Access.AUTHENTICATED),
     // ADR-0029: the code step proves itself with its challenge; the account routes need a signed-in owner.
     new Route("POST", ApiPaths.AUTH_LOGIN_SECOND_FACTOR, SecondFactorController.class, "signIn", Access.PUBLIC),
     new Route("GET", ApiPaths.ACCOUNT_SECOND_FACTOR, SecondFactorController.class, "status", Access.AUTHENTICATED),
@@ -156,6 +161,8 @@ public class RouteAccessCatalog {
     "GET " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "PUT " + ApiPaths.ACCOUNT_PASSWORD_POLICY, "POST " + ApiPaths.AI_EXPLAIN,
     // Policy conversion (ADR-0030 §7) reads the account's rules and stores nothing.
     "POST " + ApiPaths.ACCOUNT_PASSWORD_POLICY_CONVERT,
+    // ADR-0039: the impact preview (counts only, charged to the reveal budget) and rules suggested from pasted text.
+    "POST " + ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW, "POST " + ApiPaths.AI_RULES_SUGGEST,
     // Site rules for an item URL (ADR-0030 §7) read the pinned site list and the account's rules; they store nothing.
     "POST " + ApiPaths.VAULT_SITE_RULES,
     // Owner email verification (slice 8b) uses the typed browser path bound to the initiating session.

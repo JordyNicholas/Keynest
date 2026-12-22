@@ -7,6 +7,6 @@ import org.springframework.boot.test.context.SpringBootTest;
   "spring.datasource.url=jdbc:h2:mem:secret-canary-operator;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
   "logging.level.dev.keynest=TRACE", "logging.level.org.springframework.security=TRACE",
   "logging.level.org.springframework.web=TRACE", "logging.level.org.springframework.http=TRACE",
-  "keynest.logging.allow-debug=true"})
+  "keynest.logging.allow-debug=true", "keynest.ai.enabled=true", "keynest.ai.rules-suggest-enabled=true"})
 class SecretCanaryOperatorDebugTest extends SecretCanaryLoggingHttpContract {
 }

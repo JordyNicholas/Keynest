@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = "keynest.ai.enabled=false")
+@SpringBootTest(properties = {"keynest.ai.enabled=false", "keynest.ai.rules-suggest-enabled=true"})
 @AutoConfigureMockMvc
 @Import(AiExplanationIntegrationTest.Config.class)
 class AiDisabledIntegrationTest {
@@ -39,6 +39,13 @@ class AiDisabledIntegrationTest {
         .content("{\"providerId\":\"test\",\"policyId\":\"keynest.default.v1\"}"))
       .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("AI_DISABLED"));
     assertThat(fake.calls).isZero();
+    // ADR-0039 §2: the suggestion is off whenever the AI features are, whatever its own switch says.
+    mvc
+      .perform(post(ApiPaths.AI_RULES_SUGGEST).header("Authorization", "Bearer " + session.token())
+        .header("X-Keynest-AI-Key", AiCoreTest.KEY).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"providerId\":\"test\",\"text\":\"8 characters or more\"}"))
+      .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("AI_DISABLED"));
+    assertThat(fake.ruleCalls).isZero();
     mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
     mvc.perform(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + session.token()))
       .andExpect(status().isOk());

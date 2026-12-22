@@ -173,6 +173,64 @@ public class AccountPasswordPolicyService {
     return view(decode(current), current.isSiteRulesEnabled());
   }
 
+  /**
+   * ADR-0039 §1: the account rules and site rules switch that saving {@code settings} would give, built the same way
+   * as {@link #update} but stored nowhere and without the policy mutation lock. Refuses what saving would refuse.
+   */
+  @Transactional(readOnly = true)
+  public AccountRules draft(UUID ownerId, Settings settings) {
+    UserAccount current = users.findById(ownerId)
+      .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid session"));
+    if (settings.mode() == null && settings.siteRules() == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+        "Choose default, length and blocklist, or custom password rules");
+    }
+    boolean siteRules = settings.siteRules() != null ? settings.siteRules() : current.isSiteRulesEnabled();
+    PasswordPolicy policy;
+    if (settings.mode() == null) {
+      if (settings.rules() != null || settings.bannedSubstrings() != null) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+          "Choose default, length and blocklist, or custom password rules");
+      }
+      policy = decode(current);
+    } else if (MODE_DEFAULT.equals(settings.mode())) {
+      policy = registry.runtime(PasswordPolicy.DEFAULT_POLICY_ID);
+    } else if (MODE_CUSTOM.equals(settings.mode()) && settings.rules() != null) {
+      policy = settings.rules().runtime(CUSTOM_ID_PREFIX + ownerId + ".draft");
+    } else if (MODE_LENGTH_BLOCKLIST.equals(settings.mode()) && settings.rules() == null) {
+      List<String> blocked = settings.bannedSubstrings() != null
+        ? settings.bannedSubstrings()
+        : decode(current).bannedSubstrings();
+      policy = lengthBlocklist(LENGTH_BLOCKLIST_ID_PREFIX + ownerId + ".draft", blocked);
+    } else {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+        "Choose default, length and blocklist, or custom password rules");
+    }
+    return new AccountRules(policy, siteRules);
+  }
+
+  /**
+   * Whether two policies check passwords the same way: the same rules, and the operator's common-password list
+   * applying to both or neither (ADR-0039 §1). Their IDs may differ.
+   */
+  public static boolean sameRules(PasswordPolicy first, PasswordPolicy second) {
+    // The expiry window doesn't change whether a password passes, so a draft that changes only it affects no item.
+    return checked(Rules.from(first)).equals(checked(Rules.from(second)))
+      && PasswordChecks.appliesTo(first) == PasswordChecks.appliesTo(second);
+  }
+
+  private static Rules checked(Rules rules) {
+    return new Rules(rules.minLength(), rules.maxLength(), rules.requireUpper(), rules.requireLower(),
+      rules.requireDigit(), rules.requireSymbol(), rules.minCategories(), rules.excludeAmbiguous(),
+      rules.forbidWhitespace(), rules.forbidUsernameSubstring(), rules.bannedSubstrings(), rules.bannedRegexes(), null,
+      rules.characterSets(), rules.maxConsecutive());
+  }
+
+  /** Whether the operator's common-password list applies under both account policies or neither (ADR-0030 §5). */
+  public static boolean sameCommonList(PasswordPolicy first, PasswordPolicy second) {
+    return PasswordChecks.appliesTo(first) == PasswordChecks.appliesTo(second);
+  }
+
   private void store(UserAccount current, Stored stored) {
     try {
       current.setPasswordPolicy(STORED.writeValueAsString(stored));
@@ -292,7 +350,19 @@ public class AccountPasswordPolicyService {
   }
 
   /** {@code siteRules}: whether Vault items with a listed site use that site's published rules (ADR-0030 §3). */
-  public record View(String id, String mode, Rules rules, boolean siteRules) {
+  /**
+   * The owner's rules as settings show them. {@code aiRulesSuggest} says whether Manager Web may offer rules suggested
+   * from pasted text (ADR-0039 §2); it is set only on the owner's own settings read and left out elsewhere.
+   */
+  public record View(String id, String mode, Rules rules, boolean siteRules,
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean aiRulesSuggest) {
+    public View(String id, String mode, Rules rules, boolean siteRules) {
+      this(id, mode, rules, siteRules, null);
+    }
+
+    public View withAiRulesSuggest(boolean offered) {
+      return new View(id, mode, rules, siteRules, offered);
+    }
   }
 
   /** The account's own rules and whether site rules apply to Vault items. */

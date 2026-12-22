@@ -48,7 +48,8 @@ class SecurityEventFilterTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"POST,/api/v1/ai/policy/explain,AI_POLICY_EXPLAIN",
+  @CsvSource({"POST,/api/v1/ai/policy/explain,AI_POLICY_EXPLAIN", "POST,/api/v1/ai/rules/suggest,AI_RULES_SUGGEST",
+    "POST,/api/v1/account/password-policy/preview,ACCOUNT_POLICY_PREVIEW",
     "POST,/api/v1/vault/restores/preview,VAULT_RESTORE_PREVIEW",
     "POST,/api/v1/vault/restores/apply,VAULT_RESTORE_APPLY", "POST,/api/v1/vault/items/batch-delete,VAULT_BATCH_DELETE",
     "POST,/api/v1/vault/health,VAULT_HEALTH_CHECK", "POST,/api/v1/vault/exports/preview,VAULT_EXPORT_PREVIEW",
