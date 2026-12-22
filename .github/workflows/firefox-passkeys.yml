@@ -59,13 +59,19 @@ jobs:
           dir="$RUNNER_TEMP/firefox-tls"; mkdir -p "$dir"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
             -addext subjectAltName=DNS:localhost -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
-          FIREFOX_BIN="$(readlink -f "$(command -v firefox)")"; test -x "$FIREFOX_BIN"
-          case "$FIREFOX_BIN" in /snap/*) echo "snap Firefox is not supported"; exit 1;; esac
-          file "$FIREFOX_BIN" | grep -q ELF || { echo "Firefox is a wrapper, not the binary"; exit 1; }
+          launcher="$(readlink -f "$(command -v firefox)")"; test -x "$launcher"
+          case "$launcher" in /snap/*) echo "snap Firefox is not supported"; exit 1;; esac
+          # The command on the path can be a launcher script; the install directory is the one holding omni.ja.
+          install=""
+          for candidate in "$(dirname "$launcher")" /usr/lib/firefox /opt/firefox /usr/lib64/firefox; do
+            if [ -f "$candidate/omni.ja" ] && [ -x "$candidate/firefox" ]; then install="$candidate"; break; fi
+          done
+          test -n "$install" || { echo "no Firefox install directory found"; exit 1; }
+          FIREFOX_BIN="$install/firefox"
           echo "FIREFOX_BIN=$FIREFOX_BIN" >> "$GITHUB_ENV"
           # Firefox blocks WebAuthn on a page opened through a certificate override, so this runner's Firefox trusts the
           # one-day certificate through an enterprise policy. The runner is discarded after the job.
-          policies="$(dirname "$FIREFOX_BIN")/distribution"
+          policies="$install/distribution"
           sudo mkdir -p "$policies"
           printf '{"policies":{"Certificates":{"Install":["%s"]}}}\n' "$dir/cert.pem" | sudo tee "$policies/policies.json" > /dev/null
           GECKODRIVER="${GECKOWEBDRIVER:+$GECKOWEBDRIVER/}geckodriver"; command -v "$GECKODRIVER" || test -x "$GECKODRIVER"
