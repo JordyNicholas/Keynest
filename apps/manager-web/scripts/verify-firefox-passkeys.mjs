@@ -93,8 +93,10 @@ async function main() {
     stage = 'LAUNCH';
     await start({ browserName: 'firefox', acceptInsecureCerts: true, 'moz:firefoxOptions': {
       ...(process.env.FIREFOX_BIN ? { binary: process.env.FIREFOX_BIN } : {}), args: ['-headless'],
-      // The front's certificate is self-signed and accepted for this session only; let WebAuthn run on such a page.
-      prefs: { 'security.webauthn.allow_with_certificate_override': true, 'network.dns.disableIPv6': true } } });
+      // The workflow has this Firefox trust the front's one-day certificate; the override pref is a second guard. The
+      // WebDriver virtual authenticator answers through Firefox's test token, and no USB key is waited for.
+      prefs: { 'security.webauthn.allow_with_certificate_override': true, 'network.dns.disableIPv6': true,
+        'security.webauth.webauthn_enable_softtoken': true, 'security.webauth.webauthn_enable_usbtoken': false } } });
 
     stage = 'AUTHENTICATOR';
     authenticator = await command('POST', '/webauthn/authenticator', { protocol: 'ctap2', transport: 'internal',
