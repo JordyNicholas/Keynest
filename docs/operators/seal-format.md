@@ -19,10 +19,11 @@ Invalid values or combinations stop startup.
 - **Reads** accept v1 and v2 until the floor is raised. Then every read path refuses v1: reveal, export, restore comparison and the duplicate check.
 - **The floor is configuration, not data.** A database writer cannot lower it. `vault_items.seal_version` only records each row's format for progress and the startup check. Reads always parse the envelope itself, so a row whose v1 envelope is recorded as v2 is still refused under the floor.
 - **Item AAD v2.** Every Seal v2 write (new items, password updates, restored items and migrated rows) seals under item AAD v2: the item AAD v1 fields with version byte `0x02`, followed by the row's generation (8 bytes, big-endian). The generation starts at 1 and rises by one with every new envelope, in the same transaction. A reveal therefore proves which generation the envelope was sealed for: an older envelope put back under the current generation, the current envelope under another generation, or an envelope moved to another item does not open. Seal v1 writes stay on item AAD v1, so a build that only reads item AAD v1 can still open them.
+- **Item AAD v3 (ADR-0035).** With [sealed item details](metadata-sealing.md), the default from that release on, every write instead uses item AAD v3: item AAD v2's fields with version byte `0x03`, the plain policy family in place of the full policy ID and a SHA-256 of the full ID, which the sealed details hold. This holds for Seal v1 and Seal v2 writes alike. The item AAD floor and every count on this page treat item AAD v3 as current, like v2.
 - **The migration** walks the rows that are not yet v2 on item AAD v2, in id order and bounded batches. Each row is handled in its own transaction under the owner's lock, the same lock user edits take:
   - the envelope is opened with the row's recorded AAD (the legacy policy ID, item AAD v1 or item AAD v2);
   - the same plaintext is sealed as v2 under item AAD v2 for the row's next generation;
-  - `aad_version` is set to item AAD v2. A row on item AAD v2 is never rewritten to a lower version.
+  - `aad_version` is set to item AAD v2, or v3 with sealed item details. A row on item AAD v2 or v3 is never rewritten below item AAD v2 by this migration (only the [way back](metadata-sealing.md#going-back-to-an-earlier-release) takes a row from v3 to v2, or to v1 with the keyring off and the Seal v1 writer).
 
   Legacy rows therefore also gain their per-item binding. Labels, expiry and `updated_at` do not change.
 - **Progress survives restarts.** A migrated row leaves the pending set, so a restarted or second API instance carries on where the rows left off and never re-encrypts a finished row.
@@ -41,13 +42,13 @@ Invalid values or combinations stop startup.
 1. Every API instance that shares the database must run a build that reads v2 before any instance writes v2; older builds fail on v2 rows. Before enabling the migration or the floor, every instance must also run a V14-aware build (this release or later). Older builds do not maintain `seal_version`.
 2. Back up the database. Keep the vault key and key ID separately ([database migrations](database-migrations.md)).
 3. Set `KEYNEST_VAULT_SEAL_FORMAT=v2` and `KEYNEST_VAULT_SEAL_MIGRATION_ENABLED=true`, then restart.
-4. Wait for `Seal v2 migration complete`. If rows could not be migrated, find them, fix or delete them, and let the next pass retry them. To find them, use `SELECT id FROM vault_items WHERE seal_version IS DISTINCT FROM 2 OR aad_version IS DISTINCT FROM 2`. The usual cause is a wrong vault key.
+4. Wait for `Seal v2 migration complete`. If rows could not be migrated, find them, fix or delete them, and let the next pass retry them. To find them, use `SELECT id FROM vault_items WHERE seal_version IS DISTINCT FROM 2 OR aad_version NOT IN (2, 3) OR aad_version IS NULL`. The usual cause is a wrong vault key.
 5. Set `KEYNEST_VAULT_SEAL_FLOOR=v2`, optionally turn the migration off, and restart. Startup confirms that nothing is pending.
 6. Set `KEYNEST_VAULT_AAD_FLOOR=v2` and restart. With the keyring, raise it after the Seal floor and before the legacy-key floor ([keyring](keyring.md)). An installation that raised the Seal floor with an earlier release has rows on item AAD v1: turn the migration on again first, and wait for `Seal v2 migration complete`.
 
 ## Floors Manager raises itself
 
-With the keyring on, the default, every new or changed item is written as Seal v2 under item AAD v2 with its owner's data key. So once no stored row is below a floor, nothing Manager writes will be either, and Manager raises that floor itself (ADR-0033 §5, T05):
+With the keyring on, the default, every new or changed item is written as Seal v2 under item AAD v3 (item AAD v2 with `KEYNEST_VAULT_METADATA=plain`) with its owner's data key. So once no stored row is below a floor, nothing Manager writes will be either, and Manager raises that floor itself (ADR-0033 §5, T05):
 
 - **When:** at every start, and when a migration pass reports none pending.
 - **Which:** the Seal floor once no row is below Seal v2, then the item AAD floor once no row is below item AAD v2, then the legacy-key floor once no item or second-factor secret uses the legacy key. A new installation gets all three at its first start; an upgraded one gets them when its [migration](keyring.md#moving-an-upgraded-installation-to-data-keys) finishes.
@@ -81,7 +82,7 @@ C="docker compose -p keynest-smoke -f deploy/docker-compose.yml"
 export KEYNEST_KEYRING_ENABLED=false
 ```
 
-The rollout is about the environment vault key, so the run keeps the keyring off. With the keyring on, the default, a new installation writes Seal v2 on item AAD v2 from the start ([keyring](keyring.md)).
+The rollout is about the environment vault key, so the run keeps the keyring off. With the keyring on, the default, a new installation writes Seal v2 on item AAD v3 from the start ([keyring](keyring.md)).
 
 Startup failures take 10 to 30 seconds to appear in the log. Steps 2 and 5 therefore wait before searching it.
 
@@ -91,7 +92,7 @@ Startup failures take 10 to 30 seconds to appear in the log. Steps 2 and 5 there
    $C up --build -d
    ```
 
-   Create the first owner with the setup token from `$C logs manager-api | grep "KEYNEST SETUP TOKEN"` (see the README quickstart for the rest). Then add three or four Vault items. Reveal one to confirm it opens. Then check the database: every row should show `seal_version` 1 and `aad_version` 1.
+   Create the first owner with the setup token from `$C logs manager-api | grep "KEYNEST SETUP TOKEN"` (see the README quickstart for the rest). Then add three or four Vault items. Reveal one to confirm it opens. Then check the database: every row should show `seal_version` 1 and `aad_version` 3 (item AAD v3, because the item details are sealed; with `KEYNEST_VAULT_METADATA=plain` it shows 1, as before).
 
    ```bash
    $C exec postgres psql -U keynest -d keynest -c "SELECT seal_version, aad_version, count(*) FROM vault_items GROUP BY 1, 2"
@@ -110,7 +111,7 @@ Startup failures take 10 to 30 seconds to appear in the log. Steps 2 and 5 there
    $C logs -f manager-api | grep "Seal v2 migration"
    ```
 
-   Within a few seconds the log should show `Seal v2 migration complete: N rows migrated in the last pass, none pending.` Press Ctrl+C to stop following it. Rerun the query from step 1: every row should now show `seal_version` 2 and `aad_version` 2. Reveal every item in the Web app and add one more item.
+   Within a few seconds the log should show `Seal v2 migration complete: N rows migrated in the last pass, none pending.` Press Ctrl+C to stop following it. Rerun the query from step 1: every row should now show `seal_version` 2 and `aad_version` 3 (2 with `KEYNEST_VAULT_METADATA=plain`). Reveal every item in the Web app and add one more item.
 4. **Raise the floors.**
 
    ```bash
@@ -138,7 +139,7 @@ Report what you saw in the issue that tracks the smoke run.
 
 - **Floors.** Set `KEYNEST_VAULT_AAD_FLOOR=v1`, then `KEYNEST_VAULT_SEAL_FLOOR=v1`, and restart. v1 envelopes and item AAD v1 rows open again, which also re-opens the downgrade risk below.
 - **Writer.** Set the format back to `v1` (after lowering the floors) and restart. Rows already on v2 stay v2 and still open. Items changed or restored after that, without the keyring's data keys, are rewritten as Seal v1 on item AAD v1, so they lose the generation binding until the migration moves them again.
-- **Binary.** A build without v2 support cannot open v2 rows, and a build without item AAD v2 support cannot open rows written by this release with Seal v2. After any such write, do not roll back to such a build unless you also restore a database backup taken before those writes began. Items changed after that backup are lost.
+- **Binary.** A build without v2 support cannot open v2 rows, and a build without item AAD v2 support cannot open rows written by this release with Seal v2. After any such write, do not roll back to such a build unless you also restore a database backup taken before those writes began. Items changed after that backup are lost. A build before ADR-0035 cannot open rows on item AAD v3: take the [way back](metadata-sealing.md#going-back-to-an-earlier-release) first.
 - **Portable export.** Owners can carry items through a `.keynest` export, which stays on Seal v1. It is per owner and needs each owner's file passphrase.
 
 ## Limits
