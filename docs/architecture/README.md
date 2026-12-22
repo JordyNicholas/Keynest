@@ -58,6 +58,8 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0036 Recently deleted Vault items](decisions/ADR-0036-recently-deleted.md) was **accepted** and **built** on December 22, 2026 (#586, ADR-0033 §5, T23; owner decision D35). Deleting moves an item to Recently deleted for 30 days (an operator setting from 1 to 90), where the owner can recover it without a password or delete it permanently with the account password; a job purges it after that. Built in three steps: the API (#587), Manager Web (#588) and the guides, with the [operator page](../operators/recently-deleted.md); T23 is now Low, accepted.
 
+[0037 Zero-knowledge study: where Vault items are opened](decisions/ADR-0037-zero-knowledge-study.md) was **accepted** on December 22, 2026 (#590, ADR-0033 §5, T06; owner decision D36). Keynest stays server-managed and says so; full zero knowledge is a later project that needs a store-signed extension or native app and an outside review; opt-in items sealed on the owner's device may follow the AI plan; the AI plan uses names, addresses, rules and dates, never secrets.
+
 ## Proposed decisions
 
 None is open.
