@@ -20,7 +20,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { ORIGIN, front, seed, webDriver } from './webdriver-fixture.mjs';
+import { ORIGIN, eventually, front, seed, webDriver } from './webdriver-fixture.mjs';
 
 const DRIVER = process.env.KEYNEST_SAFARI_DRIVER ?? 'http://127.0.0.1:4444';
 const SESSION = '__Host-keynest-session';

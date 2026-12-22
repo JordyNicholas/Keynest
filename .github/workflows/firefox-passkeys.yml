@@ -14,6 +14,8 @@ on:
       - "apps/manager-api/src/main/java/dev/keynest/manager/security/**"
       - "apps/manager-api/src/main/resources/**"
       - "apps/manager-web/**"
+      - "apps/manager-api/pom.xml"
+      - "pom.xml"
       - ".github/workflows/firefox-passkeys.yml"
   schedule:
     - cron: "53 6 * * *"
@@ -52,14 +54,20 @@ jobs:
           npm ci --prefix apps/manager-web
           npm run build --prefix apps/manager-web
 
-      - name: Make a one-day localhost certificate and find Firefox and geckodriver
+      - name: Make a one-day localhost certificate, find Firefox and geckodriver, and have Firefox trust the certificate
         run: |
           dir="$RUNNER_TEMP/firefox-tls"; mkdir -p "$dir"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
             -addext subjectAltName=DNS:localhost -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
-          FIREFOX_BIN="$(command -v firefox)"; test -n "$FIREFOX_BIN"
-          case "$(readlink -f "$FIREFOX_BIN")" in /snap/*) echo "snap Firefox is not supported"; exit 1;; esac
+          FIREFOX_BIN="$(readlink -f "$(command -v firefox)")"; test -x "$FIREFOX_BIN"
+          case "$FIREFOX_BIN" in /snap/*) echo "snap Firefox is not supported"; exit 1;; esac
+          file "$FIREFOX_BIN" | grep -q ELF || { echo "Firefox is a wrapper, not the binary"; exit 1; }
           echo "FIREFOX_BIN=$FIREFOX_BIN" >> "$GITHUB_ENV"
+          # Firefox blocks WebAuthn on a page opened through a certificate override, so this runner's Firefox trusts the
+          # one-day certificate through an enterprise policy. The runner is discarded after the job.
+          policies="$(dirname "$FIREFOX_BIN")/distribution"
+          sudo mkdir -p "$policies"
+          printf '{"policies":{"Certificates":{"Install":["%s"]}}}\n' "$dir/cert.pem" | sudo tee "$policies/policies.json" > /dev/null
           GECKODRIVER="${GECKOWEBDRIVER:+$GECKOWEBDRIVER/}geckodriver"; command -v "$GECKODRIVER" || test -x "$GECKODRIVER"
           echo "GECKODRIVER=$GECKODRIVER" >> "$GITHUB_ENV"
           "$FIREFOX_BIN" --version
@@ -82,6 +90,7 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:8080/actuator/health/readiness > /dev/null
+          curl -fsS http://127.0.0.1:4444/status > /dev/null
 
       - name: Drive Firefox through adding and using a passkey
         env:
@@ -90,6 +99,8 @@ jobs:
           KEYNEST_FIREFOX_API_LOG: ${{ runner.temp }}/api.log
         run: node apps/manager-web/scripts/verify-firefox-passkeys.mjs --disposable
 
-      - name: Remove the certificate
+      - name: Remove the certificate and the policy
         if: always()
-        run: rm -rf "$RUNNER_TEMP/firefox-tls"
+        run: |
+          if [ -n "${FIREFOX_BIN:-}" ]; then sudo rm -f "$(dirname "$FIREFOX_BIN")/distribution/policies.json"; fi
+          rm -rf "$RUNNER_TEMP/firefox-tls"
