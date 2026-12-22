@@ -36,6 +36,19 @@ class AiCoreTest {
         throw failure;
       return output;
     }
+
+    int ruleCalls;
+    String ruleText;
+    String rules = "minlength: 10; maxlength: 20; required: digit; allowed: lower, digit;";
+    @Override
+    public String suggestRules(String ruleText, ProviderCredential credential) {
+      ruleCalls++;
+      this.ruleText = ruleText;
+      lastCredential = credential;
+      if (failure != null)
+        throw failure;
+      return rules;
+    }
   }
 
   @Test

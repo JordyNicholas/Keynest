@@ -66,9 +66,13 @@ public final class ApiPaths {
   public static final String VAULT_RESTORE_PREVIEW = VAULT_RESTORES + "/preview";
   public static final String VAULT_RESTORE_APPLY = VAULT_RESTORES + "/apply";
   public static final String AI_EXPLAIN = API_V1 + "/ai/policy/explain";
+  /** ADR-0039 §2: Password Rules suggested from the owner's pasted rule text. */
+  public static final String AI_RULES_SUGGEST = API_V1 + "/ai/rules/suggest";
   public static final String ACCOUNT_PASSWORD_POLICY = API_V1 + "/account/password-policy";
   /** Converts between policy files, site rules strings and the account's rules (ADR-0030 §7). */
   public static final String ACCOUNT_PASSWORD_POLICY_CONVERT = ACCOUNT_PASSWORD_POLICY + "/convert";
+  /** ADR-0039 §1: counts of the items a draft of the account rules would affect; saves nothing. */
+  public static final String ACCOUNT_PASSWORD_POLICY_PREVIEW = ACCOUNT_PASSWORD_POLICY + "/preview";
   /** ADR-0029: the owner's authenticator-app second factor. */
   public static final String ACCOUNT_SECOND_FACTOR = API_V1 + "/account/second-factor";
   /** ADR-0033 §2: the owner's own recent security events. */
@@ -97,7 +101,8 @@ public final class ApiPaths {
     BROWSER_LOGOUT_ALL, BROWSER_PASSWORD, BROWSER_UNLOCK, AUTH_LOGIN_SECOND_FACTOR, BROWSER_LOGIN_SECOND_FACTOR,
     ACCOUNT_SECOND_FACTOR_SETUP, ACCOUNT_SECOND_FACTOR_CONFIRM, ACCOUNT_SECOND_FACTOR_RECOVERY_CODES,
     ACCOUNT_SECOND_FACTOR_DISABLE, ACCOUNT_PASSWORD_POLICY_CONVERT, BROWSER_PASSKEY_CHECK, ACCOUNT_PASSKEYS,
-    ACCOUNT_PASSKEYS_OPTIONS, ACCOUNT_PASSKEYS_REQUIRED, ACCOUNT_PASSKEY_RENAME, ACCOUNT_PASSKEY_REMOVE);
+    ACCOUNT_PASSKEYS_OPTIONS, ACCOUNT_PASSKEYS_REQUIRED, ACCOUNT_PASSKEY_RENAME, ACCOUNT_PASSKEY_REMOVE,
+    ACCOUNT_PASSWORD_POLICY_PREVIEW, AI_RULES_SUGGEST);
 
   private ApiPaths() {
   }

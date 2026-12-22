@@ -1,0 +1,63 @@
+package dev.keynest.manager.ai;
+
+import dev.keynest.manager.auth.RequestOwner;
+import dev.keynest.manager.http.ApiPaths;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.util.Collections;
+import java.util.Map;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * ADR-0039 §2: rules suggested from the owner's pasted rule text. Same transport rules as the explanation (ADR-0010):
+ * owner from the session first, an 8 KiB JSON body of exactly {@code providerId} and {@code text}, the key in
+ * {@code X-Keynest-AI-Key}, fixed error codes and no-store.
+ */
+@RestController
+public class AiRulesSuggestionController {
+  private final AiRulesSuggestionService suggestions;
+
+  public AiRulesSuggestionController(AiRulesSuggestionService suggestions) {
+    this.suggestions = suggestions;
+  }
+
+  @PostMapping(path = ApiPaths.AI_RULES_SUGGEST, produces = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<AiRulesSuggestionService.Suggestion> suggest(HttpServletRequest request) {
+    var user = RequestOwner.require(request);
+    suggestions.requireEnabled();
+    try {
+      if (request.getContentType() == null
+        || !MediaType.APPLICATION_JSON.isCompatibleWith(MediaType.parseMediaType(request.getContentType()))) {
+        throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);
+      }
+      byte[] body = request.getInputStream().readNBytes(8193);
+      if (body.length > 8192)
+        throw new AiFailure(AiFailure.Code.AI_REQUEST_TOO_LARGE);
+      var node = AiJson.read(body, AiFailure.Code.AI_INVALID_REQUEST);
+      if (!node.isObject() || node.size() != 2 || !node.path("providerId").isTextual()
+        || !node.path("text").isTextual()) {
+        throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);
+      }
+      var keys = Collections.list(request.getHeaders("X-Keynest-AI-Key"));
+      if (keys.size() > 1)
+        throw new AiFailure(AiFailure.Code.AI_CREDENTIAL_INVALID);
+      return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(suggestions.suggest(user.getId(),
+        node.get("providerId").textValue(), node.get("text").textValue(), keys.isEmpty() ? null : keys.getFirst()));
+    } catch (AiFailure failure) {
+      throw failure;
+    } catch (IOException | IllegalArgumentException ignored) {
+      throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);
+    }
+  }
+
+  @ExceptionHandler(AiFailure.class)
+  public ResponseEntity<Map<String, String>> failure(AiFailure failure) {
+    return ResponseEntity.status(failure.code().status()).cacheControl(CacheControl.noStore())
+      .body(Map.of("error", failure.code().name()));
+  }
+}

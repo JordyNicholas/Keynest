@@ -1581,6 +1581,35 @@ abstract class BrowserLifecycleHttpContract {
       .as("bearer sessions keep their own seven days").isEqualTo(200);
   }
 
+  /**
+   * ADR-0039 §1: an impact preview counts as one reveal for a browser session, a refused draft counts nothing, bearer
+   * previews are not counted, and both new routes need the CSRF check like the other cookie routes.
+   */
+  @Test
+  void browserImpactPreviewsCountTowardTheRevealBudget() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    String bearer = "Bearer " + owner.token();
+    var session = signIn(owner.email(), PASSWORD);
+    String preview = ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW;
+    String draft = "{\"mode\":\"default\"}";
+    for (String csrf : new String[]{null, "synthetic-not-a-presentation"})
+      assertThat(read(() -> json(post(preview), draft), session, csrf).getStatus()).as("preview csrf=" + csrf)
+        .isEqualTo(403);
+    assertThat(read(() -> json(post(ApiPaths.AI_RULES_SUGGEST), "{\"providerId\":\"x\",\"text\":\"y\"}"), session, null)
+      .getStatus()).as("suggest without CSRF").isEqualTo(403);
+    for (int i = 0; i < 3; i++)
+      assertThat(read(() -> json(post(preview), "{}"), session, session.csrf()).getStatus()).as("refused draft")
+        .isEqualTo(400);
+    for (int i = 0; i < 10; i++)
+      assertThat(read(() -> json(post(preview), draft), session, session.csrf()).getStatus()).as("preview " + (i + 1))
+        .isEqualTo(200);
+    var refused = read(() -> json(post(preview), draft), session, session.csrf());
+    assertThat(refused.getStatus()).isEqualTo(403);
+    assertThat(refused.getContentAsString()).isEqualTo("{\"error\":\"reveal_unlock_required\"}");
+    assertThat(send(json(post(preview), draft).header("Authorization", bearer)).getStatus())
+      .as("bearer clients are not counted").isEqualTo(200);
+  }
+
   /** ADR-0033 §2: ten reveals in five minutes per browser session, then the account password again. */
   @Test
   void browserRevealsNeedThePasswordAgainAfterTheBudget() throws Exception {

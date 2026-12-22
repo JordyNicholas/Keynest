@@ -17,12 +17,12 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.ai.OpenAiProvider",
-    "source_sha256": "ec9642d802ff400f73b46f89f1b24ae6999c4c6330f34843daffe26526e64674",
+    "source_sha256": "d81e36fe7642c2d8a0dc2af63f0028f02fa9b58908c81dade16448181edc4990",
     "findings": [
       {
         "type": "REC_CATCH_EXCEPTION",
         "priority": 2,
-        "method": "explain",
+        "method": "call",
         "field": "",
         "count": 1,
         "reason": "sanitized-failure-boundary"
@@ -390,7 +390,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$Rules",
-    "source_sha256": "97a92122e055d9f2d421dcd55f9ffbd8fa74e4df63a7a9e5729312bb501e0c93",
+    "source_sha256": "648a2e9a71b07e90f11f4532ea65127c2016bd7665cb33ec7ffae26603db2b02",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -429,7 +429,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$CharacterSets",
-    "source_sha256": "97a92122e055d9f2d421dcd55f9ffbd8fa74e4df63a7a9e5729312bb501e0c93",
+    "source_sha256": "648a2e9a71b07e90f11f4532ea65127c2016bd7665cb33ec7ffae26603db2b02",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -468,7 +468,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$Converted",
-    "source_sha256": "97a92122e055d9f2d421dcd55f9ffbd8fa74e4df63a7a9e5729312bb501e0c93",
+    "source_sha256": "648a2e9a71b07e90f11f4532ea65127c2016bd7665cb33ec7ffae26603db2b02",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -555,7 +555,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$Settings",
-    "source_sha256": "97a92122e055d9f2d421dcd55f9ffbd8fa74e4df63a7a9e5729312bb501e0c93",
+    "source_sha256": "648a2e9a71b07e90f11f4532ea65127c2016bd7665cb33ec7ffae26603db2b02",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -1244,7 +1244,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultHealthService",
-    "source_sha256": "0e2e06aadda106801bf561db711a7468c8c12a3be76996b55e0dc9985e2a4797",
+    "source_sha256": "603d906626442ecd5eafe4348923d5659098591051a354a6e71533b7f5ce9e4e",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1267,7 +1267,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.security.SecurityEventLogger",
-    "source_sha256": "e8957aefa52372d8491e25bf1e444a7b68d7eae8f6bde401f704508331b2e1d9",
+    "source_sha256": "ce941dac9d73a2f2bee5ecfd2914dc1538489a7fdfee637edac313a303c13629",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1314,6 +1314,59 @@
         "field": "items",
         "count": 1,
         "reason": "owner-metadata-transport"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.ai.AiRulesSuggestionService",
+    "source_sha256": "a403dc2d05b28fd74d32ca5f43f018806f8297b4f6eddd352b904b9032d2292f",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "properties",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultHealthService$Impact",
+    "source_sha256": "603d906626442ecd5eafe4348923d5659098591051a354a6e71533b7f5ce9e4e",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP",
+        "priority": 2,
+        "method": "byReason",
+        "field": "byReason",
+        "count": 1,
+        "reason": "owner-metadata-transport"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "byReason",
+        "count": 1,
+        "reason": "owner-metadata-transport"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.policy.AccountPasswordPolicyController",
+    "source_sha256": "4ae31e345d64cdadfc0f2203e932ae9ed8dd53549631fc2e4ecf3edb926b5608",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "ai",
+        "count": 1,
+        "reason": "operator-configuration-binding"
       }
     ]
   }

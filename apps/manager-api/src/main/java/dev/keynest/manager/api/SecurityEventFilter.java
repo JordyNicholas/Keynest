@@ -108,6 +108,10 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.VAULT_EXPORT_DOWNLOAD;
       if (ApiPaths.AI_EXPLAIN.equals(path))
         return Action.AI_POLICY_EXPLAIN;
+      if (ApiPaths.AI_RULES_SUGGEST.equals(path))
+        return Action.AI_RULES_SUGGEST;
+      if (ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW.equals(path))
+        return Action.ACCOUNT_POLICY_PREVIEW;
       if (ApiPaths.REGISTRATION_REQUEST.equals(path))
         return Action.REGISTRATION_REQUEST;
       if (ApiPaths.REGISTRATION_ACTIVATE.equals(path))

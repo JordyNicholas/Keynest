@@ -40,6 +40,7 @@ import org.springframework.test.annotation.DirtiesContext;
  */
 @ExtendWith(OutputCaptureExtension.class)
 @DirtiesContext
+@org.springframework.context.annotation.Import(SecretCanaryLoggingHttpContract.CanaryAi.class)
 abstract class SecretCanaryLoggingHttpContract {
   /** Every logger the variants raise; logging is shared by the whole test JVM, so later contexts must not inherit it. */
   private static final List<String> RAISED = List.of("dev.keynest", "org.springframework.security",
@@ -58,6 +59,31 @@ abstract class SecretCanaryLoggingHttpContract {
   JdbcTemplate jdbc;
   @Autowired
   SecurityEventStore securityEvents;
+
+  /** ADR-0039 §5: a provider that answers rules, so the pasted text and the suggested rules join the canaries. */
+  @org.springframework.boot.test.context.TestConfiguration
+  static class CanaryAi {
+    @org.springframework.context.annotation.Bean
+    dev.keynest.manager.ai.AiProvider canaryAiProvider() {
+      return new dev.keynest.manager.ai.AiProvider() {
+        @Override
+        public String id() {
+          return "canary";
+        }
+
+        @Override
+        public String explain(dev.keynest.manager.ai.PolicyFacts facts,
+          dev.keynest.manager.ai.ProviderCredential credential) {
+          return "Explanation.";
+        }
+
+        @Override
+        public String suggestRules(String ruleText, dev.keynest.manager.ai.ProviderCredential credential) {
+          return "minlength: 23; maxlength: 97; required: digit; allowed: lower, digit;";
+        }
+      };
+    }
+  }
 
   @Test
   void noCanaryReachesTheLogsSecurityEventsOrErrorBodies(CapturedOutput output) throws Exception {
@@ -116,6 +142,17 @@ abstract class SecretCanaryLoggingHttpContract {
         .put("accountPassword", master).put("backupPassphrase", backup).toString());
     assertThat(download.statusCode()).as("export download").isEqualTo(200);
 
+    // ADR-0039: the pasted rule text and the rules suggested from it, and an impact preview.
+    String pasted = "Use " + canary("Paste") + " as a guide: 23 to 97 characters, with a digit.";
+    var suggested = send("POST", ApiPaths.AI_RULES_SUGGEST, bearer,
+      JSON.createObjectNode().put("providerId", "canary").put("text", pasted).toString(), "X-Keynest-AI-Key",
+      "synthetic-canary-provider-key");
+    assertThat(suggested.statusCode()).as("rules suggestion").isEqualTo(200);
+    String rules = JSON.readTree(suggested.body()).path("rules").asText();
+    assertThat(rules).contains("minlength: 23");
+    assertThat(send("POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW, bearer, "{\"mode\":\"default\"}").statusCode())
+      .as("impact preview").isEqualTo(200);
+
     // Refused and malformed requests that carry the canaries: the answers must not echo them.
     error(send("POST", ApiPaths.AUTH_LOGIN, null, "{\"email\":\"" + email + "\",\"password\":\"" + master));
     error(send("POST", ApiPaths.AUTH_LOGIN, null, "{\"email\":\"" + email + "\",\"password\":[\"" + master + "\"]}"));
@@ -133,6 +170,9 @@ abstract class SecretCanaryLoggingHttpContract {
     var canaries = new java.util.LinkedHashMap<String, String>(Map.of("account password", master, "Vault password",
       vaultPassword, "backup passphrase", backup, "bearer", bearer, "authenticator key", authenticatorKey,
       "checked password", candidate, "generated password", generatedPassword, "password hash", hash));
+    canaries.put("pasted rule text", pasted);
+    canaries.put("suggested rules", rules);
+    canaries.put("AI key", "synthetic-canary-provider-key");
     for (int i = 0; i < recoveryCodes.size(); i++)
       canaries.put("recovery code " + (i + 1), recoveryCodes.get(i));
     // Events are written by a background batch about once a second; write what is queued now before reading.
@@ -179,10 +219,17 @@ abstract class SecretCanaryLoggingHttpContract {
   }
 
   private HttpResponse<String> send(String method, String path, String bearer, String body) throws Exception {
+    return send(method, path, bearer, body, null, null);
+  }
+
+  private HttpResponse<String> send(String method, String path, String bearer, String body, String header, String value)
+    throws Exception {
     var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(20))
       .header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(body));
     if (bearer != null)
       request.header("Authorization", "Bearer " + bearer);
+    if (header != null)
+      request.header(header, value);
     return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
   }
 

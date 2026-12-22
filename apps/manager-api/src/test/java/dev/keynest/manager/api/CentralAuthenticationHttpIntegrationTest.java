@@ -83,7 +83,8 @@ class CentralAuthenticationHttpIntegrationTest {
       {"POST", ApiPaths.AUTH_LOGOUT_ALL}, {"POST", ApiPaths.AUTH_ME}, {"POST", ApiPaths.AI_EXPLAIN},
       {"POST", ApiPaths.VAULT_EXPORT_PREVIEW}, {"POST", ApiPaths.VAULT_EXPORT_DOWNLOAD},
       {"POST", ApiPaths.VAULT_RESTORE_PREVIEW}, {"POST", ApiPaths.VAULT_RESTORE_APPLY},
-      {"POST", ApiPaths.VAULT_BATCH_DELETE}, {"POST", ApiPaths.VAULT_HEALTH}}) {
+      {"POST", ApiPaths.VAULT_BATCH_DELETE}, {"POST", ApiPaths.VAULT_HEALTH}, {"POST", ApiPaths.AI_RULES_SUGGEST},
+      {"POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW}}) {
       var denied = request(target[0], target[1], "{not valid JSON");
       assertThat(denied.statusCode()).isEqualTo(401);
       assertThat(denied.headers().firstValue("Cache-Control")).contains("no-store");
