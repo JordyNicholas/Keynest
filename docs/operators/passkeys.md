@@ -9,7 +9,7 @@ Passkeys need nothing turned on beyond what a browser-session installation alrea
 - browser sessions are on ([browser sessions](browser-sessions.md)), and
 - `KEYNEST_BROWSER_ORIGIN` is an `https` address whose host is a name, not an IP address.
 
-Otherwise passkeys are off: the passkey routes answer `404`, Manager Web doesn't show the Passkeys section, and the API logs a warning if `KEYNEST_PASSKEY_RP_ID` is set or the origin is an IP address. The bearer routes (`/api/v1/auth/login` and scripts) never take a passkey.
+Otherwise passkeys are off: the passkey routes answer `404` and Manager Web doesn't show the Passkeys section. The API logs a warning if `KEYNEST_PASSKEY_RP_ID` is set while browser sessions or the origin are missing, or if the origin is an IP address; setting `KEYNEST_PASSKEY_RP_ID` with an IP address origin stops the start. The bearer routes (`/api/v1/auth/login` and scripts) never take a passkey.
 
 ## Settings
 
@@ -30,13 +30,13 @@ Before the move, ask owners who use passkeys to:
 
 If you expect to move between subdomains of one domain, set `KEYNEST_PASSKEY_RP_ID` to that domain from the start; then moving between its subdomains keeps the passkeys working.
 
-If passkeys become off (browser sessions off, or no `KEYNEST_BROWSER_ORIGIN`), **Passkey required** is no longer enforced, so no owner is locked out by a configuration change: codes work again. At startup the API logs how many accounts have the switch on in that case. Turning passkeys back on enforces it again.
+If passkeys become off (browser sessions off, no `KEYNEST_BROWSER_ORIGIN`, or an origin that is an IP address), **Passkey required** is no longer enforced, so no owner is locked out by a configuration change: codes work again. At startup the API logs how many accounts have the switch on in that case. Turning passkeys back on enforces it again.
 
 ## Before owners use them
 
 - **Scripts that sign in with a password and a code stop working** for an owner who turns **Passkey required** on, because the bearer sign-in then takes only a recovery code. Scoped tokens for scripts are a later item (C8).
 - **Turning Passkey required on signs out every other session of that owner.** Adding a passkey doesn't.
-- **Recovery codes keep working** with the switch on, as the way back when every passkey is lost. A fake site could still ask for one; each use shows in the owner's Recent activity.
+- **Recovery codes keep working** with the switch on, as the way back when every passkey is lost. A fake site could still ask for one. A recovery code used to sign in is not listed in the owner's Recent activity today, because sign-in events don't name the account yet; one used to reveal more or to change two-step settings is.
 - **Backups.** Passkeys are public keys, so they are stored as they are, not sealed. They are in the database and are backed up and restored with it, not with a Vault export. A database restored from an older backup brings back the passkeys and the switch of its time.
 - **More than one instance.** Passkey challenges are in the database, so any instance can finish a ceremony that another started.
 
@@ -50,13 +50,13 @@ Releases before passkeys ignore the passkey tables (`account_passkeys`, `passkey
 
 - an owner with passkeys signs in with an authenticator code or a recovery code; two-step sign-in stays on, so the password alone never signs in;
 - **Passkey required is not enforced**, so those accounts lose their protection against phishing until this release is back;
-- if an owner turns two-step sign-in off under the older release, their passkeys stay in the database but count for nothing, and this release's cleanup removes them when it returns.
+- if an owner turns two-step sign-in off under the older release, their passkeys stay in the database; when this release returns they count for nothing and its cleanup removes them, unless the owner turned two-step sign-in on again under the older release, in which case the old passkeys count again.
 
 Moving back to this release needs nothing: the passkeys and the switch apply again.
 
 ## Events
 
-Passkey use and changes are security events: `AUTH_SECOND_FACTOR_PASSKEY` (a sign-in finished with a passkey), `BROWSER_UNLOCK_PASSKEY` and `BROWSER_UNLOCK_RECOVERY_CODE` (reveals unlocked), `PASSKEY_CHECK`, `PASSKEY_OPTIONS`, `PASSKEY_ADD`, `PASSKEY_RENAME`, `PASSKEY_REMOVE`, `PASSKEY_REQUIRED_ON`, `PASSKEY_REQUIRED_OFF` and `PASSKEY_COUNTER_REFUSED`. The last one means a passkey's signature counter did not move forward, which can mean a cloned security key; the sign-in was refused. They carry the account and the outcome only, never a key, credential ID or challenge ([security events](../security/events.md)).
+Passkey use and changes are security events: `AUTH_SECOND_FACTOR_PASSKEY` (a sign-in finished with a passkey), `BROWSER_UNLOCK_PASSKEY` and `BROWSER_UNLOCK_RECOVERY_CODE` (reveals unlocked), `PASSKEY_CHECK`, `PASSKEY_OPTIONS`, `PASSKEY_ADD`, `PASSKEY_RENAME`, `PASSKEY_REMOVE`, `PASSKEY_REQUIRED_ON`, `PASSKEY_REQUIRED_OFF` and `PASSKEY_COUNTER_REFUSED`. The last one means a passkey's signature counter did not move forward, which can mean a cloned security key; the sign-in or step was refused. They carry the outcome, and the account for signed-in requests only (sign-in events don't name one yet), never a key, credential ID or challenge ([security events](../security/events.md)).
 
 ## Browsers
 
