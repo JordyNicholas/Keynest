@@ -12,7 +12,7 @@ For personalized rules, open **Account settings → Password policy** and select
 
 ## Optional AI explanation
 
-If the operator enables the feature, choose **Explain the built-in policy with AI** from the checker or open **Account settings → AI settings → OpenAI setup**. Supply your own provider key and request the explanation. The provider receives the built-in policy and the request uses the key for authentication. Read [configuration, data handling, and verification limits](../api/policy-explanations.md).
+If the operator enables the feature, choose **Explain the built-in policy with AI** from the checker or open **Account settings → AI settings → AI setup**. Choose the provider when the server offers two, supply your own key for it and request the explanation. The provider receives the built-in policy and the request uses the key for authentication. Read [configuration, data handling, and verification limits](../api/policy-explanations.md).
 
 ## Check the API connection
 

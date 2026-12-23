@@ -9,7 +9,7 @@ The Manager API and Manager Web implement [ADR-0039](../architecture/decisions/A
 
 - **Check impact.** In **Account settings → Password policy**, **Check impact** sits next to **Save**. It counts how many of your items the rules in the form would fail, compared with today, and why, for example: "14 of your 120 checked items wouldn’t meet these rules, 3 more than today (9 too short, 6 missing a number)." It never saves.
 - **Check impact counts as a reveal.** In a browser session each check counts like revealing a password. After 10 checks or reveals in five minutes, by default, Keynest asks for your password again, the same way it does for reveals.
-- **Suggest from the site’s text.** When the operator has turned the suggestion on, an item's **This website’s own password rules** section has a **Suggest from the site’s text** area. You paste the rules as the website shows them and enter your OpenAI key. The page says what leaves Keynest before you press **Suggest rules**, and refuses text that contains a password or username of 4 characters or more typed in the form.
+- **Suggest from the site’s text.** When the operator has turned the suggestion on, an item's **This website’s own password rules** section has a **Suggest from the site’s text** area. You paste the rules as the website shows them, choose the AI provider when the server offers two, and enter your key for it. A key typed before you switch provider is cleared. The page says what leaves Keynest before you press **Suggest rules**, and refuses text that contains a password or username of 4 characters or more typed in the form. With Google Gemini chosen, it also says that on Gemini's free tier Google may use what you send to improve its products and people may review it, so paste only the site's public rules.
 - **What a suggestion does.** It fills the rules field and lists, worked out by Keynest:
   - what the rules mean;
   - what is weaker than your account rules;
@@ -45,10 +45,12 @@ The Manager API and Manager Web implement [ADR-0039](../architecture/decisions/A
 {"providerId": "openai", "text": "Use 10 to 20 lowercase letters and numbers, with at least one number."}
 ```
 
+`providerId` is `openai` or `gemini` ([ADR-0040](../architecture/decisions/ADR-0040-gemini-provider.md)), and must be one the server offers; any other answers `400 AI_PROVIDER_UNSUPPORTED` before admission, with no call.
+
 The provider key goes in `X-Keynest-AI-Key`, as for the [explanation](policy-explanations.md).
 
 - **What the text may hold.** 1 to 2,048 characters, not blank, with no control characters other than tab and new lines, no Unicode line or paragraph separators, and no `KEYNEST_DATA` marker. A body is at most 8 KiB. Extra fields or a second key header are refused before any provider call.
-- **What the provider receives.** A fixed instruction, then the text inside a delimited data block, with a strict schema that allows only `{"rules": string or null}`. Nothing else: no item, account or Vault data. The OpenAI adapter sends `store:false`, no tools and at most 512 output tokens. `store:false` doesn't mean OpenAI keeps nothing; its own retention terms still apply.
+- **What the provider receives.** A fixed instruction, then the text inside a delimited data block, with a strict schema that allows only `{"rules": string or null}`. Nothing else: no item, account or Vault data. The OpenAI adapter sends `store:false`, no tools and at most 512 output tokens. `store:false` doesn't mean OpenAI keeps nothing; its own retention terms still apply. The Gemini adapter sends the same instruction, text block and schema to `generateContent`, with no tools and at most 512 output tokens; on Gemini's free tier Google may use and review what is sent (see [the explanation guide](policy-explanations.md#provider-references-checked-for-implementation)).
 - **What Keynest checks before answering.** A suggestion is kept only if all of these hold:
   - the [Password Rules parser](vault-site-rules.md) reads it with no notes;
   - writing it back gives the same rules on a second parse;
@@ -60,19 +62,20 @@ The provider key goes in `X-Keynest-AI-Key`, as for the [explanation](policy-exp
   - `converted` has the same shape as [`/account/password-policy/convert`](account-password-policy.md#http-contract), applied with the account's rules, as typed site rules are. Its `notKept` and `accountProblems` say what is weaker than the account rules.
   - The answer is `no-store`. The model's text is never returned, logged or stored.
 - **When it is off.** The route answers `503 {"error":"AI_DISABLED"}` without a provider call unless both `KEYNEST_AI_ENABLED=true` and `KEYNEST_AI_RULES_SUGGEST_ENABLED=true` are set.
-- **Other errors and limits.** Errors use the explanation's fixed codes. The route shares the explanation's admission: two calls at a time, five a minute per owner and twenty a minute per instance. It is also in the API's per-address rate limit.
+- **Other errors and limits.** Errors use the explanation's fixed codes. With Gemini, `429 AI_RATE_LIMITED` can also mean Google's quota for the key is used up; a free-tier key reaches it quickly. The route shares the explanation's admission: two calls at a time, five a minute per owner and twenty a minute per instance. It is also in the API's per-address rate limit.
 - **Events.** Each request records `AI_RULES_SUGGEST` with the outcome only.
-- **Whether Manager Web offers it.** `GET` and `PUT /api/v1/account/password-policy` answer `aiRulesSuggest: true` when both switches are on, and `false` otherwise.
+- **Whether Manager Web offers it.** `GET` and `PUT /api/v1/account/password-policy` answer `aiRulesSuggest: true` when both switches are on and at least one provider is set up, and `false` otherwise. `aiProviders` lists the providers offered, such as `[{"id":"openai","name":"OpenAI"},{"id":"gemini","name":"Google Gemini"}]`, OpenAI first, and is left out when none is.
 
 ## Configuration
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `KEYNEST_AI_RULES_SUGGEST_ENABLED` (`keynest.ai.rules-suggest-enabled`) | `false` | Offer rules suggested from pasted text. Needs `KEYNEST_AI_ENABLED=true` too, so turning on the explanation alone sends nothing new |
-| `KEYNEST_AI_OPENAI_MODEL` | none | The reviewed model, shared with the explanation |
+| `KEYNEST_AI_OPENAI_MODEL` | none | The reviewed OpenAI model, shared with the explanation |
+| `KEYNEST_AI_GEMINI_MODEL` (`keynest.ai.gemini-model`) | none | The reviewed, pinned Gemini model, shared with the explanation; Gemini is offered only when it is set ([ADR-0040](../architecture/decisions/ADR-0040-gemini-provider.md)) |
 
 The local Compose files don't forward AI settings. Rollback needs no migration: turn the switch off, or go back to a release without the routes.
 
 ## Whether it helps
 
-ADR-0039 §4 asks for a recorded test before the suggestion is described as useful: 20 real rule texts, at least 16 matching rules written by hand, and faster than typing. The test needs a dedicated provider key and a cost decision from the owner. Its method and results are in the [policy help success test](../design/ai/policy-help-success-test.md). Until it passes, typing the rules stays the main way.
+ADR-0039 §4 asks for a recorded test before the suggestion is described as useful: 20 real rule texts, at least 16 matching rules written by hand, and faster than typing. The test needs a dedicated provider key and a cost decision from the owner, and can use either provider. Its method and results are in the [policy help success test](../design/ai/policy-help-success-test.md). Until it passes, typing the rules stays the main way.
