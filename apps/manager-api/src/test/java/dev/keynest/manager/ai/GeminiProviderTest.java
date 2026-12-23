@@ -123,6 +123,7 @@ class GeminiProviderTest {
     for (String low : List.of("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.1-pro", "gemini-3.1-flash-lite-image"))
       assertThat(GeminiProvider.thinking(low)).as(low).isEqualTo(Map.of("thinkingLevel", "low"));
     assertThat(GeminiProvider.thinking("gemma-4-27b")).isNull();
+    assertThat(GeminiProvider.thinking("gemini-2.5-flash-image")).isNull();
   }
 
   @Test

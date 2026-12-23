@@ -61,7 +61,7 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
           </label>
           @if (suggestion.providers().length > 1) {
             <label>AI provider
-              <select name="aiProvider" [disabled]="disabled() || suggesting()" (change)="suggestion.choose($any($event.target).value)">
+              <select name="aiProvider" [disabled]="disabled() || suggesting()" (change)="suggestion.choose($any($event.target).value); aiKey.value = ''">
                 @for (option of suggestion.providers(); track option.id) {
                   <option [value]="option.id" [selected]="option.id === suggestion.provider()?.id">{{ option.name }}</option>
                 }
@@ -179,7 +179,7 @@ export class ItemRulesEditorComponent {
   private readonly destroyRef = inject(DestroyRef);
   readonly maxText = SUGGEST_TEXT_MAX_LENGTH;
   /** The chosen provider's name for labels, messages and the disclosure line (ADR-0040 §3). */
-  readonly providerName = computed(() => this.suggestion.provider()?.name ?? 'the AI provider');
+  readonly providerName = computed(() => this.suggestion.provider()?.name ?? 'AI provider');
   readonly freeTier = computed(() => freeTierNote(this.suggestion.provider(), ', so paste only the site’s public rules.'));
   readonly siteText = signal('');
   readonly suggesting = signal(false);
@@ -248,7 +248,7 @@ export class ItemRulesEditorComponent {
     const text = this.siteText();
     const refused = suggestTextError(text, this.secrets()());
     if (refused) { this.suggestError.set(refused);return; }
-    if (!/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter your ${this.providerName()} API key without spaces.`);return; }
+    if (!/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter the ${this.providerName()} API key without spaces.`);return; }
     const session = this.auth.token();
     this.suggestError.set(null);
     this.suggesting.set(true);

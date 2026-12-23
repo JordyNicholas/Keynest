@@ -45,6 +45,11 @@ class AiExplanationIntegrationTest {
     AiCoreTest.Fake fakeAiProvider() {
       return new AiCoreTest.Fake();
     }
+    /** ADR-0040 §5: the real Gemini adapter against a loopback Gemini. */
+    @Bean
+    GeminiLoopbackProvider geminiLoopbackProvider() throws java.io.IOException {
+      return new GeminiLoopbackProvider();
+    }
     @Bean
     @Primary
     AiAdmission fixedAiAdmission() {
@@ -60,6 +65,18 @@ class AiExplanationIntegrationTest {
     fake.failure = null;
     fake.output = "Use the selected character categories and length bounds.";
     fake.configured = true;
+  }
+
+  /** ADR-0040 §5: the explanation end to end through the Gemini adapter. */
+  @Test
+  void explainsThroughTheGeminiAdapter() throws Exception {
+    mvc
+      .perform(post(ApiPaths.AI_EXPLAIN).header("Authorization", bearer).header("X-Keynest-AI-Key", AiCoreTest.KEY)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"providerId\":\"" + GeminiLoopbackProvider.ID + "\",\"policyId\":\"keynest.default.v1\"}"))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.providerId").value(GeminiLoopbackProvider.ID))
+      .andExpect(jsonPath("$.explanation").value(GeminiLoopbackProvider.EXPLANATION));
+    assertThat(fake.calls).isZero();
   }
 
   /** ADR-0040 §2: a provider the operator hasn't set up is refused before admission, with no call. */

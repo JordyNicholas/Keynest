@@ -6,10 +6,13 @@ import org.springframework.stereotype.Component;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /** ADR-0040 §2: a provider is offered only when AI is on and the operator has set that provider up. */
 @Component
 public class AiCatalog implements AiOffer {
+  /** OpenAI first, so an upgrade keeps the provider owners already used as the one chosen by default. */
+  private static final Map<String, Integer> ORDER = Map.of("openai", 0, "gemini", 1);
   private final AiProperties properties;
   private final List<AiProvider> providers;
 
@@ -23,7 +26,8 @@ public class AiCatalog implements AiOffer {
     if (!properties.isEnabled())
       return List.of();
     return providers.stream().filter(AiProvider::configured)
-      .map(provider -> new Provider(provider.id(), provider.name())).sorted(Comparator.comparing(Provider::id))
+      .map(provider -> new Provider(provider.id(), provider.name())).sorted(Comparator
+        .comparing((Provider provider) -> ORDER.getOrDefault(provider.id(), ORDER.size())).thenComparing(Provider::id))
       .toList();
   }
 

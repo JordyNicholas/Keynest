@@ -106,10 +106,14 @@ public final class GeminiProvider implements AiProvider, AutoCloseable {
 
   /**
    * ADR-0040 §1: the least thinking the model family allows, because thinking counts against the 512 output tokens.
-   * {@code null} leaves the setting out for a model this table doesn't know.
+   * The table follows Google's thinking guide for the models listed in December 2026; a model it doesn't know, or an
+   * image model, gets no setting and the model's default. A wrong setting fails closed: Google answers 400, so
+   * {@code AI_UNAVAILABLE}, and the guide recommends a Flash or Flash-Lite model.
    */
   static Map<String, Object> thinking(String model) {
     String name = model.toLowerCase(Locale.ROOT);
+    if (name.startsWith("gemini-2.5") && name.contains("image"))
+      return null;
     if (name.startsWith("gemini-2.5-pro"))
       return Map.of("thinkingBudget", 128);
     if (name.startsWith("gemini-2.5-flash"))

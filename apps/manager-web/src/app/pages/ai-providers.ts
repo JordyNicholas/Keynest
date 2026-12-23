@@ -54,6 +54,7 @@ export class AiProviders {
     const session = this.auth.token();
     if (session === this.checkedFor) return;
     this.checkedFor = session;
+    this.chosenId.set(null);
     this.loaded.set(false);
     this.failed.set(false);
     this.providers.set([]);

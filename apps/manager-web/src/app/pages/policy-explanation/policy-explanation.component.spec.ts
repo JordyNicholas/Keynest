@@ -67,7 +67,7 @@ describe('PolicyExplanationComponent', () => {
     const { fixture, host, request } = submit();
     request.flush({ error: 'AI_TIMEOUT', message: 'provider-internal-detail' }, { status: 504, statusText: 'Gateway Timeout' });
     fixture.detectChanges();
-    expect(host.querySelector('[role=alert]')?.textContent).toContain('Could not get');
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('OpenAI took too long to answer');
     expect(host.textContent).not.toContain('provider-internal-detail');
   });
 

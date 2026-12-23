@@ -29,7 +29,7 @@ export class PolicyExplanationComponent {
 
   /** The providers this server offers and the owner's choice, shared with rule suggestions (ADR-0040 §3). */
   readonly ai = inject(AiProviders);
-  readonly providerName = computed(() => this.ai.chosen()?.name ?? 'the AI provider');
+  readonly providerName = computed(() => this.ai.chosen()?.name ?? 'AI provider');
   readonly freeTier = computed(() => freeTierNote(this.ai.chosen()));
   readonly policyId = 'keynest.default.v1';
   readonly pending = signal(false);
@@ -42,7 +42,7 @@ export class PolicyExplanationComponent {
     if (this.pending() || !session || !provider || !keyInput.reportValidity()) return;
     if (!/^[\x21-\x7e]{1,4096}$/.test(keyInput.value)) {
       keyInput.value = '';
-      this.error.set(`Enter your ${provider.name} API key without spaces.`);
+      this.error.set(`Enter the ${provider.name} API key without spaces.`);
       return;
     }
 
@@ -78,6 +78,9 @@ export class PolicyExplanationComponent {
           case 'AI_RATE_LIMITED':
           case 'AI_CAPACITY_LIMITED':
             this.error.set('Too many AI requests right now, or your key’s quota with the provider is used up. Try again later.');
+            break;
+          case 'AI_PROVIDER_UNSUPPORTED':
+            this.error.set(`${provider.name} isn’t set up on this Keynest server any more. Reload the page.`);
             break;
           case 'AI_TIMEOUT':
             this.error.set(`${provider.name} took too long to answer. Try again.`);

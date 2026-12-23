@@ -8,13 +8,13 @@
   <form (submit)="explain($event, providerKey)">
     @if (ai.providers().length > 1) {
       <label for="provider-choice">AI provider</label>
-      <select id="provider-choice" name="aiProvider" [disabled]="pending()" (change)="ai.choose($any($event.target).value)">
+      <select id="provider-choice" name="aiProvider" [disabled]="pending()" (change)="ai.choose($any($event.target).value); providerKey.value = ''">
         @for (option of ai.providers(); track option.id) {
           <option [value]="option.id" [selected]="option.id === ai.chosen()?.id">{{ option.name }}</option>
         }
       </select>
     }
-    <p id="provider-disclosure">{{ providerName() }} receives selected built-in policy rules and instructions to explain them. Your API key is used once, and provider charges may apply.@if (freeTier(); as note) { {{ note }}}</p>
+    <p id="provider-disclosure">{{ providerName() }} receives selected built-in policy rules and instructions to explain them. Your API key is used once, and provider charges may apply.@if (freeTier(); as note) {<span> {{ note }}</span>}</p>
     <label for="provider-key">{{ providerName() }} API key</label>
     <input #providerKey id="provider-key" type="password" autocomplete="off" aria-describedby="provider-disclosure"
       spellcheck="false" maxlength="4096" required [disabled]="pending()" />
