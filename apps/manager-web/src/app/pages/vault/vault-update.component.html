@@ -86,7 +86,8 @@
             below if you still want them.</p>
         }
         <kn-item-rules-editor [confirmed]="itemRules()" (confirmedChange)="itemRulesChanged($event)" (stopped)="stopItemRules()"
-                              [lookup]="currentRules()" [url]="selected.url ?? ''" [refused]="itemRulesRefused()" [disabled]="pending()" />
+                              [lookup]="currentRules()" [url]="selected.url ?? ''" [refused]="itemRulesRefused()" [disabled]="pending()"
+                              [secrets]="ruleSecrets" />
         @if (selected.itemRules && itemRules() === null && rulesStopped()) {
           <p role="status">Saving removes this item’s own rules; its address’s rules apply from then on.</p>
         }

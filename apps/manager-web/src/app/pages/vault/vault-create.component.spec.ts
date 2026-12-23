@@ -36,6 +36,8 @@ describe('VaultCreatePageComponent', () => {
   afterEach(() => {
     // Site rules lookups follow the URL field; tests that do not look at them leave them unanswered.
     TestBed.inject(HttpTestingController).match(siteRules);
+    // Opening an item's own rules reads whether rule suggestions are offered (ADR-0039 §2).
+    TestBed.inject(HttpTestingController).match('/api/v1/account/password-policy');
     TestBed.inject(HttpTestingController).verify();
     TestBed.inject(AuthService).clearSession();
   });

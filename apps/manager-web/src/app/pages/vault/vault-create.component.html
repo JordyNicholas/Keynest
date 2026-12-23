@@ -26,7 +26,7 @@
     @if (kind() === 'login') {
       <kn-site-rules-note [lookup]="siteRules()" />
       <kn-item-rules-editor [(confirmed)]="itemRules" [lookup]="siteRules()" [reading]="companion.reading()" [url]="url()"
-                            [refused]="itemRulesRefused()" [disabled]="saving()" />
+                            [refused]="itemRulesRefused()" [disabled]="saving()" [secrets]="ruleSecrets" />
     }
   </fieldset>
 

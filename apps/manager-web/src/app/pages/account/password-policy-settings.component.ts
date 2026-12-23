@@ -11,12 +11,15 @@ import { CharacterClassName, CharacterSets, SetMember } from '../tools/character
 import { describeSet } from '../tools/password-policy-checks';
 import { InlineErrorComponent } from '../inline-error.component';
 import { fieldLabel, ruleChanges } from './rule-changes';
+import { PolicyImpact, impactSummary } from './impact-summary';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { UnlockRevealsDialogComponent } from '../vault/unlock-reveals-dialog.component';
 
 export { describeSets, fieldLabel, ruleChanges } from './rule-changes';
 
 type Rules = BuiltInPolicy['rules'];
 /** GET and PUT /account/password-policy: the account rules, and whether listed sites' own rules apply (ADR-0030 §3). */
-type AccountPolicy = BuiltInPolicy & { siteRules?: boolean };
+type AccountPolicy = BuiltInPolicy & { siteRules?: boolean; aiRulesSuggest?: boolean };
 
 /** POST /account/password-policy/convert (ADR-0030 §7): the same rules in all three forms; nothing is stored. */
 export type ConvertedPolicy = {
@@ -45,7 +48,7 @@ const classOptions: readonly { key: CharacterClassName; label: string }[] = [
   template: `
     <kn-inline-error [(message)]="error" />
     @if (rules; as rules) {
-      <form ngNativeValidate (ngSubmit)="save()">
+      <form ngNativeValidate (ngSubmit)="save()" (input)="impact.set('')" (change)="impact.set('')">
         <p>These rules apply to generation, checking, new Vault passwords and rotation.</p>
         <label>Password policy
           <select name="mode" [(ngModel)]="mode">
@@ -108,8 +111,12 @@ const classOptions: readonly { key: CharacterClassName; label: string }[] = [
             }
           </fieldset>
         }
-        <button mat-flat-button type="submit" [disabled]="saving()">Save password policy</button>
+        <div class="row">
+          <button mat-flat-button type="submit" [disabled]="saving() || checking()">Save password policy</button>
+          <button mat-stroked-button type="button" [disabled]="saving() || checking()" (click)="checkImpact()">Check impact</button>
+        </div>
         <p role="status">{{ status() }}</p>
+        <p role="status" class="impact">{{ impact() }}</p>
       </form>
 
       <section aria-labelledby="site-rules-heading">
@@ -173,6 +180,11 @@ export class PasswordPolicySettingsComponent {
   readonly status = signal('');
   readonly saving = signal(false);
   readonly converting = signal(false);
+  /** ADR-0039 §1: the impact check's answer in words, and whether one is counting. */
+  readonly impact = signal('');
+  readonly checking = signal(false);
+  private readonly dialogs = inject(MatDialog);
+  private unlockDialog?: MatDialogRef<UnlockRevealsDialogComponent, boolean>;
   readonly siteRules = signal<string | null>(null);
   /** ADR-0030 §3: listed sites' own rules apply to their Vault items; on unless the account turned it off. */
   readonly siteRulesOn = signal(true);
@@ -193,6 +205,7 @@ export class PasswordPolicySettingsComponent {
   private write?: Subscription;
   private convert?: Subscription;
   private toggle?: Subscription;
+  private preview?: Subscription;
   mode = 'default';
   blocked = '';
   repetitions = false;
@@ -205,7 +218,8 @@ export class PasswordPolicySettingsComponent {
     // Never show or save one account's rules under another session (cross-tab sign-out and sign-in, #437 review).
     effect(() => {
       if (this.auth.token() === this.session) return;
-      this.load?.unsubscribe();this.write?.unsubscribe();this.convert?.unsubscribe();this.toggle?.unsubscribe();
+      this.load?.unsubscribe();this.write?.unsubscribe();this.convert?.unsubscribe();this.toggle?.unsubscribe();this.preview?.unsubscribe();
+      this.checking.set(false);this.impact.set('');
       this.switching.set(false);this.switchStatus.set('');
       this.rules = null;this.blocked = '';this.repetitions = false;this.mode = 'default';
       this.requiredGroups = [];this.customCharacters = '';this.limitCharacters = false;
@@ -237,25 +251,30 @@ export class PasswordPolicySettingsComponent {
     return this.requiredGroups.length ? { allowed, required: this.requiredGroups } : { allowed };
   }
 
-  save(): void {
-    if (!this.rules || this.saving() || !this.current()) return;
-    this.error.set('');
-    this.status.set('');
-    let body: object;
+  /** The form's rules as the body that saving sends, or null with the reason shown. */
+  private draft(): object | null {
+    if (!this.rules) return null;
     if (this.mode === 'custom') {
       const characterSets = this.characterSets();
       if (characterSets && !characterSets.allowed.length) {
         this.error.set('Choose at least one kind of allowed character, or allow any character.');
-        return;
+        return null;
       }
       const maxConsecutive = this.rules.maxConsecutive || null;
-      body = { mode: 'custom', rules: { ...this.rules, bannedSubstrings: this.blockedList(),
+      return { mode: 'custom', rules: { ...this.rules, bannedSubstrings: this.blockedList(),
         bannedRegexes: this.repetitions ? ['(.)\\1{3,}'] : [], characterSets, maxConsecutive } };
-    } else if (this.mode === 'length-blocklist') {
-      body = { mode: 'length-blocklist', bannedSubstrings: this.blockedList() };
-    } else {
-      body = { mode: 'default' };
     }
+    if (this.mode === 'length-blocklist') return { mode: 'length-blocklist', bannedSubstrings: this.blockedList() };
+    return { mode: 'default' };
+  }
+
+  save(): void {
+    if (!this.rules || this.saving() || this.checking() || !this.current()) return;
+    this.error.set('');
+    this.status.set('');
+    const body = this.draft();
+    if (!body) return;
+    this.impact.set('');
     this.saving.set(true);
     this.write = this.http.put<AccountPolicy>(this.url, body, { headers: this.auth.authHeaders() })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.saving.set(false)))
@@ -266,6 +285,54 @@ export class PasswordPolicySettingsComponent {
           : status === 403 ? 'This request was refused. Reload the page and try again.'
           : 'Could not save the policy. Use lengths from 8 to 128, at most 20 blocked strings of 64 characters each, a run limit from 1 to 16, and allowed characters that every required group can use.'); },
       });
+  }
+
+  /**
+   * ADR-0039 §1: how many items the rules in the form would fail, without saving them. In a browser session each check
+   * counts as a reveal, so after a few in a row Keynest asks for the account password, as it does for reveals.
+   */
+  checkImpact(): void {
+    if (!this.rules || this.saving() || this.checking() || !this.current()) return;
+    this.error.set('');
+    const body = this.draft();
+    if (!body) return;
+    this.impact.set('Still counting…');
+    this.checking.set(true);
+    this.preview = this.http.post<PolicyImpact>(`${this.url}/preview`, body, { headers: this.auth.authHeaders() })
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.checking.set(false)))
+      .subscribe({
+        next: (impact) => { if (this.current()) this.impact.set(impactSummary(impact)); },
+        error: (failure) => {
+          if (!this.current()) return;
+          this.impact.set('');
+          if (failure?.status === 403 && failure.error?.error === 'reveal_unlock_required' && this.auth.browserCookie) {
+            // This check is over, so the one that runs after the unlock isn't turned away as still running.
+            this.checking.set(false);
+            this.askToUnlock();
+            return;
+          }
+          this.error.set(failure?.status === 401 ? 'Your session expired. Sign in again.'
+            : failure?.status === 429 ? 'Keynest is already checking your passwords. Try again in a few seconds.'
+            : failure?.status === 400 ? 'Keynest can’t check these rules. Use lengths from 8 to 128, at most 20 blocked strings of 64 characters each, no more than 16 of the same character in a row, and allowed characters that include every character you require.'
+            : failure?.status === 403 ? 'This request was refused. Reload the page and try again.'
+            : 'Could not check the impact. Try again.');
+        },
+      });
+  }
+
+  private askToUnlock(): void {
+    if (this.unlockDialog) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const dialog = this.dialogs.open(UnlockRevealsDialogComponent, {
+      width: '32rem', maxWidth: 'calc(100vw - 2rem)', ariaLabelledBy: 'unlock-reveals-title', restoreFocus: true,
+      enterAnimationDuration: reduced ? 0 : 180, exitAnimationDuration: reduced ? 0 : 160,
+      data: { reason: 'impact' },
+    });
+    this.unlockDialog = dialog;
+    dialog.afterClosed().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(confirmed => {
+      if (this.unlockDialog === dialog) this.unlockDialog = undefined;
+      if (confirmed === true && this.current()) this.checkImpact();
+    });
   }
 
   /** Turns listed sites' own rules on or off at once; the form's unsaved rule edits stay as they are. */
