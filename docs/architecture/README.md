@@ -64,8 +64,10 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0039 Policy help](decisions/ADR-0039-policy-help.md) was **accepted** on December 22, 2026 (#592, step 1 of ADR-0038; owner decision D38). An impact preview for account rules without AI, and Password Rules suggested from a site's pasted text, checked by two parsers before the owner applies them, behind its own off-by-default switch; built in three steps.
 
+[0040 Google Gemini as a second AI provider](decisions/ADR-0040-gemini-provider.md) was **accepted** on December 23, 2026 (#598; owner decision D39). A Gemini adapter behind the same `AiProvider` port, at one fixed Google address, with the owner's key per request and the same limits and output checks, off until the operator sets a Gemini model; Manager Web names the provider and notes Google's free-tier data terms.
+
 ## Proposed decisions
 
-[0040 Google Gemini as a second AI provider](decisions/ADR-0040-gemini-provider.md) is **proposed** (December 23, 2026). A Gemini adapter behind the same `AiProvider` port, at one fixed Google address, with the owner's key per request and the same limits and output checks, off until the operator sets a Gemini model; Manager Web names the provider and notes Google's free-tier data terms.
+None is open.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.

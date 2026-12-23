@@ -2,7 +2,17 @@
 
 ## Status
 
-**Proposed** — December 23, 2026 (America/Sao_Paulo). The owner asked for it on December 23: he has no OpenAI key, only a Google API key, and wants to run the [policy help success test](../../design/ai/policy-help-success-test.md) ([ADR-0039](ADR-0039-policy-help.md) §4) with it. It changes where AI data can go, so it needs the owner's acceptance, and its code step needs his yes before it merges. It amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](ADR-0019-ai-egress-boundaries.md) for one more fixed destination, and changes nothing else in them.
+**Accepted** — December 23, 2026 (America/Sao_Paulo), #598, owner decision D39 ([roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Proposed the same day. The owner asked for it on December 23: he has no OpenAI key, only a Google API key, and wants to run the [policy help success test](../../design/ai/policy-help-success-test.md) ([ADR-0039](ADR-0039-policy-help.md) §4) with it. It changes where AI data can go, so its code step needs his yes before it merges. It amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](ADR-0019-ai-egress-boundaries.md) for one more fixed destination, and changes nothing else in them.
+
+**Owner decision, December 23, 2026 (D39).** Asked whether to accept this ADR with the maintainer's suggestions, the owner answered: "Accept ADR-0040". So:
+1. Google Gemini is accepted as a second provider at one fixed address, with his key per request and the same limits and checks as OpenAI.
+2. It stays off until the operator sets a Gemini model.
+3. Manager Web shows the free-tier note whenever Gemini is chosen.
+4. Thinking is turned down to the least the model allows, and a Flash or Flash-Lite model is recommended.
+5. A pass with Gemini counts for ADR-0039's gate, with the provider and model recorded.
+6. It is built as one code step plus guides.
+
+On question 5 he answered the same day that his key's project is on the free tier ("Free tier"), so the success test run costs nothing and falls under Google's free-tier terms. The suggestion of a dedicated key limited to the Generative Language API stands.
 
 ## Context
 
