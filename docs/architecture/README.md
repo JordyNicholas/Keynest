@@ -66,6 +66,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0040 Google Gemini as a second AI provider](decisions/ADR-0040-gemini-provider.md) is **proposed** (December 23, 2026). A Gemini adapter behind the same `AiProvider` port, at one fixed Google address, with the owner's key per request and the same limits and output checks, off until the operator sets a Gemini model; Manager Web names the provider and notes Google's free-tier data terms.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
