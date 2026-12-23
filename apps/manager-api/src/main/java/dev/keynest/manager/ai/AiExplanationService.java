@@ -33,7 +33,7 @@ public class AiExplanationService {
   public Explanation explain(UUID user, String providerId, String policyId, String suppliedKey) {
     requireEnabled();
     AiProvider provider = providers.get(providerId);
-    if (provider == null)
+    if (provider == null || !provider.configured())
       throw new AiFailure(AiFailure.Code.AI_PROVIDER_UNSUPPORTED);
     if (!PasswordPolicy.DEFAULT_POLICY_ID.equals(policyId))
       throw new AiFailure(AiFailure.Code.AI_POLICY_UNSUPPORTED);

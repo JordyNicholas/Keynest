@@ -3,6 +3,13 @@ package dev.keynest.manager.ai;
 /** Provider-neutral boundary. Credentials are transport-only, never prompt data. */
 public interface AiProvider {
   String id();
+
+  /** The provider's name as Manager Web shows it, such as "OpenAI" (ADR-0040 §2). */
+  String name();
+
+  /** Whether the operator has set this provider up; a provider that isn't is never offered or called (ADR-0040 §2). */
+  boolean configured();
+
   String explain(PolicyFacts facts, ProviderCredential credential);
 
   /**

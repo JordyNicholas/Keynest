@@ -8,6 +8,17 @@ import { PolicyExplanationComponent } from './policy-explanation.component';
 
 describe('PolicyExplanationComponent', () => {
   const endpoint = '/api/v1/ai/policy/explain';
+  const settings = '/api/v1/account/password-policy';
+  const openai = { id: 'openai', name: 'OpenAI' };
+  const gemini = { id: 'gemini', name: 'Google Gemini' };
+
+  function create(providers: unknown = [openai]) {
+    const fixture = TestBed.createComponent(PolicyExplanationComponent);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne(settings).flush({ id: 'keynest.default.v1', aiProviders: providers });
+    fixture.detectChanges();
+    return fixture;
+  }
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -26,9 +37,8 @@ describe('PolicyExplanationComponent', () => {
     TestBed.inject(AuthService).clearSession();
   });
 
-  function submit() {
-    const fixture = TestBed.createComponent(PolicyExplanationComponent);
-    fixture.detectChanges();
+  function submit(providers: unknown = [openai]) {
+    const fixture = create(providers);
     const host: HTMLElement = fixture.nativeElement;
     const input = host.querySelector('input')!;
     input.value = 'test-provider-key';
@@ -71,6 +81,38 @@ describe('PolicyExplanationComponent', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('names the provider and sends its id; with two, the owner chooses (ADR-0040 §3)', () => {
+    const fixture = create([gemini, openai]);
+    const host: HTMLElement = fixture.nativeElement;
+    expect(host.querySelector('button[type=submit]')?.textContent).toContain('Explain with Google Gemini');
+    expect(host.textContent).toContain('Google may use what you send to improve its products');
+    const select = host.querySelector('select') as HTMLSelectElement;
+    select.value = 'openai';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(host.querySelector('label[for=provider-key]')?.textContent).toContain('OpenAI API key');
+    expect(host.textContent).not.toContain('Google may use');
+    host.querySelector('input')!.value = 'test-provider-key';
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    const request = TestBed.inject(HttpTestingController).expectOne(endpoint);
+    expect(request.request.body).toEqual({ providerId: 'openai', policyId: 'keynest.default.v1' });
+    request.flush({ code: 'AI_DISABLED' }, { status: 503, statusText: 'Service Unavailable' });
+  });
+
+  it('sends a Gemini request when Gemini is the only provider', () => {
+    const { request, host } = submit([gemini]);
+    expect(host.querySelector('select')).toBeNull();
+    expect(request.request.body).toEqual({ providerId: 'gemini', policyId: 'keynest.default.v1' });
+    request.flush({ explanation: 'Example' });
+  });
+
+  it('shows no form when the server offers no provider, and ignores malformed entries', () => {
+    const fixture = create([{ id: 'Bad Id', name: 'x' }, { id: 'ok' }]);
+    const host: HTMLElement = fixture.nativeElement;
+    expect(host.querySelector('form')).toBeNull();
+    expect(host.textContent).toContain('aren’t set up on this Keynest server');
+  });
+
   it('cancels the outstanding request when leaving the page', () => {
     const { fixture, request } = submit();
     fixture.destroy();
@@ -89,6 +131,9 @@ describe('PolicyExplanationComponent in browser-cookie builds', () => {
 
   it('explains with the CSRF header and the key header only', () => {
     const fixture = TestBed.createComponent(PolicyExplanationComponent);fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/account/password-policy')
+      .flush({ id: 'keynest.default.v1', aiProviders: [{ id: 'openai', name: 'OpenAI' }] });
+    fixture.detectChanges();
     const host: HTMLElement = fixture.nativeElement;
     host.querySelector('input')!.value = 'synthetic-provider-key';
     host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));

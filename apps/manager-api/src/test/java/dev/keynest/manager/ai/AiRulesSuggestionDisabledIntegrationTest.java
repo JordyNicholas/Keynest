@@ -49,6 +49,6 @@ class AiRulesSuggestionDisabledIntegrationTest {
       .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("AI_DISABLED"));
     assertThat(fake.ruleCalls).isZero();
     mvc.perform(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", bearer)).andExpect(status().isOk())
-      .andExpect(jsonPath("$.aiRulesSuggest").value(false));
+      .andExpect(jsonPath("$.aiRulesSuggest").value(false)).andExpect(jsonPath("$.aiProviders[0].id").value("test"));
   }
 }

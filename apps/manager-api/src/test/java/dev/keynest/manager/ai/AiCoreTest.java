@@ -28,6 +28,15 @@ class AiCoreTest {
       return "test";
     }
     @Override
+    public String name() {
+      return "Test";
+    }
+    boolean configured = true;
+    @Override
+    public boolean configured() {
+      return configured;
+    }
+    @Override
     public String explain(PolicyFacts facts, ProviderCredential credential) {
       calls++;
       this.facts = facts;

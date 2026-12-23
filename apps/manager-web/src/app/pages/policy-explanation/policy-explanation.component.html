@@ -1,17 +1,33 @@
-<form (submit)="explain($event, providerKey)">
-  <p id="provider-disclosure">OpenAI receives selected built-in policy rules and instructions to explain them. Your API key is used once, and provider charges may apply.</p>
-  <label for="provider-key">OpenAI API key</label>
-  <input #providerKey id="provider-key" type="password" autocomplete="off" aria-describedby="provider-disclosure"
-    spellcheck="false" maxlength="4096" required [disabled]="pending()" />
-  <div class="row">
-    <button mat-flat-button type="submit" [disabled]="pending()">Explain with OpenAI</button>
-    @if (pending()) {
-      <button mat-stroked-button type="button" (click)="cancel()">Cancel</button>
+@if (!ai.loaded()) {
+  <p role="status">Checking which AI providers this Keynest server offers…</p>
+} @else if (ai.failed()) {
+  <p role="status">Keynest couldn’t check the AI settings. Close and reopen this section to try again.</p>
+} @else if (!ai.chosen()) {
+  <p>AI explanations aren’t set up on this Keynest server. A Keynest administrator can turn them on.</p>
+} @else {
+  <form (submit)="explain($event, providerKey)">
+    @if (ai.providers().length > 1) {
+      <label for="provider-choice">AI provider</label>
+      <select id="provider-choice" name="aiProvider" [disabled]="pending()" (change)="ai.choose($any($event.target).value)">
+        @for (option of ai.providers(); track option.id) {
+          <option [value]="option.id" [selected]="option.id === ai.chosen()?.id">{{ option.name }}</option>
+        }
+      </select>
     }
-  </div>
-  @if (pending()) {
-    <p role="status">Requesting an explanation…</p>
-  }
-</form>
+    <p id="provider-disclosure">{{ providerName() }} receives selected built-in policy rules and instructions to explain them. Your API key is used once, and provider charges may apply.@if (freeTier(); as note) { {{ note }}}</p>
+    <label for="provider-key">{{ providerName() }} API key</label>
+    <input #providerKey id="provider-key" type="password" autocomplete="off" aria-describedby="provider-disclosure"
+      spellcheck="false" maxlength="4096" required [disabled]="pending()" />
+    <div class="row">
+      <button mat-flat-button type="submit" [disabled]="pending()">Explain with {{ providerName() }}</button>
+      @if (pending()) {
+        <button mat-stroked-button type="button" (click)="cancel()">Cancel</button>
+      }
+    </div>
+    @if (pending()) {
+      <p role="status">Requesting an explanation…</p>
+    }
+  </form>
+}
 
 <kn-inline-error [(message)]="error" />

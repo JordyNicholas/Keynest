@@ -5,6 +5,7 @@ import { AuthService } from '../../auth/auth.service';
 import { MatButtonModule } from '@angular/material/button';
 import { CompanionReading, itemRulesInputError, itemRulesMessage, normalizeItemRules } from './item-rules';
 import { SiteRulesLookup, siteRulesDifferences } from './site-rules';
+import { freeTierNote } from '../ai-providers';
 import { RulesSuggestion, SUGGEST_TEXT_MAX_LENGTH, SuggestionNotes, suggestTextError, suggestionFailure, suggestionNotes } from './rules-suggestion';
 
 /** Why confirmed rules do not apply, by the server's answer (ADR-0032 §4). */
@@ -58,14 +59,24 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
             <textarea name="siteText" rows="4" spellcheck="false" [attr.maxlength]="maxText" [value]="siteText()"
                       [disabled]="disabled() || suggesting()" (input)="siteTextEdited($any($event.target).value)"></textarea>
           </label>
-          <label>OpenAI API key
+          @if (suggestion.providers().length > 1) {
+            <label>AI provider
+              <select name="aiProvider" [disabled]="disabled() || suggesting()" (change)="suggestion.choose($any($event.target).value)">
+                @for (option of suggestion.providers(); track option.id) {
+                  <option [value]="option.id" [selected]="option.id === suggestion.provider()?.id">{{ option.name }}</option>
+                }
+              </select>
+            </label>
+          }
+          <label>{{ providerName() }} API key
             <input #aiKey type="password" name="aiKey" autocomplete="off" spellcheck="false" autocapitalize="none"
                    autocorrect="off" maxlength="4096" [disabled]="disabled() || suggesting()" />
           </label>
-          <p class="hint">Only the text above goes to OpenAI, with your key, including anything it says, such as the
-            site’s name. Not this item’s name, address, username or password.</p>
+          <p class="hint">Only the text above goes to {{ providerName() }}, with your key, including anything it says, such
+            as the site’s name. Not this item’s name, address, username or password.</p>
+          @if (freeTier(); as note) { <p class="hint">{{ note }}</p> }
           <button type="button" mat-stroked-button [disabled]="disabled() || suggesting()" (click)="suggest(aiKey)">Suggest rules</button>
-          <p role="status">{{ suggesting() ? 'Asking OpenAI…' : '' }}</p>
+          <p role="status">{{ suggesting() ? 'Asking ' + providerName() + '…' : '' }}</p>
           @if (suggestError(); as message) { <p class="item-rules-error" role="alert">{{ message }}</p> }
           @if (notes(); as found) {
             <div class="item-rules-applied" role="status">
@@ -167,6 +178,9 @@ export class ItemRulesEditorComponent {
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   readonly maxText = SUGGEST_TEXT_MAX_LENGTH;
+  /** The chosen provider's name for labels, messages and the disclosure line (ADR-0040 §3). */
+  readonly providerName = computed(() => this.suggestion.provider()?.name ?? 'the AI provider');
+  readonly freeTier = computed(() => freeTierNote(this.suggestion.provider(), ', so paste only the site’s public rules.'));
   readonly siteText = signal('');
   readonly suggesting = signal(false);
   readonly suggestError = signal<string | null>(null);
@@ -234,7 +248,7 @@ export class ItemRulesEditorComponent {
     const text = this.siteText();
     const refused = suggestTextError(text, this.secrets()());
     if (refused) { this.suggestError.set(refused);return; }
-    if (!/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set('Enter an OpenAI API key without spaces.');return; }
+    if (!/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter your ${this.providerName()} API key without spaces.`);return; }
     const session = this.auth.token();
     this.suggestError.set(null);
     this.suggesting.set(true);
@@ -251,7 +265,7 @@ export class ItemRulesEditorComponent {
           this.notes.set(suggestionNotes(answer));
         },
         error: (failure) => {
-          if (this.auth.token() === session) this.suggestError.set(suggestionFailure(failure?.status ?? 0, failure?.error?.error));
+          if (this.auth.token() === session) this.suggestError.set(suggestionFailure(failure?.status ?? 0, failure?.error?.error, this.providerName()));
         },
       });
   }

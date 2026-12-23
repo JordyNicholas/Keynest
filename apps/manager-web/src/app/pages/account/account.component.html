@@ -45,9 +45,9 @@
 
   <section id="ai-settings" class="panel" aria-labelledby="ai-settings-heading">
     <h2 id="ai-settings-heading">AI settings</h2>
-    <p>Use your own OpenAI key to explain the built-in password policy. A Keynest administrator must enable AI explanations for this instance.</p>
+    <p>Use your own key for an AI provider, such as OpenAI or Google Gemini, to explain the built-in password policy. A Keynest administrator must turn on AI for this instance.</p>
     <details #aiSetup [open]="aiSetupOpen()" (toggle)="aiSetupOpen.set(aiSetup.open)">
-      <summary>OpenAI setup</summary>
+      <summary>AI setup</summary>
       <div [knPreserveDisclosureSize]="aiSetupOpen()">
         @if (aiSetupOpen()) {
           @if (aiSetupRequested) {

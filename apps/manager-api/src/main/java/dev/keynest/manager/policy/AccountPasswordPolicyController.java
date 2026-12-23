@@ -1,6 +1,6 @@
 package dev.keynest.manager.policy;
 
-import dev.keynest.manager.config.AiProperties;
+import dev.keynest.manager.config.AiOffer;
 import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.http.BoundedJsonBody;
@@ -18,9 +18,9 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping(ApiPaths.ACCOUNT_PASSWORD_POLICY)
 public class AccountPasswordPolicyController {
   private final AccountPasswordPolicyService policies;
-  private final AiProperties ai;
+  private final AiOffer ai;
 
-  public AccountPasswordPolicyController(AccountPasswordPolicyService policies, AiProperties ai) {
+  public AccountPasswordPolicyController(AccountPasswordPolicyService policies, AiOffer ai) {
     this.policies = policies;
     this.ai = ai;
   }
@@ -29,14 +29,14 @@ public class AccountPasswordPolicyController {
   public ResponseEntity<AccountPasswordPolicyService.View> read(HttpServletRequest request) {
     // Bearer or, when enabled, CSRF-checked browser cookie (#413 slice 8).
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-      .body(policies.current(RequestOwner.require(request)).withAiRulesSuggest(ai.rulesSuggestOffered()));
+      .body(policies.current(RequestOwner.require(request)).withAi(ai));
   }
 
   @PutMapping
   public ResponseEntity<AccountPasswordPolicyService.View> update(HttpServletRequest request,
     @Valid @RequestBody AccountPasswordPolicyService.Settings settings) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-      .body(policies.update(RequestOwner.require(request), settings).withAiRulesSuggest(ai.rulesSuggestOffered()));
+      .body(policies.update(RequestOwner.require(request), settings).withAi(ai));
   }
 
   /** JSON-escaped policy files grow a little; the field caps below are the real limits. */

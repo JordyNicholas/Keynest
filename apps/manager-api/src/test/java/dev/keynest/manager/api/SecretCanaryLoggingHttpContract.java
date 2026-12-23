@@ -72,6 +72,16 @@ abstract class SecretCanaryLoggingHttpContract {
         }
 
         @Override
+        public String name() {
+          return "Canary";
+        }
+
+        @Override
+        public boolean configured() {
+          return true;
+        }
+
+        @Override
         public String explain(dev.keynest.manager.ai.PolicyFacts facts,
           dev.keynest.manager.ai.ProviderCredential credential) {
           return "Explanation.";
@@ -82,6 +92,12 @@ abstract class SecretCanaryLoggingHttpContract {
           return "minlength: 23; maxlength: 97; required: digit; allowed: lower, digit;";
         }
       };
+    }
+
+    /** ADR-0040 §5: the real Gemini adapter, against a loopback Gemini, so its path joins the canaries. */
+    @org.springframework.context.annotation.Bean
+    dev.keynest.manager.ai.GeminiLoopbackProvider canaryGeminiProvider() throws java.io.IOException {
+      return new dev.keynest.manager.ai.GeminiLoopbackProvider();
     }
   }
 
@@ -150,6 +166,20 @@ abstract class SecretCanaryLoggingHttpContract {
     assertThat(suggested.statusCode()).as("rules suggestion").isEqualTo(200);
     String rules = JSON.readTree(suggested.body()).path("rules").asText();
     assertThat(rules).contains("minlength: 23");
+    // ADR-0040: the same through the real Gemini adapter, and a refused upstream answer that echoes the key and text.
+    var viaGemini = send(
+      "POST", ApiPaths.AI_RULES_SUGGEST, bearer, JSON.createObjectNode()
+        .put("providerId", dev.keynest.manager.ai.GeminiLoopbackProvider.ID).put("text", pasted).toString(),
+      "X-Keynest-AI-Key", "synthetic-canary-provider-key");
+    assertThat(viaGemini.statusCode()).as("rules suggestion through Gemini").isEqualTo(200);
+    String geminiRules = JSON.readTree(viaGemini.body()).path("rules").asText();
+    assertThat(geminiRules).contains("minlength: 24");
+    var refusedGemini = send("POST", ApiPaths.AI_RULES_SUGGEST, bearer,
+      JSON.createObjectNode().put("providerId", dev.keynest.manager.ai.GeminiLoopbackProvider.ID)
+        .put("text", pasted + " " + dev.keynest.manager.ai.GeminiLoopbackProvider.FAIL).toString(),
+      "X-Keynest-AI-Key", "synthetic-canary-provider-key");
+    assertThat(refusedGemini.statusCode()).as("refused Gemini answer").isEqualTo(502);
+    errorBodies.add(refusedGemini.body());
     assertThat(send("POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW, bearer, "{\"mode\":\"default\"}").statusCode())
       .as("impact preview").isEqualTo(200);
 
@@ -172,6 +202,7 @@ abstract class SecretCanaryLoggingHttpContract {
       "checked password", candidate, "generated password", generatedPassword, "password hash", hash));
     canaries.put("pasted rule text", pasted);
     canaries.put("suggested rules", rules);
+    canaries.put("rules suggested through Gemini", geminiRules);
     canaries.put("AI key", "synthetic-canary-provider-key");
     for (int i = 0; i < recoveryCodes.size(); i++)
       canaries.put("recovery code " + (i + 1), recoveryCodes.get(i));

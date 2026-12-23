@@ -21,7 +21,8 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
   });
   afterEach(() => { http.verify();TestBed.inject(AuthService).clearSession(); });
 
-  function open(offered: boolean, secrets: string[] = []) {
+  const openai = { id: 'openai', name: 'OpenAI' };
+  function open(offered: boolean, secrets: string[] = [], providers: unknown = offered ? [openai] : undefined) {
     const fixture = TestBed.createComponent(ItemRulesEditorComponent);
     fixture.componentRef.setInput('secrets', () => secrets);
     fixture.detectChanges();
@@ -30,7 +31,7 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     details.open = true;
     details.dispatchEvent(new Event('toggle'));
     fixture.detectChanges();
-    http.expectOne(settings).flush({ id: 'keynest.default.v1', rules, aiRulesSuggest: offered });
+    http.expectOne(settings).flush({ id: 'keynest.default.v1', rules, aiRulesSuggest: offered, aiProviders: providers });
     fixture.detectChanges();
     return fixture;
   }
@@ -70,6 +71,37 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     expect(fixture.componentInstance.confirmed()).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Weaker than your account rules: Minimum length.');
     expect(fixture.nativeElement.textContent).toContain('Nothing applies until you choose');
+  });
+
+  it('names the chosen provider, notes Gemini’s free tier and sends the chosen id (ADR-0040 §3)', () => {
+    const fixture = open(true, [], [{ id: 'gemini', name: 'Google Gemini' }, openai]);
+    const host: HTMLElement = fixture.nativeElement;
+    expect(host.textContent).toContain('Only the text above goes to Google Gemini, with your key');
+    expect(host.textContent).toContain('so paste only the site’s public rules.');
+    expect(host.querySelector('input[name=aiKey]')?.closest('label')?.textContent).toContain('Google Gemini API key');
+    fill(fixture, '8 characters or more');
+    const first = http.expectOne(suggest);
+    expect(first.request.body.providerId).toBe('gemini');
+    first.flush({ error: 'AI_RATE_LIMITED' }, { status: 429, statusText: 'Too Many Requests' });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('quota with the provider is used up');
+    const select = host.querySelector('select[name=aiProvider]') as HTMLSelectElement;
+    select.value = 'openai';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Only the text above goes to OpenAI');
+    expect(host.textContent).not.toContain('public rules');
+    fill(fixture, '8 characters or more');
+    const second = http.expectOne(suggest);
+    expect(second.request.body.providerId).toBe('openai');
+    second.flush({ error: 'AI_PROVIDER_AUTH_FAILED' }, { status: 502, statusText: 'Bad Gateway' });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('OpenAI did not accept this key');
+  });
+
+  it('hides the area when suggestions are on but no provider is offered', () => {
+    const fixture = open(true, [], []);
+    expect(fixture.nativeElement.querySelector('textarea[name=siteText]')).toBeNull();
   });
 
   it('refuses text that contains the form’s password or username before sending anything', () => {

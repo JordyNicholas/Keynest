@@ -59,6 +59,21 @@ class AiExplanationIntegrationTest {
     fake.calls = 0;
     fake.failure = null;
     fake.output = "Use the selected character categories and length bounds.";
+    fake.configured = true;
+  }
+
+  /** ADR-0040 §2: a provider the operator hasn't set up is refused before admission, with no call. */
+  @Test
+  void providersWithNoModelAreRefusedWithoutACall() throws Exception {
+    fake.configured = false;
+    for (String provider : java.util.List.of("openai", "gemini", "test")) {
+      mvc
+        .perform(post(ApiPaths.AI_EXPLAIN).header("Authorization", bearer).header("X-Keynest-AI-Key", AiCoreTest.KEY)
+          .contentType(MediaType.APPLICATION_JSON)
+          .content("{\"providerId\":\"" + provider + "\",\"policyId\":\"keynest.default.v1\"}"))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("AI_PROVIDER_UNSUPPORTED"));
+    }
+    assertThat(fake.calls).isZero();
   }
 
   @Test
