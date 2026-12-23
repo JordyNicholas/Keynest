@@ -87,9 +87,11 @@ describe('PolicyExplanationComponent', () => {
     expect(host.querySelector('button[type=submit]')?.textContent).toContain('Explain with Google Gemini');
     expect(host.textContent).toContain('Google may use what you send to improve its products');
     const select = host.querySelector('select') as HTMLSelectElement;
+    host.querySelector('input')!.value = 'typed-for-gemini';
     select.value = 'openai';
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
+    expect(host.querySelector('input')!.value).toBe('');
     expect(host.querySelector('label[for=provider-key]')?.textContent).toContain('OpenAI API key');
     expect(host.textContent).not.toContain('Google may use');
     host.querySelector('input')!.value = 'test-provider-key';

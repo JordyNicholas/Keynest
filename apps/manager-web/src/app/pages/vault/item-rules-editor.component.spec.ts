@@ -86,9 +86,12 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     fixture.detectChanges();
     expect(host.textContent).toContain('quota with the provider is used up');
     const select = host.querySelector('select[name=aiProvider]') as HTMLSelectElement;
+    const key = host.querySelector('input[name=aiKey]') as HTMLInputElement;
+    key.value = 'typed-for-gemini';
     select.value = 'openai';
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
+    expect(key.value).toBe('');
     expect(host.textContent).toContain('Only the text above goes to OpenAI');
     expect(host.textContent).not.toContain('public rules');
     fill(fixture, '8 characters or more');
