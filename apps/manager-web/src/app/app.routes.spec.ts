@@ -159,6 +159,10 @@ describe('Manager entry routes', () => {
     harness.detectChanges();
     expect(harness.routeNativeElement!.querySelector<HTMLDetailsElement>('#ai-settings details')?.open).toBe(true);
     http.expectNone('/api/v1/ai/policy/explain');
+    // The setup reads which AI providers the server offers (ADR-0040 §3).
+    http.expectOne('/api/v1/account/password-policy')
+      .flush({ id: 'keynest.default.v1', aiProviders: [{ id: 'openai', name: 'OpenAI' }] });
+    harness.detectChanges();
 
     const input = harness.routeNativeElement!.querySelector<HTMLInputElement>('#provider-key')!;
     input.value = 'test-provider-key';
