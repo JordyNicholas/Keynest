@@ -44,7 +44,7 @@ All AI failures return a fixed `error` code with no-store caching. Existing sess
 | 504 | AI_TIMEOUT |
 | 502 | AI_PROVIDER_AUTH_FAILED, AI_UNAVAILABLE, AI_INVALID_OUTPUT |
 
-Only fixed `AI_POLICY_EXPLAIN` HTTP outcome events are added under [ADR-0009](../architecture/decisions/ADR-0009-sanitized-http-security-events.md). No prompt, response text, key, provider request identifier or policy metadata is logged. Upstream exception/cause/body text is not returned. An exact credential echo is rejected in the raw response and decoded explanation; transformed encodings or a malicious provider are outside that narrow reflection check.
+Rules suggested from pasted text, a second AI use with its own switch and `AI_RULES_SUGGEST` event, are described in [policy help](policy-help.md#rules-suggestion). For the explanation, only fixed `AI_POLICY_EXPLAIN` HTTP outcome events are added under [ADR-0009](../architecture/decisions/ADR-0009-sanitized-http-security-events.md). No prompt, response text, key, provider request identifier or policy metadata is logged. Upstream exception/cause/body text is not returned. An exact credential echo is rejected in the raw response and decoded explanation; transformed encodings or a malicious provider are outside that narrow reflection check.
 
 ## Evidence and remaining gates
 

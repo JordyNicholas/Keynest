@@ -4,6 +4,8 @@
 
 Accepted in maintainer-approved PR #96 on November 11, 2026. This document adds no runtime capability; implementation and enablement remain separately reviewed.
 
+**Amended by [ADR-0039](ADR-0039-policy-help.md) (owner decision D38, December 22, 2026).** The ban on free text and policy proposals, and the two-field request, gain one exception: `POST /api/v1/ai/rules/suggest`, which sends one field of text the owner pastes and answers only a Password Rules string that Keynest itself checks with both parsers and writes back. It has its own switch, `KEYNEST_AI_RULES_SUGGEST_ENABLED`, off by default, and shares this ADR's key handling, transport, bounds, admission and events. Everything else here stands. See [policy help](../../api/policy-help.md).
+
 ## Context
 
 The charter requires optional, provider-neutral AI using user-owned credentials. Core libraries, vault, sessions, policy validation and readiness already work without AI. Provider networking would add credential custody and third-party data disclosure. The first implementation needs a narrow, testable path before policy mutations or agent permissions are introduced.

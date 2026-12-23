@@ -4,6 +4,16 @@
 
 Accepted as a design contract through maintainer approval of reviewed PR #327 on November 27, 2026, merged at `d118e31ddd42d73dac141baadfcf9d8e0838f3e8`; #325. Implementation and enablement remain separately reviewed work. This acceptance does not authorize provider traffic, an agent runtime, a cookie migration or an M1 exit. ADR-0010 and ADR-0007 continue to govern the existing implementation.
 
+**Amended by [ADR-0039](ADR-0039-policy-help.md) (owner decision D38, December 22, 2026).** The scalar-projection rule gains one free-text field: the rule text an owner pastes for the rules suggestion. Its evidence for the table below:
+
+| Scenario | Evidence |
+| --- | --- |
+| Disabled (either switch off), anonymous, invalid body or key, over budget | `AiRulesSuggestionDisabledIntegrationTest`, `AiDisabledIntegrationTest`, `AiRulesSuggestionIntegrationTest`, and `AiCoreTest` for the admission it shares with the explanation: `503 AI_DISABLED`, `401`, `400` or `429` with zero provider calls |
+| Input | Only the pasted text, inside a delimited data block (`OpenAiProviderTest`); text with control characters, line separators or the data-block marker never reaches the provider (`AiRulesSuggestionIntegrationTest`); Manager Web refuses text that contains a password or username of 4 characters or more typed in the form (`rules-suggestion.spec.ts`, `item-rules-editor.component.spec.ts`) |
+| Output | Strict `{"rules": string or null}`; a second field, a non-string, more than 1 KiB, blank or the key is refused (`OpenAiProviderTest`); only a string both parsers accept and the writer gives back the same is answered, in Keynest's own form (`AiRulesSuggestionIntegrationTest`, including prompt-injection answers) |
+| Logs | The T11 canary covers the pasted text, the suggested rules and the key at TRACE (`SecretCanaryLoggingHttpContract`) |
+| Live provider | Pending: the [success test](../../design/ai/policy-help-success-test.md) needs a dedicated key and the owner's cost decision |
+
 ## Context and observed source
 
 At `24727e837d771e247230f41e78ab17128f4ee1ec`, [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) governs authenticated, default-off explanation of one built-in policy. [AiExplanationService](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/AiExplanationService.java), [PolicyFacts](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/PolicyFacts.java) and [OpenAiProvider](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/OpenAiProvider.java) implement a scalar projection, request-scoped credential and fixed HTTPS destination. The [backend contract](../../api/policy-explanations.md) records mock tests and remaining live-provider verification. The Account settings explanation UI exists; it is not an agent gateway or policy-editing capability.

@@ -130,10 +130,13 @@ flowchart TB
   credentials, the documented demo vault key, and loopback ports 8080/5432.
   Use synthetic data. Production rejects that demo key.
 - **AI and agents are not the product yet.** `KEYNEST_AI_ENABLED` defaults to
-  `false`. Policy help, `keynest run`, and MCP tools are accepted plans
-  ([ADR-0038](docs/architecture/decisions/ADR-0038-ai-plan.md),
-  [ADR-0039](docs/architecture/decisions/ADR-0039-policy-help.md)), not shipped
-  code.
+  `false`. Policy help is built
+  ([ADR-0039](docs/architecture/decisions/ADR-0039-policy-help.md)): a
+  **Check impact** count that uses no AI, and rules suggested from a site's
+  text behind its own switch, `KEYNEST_AI_RULES_SUGGEST_ENABLED` (default
+  `false`), whose success test hasn't run yet. `keynest run` and MCP tools are
+  accepted plans ([ADR-0038](docs/architecture/decisions/ADR-0038-ai-plan.md)),
+  not shipped code.
 
 Accepted decisions: [architecture index](docs/architecture/README.md).
 Threat register: [threat model](docs/security/threat-model.md).
@@ -298,6 +301,8 @@ unless browser cookie sessions are on. Full catalog:
 | `GET` | `/api/v1/vault/recently-deleted` | Recover or delete for good from here |
 | `POST` | `/api/v1/vault/exports/download` | Authenticated `.keynest` file |
 | `POST` | `/api/v1/ai/policy/explain` | Optional; needs `KEYNEST_AI_ENABLED` and `X-Keynest-AI-Key` |
+| `POST` | `/api/v1/ai/rules/suggest` | Optional; needs both AI switches and `X-Keynest-AI-Key` |
+| `POST` | `/api/v1/account/password-policy/preview` | Impact counts for draft account rules; saves nothing |
 
 `POST /api/v1/auth/register` is retired on `main` (`410 REGISTRATION_REQUIRES_VERIFICATION`).
 
@@ -345,6 +350,7 @@ commit secrets.
 | `KEYNEST_BROWSER_SESSION_ENABLED` | `auto` | Cookie sessions when `KEYNEST_BROWSER_ORIGIN` is set |
 | `KEYNEST_CORS_ALLOWED_ORIGINS` | `http://localhost:4200` | Exact browser origins, no trailing slash |
 | `KEYNEST_AI_ENABLED` | `false` | Optional BYOK policy explanation |
+| `KEYNEST_AI_RULES_SUGGEST_ENABLED` | `false` | Rules suggested from pasted text; also needs `KEYNEST_AI_ENABLED` |
 | `KEYNEST_API_BASE_URL` | `/api/v1` in production Web builds | Web → API destination; local `ng serve` uses `http://localhost:8080/api/v1` |
 
 Operator reference: [runtime](docs/operators/runtime.md),
