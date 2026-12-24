@@ -78,6 +78,7 @@ class AiRulesSuggestionIntegrationTest {
     fake.ruleCalls = 0;
     fake.failure = null;
     fake.ruleText = null;
+    fake.configured = true;
     fake.rules = "minlength: 10; maxlength: 20; required: digit; allowed: lower, digit;";
   }
 
@@ -172,8 +173,31 @@ class AiRulesSuggestionIntegrationTest {
   }
 
   @Test
-  void theSettingsReadSaysTheSuggestionIsOffered() throws Exception {
+  void theSettingsReadSaysTheSuggestionIsOfferedAndNamesOnlyConfiguredProviders() throws Exception {
     mvc.perform(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", bearer)).andExpect(status().isOk())
-      .andExpect(jsonPath("$.aiRulesSuggest").value(true));
+      .andExpect(jsonPath("$.aiRulesSuggest").value(true)).andExpect(jsonPath("$.aiProviders.length()").value(1))
+      .andExpect(jsonPath("$.aiProviders[0].id").value("test"))
+      .andExpect(jsonPath("$.aiProviders[0].name").value("Test"));
+  }
+
+  /** ADR-0040 §2: with no model set, OpenAI and Gemini are refused before admission, with no call. */
+  @Test
+  void providersWithNoModelAreRefusedWithoutACall() throws Exception {
+    for (String provider : java.util.List.of("openai", "gemini")) {
+      mvc
+        .perform(post(ApiPaths.AI_RULES_SUGGEST).header("Authorization", bearer)
+          .header("X-Keynest-AI-Key", AiCoreTest.KEY).contentType(MediaType.APPLICATION_JSON)
+          .content("{\"providerId\":\"" + provider + "\",\"text\":\"8 characters or more\"}"))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("AI_PROVIDER_UNSUPPORTED"));
+    }
+    fake.configured = false;
+    mvc
+      .perform(post(ApiPaths.AI_RULES_SUGGEST).header("Authorization", bearer)
+        .header("X-Keynest-AI-Key", AiCoreTest.KEY).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"providerId\":\"test\",\"text\":\"8 characters or more\"}"))
+      .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("AI_PROVIDER_UNSUPPORTED"));
+    assertThat(fake.ruleCalls).isZero();
+    mvc.perform(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", bearer)).andExpect(status().isOk())
+      .andExpect(jsonPath("$.aiRulesSuggest").value(false)).andExpect(jsonPath("$.aiProviders").doesNotExist());
   }
 }

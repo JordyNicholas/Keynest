@@ -1,7 +1,8 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
+import { AiProviders } from '../ai-providers';
 import { API_BASE_URL } from '../../injectionTokens';
 import type { ConvertedPolicy } from '../account/password-policy-settings.component';
 import { fieldLabel } from '../account/rule-changes';
@@ -57,17 +58,19 @@ export function suggestionNotes(answer: RulesSuggestionAnswer): SuggestionNotes 
   };
 }
 
-/** A suggestion failure in words, by the server's fixed code. */
-export function suggestionFailure(status: number, code: unknown): string {
+/** A suggestion failure in words, by the server's fixed code; {@code provider} names the chosen provider. */
+export function suggestionFailure(status: number, code: unknown, provider = 'The AI provider'): string {
   switch (code) {
     case 'AI_CREDENTIAL_REQUIRED': case 'AI_CREDENTIAL_INVALID': case 'AI_PROVIDER_AUTH_FAILED':
-      return 'OpenAI did not accept this key. Enter a valid key with access to the configured model.';
+      return `${provider} did not accept this key. Enter a valid key with access to the configured model.`;
     case 'AI_DISABLED': return 'Rule suggestions are turned off on this Keynest server.';
+    case 'AI_PROVIDER_UNSUPPORTED': return `${provider} isn’t set up on this Keynest server any more. Reload the page.`;
     case 'AI_INVALID_OUTPUT': return 'Keynest couldn’t turn this text into rules. You can type them instead.';
-    case 'AI_RATE_LIMITED': case 'AI_CAPACITY_LIMITED': return 'Too many AI requests right now. Try again in a minute.';
+    case 'AI_RATE_LIMITED': case 'AI_CAPACITY_LIMITED':
+      return 'Too many AI requests right now, or your key’s quota with the provider is used up. Try again later.';
     case 'AI_INVALID_REQUEST': case 'AI_REQUEST_TOO_LARGE':
       return 'Keynest can’t send this text. Remove unusual characters and keep it under 2,048 characters.';
-    case 'AI_TIMEOUT': return 'OpenAI took too long to answer. Try again.';
+    case 'AI_TIMEOUT': return `${provider} took too long to answer. Try again.`;
   }
   if (status === 401) return 'Your session expired. Sign in again.';
   if (status === 403) return 'This request was refused. Reload the page and try again.';
@@ -75,35 +78,30 @@ export function suggestionFailure(status: number, code: unknown): string {
 }
 
 /**
- * ADR-0039 §2: whether this server offers rules suggested from pasted text (both AI switches on), read once per session
- * from the account rules answer, and the request itself.
+ * ADR-0039 §2: whether this server offers rules suggested from pasted text, and the request itself, sent to the provider
+ * the owner chose (ADR-0040 §3).
  */
 @Injectable({ providedIn: 'root' })
 export class RulesSuggestion {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
   private readonly apiBaseUrl = inject(API_BASE_URL);
-  private checkedFor: string | null | undefined;
-  readonly offered = signal(false);
-  readonly providerId = 'openai';
+  private readonly ai = inject(AiProviders);
+  readonly offered = computed(() => this.ai.rulesSuggest());
+  readonly providers = this.ai.providers;
+  readonly provider = this.ai.chosen;
 
-  /** Reads the switch for the current session, once. */
+  /** Reads what the server offers for the current session, once. */
   check(): void {
-    const session = this.auth.token();
-    if (session === this.checkedFor) return;
-    this.checkedFor = session;
-    this.offered.set(false);
-    if (!session) return;
-    this.http.get<{ aiRulesSuggest?: boolean }>(`${this.apiBaseUrl}/account/password-policy`, { headers: this.auth.authHeaders() })
-      .subscribe({
-        next: (policy) => { if (this.auth.token() === session) this.offered.set(policy.aiRulesSuggest === true); },
-        // A failed read is tried again the next time the section opens.
-        error: () => { if (this.checkedFor === session) this.checkedFor = undefined; },
-      });
+    this.ai.check();
+  }
+
+  choose(id: string): void {
+    this.ai.choose(id);
   }
 
   suggest(text: string, key: string): Observable<RulesSuggestionAnswer> {
-    return this.http.post<RulesSuggestionAnswer>(`${this.apiBaseUrl}/ai/rules/suggest`, { providerId: this.providerId, text },
-      { headers: this.auth.authHeaders().set('X-Keynest-AI-Key', key) });
+    return this.http.post<RulesSuggestionAnswer>(`${this.apiBaseUrl}/ai/rules/suggest`,
+      { providerId: this.provider()?.id, text }, { headers: this.auth.authHeaders().set('X-Keynest-AI-Key', key) });
   }
 }

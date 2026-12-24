@@ -50,5 +50,8 @@ class AiDisabledIntegrationTest {
     mvc.perform(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + session.token()))
       .andExpect(status().isOk());
     mvc.perform(post(ApiPaths.TOOLS_GENERATE)).andExpect(status().isOk());
+    mvc.perform(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", "Bearer " + session.token()))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.aiRulesSuggest").value(false))
+      .andExpect(jsonPath("$.aiProviders").doesNotExist());
   }
 }

@@ -87,6 +87,10 @@ describe('AccountPageComponent', () => {
     expect(setup.querySelector('input')).toBeNull();
     toggle(true);
     http.expectNone(endpoint);
+    // The setup reads which providers the server offers, once per session (ADR-0040 §3).
+    http.expectOne('/api/v1/account/password-policy')
+      .flush({ id: 'keynest.default.v1', aiProviders: [{ id: 'openai', name: 'OpenAI' }] });
+    fixture.detectChanges();
 
     setup.querySelector('input')!.value = 'test-provider-key';
     toggle(false);

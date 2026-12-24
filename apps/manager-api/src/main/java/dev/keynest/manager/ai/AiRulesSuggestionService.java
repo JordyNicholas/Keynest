@@ -54,7 +54,7 @@ public class AiRulesSuggestionService {
   public Suggestion suggest(UUID owner, String providerId, String text, String suppliedKey) {
     requireEnabled();
     AiProvider provider = providers.get(providerId);
-    if (provider == null)
+    if (provider == null || !provider.configured())
       throw new AiFailure(AiFailure.Code.AI_PROVIDER_UNSUPPORTED);
     if (!acceptable(text))
       throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);

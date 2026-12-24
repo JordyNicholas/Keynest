@@ -6,6 +6,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class AiProperties {
   private boolean enabled;
   private String openaiModel = "";
+  /** ADR-0040: no default; Gemini is offered only once the operator sets a reviewed model. */
+  private String geminiModel = "";
   /** ADR-0039 §2: rules suggested from pasted text; also needs {@link #isEnabled()}. */
   private boolean rulesSuggestEnabled;
   public boolean isEnabled() {
@@ -30,5 +32,11 @@ public class AiProperties {
   }
   public void setOpenaiModel(String model) {
     this.openaiModel = model == null ? "" : model;
+  }
+  public String getGeminiModel() {
+    return geminiModel;
+  }
+  public void setGeminiModel(String model) {
+    this.geminiModel = model == null ? "" : model;
   }
 }
