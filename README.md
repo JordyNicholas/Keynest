@@ -351,6 +351,8 @@ commit secrets.
 | `KEYNEST_CORS_ALLOWED_ORIGINS` | `http://localhost:4200` | Exact browser origins, no trailing slash |
 | `KEYNEST_AI_ENABLED` | `false` | Optional BYOK policy explanation |
 | `KEYNEST_AI_RULES_SUGGEST_ENABLED` | `false` | Rules suggested from pasted text; also needs `KEYNEST_AI_ENABLED` |
+| `KEYNEST_AI_OPENAI_MODEL` | none | Reviewed OpenAI model; OpenAI is offered only when set |
+| `KEYNEST_AI_GEMINI_MODEL` | none | Reviewed, pinned Google Gemini model; Gemini is offered only when set |
 | `KEYNEST_API_BASE_URL` | `/api/v1` in production Web builds | Web → API destination; local `ng serve` uses `http://localhost:8080/api/v1` |
 
 Operator reference: [runtime](docs/operators/runtime.md),

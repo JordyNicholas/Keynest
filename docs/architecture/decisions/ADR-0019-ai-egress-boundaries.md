@@ -12,7 +12,20 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Input | Only the pasted text, inside a delimited data block (`OpenAiProviderTest`); text with control characters, line separators or the data-block marker never reaches the provider (`AiRulesSuggestionIntegrationTest`); Manager Web refuses text that contains a password or username of 4 characters or more typed in the form (`rules-suggestion.spec.ts`, `item-rules-editor.component.spec.ts`) |
 | Output | Strict `{"rules": string or null}`; a second field, a non-string, more than 1 KiB, blank or the key is refused (`OpenAiProviderTest`); only a string both parsers accept and the writer gives back the same is answered, in Keynest's own form (`AiRulesSuggestionIntegrationTest`, including prompt-injection answers) |
 | Logs | The T11 canary covers the pasted text, the suggested rules and the key at TRACE (`SecretCanaryLoggingHttpContract`) |
-| Live provider | Pending: the [success test](../../design/ai/policy-help-success-test.md) needs a dedicated key and the owner's cost decision |
+| Live provider | Pending: the [success test](../../design/ai/policy-help-success-test.md) needs the owner's run with a dedicated key; he chose Gemini's free tier, so it has no cost |
+
+**Amended by [ADR-0040](ADR-0040-gemini-provider.md) (owner decision D39, December 23, 2026).** Google Gemini is a second fixed destination, chosen per request with the owner's own key. Its evidence:
+
+| Scenario | Evidence |
+| --- | --- |
+| Off until set up | A provider with no or an invalid model isn't offered and is refused before admission with zero calls (`GeminiProviderTest`, `AiExplanationIntegrationTest`, `AiRulesSuggestionIntegrationTest`); `aiProviders` lists only configured providers (`AiRulesSuggestionIntegrationTest`, `AiDisabledIntegrationTest`) |
+| Destination and key | One fixed address with only the checked model name in it; the key only in `x-goog-api-key`, never in the address or body; successive and concurrent keys never mix; the test seam allows only loopback at the same path (`GeminiProviderTest`) |
+| Transport | The shared `AiTransport`: no redirects, no inherited proxy, 32 KiB, no compressed answers, slow-body timeout, no retries (`GeminiProviderTest`, `OpenAiProviderTest`) |
+| Output | One candidate, `STOP`, role `model`, one text part not marked as a thought, with the schema's one field; a blocked prompt, safety, length or recitation stop, two candidates or parts, a function call, extra fields or the echoed key are refused (`GeminiProviderTest`) |
+| Errors | Only Google's machine-readable reason is read; 401, 403 and `API_KEY_INVALID` give `AI_PROVIDER_AUTH_FAILED`, 429 gives `AI_RATE_LIMITED`, anything else `AI_UNAVAILABLE` (`GeminiProviderTest`) |
+| End to end and logs | The explanation runs through the real Gemini adapter against a loopback Gemini (`AiExplanationIntegrationTest`); the T11 canary sends a suggestion and a refused answer echoing the key and text through it (`SecretCanaryLoggingHttpContract`) |
+| Manager Web | The chosen provider is named everywhere, a key is cleared on switching, and the free-tier note shows for Gemini (`item-rules-editor.component.spec.ts`, `policy-explanation.component.spec.ts`) |
+| Live provider | Pending: the owner's success test run with his Gemini key |
 
 ## Context and observed source
 
