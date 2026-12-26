@@ -256,12 +256,12 @@ Do it in this order. If the project is connected to Git before the rule exists, 
 1. **Build only `main`.** In the test project (not `keynest-manager`), under **Settings → Build and Deployment → Ignored Build Step**, choose **Only build production**. Vercel then skips every other branch. A branch preview would be no use here: it has an address the API doesn't accept, so nobody could sign in.
 2. **Add the proxy as a routing rule.** Under **CDN → Routing Rules**, add one rule:
    - **Name:** `Keynest API`;
-   - **Path pattern:** `/api/v1/:path*`, with **Case Sensitive** on;
-   - **Rewrite** to `API_ORIGIN/api/v1/:path*`;
+   - **Path:** choose **Regex**, enter `^/api/v1/(.*)$`, and turn **Case Sensitive** on;
+   - **Rewrite** to `API_ORIGIN/api/v1/$1`;
    - **Set response headers:** `x-vercel-enable-rewrite-caching` = `0`, `Vercel-CDN-Cache-Control` = `no-store` and `Cache-Control` = `no-store`.
 
-   Save it, then **Publish**. It takes effect at once, without a deploy.
-3. **Check the rule while the command-line deploy is still live.** Run the checks in [step 4.3](#4-vercel-with-the-api-proxy). The rule leaves out the `CDN-Cache-Control` header that the exported `vercel.json` adds. So an API response that no longer has `cdn-cache-control` came through the rule, and the deployment's own header rules didn't touch it. If the header is still there, those rules still apply to API responses: restore the previous version under **Routing Rules → History**, and don't go on, because a deploy from Git would put the Web's policy on API responses.
+   Save it, but don't publish yet. If you add the rule through Vercel's API or a connector instead of the dashboard, use this regex form too. Tried there, the `/api/v1/:path*` form didn't fill in the path, and even `/api/v1/tools/health` answered `401`.
+3. **Test the rule, then publish it.** Vercel serves the staged rule at its own preview address, which only you can open while signed in to Vercel. There, `/api/v1/tools/health` must answer `"status":"ok"` as JSON. Then **Publish**: it takes effect at once, without a deploy. Now run the checks in [step 4.3](#4-vercel-with-the-api-proxy) on `WEB_ORIGIN`, while the command-line deploy is still live. The rule leaves out the `CDN-Cache-Control` header that the exported `vercel.json` adds. So an API response that no longer has `cdn-cache-control` came through the rule, and the deployment's own header rules didn't touch it. If the header is still there, don't go on, because a deploy from Git would put the Web's policy on API responses: delete the rule and publish again. The command-line deploy still has its own proxy.
 4. **Connect Git.** Under **Settings → Git**, connect `JordyNicholas/Keynest` and check that the production branch is `main`. Vercel deploys at the next merge.
 5. **On Render,** set **Auto-Deploy** to **On Commit**. Keep the environment variables from step 3.
 6. **After the next merge,** check that Vercel's production deployment and Render's live deploy show the same commit. Then run the checks in step 4.3 again and sign in.
