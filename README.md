@@ -34,8 +34,10 @@ This README describes **`main`**. The latest published source tag is
 [unreleased changes](CHANGELOG.md#unreleased). Distribution is source-based:
 there is no Maven Central artifact, no extension-store listing, and no hosted
 vault service. The [public homepage](https://keynest-manager.vercel.app) is
-static Manager Web (generate and check run in the browser). It is not a
-hosted vault.
+Manager Web from `main` (generate and check run in the browser). Its sign-in
+leads to the maintainer's test instance, which holds synthetic data only and
+has no open sign-up. It is not a hosted vault, so don't enter real passwords
+there.
 
 **On `main` today:**
 

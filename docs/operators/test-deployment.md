@@ -9,6 +9,8 @@ This guide sets up a **private test deployment** of Keynest and uses it to gathe
 
 This is not a public release. Use synthetic test data only: no real passwords, no real accounts. Don't share the URL. Keep the walkthrough account to yourself.
 
+**The maintainer's own test site** has been at the public homepage, `https://keynest-manager.vercel.app`, since December 26, 2026: the repository's Vercel project follows `main` and has the routing rule from [step 11](#11-follow-main-automatically). Its address is public, so read [A public address](#a-public-address) before you do the same.
+
 The commands below are for **Windows PowerShell**, run from your Keynest checkout. A note under each block gives the macOS or Linux form where it differs. You need:
 - Git, Node.js 22 (the version CI uses) and Python 3.10 or later;
 - the [Vercel CLI](https://vercel.com/docs/cli): `npm i -g vercel`, then `vercel login`;
@@ -51,7 +53,7 @@ The printed SHA is `REVISION`. Render, Vercel and the local checker build all us
 
 ## 2. Vercel project, first deploy (gives `WEB_ORIGIN`)
 
-This test needs its **own** Vercel project, set up from the command line. Don't use the repository's existing project (`keynest-manager`): it serves the public homepage and has no proxy.
+Steps 2 and 4 set up a **separate** Vercel project from the command line, which stays at one `REVISION`. If you already have a Vercel project that deploys `main` from Git, you can use that one instead: its production domain is `WEB_ORIGIN`, so skip this step and step 4, do step 3, then [step 11](#11-follow-main-automatically).
 
 1. **Export `REVISION`** into a folder next to your checkout. Write the archive to a file: in PowerShell, piping `git archive` into `tar` damages the archive.
 
@@ -249,22 +251,27 @@ Never include passwords, setup tokens, cookie values, CSRF values, vault keys or
 
 ## 11. Follow `main` automatically
 
-After this step, every merge to `main` updates both Render and Vercel, and nobody runs the command line. The proxy moves from the exported `vercel.json` into a [routing rule](https://vercel.com/docs/routing/project-routing-rules) of the Vercel project. So your Render hostname still stays out of the repository, and the public homepage's project doesn't change.
+After this step, every merge to `main` updates both Render and Vercel, and nobody runs the command line. The proxy is a [routing rule](https://vercel.com/docs/routing/project-routing-rules) of the Vercel project instead of a line in the exported `vercel.json`, so your Render hostname still stays out of the repository.
 
-Do it in this order. If the project is connected to Git before the rule exists, the next merge puts a site online that can't reach the API.
+It works for a project that already deploys `main` from Git, and for the command-line project from step 2. With the command-line project, connect Git last: without the rule, the next merge puts a site online that can't reach the API.
 
-1. **Build only `main`.** In the test project (not `keynest-manager`), under **Settings → Build and Deployment → Ignored Build Step**, choose **Only build production**. Vercel then skips every other branch. A branch preview would be no use here: it has an address the API doesn't accept, so nobody could sign in.
-2. **Add the proxy as a routing rule.** Under **CDN → Routing Rules**, add one rule:
+1. **Add the proxy as a routing rule.** In the Vercel project, under **CDN → Routing Rules**, add one rule:
    - **Name:** `Keynest API`;
    - **Path:** choose **Regex**, enter `^/api/v1/(.*)$`, and turn **Case Sensitive** on;
    - **Rewrite** to `API_ORIGIN/api/v1/$1`;
    - **Set response headers:** `x-vercel-enable-rewrite-caching` = `0`, `Vercel-CDN-Cache-Control` = `no-store` and `Cache-Control` = `no-store`.
 
    Save it, but don't publish yet. If you add the rule through Vercel's API or a connector instead of the dashboard, use this regex form too. Tried there, the `/api/v1/:path*` form didn't fill in the path, and even `/api/v1/tools/health` answered `401`.
-3. **Test the rule, then publish it.** Vercel serves the staged rule at its own preview address, which only you can open while signed in to Vercel. There, `/api/v1/tools/health` must answer `"status":"ok"` as JSON. Then **Publish**: it takes effect at once, without a deploy. Now run the checks in [step 4.3](#4-vercel-with-the-api-proxy) on `WEB_ORIGIN`, while the command-line deploy is still live. The rule leaves out the `CDN-Cache-Control` header that the exported `vercel.json` adds. So an API response that no longer has `cdn-cache-control` came through the rule, and the deployment's own header rules didn't touch it. If the header is still there, don't go on, because a deploy from Git would put the Web's policy on API responses: delete the rule and publish again. The command-line deploy still has its own proxy.
-4. **Connect Git.** Under **Settings → Git**, connect `JordyNicholas/Keynest` and check that the production branch is `main`. Vercel deploys at the next merge.
-5. **On Render,** set **Auto-Deploy** to **On Commit**. Keep the environment variables from step 3.
-6. **After the next merge,** check that Vercel's production deployment and Render's live deploy show the same commit. Then run the checks in step 4.3 again and sign in.
+2. **Test the staged rule.** Vercel serves it at its own preview address, which only you can open while signed in to Vercel. There, `/api/v1/tools/health` must answer `"status":"ok"` as JSON.
+3. **Leave branch previews out.** Add a condition to the rule: the **host** equals `WEB_ORIGIN` without `https://`. Otherwise every branch preview reaches the API too, at an address the API doesn't accept, so nobody could sign in there anyway. With the condition, the staged address shows the Web page again instead of JSON.
+4. **Publish.** It takes effect at once, without a deploy. Run the checks in [step 4.3](#4-vercel-with-the-api-proxy) on `WEB_ORIGIN`. If one fails, delete the rule and publish again.
+
+   With the command-line project, also check that API responses no longer have a `cdn-cache-control` header. The exported `vercel.json` adds that header and the rule doesn't, so a response without it came through the rule. If the header is still there, don't connect Git.
+5. **On Render,** set `KEYNEST_BROWSER_ORIGIN` and `KEYNEST_CORS_ALLOWED_ORIGINS` to `WEB_ORIGIN` if they hold another address, and choose **Save and deploy**. Set **Auto-Deploy** to **On Commit**. Changing the address has two effects:
+   - sign-in stops working at the old address, and you sign in again at the new one;
+   - passkeys belong to the old address and don't work at the new one. Sign in with the password, and an authenticator or recovery code if the account asks for one, then add new passkeys.
+6. **Connect Git,** only if the project isn't connected yet. Under **Settings → Git**, connect `JordyNicholas/Keynest` and check that the production branch is `main`. If this project exists only for the test, choose **Only build production** under **Settings → Build and Deployment → Ignored Build Step**. Vercel deploys at the next merge.
+7. **After the next merge,** check that Vercel's production deployment and Render's live deploy show the same commit. Then run the checks in step 4.3 again and sign in.
 
 **The two services don't switch together.** Vercel's build takes about half a minute, and Render's takes three to five. So for a few minutes after a merge, the new Web talks to the old API, and a page that needs a new API route can fail. Wait until Render shows **Live**, then two more minutes, as in [Render overlaps deploys](#3-render-api-gives-api_origin). Every merge restarts the API, documentation-only ones too.
 
@@ -272,7 +279,18 @@ Do it in this order. If the project is connected to Git before the rule exists, 
 
 **Redeploying the Web** then means **Deployments → Redeploy** on the latest production deployment in Vercel, for example after changing an environment variable in step 9.
 
-**To undo it:** disconnect the repository under **Settings → Git**, set **Auto-Deploy** on Render to **Off**, and repeat step 4.1 and 4.2 for the `REVISION` you want. The exported `vercel.json` carries its own proxy, so you can delete the routing rule or leave it. For a quick way back, **Instant Rollback** in Vercel returns to the previous Web deployment (the Hobby plan offers only that one); Vercel then stops updating the site from `main` until you undo the rollback. Rolling back only the Web leaves the API on `main`. Don't roll the API back past a database migration.
+**To undo it:** delete or disable the routing rule and publish. The site keeps following `main`, but without an API. To go back to one fixed revision, set **Auto-Deploy** on Render to **Off**, use the command-line project from steps 2 and 4, and set the two Render addresses back to that project's domain. If you connected that project to Git, disconnect it first under **Settings → Git**. Don't roll the API back past a database migration.
+
+### A public address
+
+A project that also serves a public page puts the test sign-in in front of anyone who visits it. Before you publish the rule there, know that:
+
+- **Nobody can claim the instance** once step 5 is done: `WEB_ORIGIN/api/v1/auth/bootstrap` must answer `"open":false`. If it says `true`, create the owner first.
+- **Nobody can create an account by email** while no mail server is set up, which is the case here.
+- **Vault data still needs a sign-in.** `WEB_ORIGIN/api/v1/vault/items` must answer `401`.
+- **Visitors can block your sign-in for a short time.** All visitors share the same few rate-limit buckets (see the known limits). About ten people opening the sign-in form within a minute, or five wrong passwords for your email, make everyone wait for up to a minute.
+
+Keep it to synthetic data, as everywhere in this guide.
 
 ## Walkthrough checklist
 
