@@ -32,7 +32,7 @@ The exact steps for the owner's run with a Google key on the free tier. Nobody e
 
 1. **A key for the test.** In Google AI Studio, create an API key, or use the one you have. A separate key just for this test is safer. In Google Cloud, open **APIs & Services → Credentials**, open the key, and under **API restrictions** choose **Restrict key** and tick **Generative Language API** only.
 2. **A model.** In AI Studio, pick a Flash-Lite or Flash model that your key's free tier lists, and copy its code, for example `gemini-3.5-flash-lite`. Use the bare code: no `models/` prefix and no `-latest`.
-3. **A new revision.** Pick a `REVISION` that includes Gemini support (#599 and this page), as in [step 0 of the test deployment guide](../../operators/test-deployment.md).
+3. **A new revision.** If the deployment already [follows `main`](../../operators/test-deployment.md#11-follow-main-automatically), check that Render and Vercel show the same commit, merge nothing until the test ends, skip the two redeploys in steps 4 and 5, and only add the variables in step 4. Otherwise, pick a `REVISION` that includes Gemini support (#599 and this page), as in [step 0 of the test deployment guide](../../operators/test-deployment.md).
 4. **The API on Render.** First deploy the new code: **Manual Deploy → Deploy a specific commit**, with `REVISION`. Wait until it shows **Live**, then two more minutes, as the guide's [Render overlaps deploys](../../operators/test-deployment.md#3-render-api-gives-api_origin) explains. Then, in the service's **Environment**, add:
    - `KEYNEST_AI_ENABLED` = `true`
    - `KEYNEST_AI_RULES_SUGGEST_ENABLED` = `true`

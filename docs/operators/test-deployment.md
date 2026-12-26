@@ -26,6 +26,8 @@ You enter every secret yourself, in the provider dashboards. Never paste one int
 
 Write them down as you get them; later steps paste them into commands and settings. Each one starts with `https://` and has no trailing slash.
 
+Steps 0 to 10 set the deployment up at one fixed revision. Afterwards, [step 11](#11-follow-main-automatically) can make both services follow `main` by themselves.
+
 The order matters. Render needs `WEB_ORIGIN`, and the Vercel proxy needs `API_ORIGIN`. So Vercel gets a first deploy without the proxy (step 2), then Render (step 3), then Vercel again with the proxy (step 4).
 
 ## 0. Pick the revision
@@ -49,7 +51,7 @@ The printed SHA is `REVISION`. Render, Vercel and the local checker build all us
 
 ## 2. Vercel project, first deploy (gives `WEB_ORIGIN`)
 
-This test needs its **own** Vercel project, deployed only from the command line. Don't use the repository's existing project (`keynest-manager`): it is connected to Git and redeploys `main` without the proxy on every merge.
+This test needs its **own** Vercel project, set up from the command line. Don't use the repository's existing project (`keynest-manager`): it serves the public homepage and has no proxy.
 
 1. **Export `REVISION`** into a folder next to your checkout. Write the archive to a file: in PowerShell, piping `git archive` into `tar` damages the archive.
 
@@ -79,7 +81,7 @@ This test needs its **own** Vercel project, deployed only from the command line.
    - code directory: `./`;
    - change the detected settings: **no**, because `vercel.json` provides them.
 
-   Don't connect the project to Git.
+   Don't connect the project to Git yet. A deploy from Git uses the repository's `vercel.json`, which has no proxy, so the site would lose the API until the routing rule in [step 11](#11-follow-main-automatically) exists.
 3. In the Vercel dashboard, open the new project, then **Settings → Environment Variables**. There must be **no** `KEYNEST_API_BASE_URL`, `KEYNEST_SESSION_TRANSPORT` or `KEYNEST_BEARER_BUILD`: the build then uses the same-origin `/api/v1` and the cookie session (browser sessions, ADR-0033). The bearer is only for the rollback in step 9. Under **Settings → General → Node.js Version**, choose 22.x or later: Manager Web needs Node 22.22.3 or later.
 4. **Deploy**, still inside the folder:
 
@@ -102,7 +104,7 @@ This test needs its **own** Vercel project, deployed only from the command line.
      - **Dockerfile Path:** `deploy/Dockerfile.api`;
      - **Docker Build Context Directory:** `.`;
      - **Health Check Path:** `/actuator/health/readiness`;
-     - **Auto-Deploy:** **Off**. Otherwise every merge to `main` restarts the API mid-test with code the Web doesn't match.
+     - **Auto-Deploy:** **Off** while you set up and test one fixed `REVISION`. Otherwise every merge to `main` restarts the API mid-test with code the Web doesn't match. [Step 11](#11-follow-main-automatically) turns it on.
 2. In the same form, under **Environment Variables**, add these:
 
    | Variable | Value |
@@ -245,6 +247,33 @@ Post one comment with:
 
 Never include passwords, setup tokens, cookie values, CSRF values, vault keys or database credentials.
 
+## 11. Follow `main` automatically
+
+After this step, every merge to `main` updates both Render and Vercel, and nobody runs the command line. The proxy moves from the exported `vercel.json` into a [routing rule](https://vercel.com/docs/routing/project-routing-rules) of the Vercel project. So your Render hostname still stays out of the repository, and the public homepage's project doesn't change.
+
+Do it in this order. If the project is connected to Git before the rule exists, the next merge puts a site online that can't reach the API.
+
+1. **Build only `main`.** In the test project (not `keynest-manager`), under **Settings → Build and Deployment → Ignored Build Step**, choose **Only build production**. Vercel then skips every other branch. A branch preview would be no use here: it has an address the API doesn't accept, so nobody could sign in.
+2. **Add the proxy as a routing rule.** Under **CDN → Routing Rules**, add one rule:
+   - **Name:** `Keynest API`;
+   - **Path pattern:** `/api/v1/:path*`, with **Case Sensitive** on;
+   - **Rewrite** to `API_ORIGIN/api/v1/:path*`;
+   - **Set response headers:** `x-vercel-enable-rewrite-caching` = `0`, `Vercel-CDN-Cache-Control` = `no-store` and `Cache-Control` = `no-store`.
+
+   Save it, then **Publish**. It takes effect at once, without a deploy.
+3. **Check the rule while the command-line deploy is still live.** Run the checks in [step 4.3](#4-vercel-with-the-api-proxy). The rule leaves out the `CDN-Cache-Control` header that the exported `vercel.json` adds. So an API response that no longer has `cdn-cache-control` came through the rule, and the deployment's own header rules didn't touch it. If the header is still there, those rules still apply to API responses: restore the previous version under **Routing Rules → History**, and don't go on, because a deploy from Git would put the Web's policy on API responses.
+4. **Connect Git.** Under **Settings → Git**, connect `JordyNicholas/Keynest` and check that the production branch is `main`. Vercel deploys at the next merge.
+5. **On Render,** set **Auto-Deploy** to **On Commit**. Keep the environment variables from step 3.
+6. **After the next merge,** check that Vercel's production deployment and Render's live deploy show the same commit. Then run the checks in step 4.3 again and sign in.
+
+**The two services don't switch together.** Vercel's build takes about half a minute, and Render's takes three to five. So for a few minutes after a merge, the new Web talks to the old API, and a page that needs a new API route can fail. Wait until Render shows **Live**, then two more minutes, as in [Render overlaps deploys](#3-render-api-gives-api_origin). Every merge restarts the API, documentation-only ones too.
+
+**During a test that needs one revision,** such as the ingress evidence or the [policy help success test](../design/ai/policy-help-success-test.md), merge nothing into `main`. `REVISION` is the commit both services show. Changing a variable on Render restarts the API at that same commit if you choose **Save and deploy**.
+
+**Redeploying the Web** then means **Deployments → Redeploy** on the latest production deployment in Vercel, for example after changing an environment variable in step 9.
+
+**To undo it:** disconnect the repository under **Settings → Git**, set **Auto-Deploy** on Render to **Off**, and repeat step 4.1 and 4.2 for the `REVISION` you want. The exported `vercel.json` carries its own proxy, so you can delete the routing rule or leave it. For a quick way back, **Instant Rollback** in Vercel returns to the previous Web deployment (the Hobby plan offers only that one); Vercel then stops updating the site from `main` until you undo the rollback. Rolling back only the Web leaves the API on `main`. Don't roll the API back past a database migration.
+
 ## Walkthrough checklist
 
 Run every line in each browser. Lines marked **(cookie)** apply only to the browser-session build.
@@ -271,7 +300,7 @@ To re-test the fixes for the wake-up sign-in (#467), the passphrase save prompt 
 
 These are properties of the free hosting choice, not Keynest defects. They are listed so you can read the results correctly.
 
-- **Sleep.** Render's free instance sleeps after 15 idle minutes and takes about a minute to wake. If you sign in while it wakes, the sign-in form says Manager is starting up and waits for it (#467). It waits for at most 100 seconds. When Render's own page answered before your password reached the API, the form signs in by itself once the API answers. Otherwise, for example after a gateway error (502 or 504), it asks you to sign in again, because the first attempt may have reached the API.
+- **Sleep.** Render's free instance sleeps after 15 idle minutes and takes one to three minutes to wake. If you sign in while it wakes, the sign-in form says Manager is starting up and waits for it (#467). It waits for at most 100 seconds. When Render's own page answered before your password reached the API, the form signs in by itself once the API answers. Otherwise, for example after a gateway error (502 or 504), it asks you to sign in again, because the first attempt may have reached the API.
 - **Memory.** It has 512 MB, so password hashing is limited to one at a time.
 - **Email.** Render's free tier blocks SMTP, so only the first-owner account works. Additional accounts can't be activated by email.
 - **Rate limiting.** Behind Vercel and Render, Keynest cannot see each visitor's real address, because the Vercel ranges aren't fixed. It sees Render's proxy addresses instead, so all visitors share a small number of rate-limit buckets, and direct `API_ORIGIN` traffic shares them too.
