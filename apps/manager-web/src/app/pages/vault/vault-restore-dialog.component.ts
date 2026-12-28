@@ -8,6 +8,7 @@ import { MatExpansionModule } from '@angular/material/expansion';
 import { Subscription } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
+import { MaskedInputDirective } from '../../ui/masked-input.directive';
 import { InlineErrorComponent } from '../inline-error.component';
 
 type Match = { targetId: string; label: string; createdAt: string; updatedAt: string; changedFields: string[] };
@@ -22,7 +23,7 @@ const UNCERTAIN = 'The restore may have finished. Close this dialog and refresh 
 
 @Component({
   selector: 'kn-vault-restore-dialog',
-  imports: [DatePipe, MatDialogModule, MatButtonModule, MatExpansionModule, InlineErrorComponent],
+  imports: [DatePipe, MatDialogModule, MatButtonModule, MatExpansionModule, InlineErrorComponent, MaskedInputDirective],
   templateUrl: './vault-restore-dialog.component.html',
   styleUrls: ['../page-shared.css', './vault-restore-dialog.component.css'],
 })

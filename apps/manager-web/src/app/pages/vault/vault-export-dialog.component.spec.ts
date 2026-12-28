@@ -70,13 +70,16 @@ describe('Vault encrypted export dialog', () => {
     storage.forEach(spy => expect(spy).not.toHaveBeenCalled());fixture.destroy();
   });
 
-  it('marks export passphrases as one-off secrets so password managers do not save them (#466)', () => {
+  it('keeps export passphrases out of password fields so browsers do not save them (#466)', () => {
     const { fixture, review } = open();review();const host: HTMLElement = fixture.nativeElement;
     const account = host.querySelector<HTMLInputElement>('#export-account-password')!;
     expect(account.type).toBe('password');expect(account.autocomplete).toBe('current-password');
     for (const id of ['export-passphrase', 'export-passphrase-confirmation']) {
       const field = host.querySelector<HTMLInputElement>('#' + id)!;
-      expect(field.type).toBe('password');expect(field.getAttribute('autocomplete')).toBe('one-time-code');
+      expect(field.type).toBe('text');expect(getComputedStyle(field).getPropertyValue('-webkit-text-security')).toBe('disc');
+      expect(field.getAttribute('autocomplete')).toBe('one-time-code');expect(field.getAttribute('spellcheck')).toBe('false');
+      expect(field.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write it to their session files
+      expect(field.required).toBe(true);expect(field.maxLength).toBe(1024);
       expect(field.name).toBe('');expect(field.hasAttribute('data-1p-ignore')).toBe(true);expect(field.getAttribute('data-lpignore')).toBe('true');
       expect(host.querySelector(`label[for="${id}"]`)).not.toBeNull();
     }
