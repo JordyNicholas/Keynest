@@ -68,6 +68,7 @@ describe('PolicyExplanationComponent', () => {
     expect(key.type).toBe('text');
     expect(getComputedStyle(key).getPropertyValue('-webkit-text-security')).toBe('disc');
     expect(key.getAttribute('autocomplete')).toBe('one-time-code');
+    expect(key.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write the key to their session files
     expect(key.getAttribute('spellcheck')).toBe('false');
     expect(key.maxLength).toBe(4096);
     expect(key.required).toBe(true);

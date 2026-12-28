@@ -362,7 +362,14 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     host.replaceWith(form);
     form.append(host);
     expect((host.querySelector('input[name=itemRules]') as HTMLInputElement).form).toBe(form);
-    expect((host.querySelector('input[name=aiKey]') as HTMLInputElement).form).toBeNull();
+    const own = (host.querySelector('input[name=aiKey]') as HTMLInputElement).form!;
+    expect(own).not.toBe(form);
+    expect(own.elements.length).toBe(1);
+    expect(own.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write the key to their session files
+    const saved = vi.fn();
+    form.addEventListener('submit', saved);
+    own.requestSubmit(); // what Enter in the key field does
+    expect(saved).not.toHaveBeenCalled(); // or Enter would save the item
     form.replaceWith(host);
   });
 

@@ -10,7 +10,10 @@ import { Directive } from '@angular/core';
  * attributes ask password manager extensions to leave the field alone. Unlike a password input, assistive software can
  * read the characters.
  *
- * Inside a form that also holds a password, give the input an empty `form` attribute, so it is not part of that form.
+ * The input must belong to a form with `autocomplete="off"`. Otherwise Chrome and Edge write the key to their session
+ * files on disk within seconds, to restore tabs. `off` on the input itself would stop that too, but it would replace
+ * `one-time-code`. The form must not hold a password either: inside such a form, give the input a small form of its own
+ * through the `form` attribute, and stop that form's submit from reaching the outer one.
  */
 @Directive({
   selector: 'input[knProviderKey]',
