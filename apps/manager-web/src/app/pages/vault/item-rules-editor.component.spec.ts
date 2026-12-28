@@ -50,7 +50,10 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
   it('hides the area when the server doesn’t offer suggestions', () => {
     const fixture = open(false);
     expect(fixture.nativeElement.querySelector('textarea[name=siteText]')).toBeNull();
-    expect(fixture.nativeElement.textContent).not.toContain('Suggest from the site’s text');
+    expect(fixture.nativeElement.textContent).not.toContain('Paste the website’s rules');
+    // Without suggestions, the rules text is the way in, and it shows without another press.
+    expect(fixture.nativeElement.querySelector('input[name=itemRules]').closest('.by-hand')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Write the website’s rules');
   });
 
   it('says what leaves Keynest, sends only the text with the key, and fills the field without applying it', () => {
@@ -71,6 +74,91 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     expect(fixture.componentInstance.confirmed()).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Weaker than your account rules: Minimum length.');
     expect(fixture.nativeElement.textContent).toContain('Nothing applies until you choose');
+  });
+
+  const canonical = 'minlength: 10; maxlength: 20; required: digit; allowed: lower, digit;';
+  const suggested = { found: true, rules: canonical, converted: { rules, siteRules: canonical, notCarried: [], policyFile: null,
+    notes: [], fromAccount: [], notKept: [], accountProblems: [] } };
+  const button = (fixture: ReturnType<typeof open>, text: string) =>
+    Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((candidate) => candidate.textContent?.includes(text));
+
+  it('asks for the pasted text first, says it isn’t the address, and keeps the rules text out of the way', () => {
+    const fixture = open(true);
+    const host: HTMLElement = fixture.nativeElement;
+    const fields = Array.from(host.querySelectorAll<HTMLElement>('textarea, input')).map((field) => field.getAttribute('name'));
+    expect(fields).toEqual(['siteText', 'aiKey', 'itemRules']);
+    expect(host.textContent).toContain('Paste the text, not the website’s address.');
+    expect(host.textContent).toContain('The rules show here in plain words');
+    expect(host.querySelector<HTMLDetailsElement>('.by-hand')!.open).toBe(false);
+    expect(button(fixture, 'Use these rules')).toBeUndefined();
+  });
+
+  it('shows the suggestion in plain words in step 2, moves the focus to it, and swaps the steps for the rules in use', async () => {
+    const fixture = open(true);
+    const host: HTMLElement = fixture.nativeElement;
+    document.body.append(host);
+    fill(fixture, 'Use 10 to 20 lowercase letters and numbers, with at least one number.');
+    http.expectOne(suggest).flush(suggested);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const result = host.querySelector<HTMLElement>('[aria-labelledby=rules-result]')!;
+    expect(result.textContent).toContain('Length: 10 to 20 characters');
+    expect(document.activeElement).toBe(result);
+    expect(host.querySelector<HTMLDetailsElement>('.by-hand')!.open).toBe(false);
+
+    button(fixture, 'Use these rules')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.confirmed()).toBe(canonical);
+    expect(document.activeElement?.id).toBe('rules-in-use');
+    expect(host.querySelector('textarea')!.closest('[hidden]')).not.toBeNull();
+
+    button(fixture, 'Change the rules')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(host.querySelector('textarea')!.closest('[hidden]')).toBeNull();
+    expect(document.activeElement?.id).toBe('rules-step-paste');
+    expect(fixture.componentInstance.confirmed()).toBe(canonical);
+
+    button(fixture, 'Stop using these rules')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.confirmed()).toBeNull();
+    expect(document.activeElement?.tagName).toBe('SUMMARY');
+    host.remove();
+  });
+
+  it('doesn’t take the focus from a control the owner has moved to', async () => {
+    const fixture = open(true);
+    const host: HTMLElement = fixture.nativeElement;
+    const other = document.createElement('input');
+    document.body.append(host, other);
+    fill(fixture, '10 to 20 characters');
+    other.focus();
+    http.expectOne(suggest).flush(suggested);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(other);
+    host.remove();
+    other.remove();
+  });
+
+  it('lets the owner stop the saved item’s rules while an edit of them waits for confirmation', () => {
+    const fixture = open(true);
+    fixture.componentRef.setInput('confirmed', canonical);
+    fixture.detectChanges();
+    const stopped = vi.fn();
+    fixture.componentInstance.stopped.subscribe(stopped);
+    const field = fixture.nativeElement.querySelector('input[name=itemRules]') as HTMLInputElement;
+    expect(field.value).toBe(canonical);
+    field.value = 'minlength: 12;';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.confirmed()).toBeNull();
+    expect(button(fixture, 'Use these rules')).toBeDefined();
+    button(fixture, 'Stop using these rules')!.click();
+    expect(stopped).toHaveBeenCalledOnce();
   });
 
   it('names the chosen provider, notes Gemini’s free tier and sends the chosen id (ADR-0040 §3)', () => {
@@ -123,5 +211,7 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('couldn’t turn this text into rules. You can type them instead.');
     expect((fixture.nativeElement.querySelector('input[name=itemRules]') as HTMLInputElement).value).toBe('');
+    // The way to type them opens.
+    expect((fixture.nativeElement.querySelector('.by-hand') as HTMLDetailsElement).open).toBe(true);
   });
 });

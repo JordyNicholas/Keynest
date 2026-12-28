@@ -1,0 +1,44 @@
+# Temporary: builds and photographs the site rules section on this branch only. Removed before the pull request.
+name: Temporary layout preview
+on:
+  push:
+    branches: [claude/site-rules-section-redesign-l8cxoh]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      KEYNEST_BEARER_BUILD: script-readable-session
+      KEYNEST_SESSION_TRANSPORT: bearer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: cd apps/manager-web && npm ci --no-audit --no-fund >/dev/null
+      - name: Build both
+        run: |
+          set -e
+          cd apps/manager-web
+          npm run build && cp -r dist/manager-web/browser /tmp/after
+          git checkout -q f1f8886 -- src
+          npm run build >/dev/null && cp -r dist/manager-web/browser /tmp/before
+          git checkout -q HEAD -- src
+      - name: Photograph
+        run: |
+          for v in before after; do node tmp-layout/shots.mjs $v /tmp/$v "$(which google-chrome)"; done
+      - name: Unit tests
+        if: always()
+        run: cd apps/manager-web && npm run test:ci
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+          retention-days: 3

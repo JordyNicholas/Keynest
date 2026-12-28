@@ -1,0 +1,127 @@
+.item-rules {
+  margin: 0.5rem 0;
+}
+
+summary {
+  width: fit-content;
+  min-block-size: 44px;
+  padding: 0.65rem 0.25rem;
+  border-radius: 0.5rem;
+  color: var(--kn-color-accent);
+  cursor: pointer;
+}
+
+summary:focus-visible,
+textarea:focus-visible,
+[tabindex='-1']:focus-visible {
+  outline: 2px solid var(--kn-color-accent);
+  outline-offset: 2px;
+}
+
+.item-rules-body {
+  padding: 1rem;
+  border: 1px solid var(--kn-color-outline);
+  border-radius: 0.75rem;
+  background: var(--kn-color-surface-raised);
+}
+
+.item-rules-body p {
+  margin: 0 0 0.75rem;
+  color: var(--kn-color-muted);
+  font-size: 0.95rem;
+}
+
+.item-rules-body ul {
+  margin: 0 0 0.75rem;
+  padding-inline-start: 1.25rem;
+}
+
+.item-rules-body p.hint {
+  font-size: 0.875rem;
+}
+
+.item-rules-body p:empty {
+  margin: 0;
+}
+
+.step {
+  padding-block: 1rem;
+  border-block-start: 1px solid var(--kn-color-outline);
+}
+
+.item-rules-body p.step-title,
+.item-rules-body p.result-title {
+  color: var(--kn-color-ink);
+  font-weight: 600;
+}
+
+.item-rules-body p.step-title {
+  font-size: 1.05rem;
+}
+
+.step-number {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  margin-inline-end: 0.35rem;
+  border-radius: 50%;
+  color: var(--kn-color-accent-ink);
+  background: var(--kn-color-accent);
+  font-size: 0.9rem;
+}
+
+textarea,
+label > input {
+  inline-size: 100%;
+}
+
+textarea {
+  padding: 0.6rem 0.7rem;
+  font: inherit;
+  color: var(--kn-color-ink);
+  background: var(--kn-color-surface);
+  border: 1px solid var(--kn-color-outline-strong);
+  resize: vertical;
+}
+
+textarea::placeholder {
+  color: var(--kn-color-subtle);
+  opacity: 1;
+}
+
+label.checkbox > input {
+  inline-size: auto;
+}
+
+.companion-reading,
+.rules-card {
+  margin-block-end: 1rem;
+  padding: 0.75rem 1rem;
+  border-inline-start: 3px solid var(--kn-color-info);
+  background: var(--kn-color-surface);
+}
+
+.rules-card {
+  border-inline-start-color: var(--kn-color-success);
+}
+
+.item-rules-body p.empty-result {
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--kn-color-outline-strong);
+}
+
+.field-choice {
+  margin: 0.25rem 0;
+  padding: 0;
+  border: 0;
+}
+
+code {
+  font-family: var(--kn-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.item-rules-body p.item-rules-error {
+  color: var(--kn-color-danger);
+}
