@@ -99,6 +99,8 @@ export class RulesSuggestion {
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly ai = inject(AiProviders);
   readonly offered = computed(() => this.ai.rulesSuggest());
+  /** Whether the server has said what it offers, or couldn't. */
+  readonly loaded = this.ai.loaded;
   readonly providers = this.ai.providers;
   readonly provider = this.ai.chosen;
 

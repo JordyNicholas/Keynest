@@ -1,4 +1,5 @@
-import { Component, DestroyRef, computed, effect, inject, input, model, output, signal, untracked } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { afterNextRender, Component, DestroyRef, ElementRef, Injector, Signal, computed, effect, inject, input, model, output, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription, finalize } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
@@ -19,119 +20,16 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
 
 /**
  * An owner's own password rules for one website-password item (ADR-0032 §4). Shows what the browser companion read
- * from a page, lets the owner type or paste rules, and applies them only when the owner presses
- * **Use these rules for this item**. `confirmed` is the string the owner confirmed, or null.
+ * from a page, or takes the website's rules in two steps: paste them as the website writes them and get them back in
+ * plain words (when the server offers suggestions, ADR-0039), or write them as Password Rules text. They apply only when
+ * the owner presses **Use these rules for this item**. `confirmed` is the string the owner confirmed, or null; while it
+ * is set, the steps are hidden behind **Change the rules**.
  */
 @Component({
   selector: 'kn-item-rules-editor',
-  imports: [MatButtonModule, ProviderKeyInputDirective],
-  template: `
-    <details class="item-rules" [open]="open()" (toggle)="toggled($event)">
-      <summary>This website’s own password rules</summary>
-      @if (reading(); as page) {
-        <div class="companion-reading" role="note">
-          @if (otherPage()) {
-            <p><strong>This reading is from {{ page.origin }}, not from the website address in the form.</strong></p>
-          }
-          <p>The Keynest companion read these rules from {{ page.origin }}. Nothing applies until you choose
-            <strong>Use these rules for this item</strong>.</p>
-          @if (page.fields.length > 1) {
-            <fieldset class="field-choice">
-              <legend>The page has more than one password field. Which one is this login’s?</legend>
-              @for (field of page.fields; track $index) {
-                <label class="checkbox"><input type="radio" name="companionField" [value]="$index" [disabled]="disabled()"
-                       (change)="pick(field.rules)" />{{ field.form ? 'Form ' + field.form : 'Password field ' + ($index + 1) }}:
-                  <code>{{ field.rules }}</code></label>
-              }
-            </fieldset>
-          }
-        </div>
-      }
-      <label>Password rules for this item
-        <input type="text" name="itemRules" spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"
-               maxlength="4096" [value]="text()" [disabled]="disabled()" (input)="typed($any($event.target).value)" />
-      </label>
-      <p class="hint">For a website that isn’t on the shared list of site rules. Write them in the Password Rules
-        language, for example <code>minlength: 8; maxlength: 12; required: lower; required: digit; allowed: ascii-printable;</code></p>
-      @if (suggestion.offered()) {
-        <div class="rules-suggest" role="group" aria-labelledby="rules-suggest-heading">
-          <p id="rules-suggest-heading"><strong>Suggest from the site’s text</strong></p>
-          <label>The website’s password rules, as its page shows them
-            <textarea name="siteText" rows="4" spellcheck="false" [attr.maxlength]="maxText" [value]="siteText()"
-                      [disabled]="disabled() || suggesting()" (input)="siteTextEdited($any($event.target).value)"></textarea>
-          </label>
-          @if (suggestion.providers().length > 1) {
-            <label>AI provider
-              <select name="aiProvider" [disabled]="disabled() || suggesting()" (change)="suggestion.choose($any($event.target).value); aiKey.value = ''">
-                @for (option of suggestion.providers(); track option.id) {
-                  <option [value]="option.id" [selected]="option.id === suggestion.provider()?.id">{{ option.name }}</option>
-                }
-              </select>
-            </label>
-          }
-          <label>{{ providerName() }} API key
-            <input #aiKey knProviderKey form="" name="aiKey" [disabled]="disabled() || suggesting()" />
-          </label>
-          <p class="hint">Only the text above goes to {{ providerName() }}, with your key, including anything it says, such
-            as the site’s name. Not this item’s name, address, username or password.</p>
-          @if (freeTier(); as note) { <p class="hint">{{ note }}</p> }
-          <button type="button" mat-stroked-button [disabled]="disabled() || suggesting()" (click)="suggest(aiKey)">Suggest rules</button>
-          <p role="status">{{ suggesting() ? 'Asking ' + providerName() + '…' : '' }}</p>
-          @if (suggestError(); as message) { <p class="item-rules-error" role="alert">{{ message }}</p> }
-          @if (notes(); as found) {
-            <div class="item-rules-applied" role="status">
-              <p>Keynest put these rules in the field above. Nothing applies until you choose
-                <strong>Use these rules for this item</strong>.</p>
-              @if (found.lines.length) { <ul>@for (line of found.lines; track line) { <li>{{ line }}</li> }</ul> }
-              @if (found.weaker.length) { <p>Weaker than your account rules: {{ found.weaker.join(', ') }}.</p> }
-              @if (found.notCarried.length) { <p>Password Rules can’t say: {{ found.notCarried.join(', ') }}.</p> }
-              @if (found.short) { <p><strong>These rules allow passwords shorter than 8 characters.</strong> Check them
-                against the website before you use them.</p> }
-            </div>
-          }
-        </div>
-      }
-      <div class="row">
-        @if (confirmed() && confirmed() === normalized()) {
-          <button type="button" mat-stroked-button [disabled]="disabled()" (click)="stop()">Stop using these rules</button>
-        } @else {
-          <button type="button" mat-stroked-button [disabled]="disabled() || !normalized()" (click)="use()">Use these rules for this item</button>
-        }
-      </div>
-      @if (inputError(); as message) { <p class="item-rules-error" role="alert">{{ message }}</p> }
-      @if (refused(); as message) { <p class="item-rules-error" role="alert">{{ message }}</p> }
-      @if (confirmed() && lookup(); as answer) {
-        @if (answer.status === 'ITEM_RULES') {
-          <div class="item-rules-applied" role="status">
-            <p>Keynest uses these rules for this item instead of your account rules.</p>
-            @if (differences().length) {
-              <p>Compared with your account rules:</p>
-              <ul>@for (line of differences(); track line) { <li>{{ line }}</li> }</ul>
-            }
-            @if (weaker()) {
-              <p>Some of these are weaker than your account rules, because the website does not accept more.</p>
-            }
-          </div>
-        } @else if (reason(); as message) {
-          <p role="status">{{ message }}</p>
-        }
-      }
-    </details>
-  `,
-  styles: `
-    .item-rules { margin: 0.5rem 0; }
-    .item-rules summary { cursor: pointer; }
-    .companion-reading, .item-rules-applied { border-left: 3px solid var(--kn-color-info); padding: 0.25rem 0 0.25rem 0.75rem; }
-    .companion-reading p, .item-rules-applied p, .hint { margin: 0.25rem 0; }
-    .item-rules-applied ul { margin: 0.25rem 0; padding-left: 1.25rem; }
-    .hint { font-size: 0.875rem; color: var(--kn-color-muted); }
-    .field-choice { border: 0; padding: 0; margin: 0.25rem 0; }
-    code { overflow-wrap: anywhere; }
-    .item-rules-error { color: var(--kn-color-danger); margin: 0.25rem 0; }
-    .checkbox { display: block; }
-    .rules-suggest { border-left: 3px solid var(--kn-color-muted); padding: 0.25rem 0 0.25rem 0.75rem; margin: 0.5rem 0; }
-    .rules-suggest textarea { width: 100%; }
-  `,
+  imports: [MatButtonModule, NgTemplateOutlet, ProviderKeyInputDirective],
+  templateUrl: './item-rules-editor.component.html',
+  styleUrls: ['../page-shared.css', './item-rules-editor.component.css'],
 })
 export class ItemRulesEditorComponent {
   readonly lookup = input<SiteRulesLookup | null>(null);
@@ -152,6 +50,22 @@ export class ItemRulesEditorComponent {
   readonly text = signal('');
   readonly inputError = signal<string | null>(null);
   private readonly userOpened = signal(false);
+  /** The owner asked to change confirmed rules, so the steps show again. */
+  readonly changing = signal(false);
+  /** The saved item's own rules, if any: an edit that isn't confirmed yet can go back to them or stop them. */
+  readonly saved = input<string | null>(null);
+  private readonly stoppedSaved = signal(false);
+  readonly canStop = computed(() => Boolean(this.saved()) && !this.stoppedSaved());
+  /** The field holds something other than the saved rules, or they were stopped: nothing is saved yet, so they can return. */
+  readonly canKeepSaved = computed(() => Boolean(this.saved()) && (this.stoppedSaved() || this.normalized() !== this.saved()));
+  private readonly summary = viewChild.required<ElementRef<HTMLElement>>('summary');
+  private readonly inUse = viewChild<ElementRef<HTMLElement>>('inUse');
+  private readonly paste = viewChild<ElementRef<HTMLElement>>('paste');
+  private readonly check = viewChild<ElementRef<HTMLElement>>('check');
+  private readonly firstStep = computed(() => this.paste() ?? this.check());
+  private readonly result = viewChild<ElementRef<HTMLElement>>('result');
+  private readonly ask = viewChild('ask', { read: ElementRef });
+  private readonly aiKey = viewChild<ElementRef<HTMLInputElement>>('aiKey');
   readonly open = computed(() => this.userOpened() || Boolean(this.reading()) || Boolean(this.confirmed()));
   readonly otherPage = computed(() => {
     const page = this.reading();
@@ -177,6 +91,7 @@ export class ItemRulesEditorComponent {
   readonly suggestion = inject(RulesSuggestion);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   readonly maxText = SUGGEST_TEXT_MAX_LENGTH;
   /** The chosen provider's name for labels, messages and the disclosure line (ADR-0040 §3). */
   readonly providerName = computed(() => this.suggestion.provider()?.name ?? 'AI provider');
@@ -185,22 +100,44 @@ export class ItemRulesEditorComponent {
   readonly suggesting = signal(false);
   readonly suggestError = signal<string | null>(null);
   readonly notes = signal<SuggestionNotes | null>(null);
+  /** The rules text opens for rules that no plain-words summary describes; after that the owner opens or closes it. */
+  readonly byHandOpen = signal(false);
+  /** Rules were on the form before the server said what it offers: the field stays, even if the owner clears it. */
+  private readonly hadText = signal(false);
+  readonly ready = computed(() => this.suggestion.loaded() || this.hadText());
   private request?: Subscription;
 
   constructor() {
+    this.focusOnRefusal();
     // Whether the server offers suggestions is read once per session, when the owner first opens this section.
     effect(() => { if (this.open()) untracked(() => this.suggestion.check()); });
     this.destroyRef.onDestroy(() => this.request?.unsubscribe());
     // The confirmed rules show in the field; a page reading with one field fills it, unconfirmed.
     effect(() => {
       const confirmed = this.confirmed();
-      if (confirmed && this.normalized() !== confirmed) this.text.set(confirmed);
+      if (!confirmed) return;
+      if (this.normalized() !== confirmed) this.text.set(confirmed);
+      this.hadText.set(true);
+      this.byHandOpen.set(true);
     });
     // Only a new reading fills the field, never the owner's own edits.
     effect(() => {
       const page = this.reading();
       untracked(() => {
         if (page && page.fields.length === 1 && !this.confirmed()) this.pick(page.fields[0].rules);
+      });
+    });
+  }
+
+  private focusOnRefusal(): void {
+    // A refusal can take the rules in use off the page, and the focus with them.
+    effect(() => {
+      if (!this.refused()) return;
+      untracked(() => {
+        this.userOpened.set(true);
+        const inUse = this.inUse()?.nativeElement;
+        if (inUse && inUse === document.activeElement)
+          afterNextRender(() => (this.inUse() ?? this.check())?.nativeElement.focus(), { injector: this.injector });
       });
     });
   }
@@ -212,11 +149,16 @@ export class ItemRulesEditorComponent {
   }
 
   pick(rules: string): void {
+    this.notes.set(null);
+    this.byHandOpen.set(true);
     this.edited(rules);
   }
 
   edited(value: string): void {
+    // Confirmed rules hold the section open; it stays open when an edit unconfirms them.
+    this.userOpened.set(true);
     this.text.set(value);
+    if (value) this.hadText.set(true);
     this.inputError.set(null);
     // Rules that differ from the confirmed ones are not confirmed.
     if (this.confirmed() !== null && this.confirmed() !== normalizeItemRules(value)) this.confirmed.set(null);
@@ -225,7 +167,58 @@ export class ItemRulesEditorComponent {
   use(): void {
     const error = itemRulesInputError(this.text());
     this.inputError.set(error);
-    if (!error) this.confirmed.set(this.normalized());
+    if (error) return;
+    this.userOpened.set(true);
+    this.endSteps();
+    this.stoppedSaved.set(false);
+    this.confirmed.set(this.normalized());
+    this.focusAfterRender(this.inUse);
+  }
+
+  /** The steps are done with: drops a suggestion still on its way, which would replace the owner's choice, and the key. */
+  private endSteps(): void {
+    this.request?.unsubscribe();
+    const key = this.aiKey()?.nativeElement;
+    if (key) key.value = '';
+    this.notes.set(null);
+    this.suggestError.set(null);
+    this.changing.set(false);
+  }
+
+  /** Leaves the confirmed rules as they are and hides the steps again. */
+  keep(): void {
+    this.endSteps();
+    this.focusAfterRender(this.inUse);
+  }
+
+  /** Goes back from an edit that isn't confirmed to the saved item's own rules. */
+  keepSaved(): void {
+    this.endSteps();
+    this.stoppedSaved.set(false);
+    this.inputError.set(null);
+    this.confirmed.set(this.saved());
+    this.focusAfterRender(this.inUse);
+  }
+
+  /** Shows the steps again. The confirmed rules stay in use until the rules text differs from them. */
+  change(): void {
+    this.userOpened.set(true);
+    this.changing.set(true);
+    this.focusAfterRender(this.firstStep);
+  }
+
+  /** Moves the focus to where the last press leads, because that press removed its own button. */
+  private focusAfterRender(target: Signal<ElementRef<HTMLElement> | undefined>): void {
+    afterNextRender(() => target()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** Takes the owner to the suggested rules, unless they have already gone to another control. */
+  private showResult(): void {
+    afterNextRender(() => {
+      const result = this.result()?.nativeElement;
+      const active = document.activeElement;
+      if (result && (active?.contains(result) || active === this.ask()?.nativeElement)) result.focus();
+    }, { injector: this.injector });
   }
 
   /** The owner's own typing in the rules field: notes about a suggestion no longer describe it. */
@@ -244,13 +237,15 @@ export class ItemRulesEditorComponent {
     if (this.suggesting() || this.disabled()) return;
     const key = keyInput.value;
     keyInput.value = '';
-    this.notes.set(null);
     const text = this.siteText();
     const refused = suggestTextError(text, this.secrets()());
     if (refused) { this.suggestError.set(refused);return; }
     if (!/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter the ${this.providerName()} API key without spaces.`);return; }
     const session = this.auth.token();
     this.suggestError.set(null);
+    // The last suggestion's rules belong to the last text; without an answer to this one there is nothing to use.
+    if (this.notes() && !this.confirmed()) this.text.set('');
+    this.notes.set(null);
     this.suggesting.set(true);
     this.request = this.suggestion.suggest(text, key)
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.suggesting.set(false)))
@@ -259,19 +254,29 @@ export class ItemRulesEditorComponent {
           if (this.auth.token() !== session) return;
           if (!answer.found || !answer.rules) {
             this.suggestError.set(suggestionNone(answer.reason, this.providerName()));
+            this.byHandOpen.set(true);
             return;
           }
           this.edited(answer.rules);
           this.notes.set(suggestionNotes(answer));
+          this.byHandOpen.set(false);
+          this.showResult();
         },
         error: (failure) => {
-          if (this.auth.token() === session) this.suggestError.set(suggestionFailure(failure?.status ?? 0, failure?.error?.error, this.providerName()));
+          if (this.auth.token() !== session) return;
+          const code = failure?.error?.error;
+          this.suggestError.set(suggestionFailure(failure?.status ?? 0, code, this.providerName()));
+          if (code === 'AI_INVALID_OUTPUT') this.byHandOpen.set(true);
         },
       });
   }
 
   stop(): void {
+    this.userOpened.set(true);
+    this.endSteps();
+    this.stoppedSaved.set(true);
     this.confirmed.set(null);
     this.stopped.emit();
+    this.focusAfterRender(this.summary);
   }
 }

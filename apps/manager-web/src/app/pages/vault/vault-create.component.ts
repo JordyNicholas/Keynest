@@ -114,6 +114,8 @@ export class VaultCreatePageComponent {
           itemRules ? { url, itemRules } : { url }, { headers: this.auth.authHeaders() })
           .pipe(map((result) => ({ url, itemRules, result })), catchError((failure) => {
             if (failure?.error?.code === 'VAULT_ITEM_RULES') {
+              // A late refusal of rules that are no longer the ones chosen says nothing about the form.
+              if (this.itemRules() !== itemRules) return of(null);
               // The server could not read the rules: they are no longer confirmed, and the owner sees why.
               this.itemRulesRefused.set(itemRulesMessage(failure.error.violations?.[0]));
               this.itemRules.set(null);
@@ -141,6 +143,12 @@ export class VaultCreatePageComponent {
     this.details.set([]);
   }
 
+  /** New rules clear the last refusal at once; an edit that unconfirms them leaves the reason on the page. */
+  itemRulesChanged(rules: string | null): void {
+    this.itemRules.set(rules);
+    if (rules) this.itemRulesRefused.set(null);
+  }
+
   /** Changes the kind before saving: the secret, the link and the source are cleared, and expiry suits the kind. */
   selectKind(value: string, ...inputs: (HTMLInputElement | HTMLTextAreaElement)[]): void {
     const kind = kindOf(value);
@@ -151,6 +159,7 @@ export class VaultCreatePageComponent {
     this.forItem.set(null);
     // Only a website password has its own rules (ADR-0032 §4).
     this.itemRules.set(null);
+    this.itemRulesRefused.set(null);
     this.error.set('');
     this.details.set([]);
     // Authenticator keys and recovery codes rarely expire; the owner can still set a date.

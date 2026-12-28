@@ -44,7 +44,7 @@ The instructions sent to the provider are tuned on the Password Rules language a
 
 ## Run it by hand
 
-Open the add form, or **Rotate**, for a website item whose site isn't on the shared list of site rules, open **This website’s own password rules**, and paste each text from the [texts page](policy-help-success-texts.md) into **Suggest from the site’s text**, with **Google Gemini** chosen if two providers are offered. The key field empties after each request, so paste the key each time; time each suggestion from pressing **Suggest rules** to the filled field, leaving out pasting the key. Then compare with the [expected rules](policy-help-success-answers.md). Afterwards, on Windows, clear the clipboard history (Win+V) if it is on.
+Open the add form, or **Rotate**, for a website item whose site isn't on the shared list of site rules, open **This website’s own password rules**, and paste each text from the [texts page](policy-help-success-texts.md) under **Paste the website’s rules**, with **Google Gemini** chosen if two providers are offered. The key field empties after each request, so paste the key each time; time each suggestion from pressing **Suggest rules** to the rules in step 2, leaving out pasting the key. **See or edit the rules as text** shows the Password Rules string. Then compare with the [expected rules](policy-help-success-answers.md). Afterwards, on Windows, clear the clipboard history (Win+V) if it is on.
 
 ## What the messages mean
 
@@ -72,7 +72,7 @@ The exact steps for the owner's run with a Google key on the free tier. Nobody e
 
    Keep `KEYNEST_KEYRING_ENABLED=false` and the other settings. Choose **Save and deploy**, not "Save, rebuild, and deploy", and wait the same way again.
 5. **The Web on Vercel.** Redeploy the Web from the same `REVISION`, as in [step 4 of the guide](../../operators/test-deployment.md). Manager Web changed for Gemini, so an older Web shows no provider choice.
-6. **Check.** Sign in. **Account settings → AI settings → AI setup** should show **Google Gemini API key**. A website item's **This website’s own password rules** section should show **Suggest from the site’s text**. If either is missing, check the three settings and the model code, then sign out and in again.
+6. **Check.** Sign in. **Account settings → AI settings → AI setup** should show **Google Gemini API key**. A website item's **This website’s own password rules** section should show **Paste the website’s rules**. If either is missing, check the three settings and the model code, then sign out and in again.
 7. **Run** it [with the script](#run-it-with-the-script) or [by hand](#run-it-by-hand).
 8. **Restore.** On Render, set `KEYNEST_AI_RULES_SUGGEST_ENABLED=false` and `KEYNEST_AI_ENABLED=false`, or delete them, and choose **Save and deploy**. If you made a key just for this test, delete it in AI Studio.
 

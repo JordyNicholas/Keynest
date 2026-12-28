@@ -292,4 +292,19 @@ describe('VaultCreatePageComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('kn-item-rules-editor').textContent).toContain('could not read these rules');
   });
+
+  it('ignores a late refusal of rules the owner no longer uses', async () => {
+    const fixture = TestBed.createComponent(VaultCreatePageComponent);
+    const http = TestBed.inject(HttpTestingController);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.url.set('https://shop.example.test');
+    component.itemRulesChanged('minlength 8');
+    fixture.detectChanges();
+    const late = await vi.waitFor(() => http.expectOne(siteRules));
+    component.itemRulesChanged(null);
+    late.flush({ code: 'VAULT_ITEM_RULES', violations: ['rules.expected_colon'] }, { status: 400, statusText: 'Bad Request' });
+    fixture.detectChanges();
+    expect(component.itemRulesRefused()).toBeNull();
+  });
 });

@@ -315,7 +315,7 @@ export class VaultUpdatePageComponent {
       let itemRules: string | undefined;
       if (rules !== stored) {
         if (rules === null && !this.rulesStopped()) {
-          this.error.set('Choose Use these rules for this item, or Stop using these rules, before saving.');
+          this.error.set('Choose Use these rules for this item, Keep the saved rules or Stop using these rules before saving.');
           return;
         }
         if (rules !== null && !this.currentRules()) {
