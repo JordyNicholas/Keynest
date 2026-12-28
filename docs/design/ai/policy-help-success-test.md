@@ -1,6 +1,6 @@
 # Policy help success test (ADR-0039 §4)
 
-**Status: ready to rerun.** The first run, on December 28, 2026, stopped after 2 of the first 5 texts matched (see [Results](#results)); the instructions sent to the provider were then improved, the page now says why a suggestion found nothing, and the six texts already used were replaced. It makes live provider calls. It can run with Google Gemini ([ADR-0040](../../architecture/decisions/ADR-0040-gemini-provider.md)) or OpenAI. The owner chose Gemini on its free tier, so a run costs nothing; it is his to run with his own key, as [ADR-0010](../../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) require.
+**Status: run 2 failed the bar, with 6 of 20 matching (see [Results](#results)).** On December 28 the owner chose one last try, with a different design, before the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) stops; until a run passes, typing stays the main way to enter a website's own rules. The test makes live provider calls with Google Gemini ([ADR-0040](../../architecture/decisions/ADR-0040-gemini-provider.md)) or OpenAI, and is the owner's to run with his own key, as [ADR-0010](../../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) require.
 
 ## What it measures
 
@@ -92,10 +92,35 @@ The exact steps for the owner's run with a Google key on the free tier. Nobody e
 
 A fourth miss would have left the run at most 15 of 20, below the bar. The misses were texts that list or forbid specific symbols. The instructions didn't explain how to write a set of symbols, and a set written with `-` in the middle or `]` inside is refused by Keynest's parser, but the page then said the same thing whether the provider found no rules or wrote rules Keynest couldn't read, so the cause of each miss can't be told now. Text 18 was also tried once with its expected rules pasted in with it, so it doesn't count. These six texts were retired and replaced (see the [expected rules page](policy-help-success-answers.md#texts-retired-after-the-stopped-first-run)).
 
-### Run 2
+### Run 2, December 28, 2026: below the bar
 
-| # | Site | Matches | Time with the suggestion | Note |
+**Provider:** Google Gemini, free tier. **Model:** `gemini-3.5-flash-lite`. **Deployed:** `main` at 271567a, with #602, #604 and #603. **How:** the [script](#run-it-with-the-script), from the owner's Windows computer. **Total cost:** none. **Time by hand:** not measured; the owner dropped that half of the test, so this run says nothing about whether the suggestion is faster than typing. **Outcome:** **6 of 20 match, below the bar of 16.** Even if all seven provider failures had matched, the run would have reached 13.
+
+| # | Site | Result | Seconds | Note |
 | --- | --- | --- | --- | --- |
-| — | Not run yet | | | |
+| 1 | Community College of Allegheny County | Miss: provider failure (`AI_UNAVAILABLE`, 502) | 13.5 | |
+| 2 | Access Indiana | Miss: `UNREADABLE` | 3.7 | |
+| 3 | BYOND | Miss: `UNREADABLE` | 3.9 | |
+| 4 | Southern Utah University | Match | 11.3 | |
+| 5 | Cambridge Core | Miss: `UNREADABLE` | 1.7 | |
+| 6 | LEGO account | Match | 1.8 | |
+| 7 | California Water Boards | Match | 1.2 | |
+| 8 | AmeriCorps | Miss: wrong rules | 1.3 | `required: upper, lower` asks for a letter of either case; the text requires both |
+| 9 | State of Utah Finance support | Miss: provider failure (`AI_UNAVAILABLE`, 502) | 1.0 | |
+| 10 | Jupiter Asset Management | Match | 3.9 | |
+| 11 | NS&I | Miss: provider failure (`AI_UNAVAILABLE`, 502) | 7.1 | |
+| 12 | American Express savings | Miss: provider failure (`AI_UNAVAILABLE`, 502) | 1.1 | |
+| 13 | Purdue University | Miss: `UNREADABLE` | 1.8 | |
+| 14 | University of Missouri System | Miss: `UNREADABLE` | 5.2 | |
+| 15 | University of Texas at El Paso | Miss: provider failure (`AI_UNAVAILABLE`, 502) | 1.8 | |
+| 16 | Darlington Borough Council | Match | 5.4 | |
+| 17 | U.S. Government Publishing Office | Miss: `UNREADABLE` | 1.1 | |
+| 18 | Portal das Finanças (Portugal) | Match | 2.7 | |
+| 19 | Kraken | Miss: provider failure (`AI_UNAVAILABLE`, 502) | 0.7 | |
+| 20 | Kathmandu | Miss: provider failure (`AI_UNAVAILABLE`, 502) | 1.2 | The text has no rules, but the provider didn't answer |
 
-**Provider:** — **Model:** — **Time by hand:** — **Total cost:** — **Outcome:** —
+**What the results show.**
+- **Symbol sets:** all six `UNREADABLE` answers are for texts whose expected rules have a custom set of symbols, and none of the six matches needs one. Every text with a custom set either came back `UNREADABLE` or failed at the provider. So the model still doesn't write a set Keynest's parser reads cleanly, despite the new instructions. This is inferred: Keynest keeps neither the model's text nor the pasted text, so the exact answers can't be seen.
+- **Provider failures:** seven requests answered `502 AI_UNAVAILABLE`, which the API log records with no more detail. The Gemini adapter gives that code for any answer from Google other than 200, 401, 403, 429 or a bad-key 400, and when the connection fails. The cause, for example a busy free-tier model, wasn't recorded.
+- **Wrong rules:** text 8's answer joins upper and lower into one `required`, which means either case, where the text requires both.
+- **Speed:** the 13 requests that got an answer took 1.1 to 11.3 seconds, 3.5 on average.
