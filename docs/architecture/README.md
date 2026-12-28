@@ -68,6 +68,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0041 An owner's AI provider key, saved and confirmed once per session](decisions/ADR-0041-saved-ai-keys.md) is **proposed** (December 28, 2026). One provider key per owner and provider, sealed like the authenticator secret, saved only with two-step sign-in on, and used after one code or passkey per browser session; off by default. Using a key once stays. It authorizes no implementation.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
