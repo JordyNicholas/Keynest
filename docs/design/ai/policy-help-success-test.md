@@ -1,6 +1,6 @@
 # Policy help success test (ADR-0039 §4)
 
-**Status: run 2 failed the bar, with 6 of 20 matching (see [Results](#results)).** The owner decides whether to make one more try with a different design or stop the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) here; until then, typing stays the main way to enter a website's own rules. The test makes live provider calls with Google Gemini ([ADR-0040](../../architecture/decisions/ADR-0040-gemini-provider.md)) or OpenAI, and is the owner's to run with his own key, as [ADR-0010](../../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) require.
+**Status: run 2 failed the bar, with 6 of 20 matching (see [Results](#results)).** On December 28 the owner chose one last try, with a different design, before the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) stops; until a run passes, typing stays the main way to enter a website's own rules. The test makes live provider calls with Google Gemini ([ADR-0040](../../architecture/decisions/ADR-0040-gemini-provider.md)) or OpenAI, and is the owner's to run with his own key, as [ADR-0010](../../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) require.
 
 ## What it measures
 
