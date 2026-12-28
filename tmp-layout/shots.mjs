@@ -33,6 +33,18 @@ const server = createServer(async (req, res) => {
   res.writeHead(200, { 'content-type': types[extname(target)] ?? 'application/octet-stream' });
   res.end(await readFile(target));
 }).listen(4300, '127.0.0.1');
+/** The visible text and controls with their boxes and colours, to read a layout from the log. */
+const measure = (root) => {
+  const out = [];
+  for (const el of document.querySelector(root).querySelectorAll('summary,p,label,textarea,input,select,button,li,legend,.step-number,.rules-card,.btn,h1,h2')) {
+    if (!el.checkVisibility()) continue;
+    const b = el.getBoundingClientRect(), c = getComputedStyle(el);
+    if (!b.height) continue;
+    const words = (el.value || el.placeholder || el.innerText || '').replace(/\s+/g, ' ').slice(0, 40);
+    out.push([el.tagName.toLowerCase(), [b.x, b.y + scrollY, b.width, b.height].map(Math.round).join(','), c.fontSize, c.color, el.scrollWidth > el.clientWidth + 1 && !/^(INPUT|SPAN)$/.test(el.tagName) && c.display !== 'inline' ? 'CLIPPED' : '', words].join(' '));
+  }
+  return '\n  ' + out.join('\n  ');
+};
 await mkdir('shots', { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({ executablePath: bin, args: ['--no-sandbox'] });
@@ -50,6 +62,7 @@ for (const [size, width] of [['wide', 1100], ['phone', 390]]) {
     await page.click('.item-rules > summary');
     await sleep(900);
     const shot = async (label) => {
+      if (variant === 'after') console.log('LAYOUT', size, ai, label, await page.evaluate(measure, 'kn-item-rules-editor'));
       const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       const el = await page.$('kn-item-rules-editor');
       await el.screenshot({ path: `shots/${variant}-${size}-${ai ? 'ai' : 'noai'}-${label}.png` });
@@ -69,6 +82,18 @@ for (const [size, width] of [['wide', 1100], ['phone', 390]]) {
       await shot('3-in-use');
     }
     await page.close();
+  }
+}
+if (variant === 'after') {
+  const { pathToFileURL } = await import('node:url');
+  for (const width of [360, 700, 1200]) {
+    const page = await browser.newPage();
+    page.on('pageerror', (e) => console.log('PREVIEW ERROR', e.message));
+    await page.setViewport({ width, height: 1000 });
+    await page.goto(pathToFileURL('tmp-layout/preview.html').href, { waitUntil: 'networkidle0' });
+    const look = async (state) => console.log('PREVIEW', width, state, 'overflow', await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), await page.evaluate(measure, state === 'start' ? 'main' : '.new'));
+    await look('start');
+    for (const id of ['ask', 'use', 'change', 'stop']) { await page.click('#' + id); await look(id); }
   }
 }
 await browser.close();
