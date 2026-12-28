@@ -71,8 +71,32 @@ class PolicyHelpSuccessTextsTest {
     }
   }
 
+  /** Texts already used in a live run, kept as development cases. */
+  static final Path DEVELOPMENT = Path.of("../../docs/design/ai/policy-help-development-texts.json");
+
+  static List<JsonNode> development() throws Exception {
+    var list = new ArrayList<JsonNode>();
+    JSON.readTree(Files.readString(DEVELOPMENT)).path("texts").forEach(list::add);
+    return list;
+  }
+
+  /** The same rules, whatever the order of the required groups: what the script counts as a match. */
+  static boolean sameRules(String a, String b) {
+    var x = PasswordRulesParser.parse(a).rules();
+    var y = PasswordRulesParser.parse(b).rules();
+    return x.allowed().equals(y.allowed())
+      && java.util.Set.copyOf(x.required()).equals(java.util.Set.copyOf(y.required()))
+      && java.util.Objects.equals(x.minLength(), y.minLength())
+      && java.util.Objects.equals(x.maxLength(), y.maxLength())
+      && java.util.Objects.equals(x.maxConsecutive(), y.maxConsecutive());
+  }
+
+  /**
+   * ADR-0039 §7: every expected answer of the next run, and of the development texts, can be reached through the
+   * fields at all: a provider that fills them in for it gets those rules back, through all of Keynest's checks.
+   */
   @Test
-  void everyExpectedAnswerPassesKeynestsChecksAndComesBackAsItself() throws Exception {
+  void everyExpectedAnswerCanBeReachedThroughTheFieldsAndPassesKeynestsChecks() throws Exception {
     for (var text : texts()) {
       var expected = text.path("expected");
       fake.rules = expected.isNull() ? null : expected.textValue();
@@ -82,34 +106,49 @@ class PolicyHelpSuccessTextsTest {
             JSON.createObjectNode().put("providerId", "test").put("text", text.path("text").textValue()).toString()))
         .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
       var answer = JSON.readTree(body);
+      String site = text.path("site").textValue();
       if (expected.isNull()) {
-        assertThat(answer.path("found").booleanValue()).isFalse();
-        assertThat(answer.path("reason").textValue()).isEqualTo("NO_RULES");
+        assertThat(answer.path("found").booleanValue()).as(site).isFalse();
+        assertThat(answer.path("reason").textValue()).as(site).isEqualTo("NO_RULES");
       } else {
-        assertThat(answer.path("found").booleanValue()).as("text %d", text.path("n").intValue()).isTrue();
-        assertThat(answer.path("rules").textValue()).as("text %d", text.path("n").intValue())
-          .isEqualTo(expected.textValue());
+        assertThat(answer.path("found").booleanValue()).as(site).isTrue();
+        assertThat(sameRules(answer.path("rules").textValue(), expected.textValue()))
+          .as("%s: %s for %s", site, answer.path("rules").textValue(), expected.textValue()).isTrue();
       }
+    }
+    // The other readings and the development texts, through the fields and the parser checks without HTTP, so the
+    // API's per-address limit isn't reached.
+    var others = new ArrayList<JsonNode>();
+    texts().forEach(text -> text.path("also").forEach(others::add));
+    development().forEach(text -> others.add(text.path("expected")));
+    for (var expected : others) {
+      if (expected.isNull())
+        continue;
+      String written = AiRulesSuggestionService.checked(RulesFieldsFor.rules(expected.textValue()).toRules());
+      assertThat(written).as(expected.textValue()).isNotNull();
+      assertThat(sameRules(written, expected.textValue())).as("%s for %s", written, expected.textValue()).isTrue();
     }
   }
 
   @Test
-  void theInstructionsHoldNoTestTextAndTheirExamplesAreCleanRules() throws Exception {
+  void theInstructionsHoldNoTestTextAndTheirExamplesGiveCleanRules() throws Exception {
     String instructions = OpenAiProvider.RULES_INSTRUCTIONS;
     for (var text : texts()) {
-      String start = text.path("text").textValue();
-      assertThat(instructions).doesNotContain(start.substring(0, Math.min(40, start.length())));
+      String words = text.path("text").textValue();
+      for (int start = 0; start + 30 <= words.length(); start += 15)
+        assertThat(instructions).doesNotContain(words.substring(start, start + 30));
       if (!text.path("expected").isNull())
         assertThat(instructions).doesNotContain(text.path("expected").textValue());
     }
-    var examples = Pattern.compile("gives (.+;)\\n").matcher(instructions);
-    int count = 0;
-    while (examples.find()) {
-      count++;
-      var parsed = PasswordRulesParser.parse(examples.group(1));
-      assertThat(parsed.notes()).as(examples.group(1)).isEmpty();
-      assertThat(AiRulesSuggestionService.checked(examples.group(1))).as(examples.group(1)).isNotNull();
-    }
-    assertThat(count).isEqualTo(3);
+    assertThat(Pattern.compile("(?m)^- \"[^\"]+\" gives").matcher(instructions).results().count()).isEqualTo(3);
+    RulesFields ok = RulesFieldsFor.rules("minlength: 8;");
+    RulesFields first = new RulesFields(true, 12, 40, RulesFields.Use.REQUIRED, ok.lower(), ok.digit(), ok.symbol(),
+      false, false, RulesFields.Symbols.ONLY_LISTED, "+=?", null, RulesFields.Spaces.NOT_MENTIONED, null);
+    RulesFields second = new RulesFields(true, 10, null, ok.upper(), ok.lower(), RulesFields.Use.REQUIRED, ok.symbol(),
+      false, false, RulesFields.Symbols.ANY_EXCEPT_LISTED, "<>&", null, RulesFields.Spaces.NOT_ALLOWED, null);
+    assertThat(AiRulesSuggestionService.checked(first.toRules()))
+      .isEqualTo("required: upper; allowed: upper, lower, digit, [+=?]; minlength: 12; maxlength: 40;");
+    assertThat(AiRulesSuggestionService.checked(second.toRules()))
+      .isEqualTo("required: digit; allowed: upper, lower, digit, [-!\"#$%'()*+,./:;=?@[\\^_`{|}~]]; minlength: 10;");
   }
 }

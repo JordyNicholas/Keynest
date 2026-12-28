@@ -17,7 +17,8 @@ import java.util.UUID;
  * the named counts for a re-anchor or a compaction. Background jobs have no HTTP status and no account.
  *
  * @param accountId the owner account central authentication resolved for this request, or {@code null}
- * @param counts    the named counts, in the log line's order; empty for every other action
+ * @param counts    the named counts, in the log line's order: an anchor job's counts, or an AI action's provider call
+ *                  ({@code provider_status} and {@code attempts}); empty for every other action
  * @param result    a fixed AI result (ADR-0010, ADR-0039), only for the two AI actions, or {@code null}
  */
 public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
@@ -37,6 +38,8 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     "AI_CREDENTIAL_REQUIRED", "AI_CREDENTIAL_INVALID", "AI_RATE_LIMITED", "AI_CAPACITY_LIMITED",
     "AI_PROVIDER_AUTH_FAILED", "AI_TIMEOUT", "AI_UNAVAILABLE", "AI_INVALID_OUTPUT");
   private static final Set<Action> AI = Set.of(Action.AI_RULES_SUGGEST, Action.AI_POLICY_EXPLAIN);
+  /** An AI action's provider call (ADR-0039 §7): the provider's HTTP status, or 0 for no answer, and the attempts. */
+  private static final List<String> AI_CALL = List.of("provider_status", "attempts");
   private static final Set<Action> JOBS = Set.of(Action.KEYRING_ROTATION_SCHEDULED, Action.VAULT_ANCHOR_MISMATCH,
     Action.VAULT_ANCHOR_REANCHOR, Action.VAULT_ANCHOR_COMPACTION);
 
@@ -82,6 +85,7 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     List<String> allowed = switch (action) {
       case VAULT_ANCHOR_COMPACTION -> COMPACTION;
       case VAULT_ANCHOR_REANCHOR -> REANCHOR;
+      case AI_RULES_SUGGEST, AI_POLICY_EXPLAIN -> AI_CALL;
       default -> List.of();
     };
     if (!allowed.containsAll(counts.keySet()))
@@ -93,9 +97,32 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
         continue;
       if (value < 0)
         throw new IllegalArgumentException("a count is never negative");
+      if (name.equals("provider_status") && value != 0 && (value < 100 || value > 599)
+        || name.equals("attempts") && (value < 1 || value > 2))
+        throw new IllegalArgumentException("an AI call count is out of its fixed range");
       ordered.put(name, value);
     }
     return Collections.unmodifiableMap(ordered);
+  }
+
+  /**
+   * An AI action's provider call as counts, from the controller's request attribute, or empty when it is missing or
+   * holds anything but the two names with values in their fixed ranges.
+   */
+  static Map<String, Long> aiCall(Map<?, ?> attribute) {
+    if (attribute == null || attribute.size() != AI_CALL.size())
+      return Map.of();
+    Map<String, Long> call = new LinkedHashMap<>();
+    for (String name : AI_CALL) {
+      if (!(attribute.get(name) instanceof Long value))
+        return Map.of();
+      call.put(name, value);
+    }
+    try {
+      return checkedCounts(Action.AI_RULES_SUGGEST, call);
+    } catch (IllegalArgumentException outOfRange) {
+      return Map.of();
+    }
   }
 
   /** The named counts in the log line's order. The map cannot be changed. */

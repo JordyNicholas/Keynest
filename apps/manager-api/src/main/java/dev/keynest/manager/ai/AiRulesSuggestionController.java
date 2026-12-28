@@ -47,8 +47,14 @@ public class AiRulesSuggestionController {
       var keys = Collections.list(request.getHeaders("X-Keynest-AI-Key"));
       if (keys.size() > 1)
         throw new AiFailure(AiFailure.Code.AI_CREDENTIAL_INVALID);
-      var suggestion = suggestions.suggest(user.getId(), node.get("providerId").textValue(),
-        node.get("text").textValue(), keys.isEmpty() ? null : keys.getFirst());
+      AiRulesSuggestionService.Suggestion suggestion;
+      AiCallTrace.start();
+      try {
+        suggestion = suggestions.suggest(user.getId(), node.get("providerId").textValue(), node.get("text").textValue(),
+          keys.isEmpty() ? null : keys.getFirst());
+      } finally {
+        recordCall(request, AiCallTrace.finish());
+      }
       request.setAttribute(SecurityEventLogger.AI_RESULT, suggestion.result());
       return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(suggestion);
     } catch (AiFailure failure) {
@@ -63,5 +69,12 @@ public class AiRulesSuggestionController {
     request.setAttribute(SecurityEventLogger.AI_RESULT, failure.code().name());
     return ResponseEntity.status(failure.code().status()).cacheControl(CacheControl.noStore())
       .body(Map.of("error", failure.code().name()));
+  }
+
+  /** The provider call's fixed numbers for the security event (ADR-0039 §7); nothing when no call was made. */
+  static void recordCall(HttpServletRequest request, AiCallTrace.Call call) {
+    if (call != null)
+      request.setAttribute(SecurityEventLogger.AI_CALL,
+        java.util.Map.of("provider_status", (long) call.providerStatus(), "attempts", (long) call.attempts()));
   }
 }

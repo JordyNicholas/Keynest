@@ -23,12 +23,18 @@ import java.util.regex.Pattern;
 
 /**
  * The one way an AI adapter reaches its provider (ADR-0010, ADR-0019): HTTP/1.1, no redirects, no proxy whatever the
- * JVM settings, a 3-second connection limit, a total limit of at most 15 seconds, no retries, no compressed answers
+ * JVM settings, a 3-second connection limit, a total limit of at most 15 seconds for every attempt together, at most
+ * one more attempt when the provider said it didn't handle the request or couldn't be reached (ADR-0039 §7), no compressed answers
  * and a 32 KiB answer limit. The answer bytes are zeroed once the adapter has read them, and every failure becomes a
  * fixed {@link AiFailure} code with no provider text.
  */
 final class AiTransport implements AutoCloseable {
   static final int MAX_ANSWER_BYTES = 32768;
+  /** At most one more attempt, only when the provider said it didn't handle the request (ADR-0039 §7). */
+  static final int MAX_ATTEMPTS = 2;
+  static final java.util.Set<Integer> RETRY_STATUSES = java.util.Set.of(502, 503);
+  static final Duration RETRY_WAIT = Duration.ofSeconds(1);
+  static final Duration RETRY_MIN_LEFT = Duration.ofSeconds(5);
   private static final Pattern MODEL = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}");
 
   /** One answer as received; {@code body} is zeroed after the reader returns. */
@@ -75,37 +81,87 @@ final class AiTransport implements AutoCloseable {
       && endpoint.getFragment() == null;
   }
 
+  /**
+   * One request, with at most one more attempt (ADR-0039 §7) when the provider answered 502 or 503, which say it
+   * didn't handle the request (unavailable or overloaded), or the connection couldn't be made. Both attempts share one total limit;
+   * the second waits a second first and starts only if at least five seconds are left. A slow or lost answer is never
+   * sent again, because the provider may have run it.
+   */
   <T> T post(URI endpoint, Map<String, String> headers, byte[] body, Reader<T> reader) {
+    long deadline = System.nanoTime() + timeout.toNanos();
+    for (int attempt = 1;; attempt++) {
+      try {
+        return once(endpoint, headers, body, reader, deadline, attempt < MAX_ATTEMPTS);
+      } catch (NoAnswer retry) {
+        long left = deadline - System.nanoTime();
+        if (attempt >= MAX_ATTEMPTS || left < RETRY_WAIT.plus(RETRY_MIN_LEFT).toNanos())
+          throw new AiFailure(retry.code);
+        try {
+          Thread.sleep(RETRY_WAIT.toMillis());
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
+        }
+      }
+    }
+  }
+
+  /** The provider gave no answer it can have run; the code is what to report if no attempt is left. */
+  private static final class NoAnswer extends RuntimeException {
+    private final AiFailure.Code code;
+    NoAnswer(AiFailure.Code code) {
+      super(code.name(), null, false, false);
+      this.code = code;
+    }
+  }
+
+  private <T> T once(URI endpoint, Map<String, String> headers, byte[] body, Reader<T> reader, long deadline,
+    boolean mayRetry) {
     CompletableFuture<HttpResponse<byte[]>> pending = null;
     byte[] bytes = null;
+    boolean answered = false;
     try {
-      var builder = HttpRequest.newBuilder(endpoint).timeout(timeout).header("Content-Type", "application/json")
+      Duration left = Duration.ofNanos(Math.max(deadline - System.nanoTime(), 1_000_000L));
+      var builder = HttpRequest.newBuilder(endpoint).timeout(left).header("Content-Type", "application/json")
         .header("Accept", "application/json").header("Accept-Encoding", "identity");
       headers.forEach(builder::header);
       pending = client.sendAsync(builder.POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(),
         info -> new LimitedBody());
-      HttpResponse<byte[]> response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+      HttpResponse<byte[]> response = pending.get(left.toMillis(), TimeUnit.MILLISECONDS);
       bytes = response.body();
+      answered = true;
+      AiCallTrace.attempt(response.statusCode());
+      if (mayRetry && RETRY_STATUSES.contains(response.statusCode()))
+        throw new NoAnswer(AiFailure.Code.AI_UNAVAILABLE);
       boolean compressed = !response.headers().firstValue("Content-Encoding").orElse("identity")
         .equalsIgnoreCase("identity");
       return reader.read(new Answer(response.statusCode(), compressed, bytes));
-    } catch (AiFailure failure) {
+    } catch (AiFailure | NoAnswer failure) {
       throw failure;
     } catch (TimeoutException failure) {
+      AiCallTrace.attempt(0);
       throw new AiFailure(AiFailure.Code.AI_TIMEOUT);
     } catch (InterruptedException failure) {
       Thread.currentThread().interrupt();
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     } catch (ExecutionException failure) {
+      if (!answered)
+        AiCallTrace.attempt(0);
       Throwable cause = failure.getCause();
       for (int depth = 0; cause != null && depth < 8; depth++, cause = cause.getCause()) {
         if (cause instanceof AiFailure bounded)
           throw bounded;
+        if (cause instanceof java.net.http.HttpConnectTimeoutException)
+          throw mayRetry ? new NoAnswer(AiFailure.Code.AI_TIMEOUT) : new AiFailure(AiFailure.Code.AI_TIMEOUT);
         if (cause instanceof java.net.http.HttpTimeoutException)
           throw new AiFailure(AiFailure.Code.AI_TIMEOUT);
+        if (cause instanceof java.net.ConnectException)
+          throw mayRetry ? new NoAnswer(AiFailure.Code.AI_UNAVAILABLE) : new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
       }
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     } catch (Exception ignored) {
+      if (!answered)
+        AiCallTrace.attempt(0);
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     } finally {
       if (pending != null && !pending.isDone())

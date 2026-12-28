@@ -38,7 +38,7 @@ public final class GeminiLoopbackProvider implements AiProvider, AutoCloseable {
           Map.of("role", "model", "parts", List.of(Map.of("text", "{\"explanation\":\"" + EXPLANATION + "\"}")))))));
       } else {
         answer = AiJson.MAPPER.writeValueAsBytes(Map.of("candidates", List.of(Map.of("finishReason", "STOP", "content",
-          Map.of("role", "model", "parts", List.of(Map.of("text", "{\"rules\":\"" + RULES + "\"}")))))));
+          Map.of("role", "model", "parts", List.of(Map.of("text", RulesFieldsFor.json(RULES))))))));
       }
       exchange.getResponseHeaders().add("Content-Type", "application/json");
       exchange.sendResponseHeaders(status, answer.length);
@@ -71,7 +71,7 @@ public final class GeminiLoopbackProvider implements AiProvider, AutoCloseable {
   }
 
   @Override
-  public String suggestRules(String ruleText, ProviderCredential credential) {
+  public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
     return delegate.suggestRules(ruleText, credential);
   }
 

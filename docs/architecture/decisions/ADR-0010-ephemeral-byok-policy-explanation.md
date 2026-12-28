@@ -8,6 +8,8 @@ Accepted in maintainer-approved PR #96 on November 11, 2026. This document adds 
 
 **Amended by [ADR-0040](ADR-0040-gemini-provider.md) (owner decision D39, December 23, 2026).** Google Gemini is a second provider at one more fixed address, `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`, with the key in `x-goog-api-key`. It sends what the OpenAI adapter sends, with the same transport, bounds, admission, events and output checks, and is offered only when `KEYNEST_AI_GEMINI_MODEL` is set. A provider with no model is now refused with `AI_PROVIDER_UNSUPPORTED` before admission. Everything else here stands. See the [explanation guide](../../api/policy-explanations.md).
 
+**Amended by [ADR-0039 §7](ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026) (owner decision D40, December 28, 2026).** Automatic retries change from none to at most one more attempt, only after a 502 or 503 answer or a connection that couldn't be made, within the same 15-second total; a slow or lost answer is still never sent again. The rules suggestion answers fixed fields instead of a Password Rules string, and Keynest writes the rules. AI events add the provider's HTTP status and the number of attempts. Everything else here stands.
+
 ## Context
 
 The charter requires optional, provider-neutral AI using user-owned credentials. Core libraries, vault, sessions, policy validation and readiness already work without AI. Provider networking would add credential custody and third-party data disclosure. The first implementation needs a narrow, testable path before policy mutations or agent permissions are introduced.
@@ -51,7 +53,7 @@ Initial ceilings for implementation and tests:
 | Generated output | 512 tokens where supported; explanation at most 4000 characters |
 | Concurrent calls | 2 per API instance |
 | Invocation rate | 5/minute per authenticated user and 20/minute per instance |
-| Automatic retries | None |
+| Automatic retries | At most one more attempt, only after a 502 or 503 or a refused connection, inside the same total limit (ADR-0039 §7) |
 
 Release limits may be lowered; raising them requires a reviewed rationale. Bounds reduce exposure but do not guarantee a monetary ceiling: provider pricing/token accounting vary, and in-memory per-instance counters multiply across replicas. Cancellation must stop local work promptly, though it may not prevent upstream billing.
 

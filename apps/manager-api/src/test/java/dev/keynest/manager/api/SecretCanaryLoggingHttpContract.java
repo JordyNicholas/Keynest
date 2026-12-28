@@ -88,8 +88,13 @@ abstract class SecretCanaryLoggingHttpContract {
         }
 
         @Override
-        public String suggestRules(String ruleText, dev.keynest.manager.ai.ProviderCredential credential) {
-          return "minlength: 23; maxlength: 97; required: digit; allowed: lower, digit;";
+        public dev.keynest.manager.ai.RulesFields suggestRules(String ruleText,
+          dev.keynest.manager.ai.ProviderCredential credential) {
+          return new dev.keynest.manager.ai.RulesFields(true, 23, 97,
+            dev.keynest.manager.ai.RulesFields.Use.NOT_ALLOWED, dev.keynest.manager.ai.RulesFields.Use.ALLOWED,
+            dev.keynest.manager.ai.RulesFields.Use.REQUIRED, dev.keynest.manager.ai.RulesFields.Use.NOT_ALLOWED, false,
+            false, dev.keynest.manager.ai.RulesFields.Symbols.ANY, null, null,
+            dev.keynest.manager.ai.RulesFields.Spaces.NOT_MENTIONED, null);
         }
       };
     }

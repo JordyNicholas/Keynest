@@ -103,6 +103,25 @@ class OpenAiProviderTest {
     }
   }
 
+  /** ADR-0039 §7: the shared transport tries once more after a server error, for OpenAI as for Gemini. */
+  @Test
+  void triesOnceMoreAfterAServerError() {
+    handler = exchange -> {
+      if (calls.get() == 1)
+        respond(exchange, 503, "{}");
+      else
+        respond(exchange, 200, valid("Policy explanation."));
+    };
+    AiCallTrace.start();
+    try (var provider = provider(Duration.ofSeconds(10)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThat(provider.explain(PolicyFacts.from(dev.keynest.policy.PasswordPolicy.defaultPolicy()), credential))
+        .isEqualTo("Policy explanation.");
+      assertThat(calls.get()).isEqualTo(2);
+    } finally {
+      assertThat(AiCallTrace.finish()).isEqualTo(new AiCallTrace.Call(200, 2));
+    }
+  }
+
   @Test
   void neverFollowsRedirects() {
     var redirected = new AtomicInteger();
@@ -235,37 +254,50 @@ class OpenAiProviderTest {
   }
 
   @Test
-  void suggestRulesSendsOnlyTheDelimitedTextWithANullableSchema() throws Exception {
+  void suggestRulesSendsOnlyTheDelimitedTextAndReadsTheFields() throws Exception {
     String text = "At least 10 characters, one digit.";
-    handler = exchange -> respond(exchange, 200, response("{\"rules\":\"minlength: 10; required: digit;\"}"));
+    handler = exchange -> respond(exchange, 200, response(RulesFieldsFor.json("minlength: 10; required: digit;")));
     try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
-      assertThat(provider.suggestRules(text, credential)).isEqualTo("minlength: 10; required: digit;");
+      var fields = provider.suggestRules(text, credential);
+      assertThat(fields.minLength()).isEqualTo(10);
+      assertThat(fields.digit()).isEqualTo(RulesFields.Use.REQUIRED);
       var body = AiJson.MAPPER.readTree(requestBody.get());
       assertThat(body.get("input").textValue()).isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
       assertThat(body.get("store").booleanValue()).isFalse();
       assertThat(body.get("max_output_tokens").intValue()).isEqualTo(512);
       assertThat(body.get("tools").isEmpty()).isTrue();
       assertThat(body.at("/text/format/strict").booleanValue()).isTrue();
-      assertThat(body.at("/text/format/schema/properties/rules/type").toString()).isEqualTo("[\"string\",\"null\"]");
+      assertThat(body.at("/text/format/schema/properties/min_length/type").toString())
+        .isEqualTo("[\"integer\",\"null\"]");
+      assertThat(body.at("/text/format/schema/required").size()).isEqualTo(RulesFields.NAMES.size());
       assertThat(body.at("/text/format/schema/additionalProperties").booleanValue()).isFalse();
       assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY, "previous_response_id", "conversation");
     }
   }
 
   @Test
-  void suggestRulesAnswersNullWhenTheTextHasNoRules() throws Exception {
-    handler = exchange -> respond(exchange, 200, response("{\"rules\":null}"));
+  void suggestRulesSaysWhenTheTextHasNoRules() throws Exception {
+    handler = exchange -> respond(exchange, 200, response(RulesFieldsFor.json(RulesFieldsFor.none())));
     try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
-      assertThat(provider.suggestRules("Welcome!", credential)).isNull();
+      assertThat(provider.suggestRules("Welcome!", credential).found()).isFalse();
     }
   }
 
   @Test
   void suggestRulesRefusesOtherShapesLongTextAndTheKey() throws Exception {
-    for (byte[] invalid : List.of(response("{\"rules\":\"minlength: 10;\",\"apply\":true}"), response("{\"rules\":10}"),
-      response("{\"rules\":\"   \"}"), response("{\"rules\":\"" + "x".repeat(1025) + "\"}"),
-      response("{\"rules\":\"minlength: 10; " + AiCoreTest.KEY + "\"}"), response("{\"other\":\"x\"}"),
-      valid("an explanation instead"), "not-json".getBytes(StandardCharsets.UTF_8))) {
+    for (byte[] invalid : List.of(
+      response(RulesFieldsFor.json("minlength: 10; required: digit;").replace("}", ",\"apply\":true}")),
+      response(
+        RulesFieldsFor.json("minlength: 10; required: digit;").replace("\"min_length\":10", "\"min_length\":\"10\"")),
+      response(RulesFieldsFor.json("minlength: 10; required: digit;").replace("\"digit\":\"required\"",
+        "\"digit\":\"always\"")),
+      response(RulesFieldsFor.json("minlength: 10; required: digit;").replace(",\"max_consecutive\":null", "")),
+      response(RulesFieldsFor.json("minlength: 10; required: digit;").replace("\"symbols_list\":null",
+        "\"symbols_list\":\"" + "!".repeat(201) + "\"")),
+      response(RulesFieldsFor.json("minlength: 10; required: digit;").replace("\"symbols_list\":null",
+        "\"symbols_list\":\"" + AiCoreTest.KEY + "\"")),
+      response("{\"rules\":\"minlength: 10;\"}"), valid("an explanation instead"),
+      "not-json".getBytes(StandardCharsets.UTF_8))) {
       handler = exchange -> respond(exchange, 200, invalid);
       try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
         assertThatThrownBy(() -> provider.suggestRules("8 or more", credential)).hasMessage("AI_INVALID_OUTPUT")

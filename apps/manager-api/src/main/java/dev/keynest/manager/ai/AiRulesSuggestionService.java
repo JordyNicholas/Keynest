@@ -16,9 +16,10 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /**
- * ADR-0039 §2: Password Rules suggested from the owner's pasted rule text. Only the text goes to the provider; only one
- * rules string comes back, and it is kept only if both parsers accept it: the Password Rules parser with no notes and
- * an exact writer round trip, and the Keynest policy schema. The answer carries Keynest's own canonical string and
+ * ADR-0039 §2 and §7: Password Rules suggested from the owner's pasted rule text. Only the text goes to the provider;
+ * only a few fixed fields come back ({@link RulesFields}), and Keynest writes the rules from them. They are kept only if
+ * both parsers accept them: the Password Rules parser with no notes and an exact writer round trip, and the Keynest
+ * policy schema. The answer carries Keynest's own canonical string and
  * conversion, never the model's text. Nothing is stored.
  */
 @Service
@@ -58,18 +59,19 @@ public class AiRulesSuggestionService {
       throw new AiFailure(AiFailure.Code.AI_PROVIDER_UNSUPPORTED);
     if (!acceptable(text))
       throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);
-    String proposed;
+    RulesFields fields;
     try (var credential = new ProviderCredential(suppliedKey); var lease = admission.acquire(owner)) {
-      proposed = provider.suggestRules(text, credential);
-      if (proposed != null && credential.appearsIn(proposed))
-        throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
+      fields = provider.suggestRules(text, credential);
     } catch (AiFailure failure) {
       throw failure;
     } catch (RuntimeException ignored) {
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     }
-    if (proposed == null)
+    if (fields == null || !fields.found() || fields.saysNothing())
       return Suggestion.NO_RULES;
+    String proposed = fields.toRules();
+    if (proposed == null)
+      return Suggestion.UNREADABLE;
     String canonical = checked(proposed);
     if (canonical == null)
       return Suggestion.UNREADABLE;
@@ -127,8 +129,8 @@ public class AiRulesSuggestionService {
    * The answer. {@code found} is false when the text gave no rules both parsers accept; then only {@code reason} is
    * set. {@code rules} is Keynest's canonical string; {@code converted} what those rules mean with the account's rules.
    * {@code reason} says why nothing was found, as a fixed value, never the provider's text: {@code NO_RULES} when the
-   * provider found no password rules, {@code UNREADABLE} when its answer isn't Password Rules Keynest's parser reads
-   * cleanly, and {@code NOT_USABLE} when Keynest reads the rules but can't use them as an item's rules.
+   * provider found no password rules, {@code UNREADABLE} when its fields contradict each other or give rules
+   * Keynest's parser doesn't read cleanly, and {@code NOT_USABLE} when Keynest reads the rules but can't use them as an item's rules.
    */
   public record Suggestion(boolean found, String rules, AccountPasswordPolicyService.Converted converted,
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String reason) {

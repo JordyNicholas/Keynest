@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -79,11 +80,14 @@ public class SecurityEventFilter extends OncePerRequestFilter {
           String aiResult = request.getAttribute(SecurityEventLogger.AI_RESULT) instanceof String result
             ? result
             : null;
+          Map<?, ?> aiCall = request.getAttribute(SecurityEventLogger.AI_CALL) instanceof Map<?, ?> call ? call : null;
           int status = completed ? response.getStatus() : 500;
-          if (aiResult == null)
+          if (aiResult == null && aiCall == null)
             events.record(action, status, actor);
-          else
+          else if (aiCall == null)
             events.record(action, status, actor, aiResult);
+          else
+            events.record(action, status, actor, aiResult, aiCall);
         } catch (RuntimeException ignored) {
           // Observability failure must not change authorization or mask the application result.
         } finally {
@@ -91,6 +95,7 @@ public class SecurityEventFilter extends OncePerRequestFilter {
           request.removeAttribute(RECOVERY_CODE_USED);
           request.removeAttribute(ACTION);
           request.removeAttribute(SecurityEventLogger.AI_RESULT);
+          request.removeAttribute(SecurityEventLogger.AI_CALL);
         }
       }
     }

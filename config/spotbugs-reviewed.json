@@ -1267,7 +1267,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.security.SecurityEventLogger",
-    "source_sha256": "6976eb8f0b5e4569ff2d4cf425b6c2a9f059b63ae880a2180fa11174d948eb64",
+    "source_sha256": "9177260d6f912f3c1e494f400d45f78b623e8225f17201da1a1153c2cfc1f71a",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1320,7 +1320,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.ai.AiRulesSuggestionService",
-    "source_sha256": "6611e713e4779fc0afd64315cb904a71922a84ae92b63e4ce64b489ec02a9211",
+    "source_sha256": "21d8f5b082c081e349474de52c7ad264112c934986ac5d71b6057115b7203779",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
