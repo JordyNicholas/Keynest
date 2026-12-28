@@ -8,10 +8,11 @@ import { finalize, Subscription } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AiProviders, freeTierNote } from '../ai-providers';
+import { ProviderKeyInputDirective } from '../../ui/provider-key-input.directive';
 
 @Component({
   selector: 'kn-policy-explanation',
-  imports: [InlineErrorComponent, MatButtonModule],
+  imports: [InlineErrorComponent, MatButtonModule, ProviderKeyInputDirective],
   templateUrl: './policy-explanation.component.html',
   styleUrls: ['../page-shared.css', './policy-explanation.component.css'],
 })

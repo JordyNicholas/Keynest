@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { BuiltInPolicy } from './built-in-policy';
 import { CheckPasswordPageComponent } from './check-password.component';
@@ -107,6 +108,50 @@ describe('CheckPasswordPageComponent', () => {
     fixture.detectChanges();
     expect(host.textContent).toContain('This Manager has the password check turned off.');
     http.verify();
+  });
+
+  describe('with a new AI explanation', () => {
+    beforeEach(() => TestBed.inject(AuthService).setSession('test-session', 'owner@example.test'));
+    afterEach(() => TestBed.inject(AuthService).clearSession());
+
+    function explained() {
+      const fixture = TestBed.createComponent(CheckPasswordPageComponent);
+      fixture.componentRef.setInput('explanation', 'Use 16 to 128 characters.');
+      fixture.detectChanges();
+      const host: HTMLElement = fixture.nativeElement;
+      return { fixture, host, answer: host.querySelector<HTMLElement>('h3')!, rules: TestBed.inject(HttpTestingController).expectOne('/api/v1/tools/policy') };
+    }
+
+    it('goes to the answer once the rules above it have loaded, for the eye and for a screen reader', async () => {
+      const { fixture, host, answer, rules } = explained();
+      await fixture.whenStable();
+      expect(document.activeElement).not.toBe(answer);
+      rules.flush(policy);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(answer);
+      expect(answer.getBoundingClientRect().top).toBeGreaterThanOrEqual(-1);
+      expect(answer.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight + 1);
+      expect(host.querySelector(`#${answer.getAttribute('aria-describedby')}`)?.textContent).toBe('Use 16 to 128 characters.');
+    });
+
+    it('still goes to the answer when the rules can’t be loaded', async () => {
+      const { fixture, answer, rules } = explained();
+      rules.flush({}, { status: 503, statusText: 'Service Unavailable' });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(answer);
+    });
+
+    it('leaves the owner where they are after they moved to another control', async () => {
+      const { fixture, host, rules } = explained();
+      const link = host.querySelector<HTMLAnchorElement>('a[href="/account"]')!;
+      link.focus();
+      rules.flush(policy);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(link);
+    });
   });
 
   it('offers only the current account policy', () => {
