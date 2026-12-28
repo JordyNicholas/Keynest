@@ -102,6 +102,15 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     expect(host.textContent).toContain('OpenAI did not accept this key');
   });
 
+  it('takes the key in a masked text field, which browsers don’t offer to save as a password', () => {
+    const key = open(true).nativeElement.querySelector('input[name=aiKey]') as HTMLInputElement;
+    expect(key.type).toBe('text');
+    expect(getComputedStyle(key).getPropertyValue('-webkit-text-security')).toBe('disc');
+    expect(key.getAttribute('autocomplete')).toBe('off');
+    expect(key.getAttribute('spellcheck')).toBe('false');
+    expect(key.hasAttribute('data-1p-ignore')).toBe(true);
+  });
+
   it('hides the area when suggestions are on but no provider is offered', () => {
     const fixture = open(true, [], []);
     expect(fixture.nativeElement.querySelector('textarea[name=siteText]')).toBeNull();

@@ -6,6 +6,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { CompanionReading, itemRulesInputError, itemRulesMessage, normalizeItemRules } from './item-rules';
 import { SiteRulesLookup, siteRulesDifferences } from './site-rules';
 import { freeTierNote } from '../ai-providers';
+import { ProviderKeyInputDirective } from '../../ui/provider-key-input.directive';
 import { RulesSuggestion, SUGGEST_TEXT_MAX_LENGTH, SuggestionNotes, suggestTextError, suggestionFailure, suggestionNotes } from './rules-suggestion';
 
 /** Why confirmed rules do not apply, by the server's answer (ADR-0032 §4). */
@@ -23,7 +24,7 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
  */
 @Component({
   selector: 'kn-item-rules-editor',
-  imports: [MatButtonModule],
+  imports: [MatButtonModule, ProviderKeyInputDirective],
   template: `
     <details class="item-rules" [open]="open()" (toggle)="toggled($event)">
       <summary>This website’s own password rules</summary>
@@ -69,8 +70,7 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
             </label>
           }
           <label>{{ providerName() }} API key
-            <input #aiKey type="password" name="aiKey" autocomplete="off" spellcheck="false" autocapitalize="none"
-                   autocorrect="off" maxlength="4096" [disabled]="disabled() || suggesting()" />
+            <input #aiKey knProviderKey name="aiKey" [disabled]="disabled() || suggesting()" />
           </label>
           <p class="hint">Only the text above goes to {{ providerName() }}, with your key, including anything it says, such
             as the site’s name. Not this item’s name, address, username or password.</p>

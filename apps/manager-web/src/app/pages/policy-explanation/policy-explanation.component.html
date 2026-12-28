@@ -16,8 +16,7 @@
     }
     <p id="provider-disclosure">{{ providerName() }} receives selected built-in policy rules and instructions to explain them. Your API key is used once, and provider charges may apply.@if (freeTier(); as note) {<span> {{ note }}</span>}</p>
     <label for="provider-key">{{ providerName() }} API key</label>
-    <input #providerKey id="provider-key" type="password" autocomplete="off" aria-describedby="provider-disclosure"
-      spellcheck="false" maxlength="4096" required [disabled]="pending()" />
+    <input #providerKey knProviderKey id="provider-key" aria-describedby="provider-disclosure" required [disabled]="pending()" />
     <div class="row">
       <button mat-flat-button type="submit" [disabled]="pending()">Explain with {{ providerName() }}</button>
       @if (pending()) {
