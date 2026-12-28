@@ -205,13 +205,16 @@ describe('Vault encrypted restore dialog', () => {
     expect(TestBed.inject(MatDialogRef).close).toHaveBeenCalledWith({ restoredCount: 1, updatedCount: 1, skippedCount: 0, receivingPolicyUnchanged: true });
   });
 
-  it('marks the backup passphrase as a one-off secret and names every restore field (#466)', () => {
+  it('keeps the backup passphrase out of password fields and names every restore field (#466)', () => {
     const host: HTMLElement = fixture.nativeElement, named = () => {
       for (const control of Array.from(host.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'))) {
         expect(control.id, control.outerHTML).not.toBe('');
       }
     };
-    expect(field('passphrase').type).toBe('password');expect(field('passphrase').getAttribute('autocomplete')).toBe('one-time-code');
+    expect(field('passphrase').type).toBe('text');expect(getComputedStyle(field('passphrase')).getPropertyValue('-webkit-text-security')).toBe('disc');
+    expect(field('passphrase').getAttribute('autocomplete')).toBe('one-time-code');expect(field('passphrase').getAttribute('spellcheck')).toBe('false');
+    expect(field('passphrase').form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write it to their session files
+    expect(field('passphrase').required).toBe(true);expect(field('passphrase').maxLength).toBe(1024);
     expect(field('passphrase').name).toBe('');expect(field('passphrase').hasAttribute('data-1p-ignore')).toBe(true);
     expect(host.querySelector('label[for="restore-passphrase"]')?.textContent).toContain('Backup passphrase');named();
     choose();component.review(new Event('submit'));finishRead();
