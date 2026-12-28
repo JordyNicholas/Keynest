@@ -1,6 +1,6 @@
 import { httpErrorMessage } from '../http-error-message';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, DestroyRef, ElementRef, inject, input, OnDestroy, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, input, OnDestroy, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { Router, RouterLink } from '@angular/router';
@@ -29,6 +29,9 @@ export class CheckPasswordPageComponent implements OnDestroy {
   private readonly navigationInfo = inject(Router).currentNavigation()?.extras.info as { policyExplanation?: unknown } | undefined;
   readonly explanation = input(typeof this.navigationInfo?.policyExplanation === 'string' ? this.navigationInfo.policyExplanation : '');
   private readonly sample = viewChild<ElementRef<HTMLInputElement>>('sample');
+  private readonly answer = viewChild<ElementRef<HTMLElement>>('answer');
+  private readonly injector = inject(Injector);
+  private answerShown = false;
   readonly policy = signal<BuiltInPolicy | null>(null);
   readonly policyError = signal('');
   readonly validating = signal(false);
@@ -50,6 +53,20 @@ export class CheckPasswordPageComponent implements OnDestroy {
 
   constructor() {
     this.loadPolicy();
+    // The rules load after the router has scrolled to the answer and push it down, so go to it once they are in place.
+    effect(() => {
+      if (this.answerShown || !this.answer() || (!this.policy() && !this.policyError())) return;
+      this.answerShown = true;
+      afterNextRender(() => this.showAnswer(), { injector: this.injector });
+    });
+  }
+
+  /** Moves the page and the focus to a new AI explanation, unless the owner has already gone to another control. */
+  private showAnswer(): void {
+    const answer = this.answer()?.nativeElement;
+    if (!answer || !document.activeElement?.contains(answer)) return;
+    answer.scrollIntoView({ block: 'start' });
+    answer.focus({ preventScroll: true });
   }
 
   loadPolicy(): void {

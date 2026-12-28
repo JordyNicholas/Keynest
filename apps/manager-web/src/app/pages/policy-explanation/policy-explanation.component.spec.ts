@@ -63,6 +63,16 @@ describe('PolicyExplanationComponent', () => {
     });
   });
 
+  it('takes the key in a masked text field, which browsers don’t offer to save as a password', () => {
+    const key = create().nativeElement.querySelector('#provider-key') as HTMLInputElement;
+    expect(key.type).toBe('text');
+    expect(getComputedStyle(key).getPropertyValue('-webkit-text-security')).toBe('disc');
+    expect(key.getAttribute('autocomplete')).toBe('one-time-code');
+    expect(key.getAttribute('spellcheck')).toBe('false');
+    expect(key.maxLength).toBe(4096);
+    expect(key.required).toBe(true);
+  });
+
   it('keeps provider error details out of the page', () => {
     const { fixture, host, request } = submit();
     request.flush({ error: 'AI_TIMEOUT', message: 'provider-internal-detail' }, { status: 504, statusText: 'Gateway Timeout' });

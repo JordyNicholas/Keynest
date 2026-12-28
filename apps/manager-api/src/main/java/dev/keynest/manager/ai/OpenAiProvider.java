@@ -68,7 +68,9 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
 
   /** ADR-0010: the fixed instruction for the explanation; the Gemini adapter sends the same one (ADR-0040). */
   static final String EXPLAIN_INSTRUCTIONS = "Explain only the supplied password-policy scalar rules in plain "
-    + "language. Do not request secrets, propose changes or execute actions.";
+    + "language. maxAgeDays is only a suggested time between password changes, used for reminders: never say that the "
+    + "password must or has to be changed. Leave out minCategories when uppercase, lowercase, digit and symbol are all "
+    + "required, because it then adds nothing. Do not request secrets, propose changes or execute actions.";
 
   /** ADR-0039 §2: the pasted text goes in as a delimited data block; only one rules string, or null, comes back. */
   static final String RULES_INSTRUCTIONS = """
