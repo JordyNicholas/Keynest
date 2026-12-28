@@ -124,4 +124,16 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     expect(fixture.nativeElement.textContent).toContain('couldn’t turn this text into rules. You can type them instead.');
     expect((fixture.nativeElement.querySelector('input[name=itemRules]') as HTMLInputElement).value).toBe('');
   });
+
+  it('tells "no rules found" apart from an answer Keynest couldn’t read', () => {
+    const fixture = open(true);
+    fill(fixture, 'Welcome to our store!');
+    http.expectOne(suggest).flush({ found: false, reason: 'NO_RULES' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('OpenAI found no password rules in this text.');
+    fill(fixture, 'Use 8 symbols');
+    http.expectOne(suggest).flush({ found: false, reason: 'UNREADABLE' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('OpenAI answered with rules Keynest couldn’t read');
+  });
 });

@@ -1,6 +1,7 @@
 package dev.keynest.manager.ai;
 
 import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.security.SecurityEventLogger;
 import dev.keynest.manager.auth.RequestOwner;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -56,7 +57,8 @@ public class AiExplanationController {
   }
 
   @ExceptionHandler(AiFailure.class)
-  public ResponseEntity<Map<String, String>> failure(AiFailure failure) {
+  public ResponseEntity<Map<String, String>> failure(AiFailure failure, HttpServletRequest request) {
+    request.setAttribute(SecurityEventLogger.AI_RESULT, failure.code().name());
     return ResponseEntity.status(failure.code().status()).cacheControl(CacheControl.noStore())
       .body(Map.of("error", failure.code().name()));
   }

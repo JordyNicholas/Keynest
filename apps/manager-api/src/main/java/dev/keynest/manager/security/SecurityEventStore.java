@@ -45,8 +45,8 @@ public final class SecurityEventStore {
   private static final Logger LOG = LoggerFactory.getLogger(SecurityEventStore.class);
   private static final String INSERT = """
     INSERT INTO security_events (event_id, schema_version, occurred_at, action, outcome, http_status, account_id,
-      item_id, mismatch, counts)
-    VALUES (?, 1, ?, ?, ?, ?, (SELECT id FROM users WHERE id = ?), ?, ?, ?)
+      item_id, mismatch, counts, result)
+    VALUES (?, 1, ?, ?, ?, ?, (SELECT id FROM users WHERE id = ?), ?, ?, ?, ?)
     """;
   private static final String DELETE_OLDER = """
     DELETE FROM security_events WHERE event_id IN (
@@ -132,6 +132,7 @@ public final class SecurityEventStore {
           insert.setObject(7, event.itemId());
           insert.setString(8, event.mismatch());
           insert.setString(9, event.countsText());
+          insert.setString(10, event.result());
         }));
         written += batch.size();
       } catch (RuntimeException failure) {

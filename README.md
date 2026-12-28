@@ -89,7 +89,7 @@ flowchart TB
   end
 
   subgraph store [Persistence]
-    PG["PostgreSQL 16<br/>Flyway V1–V31"]
+    PG["PostgreSQL 16<br/>Flyway V1–V32"]
     STATE["State directory<br/>keyring + rollback anchor"]
   end
 

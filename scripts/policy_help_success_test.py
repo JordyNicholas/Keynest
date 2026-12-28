@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Run the policy help success test (ADR-0039 §4) against a Keynest server.
+
+It sends each of the 20 texts to the server's own rules suggestion route, the same route Manager Web uses, so the
+provider gets exactly the instructions and the answer gets exactly the checks the server applies. It then compares
+each answer with the expected rules and prints the matches and times.
+
+Usage, from the repository folder (Windows: ``python`` instead of ``python3``):
+
+    python3 scripts/policy_help_success_test.py --api https://your-site.example/api/v1
+
+It asks for your Keynest email, your Keynest password and your AI provider key while it runs. The password and the
+key are read without showing them, held only in memory, sent only to the server you named (the key in the
+``X-Keynest-AI-Key`` header, as Manager Web sends it), and never printed, saved or taken as an argument. The results
+file holds the texts' numbers, the answers Keynest wrote, the matches and the times, and nothing secret.
+
+Run it with your account on Keynest's default rules: the comparison with the account rules depends on them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import getpass
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlsplit
+
+TEXTS = Path(__file__).resolve().parent.parent / "docs" / "design" / "ai" / "policy-help-success-texts.json"
+# Keynest allows five suggestions a minute per owner; one every 13 seconds stays under it.
+DEFAULT_PAUSE = 13.0
+PASS_MATCHES = 16
+
+
+class Failure(Exception):
+  """A step that stops the run, with a message that holds nothing secret."""
+
+
+def load_texts(path: Path) -> list[dict]:
+  data = json.loads(path.read_text(encoding="utf-8"))
+  texts = data["texts"]
+  if len(texts) != 20 or [t["n"] for t in texts] != list(range(1, 21)):
+    raise Failure(f"{path} doesn't hold the 20 numbered texts")
+  return texts
+
+
+def check_api(api: str) -> str:
+  parts = urlsplit(api)
+  local = parts.hostname in ("localhost", "127.0.0.1")
+  if parts.scheme != "https" and not (parts.scheme == "http" and local):
+    raise Failure("--api must be an https address, such as https://your-site.example/api/v1")
+  if parts.username or parts.password or parts.query or parts.fragment:
+    raise Failure("--api must be a plain address, with no user name, query or fragment")
+  return api.rstrip("/")
+
+
+class Client:
+  """JSON over HTTPS to one Keynest API, with the bearer once signed in. Nothing it sends is logged."""
+
+  def __init__(self, api: str, timeout: float = 60.0):
+    self.api = api
+    self.timeout = timeout
+    self.bearer: str | None = None
+
+  def post(self, path: str, body: dict, key: str | None = None) -> tuple[int, dict]:
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if self.bearer:
+      headers["Authorization"] = "Bearer " + self.bearer
+    if key is not None:
+      headers["X-Keynest-AI-Key"] = key
+    request = urllib.request.Request(self.api + path, data=json.dumps(body).encode("utf-8"), headers=headers,
+      method="POST")
+    try:
+      with urllib.request.urlopen(request, timeout=self.timeout) as response:
+        return response.status, self._json(response.read())
+    except urllib.error.HTTPError as error:
+      return error.code, self._json(error.read())
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+      raise Failure(f"couldn't reach {self.api}: {type(error).__name__}") from None
+
+  def get(self, path: str) -> tuple[int, dict]:
+    headers = {"Accept": "application/json", "Authorization": "Bearer " + (self.bearer or "")}
+    request = urllib.request.Request(self.api + path, headers=headers, method="GET")
+    try:
+      with urllib.request.urlopen(request, timeout=self.timeout) as response:
+        return response.status, self._json(response.read())
+    except urllib.error.HTTPError as error:
+      return error.code, self._json(error.read())
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+      raise Failure(f"couldn't reach {self.api}: {type(error).__name__}") from None
+
+  @staticmethod
+  def _json(raw: bytes) -> dict:
+    try:
+      value = json.loads(raw.decode("utf-8")) if raw else {}
+    except (UnicodeDecodeError, json.JSONDecodeError):
+      return {}
+    return value if isinstance(value, dict) else {}
+
+
+def sign_in(client: Client, email: str, password: str, ask_code) -> None:
+  status, answer = client.post("/auth/login", {"email": email, "password": password})
+  if status == 200 and answer.get("secondFactorRequired") is True:
+    code = ask_code()
+    status, answer = client.post("/auth/login/second-factor", {"challenge": answer.get("challenge"), "code": code})
+  if status != 200 or not isinstance(answer.get("token"), str):
+    raise Failure(f"sign-in failed (HTTP {status}); check the email, password and code")
+  client.bearer = answer["token"]
+
+
+def sign_out(client: Client) -> None:
+  if client.bearer:
+    try:
+      client.post("/auth/logout", {})
+    except Failure:
+      pass
+    client.bearer = None
+
+
+def _split(value: str, separator: str) -> list[str]:
+  """Splits at a separator outside [ ] sets; a set ends at ], or at ]] when its last character is ]."""
+  parts, current, in_set, index = [], "", False, 0
+  while index < len(value):
+    char = value[index]
+    if in_set and char == "]":
+      if value[index + 1:index + 2] == "]":
+        current += "]]"
+        in_set = False
+        index += 2
+        continue
+      in_set = False
+    elif not in_set and char == "[":
+      in_set = True
+    if char == separator and not in_set:
+      parts.append(current.strip())
+      current = ""
+    else:
+      current += char
+    index += 1
+  if current.strip():
+    parts.append(current.strip())
+  return parts
+
+
+def same_rules(answer: str, expected: str) -> bool:
+  """True when two Password Rules strings from Keynest say the same thing, in any order of properties or classes."""
+  def clauses(rules: str) -> list[tuple[str, tuple[str, ...]]]:
+    found = []
+    for clause in _split(rules, ";"):
+      name, _, value = clause.partition(":")
+      found.append((name.strip(), tuple(sorted(_split(value, ",")))))
+    return sorted(found)
+  return clauses(answer) == clauses(expected)
+
+
+def run_one(client: Client, provider: str, text: dict, key: str) -> dict:
+  started = time.monotonic()
+  status, answer = client.post("/ai/rules/suggest", {"providerId": provider, "text": text["text"]}, key)
+  seconds = time.monotonic() - started
+  expected = text["expected"]
+  result = {"n": text["n"], "site": text["site"], "seconds": round(seconds, 1), "http": status, "answer": "",
+    "outcome": ""}
+  if status != 200:
+    result["outcome"] = str(answer.get("error") or answer.get("code") or "HTTP_ERROR")
+    result["match"] = False
+    return result
+  if answer.get("found") is True and isinstance(answer.get("rules"), str):
+    result["answer"] = answer["rules"]
+    result["outcome"] = "FOUND"
+    result["match"] = expected is not None and same_rules(answer["rules"], expected)
+  else:
+    result["outcome"] = str(answer.get("reason") or "NOT_FOUND")
+    result["match"] = expected is None
+  return result
+
+
+def time_typing(texts: list[dict], read_line, clock=time.monotonic) -> list[dict]:
+  """Shows each text and times you writing its rules by hand; nothing you type is sent anywhere."""
+  times = []
+  for text in texts:
+    print(f"\nText {text['n']} ({text['site']}):\n{text['text']}\n")
+    started = clock()
+    read_line("Type the Password Rules for this text, then press Enter: ")
+    times.append({"n": text["n"], "seconds": round(clock() - started, 1)})
+  return times
+
+
+def main(argv: list[str] | None = None, *, ask=input, ask_secret=getpass.getpass, sleep=time.sleep) -> int:
+  parser = argparse.ArgumentParser(description="Run the policy help success test against a Keynest server.")
+  parser.add_argument("--api", help="the API address, such as https://your-site.example/api/v1")
+  parser.add_argument("--provider", default="gemini", choices=["gemini", "openai"], help="default: gemini")
+  parser.add_argument("--texts", type=Path, default=TEXTS, help=argparse.SUPPRESS)
+  parser.add_argument("--only", type=int, nargs="+", metavar="N", help="run only these text numbers")
+  parser.add_argument("--pause", type=float, default=DEFAULT_PAUSE, help="seconds between suggestions (default 13)")
+  parser.add_argument("--results", type=Path, help="CSV file for the results (default: results in this folder)")
+  parser.add_argument("--time-typing", action="store_true",
+    help="time yourself writing the rules by hand instead; needs no server or key")
+  args = parser.parse_args(argv)
+
+  try:
+    texts = load_texts(args.texts)
+    if args.only:
+      wanted = set(args.only)
+      texts = [t for t in texts if t["n"] in wanted]
+    if args.time_typing:
+      times = time_typing(texts, ask)
+      total = sum(t["seconds"] for t in times)
+      print(f"\nTime by hand: {total:.0f} seconds for {len(times)} texts, {total / max(len(times), 1):.1f} on average.")
+      write_csv(args.results or Path(f"policy-help-typing-{time.strftime('%Y%m%d-%H%M')}.csv"), times, ["n", "seconds"])
+      return 0
+    if not args.api:
+      raise Failure("--api is required, such as --api https://your-site.example/api/v1")
+    client = Client(check_api(args.api))
+    path = args.results or Path(f"policy-help-results-{time.strftime('%Y%m%d-%H%M')}.csv")
+    fields = ["n", "site", "match", "outcome", "seconds", "http", "answer"]
+    results = []
+    email = ask("Keynest email: ").strip()
+    password = ask_secret("Keynest password (not shown): ")
+    sign_in(client, email, password, lambda: ask("Two-step sign-in code: ").strip())
+    del password
+    try:
+      status, policy = client.get("/account/password-policy")
+      if status == 200 and policy.get("mode") not in (None, "default"):
+        print("Note: your account isn't on Keynest's default rules, so a few comparisons may differ from the page.")
+      if status == 200 and args.provider not in [p.get("id") for p in policy.get("aiProviders") or []]:
+        raise Failure(f"this server doesn't offer {args.provider}; check its AI settings")
+      key = ask_secret(f"{args.provider} API key (not shown): ")
+      if not key or any(ord(c) < 33 or ord(c) > 126 for c in key):
+        raise Failure("the key is empty or has spaces or other characters a key can't have")
+      for index, text in enumerate(texts):
+        if index:
+          sleep(args.pause)
+        result = run_one(client, args.provider, text, key)
+        if result["outcome"] in ("AI_RATE_LIMITED", "AI_CAPACITY_LIMITED"):
+          print(f"Text {text['n']}: rate limited; waiting a minute and trying once more.")
+          sleep(60)
+          result = run_one(client, args.provider, text, key)
+        results.append(result)
+        write_csv(path, results, fields)
+        mark = "match" if result["match"] else "miss"
+        print(f"Text {result['n']:2d}: {mark:5s} {result['seconds']:5.1f} s  {result['outcome']}")
+      del key
+    finally:
+      sign_out(client)
+    matches = sum(1 for r in results if r["match"])
+    seconds = sum(r["seconds"] for r in results)
+    print(f"\n{matches} of {len(results)} match; {seconds:.0f} seconds in all, {seconds / max(len(results), 1):.1f} "
+      f"on average.")
+    if len(results) == 20:
+      print("The bar is 16 of 20 and faster than typing: " + ("met for accuracy." if matches >= PASS_MATCHES
+        else "not met yet. Each miss gets checked against the expected rules page, where a different but sensible "
+        "reading is noted rather than counted as a miss."))
+    print(f"Results written to {path}")
+    return 0
+  except Failure as failure:
+    print(f"Stopped: {failure}", file=sys.stderr)
+    return 1
+  except KeyboardInterrupt:
+    print("Stopped. Any texts already run are in the results file.", file=sys.stderr)
+    return 1
+
+
+def write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
+  with path.open("w", newline="", encoding="utf-8-sig") as handle:
+    writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(rows)
+
+
+if __name__ == "__main__":
+  sys.exit(main())

@@ -50,20 +50,25 @@ The Manager API and Manager Web implement [ADR-0039](../architecture/decisions/A
 The provider key goes in `X-Keynest-AI-Key`, as for the [explanation](policy-explanations.md).
 
 - **What the text may hold.** 1 to 2,048 characters, not blank, with no control characters other than tab and new lines, no Unicode line or paragraph separators, and no `KEYNEST_DATA` marker. A body is at most 8 KiB. Extra fields or a second key header are refused before any provider call.
-- **What the provider receives.** A fixed instruction, then the text inside a delimited data block, with a strict schema that allows only `{"rules": string or null}`. Nothing else: no item, account or Vault data. The OpenAI adapter sends `store:false`, no tools and at most 512 output tokens. `store:false` doesn't mean OpenAI keeps nothing; its own retention terms still apply. The Gemini adapter sends the same instruction, text block and schema to `generateContent`, with no tools and at most 512 output tokens; on Gemini's free tier Google may use and review what is sent (see [the explanation guide](policy-explanations.md#provider-references-checked-for-implementation)).
+- **What the provider receives.** A fixed instruction, which explains the Password Rules language, how to write a set of symbols, what to leave out and three worked examples of its own, then the text inside a delimited data block, with a strict schema that allows only `{"rules": string or null}`. Nothing else: no item, account or Vault data. The OpenAI adapter sends `store:false`, no tools and at most 512 output tokens. `store:false` doesn't mean OpenAI keeps nothing; its own retention terms still apply. The Gemini adapter sends the same instruction, text block and schema to `generateContent`, with no tools and at most 512 output tokens; on Gemini's free tier Google may use and review what is sent (see [the explanation guide](policy-explanations.md#provider-references-checked-for-implementation)).
 - **What Keynest checks before answering.** A suggestion is kept only if all of these hold:
   - the [Password Rules parser](vault-site-rules.md) reads it with no notes;
   - writing it back gives the same rules on a second parse;
   - the converted policy passes the policy-file schema.
 
   Anything else is dropped.
-- **The answer.** `{"found": false}` when no rules came back or they failed a check. Otherwise `{"found": true, "rules": "...", "converted": {...}}`:
+- **The answer.** `{"found": false, "reason": "..."}` when no rules came back or they failed a check. `reason` is one fixed value, so the page can say which:
+  - `NO_RULES`: the provider answered that the text has no password rules;
+  - `UNREADABLE`: the provider answered with something that isn't Password Rules the parser reads cleanly, such as a set of symbols with `-` in the middle, so Keynest set it aside;
+  - `NOT_USABLE`: Keynest read the rules but couldn't convert them into a policy an item can use.
+
+  Otherwise `{"found": true, "rules": "...", "converted": {...}}`:
   - `rules` is Keynest's own written string, never the model's.
   - `converted` has the same shape as [`/account/password-policy/convert`](account-password-policy.md#http-contract), applied with the account's rules, as typed site rules are. Its `notKept` and `accountProblems` say what is weaker than the account rules.
   - The answer is `no-store`. The model's text is never returned, logged or stored.
 - **When it is off.** The route answers `503 {"error":"AI_DISABLED"}` without a provider call unless both `KEYNEST_AI_ENABLED=true` and `KEYNEST_AI_RULES_SUGGEST_ENABLED=true` are set.
 - **Other errors and limits.** Errors use the explanation's fixed codes. With Gemini, `429 AI_RATE_LIMITED` can also mean Google's quota for the key is used up; a free-tier key reaches it quickly. The route shares the explanation's admission: two calls at a time, five a minute per owner and twenty a minute per instance. It is also in the API's per-address rate limit.
-- **Events.** Each request records `AI_RULES_SUGGEST` with the outcome only.
+- **Events.** Each request records `AI_RULES_SUGGEST` with its outcome and a fixed `result`: `FOUND`, the `reason` above, or the error code ([security events](../security/events.md)). Never the text, the rules or the key.
 - **Whether Manager Web offers it.** `GET` and `PUT /api/v1/account/password-policy` answer `aiRulesSuggest: true` when both switches are on and at least one provider is set up, and `false` otherwise. `aiProviders` lists the providers offered, such as `[{"id":"openai","name":"OpenAI"},{"id":"gemini","name":"Google Gemini"}]`, OpenAI first, and is left out when none is.
 
 ## Configuration

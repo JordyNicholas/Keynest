@@ -2,12 +2,20 @@ package dev.keynest.manager.security;
 
 import dev.keynest.manager.security.SecurityEventLogger.Action;
 import dev.keynest.manager.security.SecurityEventLogger.Outcome;
+import dev.keynest.manager.ai.AiFailure;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -46,13 +54,43 @@ class SecurityEventTest {
     assertThatThrownBy(() -> SecurityEvent.job(ID, now, Action.KEYRING_ROTATION_SCHEDULED, Outcome.SUCCESS, null, null,
       Map.of("users", 1L))).isInstanceOf(IllegalArgumentException.class);
     // Background jobs have no account and no HTTP status; requests always have a status.
-    assertThatThrownBy(
-      () -> new SecurityEvent(ID, now, Action.VAULT_ANCHOR_COMPACTION, Outcome.SUCCESS, 0, ID, null, null, Map.of()))
-      .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new SecurityEvent(ID, now, Action.VAULT_ANCHOR_COMPACTION, Outcome.SUCCESS, 0, ID, null,
+      null, Map.of(), null)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> SecurityEvent.request(ID, now, Action.AUTH_LOGIN, Outcome.OTHER, 0, null))
       .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(
       () -> SecurityEvent.request(ID, now, Action.KEYRING_ROTATION_SCHEDULED, Outcome.OTHER, 200, null))
+      .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  /** ADR-0039 follow-up: only the two AI actions carry a result, and only one from the fixed list. */
+  @Test
+  void theFixedResultsAreTheSuggestionReasonsAndEveryAiFailureCodeAndTheDatabaseAllowsTheSame() throws IOException {
+    Set<String> expected = Stream.concat(Stream.of("FOUND", "NO_RULES", "UNREADABLE", "NOT_USABLE"),
+      Arrays.stream(AiFailure.Code.values()).map(Enum::name)).collect(Collectors.toSet());
+    assertThat(SecurityEvent.AI_RESULTS).isEqualTo(expected);
+    String migration;
+    try (InputStream in = getClass().getResourceAsStream("/db/migration/V32__security_event_ai_result.sql")) {
+      migration = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    }
+    Matcher check = Pattern.compile("IN \\(([^)]*)\\)").matcher(migration);
+    assertThat(check.find()).isTrue();
+    assertThat(Arrays.stream(check.group(1).split(",")).map(v -> v.trim().replace("'", "")).collect(Collectors.toSet()))
+      .isEqualTo(expected);
+  }
+
+  @Test
+  void onlyAiActionsCarryAFixedResult() {
+    Instant now = Instant.now();
+    assertThat(SecurityEvent.request(ID, now, Action.AI_RULES_SUGGEST, Outcome.SUCCESS, 200, null, "NO_RULES").result())
+      .isEqualTo("NO_RULES");
+    assertThat(
+      SecurityEvent.request(ID, now, Action.AI_POLICY_EXPLAIN, Outcome.ERROR, 502, null, "AI_UNAVAILABLE").result())
+      .isEqualTo("AI_UNAVAILABLE");
+    assertThatThrownBy(() -> SecurityEvent.request(ID, now, Action.VAULT_LIST, Outcome.SUCCESS, 200, null, "FOUND"))
+      .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(
+      () -> SecurityEvent.request(ID, now, Action.AI_RULES_SUGGEST, Outcome.SUCCESS, 200, null, "minlength: 8;"))
       .isInstanceOf(IllegalArgumentException.class);
   }
 

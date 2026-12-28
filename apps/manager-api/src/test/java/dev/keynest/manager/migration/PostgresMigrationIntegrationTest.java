@@ -59,11 +59,11 @@ class PostgresMigrationIntegrationTest {
 
   @Test
   void freshPostgresSchemaMigratesAndSupportsCoreVaultFlow() throws Exception {
-    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("31");
+    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("32");
     assertThat(jdbcTemplate.queryForObject("""
       SELECT COUNT(*) FROM flyway_schema_history
       WHERE success = TRUE AND version IS NOT NULL
-      """, Long.class)).isEqualTo(31L);
+      """, Long.class)).isEqualTo(32L);
     assertThat(jdbcTemplate.queryForObject("SELECT current_database()", String.class)).isEqualTo("keynest_test");
 
     String token = mockMvc.getDispatcherServlet().getWebApplicationContext()
