@@ -6,6 +6,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Subscription } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
+import { MaskedInputDirective } from '../../ui/masked-input.directive';
 import { InlineErrorComponent } from '../inline-error.component';
 
 type Preview = {
@@ -16,7 +17,7 @@ type Preview = {
 
 @Component({
   selector: 'kn-vault-export-dialog',
-  imports: [MatDialogModule, MatButtonModule, InlineErrorComponent],
+  imports: [MatDialogModule, MatButtonModule, InlineErrorComponent, MaskedInputDirective],
   templateUrl: './vault-export-dialog.component.html',
   styleUrls: ['../page-shared.css', './vault-export-dialog.component.css'],
 })

@@ -5,7 +5,7 @@
 } @else if (!ai.chosen()) {
   <p>AI explanations aren’t set up on this Keynest server. A Keynest administrator can turn them on.</p>
 } @else {
-  <form (submit)="explain($event, providerKey)">
+  <form autocomplete="off" (submit)="explain($event, providerKey)">
     @if (ai.providers().length > 1) {
       <label for="provider-choice">AI provider</label>
       <select id="provider-choice" name="aiProvider" [disabled]="pending()" (change)="ai.choose($any($event.target).value); providerKey.value = ''">

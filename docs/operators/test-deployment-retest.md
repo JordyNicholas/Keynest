@@ -96,10 +96,10 @@ Write down which outcome you saw and how long it took. The form waits at most 10
 
 ## Case 2: no save-password offer for backup passphrases
 
-**What was wrong (#466).** In Chrome 159 and Edge 158, typing an export or restore passphrase made the browser offer to save or update the Keynest account password, paired with the signed-in email. Accepting would have replaced the saved account password with the passphrase.
+**What was wrong (#466).** In Chrome 159 and Edge 158, typing an export or restore passphrase made the browser offer to save or update the Keynest account password, paired with the signed-in email. Accepting would have replaced the saved account password with the passphrase. #474 stopped it in Chrome and Edge, but Firefox 162 still offered both until the fields stopped being password fields.
 
 **Requirements.**
-- Run it in Chrome and in Edge. One mode is enough: both builds use the same dialogs.
+- Run it in Chrome, Edge and Firefox. One mode is enough: both builds use the same dialogs.
 - The browser's own password manager is on (**Offer to save passwords** in its settings).
 - No password-manager extension is active, or write down which one is.
 - The three `Retest` items exist.
@@ -124,18 +124,19 @@ Write down which outcome you saw and how long it took. The form waits at most 10
 
 **Expected result.**
 - Steps 5 to 9: no offer to save or update a password appears at any time, neither while you type nor after the download or the restore, and the address bar shows no save-password icon.
+  Firefox may show a closed key icon in the address bar for the **account password**. Open it and choose the option to show the password: it must never hold the export passphrase.
 - Step 9: `Retest C` is back in the Vault.
 - Step 10: DevTools shows no "A form field element should have an id or name attribute" issue and no autocomplete issue for the fields on the page. #466 recorded 14 and 1 of them.
 - Step 11: sign-in with the saved password works, so the saved entry is still the account password.
 
 **Fail.**
-- Any save or update offer while the Export or Restore dialog is open, or right after it.
+- Any save or update offer while the Export or Restore dialog is open, or right after it, except Firefox's closed key icon holding the account password.
 - Step 11 fails, or the browser's saved passwords for `WEB_ORIGIN` now hold the passphrase.
 - Either form-field issue in step 10.
 
 Safari on iOS may suggest a code from Messages in a passphrase field. That isn't a failure.
 
-**Where the expected results come from.** `apps/manager-web/src/app/pages/vault/vault-export-dialog.component.html` and `vault-restore-dialog.component.html` (passphrase fields marked `autocomplete="one-time-code"` with the extension opt-outs, account-password fields marked `current-password`), `vault.component.html` and `ui/pagination.component.html` (an `id` or `name` on every field), and the specs next to them.
+**Where the expected results come from.** `apps/manager-web/src/app/pages/vault/vault-export-dialog.component.html` and `vault-restore-dialog.component.html` (passphrase fields that use `ui/masked-input.directive.ts`, a text field drawn as dots with `autocomplete="one-time-code"` and the extension opt-outs; account-password fields marked `current-password`), `vault.component.html` and `ui/pagination.component.html` (an `id` or `name` on every field), and the specs next to them.
 
 ## Case 3: a Vault action after the session was revoked
 

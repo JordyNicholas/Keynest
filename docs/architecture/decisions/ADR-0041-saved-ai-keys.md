@@ -2,9 +2,11 @@
 
 ## Status
 
-**Proposed** — December 28, 2026 (America/Sao_Paulo). It authorizes no implementation. If accepted, it amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md), [ADR-0019](ADR-0019-ai-egress-boundaries.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0039](ADR-0039-policy-help.md) and [ADR-0040](ADR-0040-gemini-provider.md) as §2 says, and adds two passkey purposes to [ADR-0034](ADR-0034-passkeys.md) §5. It is a new feature and a security update, so each build step needs the owner's yes before it merges. Nothing is built before the [policy help success test](../../design/ai/policy-help-success-test.md) passes, because ADR-0038 stops the AI plan if it fails.
+**Accepted** — December 28, 2026 (America/Sao_Paulo; #605, owner decision D41). It amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md), [ADR-0019](ADR-0019-ai-egress-boundaries.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0039](ADR-0039-policy-help.md) and [ADR-0040](ADR-0040-gemini-provider.md) as §2 says once built, and adds two passkey purposes to [ADR-0034](ADR-0034-passkeys.md) §5. It is a new feature and a security update, so each build step needs the owner's yes before it merges. Nothing is built before the [policy help success test](../../design/ai/policy-help-success-test.md) passes, because ADR-0038 stops the AI plan if it fails. The next run is the last try (D40). If it misses the bar, this design isn't built, and the owner decides what becomes of it.
 
 The owner asked for it while running that test: a Google key used in one AI form was asked for again in the other. The owner's words, December 28: "the API Key should be defined per user … we should store it on the server using cryptography", then "What if we added a OAuth layer or a 2FA key per session … So whenever a user attempts to use it, we ask him to validate before in another device." Asked whether to design an encrypted key with one confirmation per session, required two-step sign-in and no OAuth, the owner answered: "Yes, write the design".
+
+**Owner decision, December 28, 2026 (D41).** The maintainer summarized the design with its main cost, that whoever controls the server could use a key for as long as it is saved, suggested accepting it with the suggestions at the end, and said that nothing is built until the test passes and that each step needs the owner's yes. The owner answered: "Accept the design".
 
 ## Context
 
@@ -34,7 +36,7 @@ The owner asked for it while running that test: a Google key used in one AI form
 | ADR-0019: "Persistent BYOK keys … are deferred pending custody, retention and tenant-isolation ADRs" | This ADR: custody and isolation in §3, retention in §4 |
 | ADR-0038: the owner's own key "for one request", and "Stored provider keys" as separate work | This ADR is that work |
 
-**Still forbidden:** a server-wide or shared key; the key in browser storage, a URL, a cookie, a log, a trace, a security event, an error, a support bundle, a prompt or a model's answer; reading it back; sending it to another provider; checking it in the background; automatic retries. Agent access and `keynest run` (ADR-0038) may not use a saved key; that would need its own decision.
+**Still forbidden:** a server-wide or shared key; the key in browser storage, a URL, a cookie, a log, a trace, a security event, an error, a support bundle, a prompt or a model's answer; reading it back; sending it to another provider; checking it in the background; automatic retries beyond the one more attempt that ADR-0039 §7 (D40) sets for a request the provider didn't handle. Agent access and `keynest run` (ADR-0038) may not use a saved key; that would need its own decision.
 
 ### 3. Custody
 
@@ -60,7 +62,7 @@ The owner asked for it while running that test: a Google key used in one AI form
 **Save or replace** happens in this order, in a browser session:
 
 1. **Prove.** The confirmation route (§5) takes the password together with a code or passkey, and allows saving in that session for 5 minutes.
-2. **Check.** `POST /api/v1/account/ai-keys` takes `{"providerId"}` and the key in `X-Keynest-AI-Key`. Without step 1 it is refused with no provider call. Otherwise Keynest makes one read-only call to the chosen provider, under the existing transport limits and AI request limits: `GET https://generativelanguage.googleapis.com/v1beta/models/{model}` with `x-goog-api-key`, or `GET https://api.openai.com/v1/models/{model}` with `Authorization`. It sends the key and the operator's model name, nothing else, and asks for no generated text.
+2. **Check.** `POST /api/v1/account/ai-keys` takes `{"providerId"}` and the key in `X-Keynest-AI-Key`. Without step 1 it is refused with no provider call. Otherwise Keynest makes one read-only call to the chosen provider, never retried, under the existing transport limits and AI request limits: `GET https://generativelanguage.googleapis.com/v1beta/models/{model}` with `x-goog-api-key`, or `GET https://api.openai.com/v1/models/{model}` with `Authorization`. It sends the key and the operator's model name, nothing else, and asks for no generated text.
 3. **Store.** In one transaction under the owner lock, the session, the proof and the active second factor are checked again, and the key is sealed. A mistyped key can be corrected within the 5 minutes without a new code.
 
 | The provider's answer to the check | What happens |
@@ -71,7 +73,7 @@ The owner asked for it while running that test: a Google key used in one AI form
 
 A restricted OpenAI key may be allowed to generate text but not to read model details, so a 403 there doesn't prove that the key is bad. How both providers answer this call for good, bad and restricted keys is **[needs verification]**: build step 1 confirms Google's answers with the owner's own key, and until someone supplies an OpenAI key, OpenAI's stay unverified and the guide says so. A successful check doesn't prove that the key has quota left.
 
-**Later refusals.** When a provider refuses the saved key during a request, the request fails as today, `refused_at` is set, and both forms and Account say "Google Gemini refused your saved key on December 30. Replace it, or use another key once." The key isn't deleted, because a restriction or billing change at the provider can be undone. A later success clears the mark. Both marks are written only if the row still has the key ID that was used, so a slow request can't mark a key saved since. Keynest never retries by itself.
+**Later refusals.** When a provider refuses the saved key during a request, the request fails as today, `refused_at` is set, and both forms and Account say "Google Gemini refused your saved key on December 30. Replace it, or use another key once." The key isn't deleted, because a restriction or billing change at the provider can be undone. A later success clears the mark. Both marks are written only if the row still has the key ID that was used, so a slow request can't mark a key saved since. Keynest never tries a refused key again by itself.
 
 **Remove,** `POST /api/v1/account/ai-keys/{providerId}/remove`: needs the session and a confirmation in the page, no password, because removing only reduces risk. Listing and removing work whatever the AI switches or models are, and with a bearer session too. A request already sent to the provider may still finish, within 15 seconds. Older database backups still hold the sealed key, so the page says: "To make this key useless everywhere, also revoke it at Google."
 
@@ -86,7 +88,7 @@ A restricted OpenAI key may be allowed to generate text but not to read model de
 - **Why it is separate from sign-in.** A stolen session was already signed in with two-step, so it needs a new proof.
 - **The session is replaced.** A right answer issues a new session cookie and CSRF value and deletes the old session, as a password change does today, but only for this browser. The start time is kept, so the total lifetime doesn't restart. The session's counted reveals move to the new session in the same transaction, under the row lock that a reveal takes, because deleting the old session would delete them and allow 10 more. Open passkey challenges of the old session are deleted. A copy of the cookie stolen before the confirmation stops working instead of gaining the key. A copy stolen after it can use the key until the confirmation ends.
 - **What it covers.** A confirmation with the password allows saving for 5 minutes and using the key, so the first use after saving doesn't ask again. A later one without the password leaves what remains of the 5 minutes as it is.
-- **How long it lasts:** until the session ends, 12 hours from the confirmation, or 50 uses, whichever comes first. A use is counted in the database before the provider call, so parallel requests can't exceed it. The 12 hours hold even where the operator allows longer sessions. Signing out, a password change, turning two-step off, adding or removing a passkey, new recovery codes and switching **Passkey required** end the confirmations of all the owner's sessions in the same transaction.
+- **How long it lasts:** until the session ends, 12 hours from the confirmation, or 50 uses, whichever comes first. A use is counted in the database before the provider call, so parallel requests can't exceed it. A request that ADR-0039 §7 lets Keynest send a second time counts as one use. The 12 hours hold even where the operator allows longer sessions. Signing out, a password change, turning two-step off, adding or removing a passkey, new recovery codes and switching **Passkey required** end the confirmations of all the owner's sessions in the same transaction.
 - **Guessing.** Five wrong answers close the route for that owner, in every session, for saving and using alike. A wrong password, code or passkey each counts as one, and is committed before the refusal goes out. The count is kept per owner because a session can be replaced without a second factor: a password change needs only the password and issues a new session. So a password change, a new session or the end of a confirmation keeps the count, and only a right code or passkey clears it, here or at sign-in. The way back is to sign in again with two-step. The cost: someone with a stolen session can close the route for the owner until then. "Use a key once" keeps working.
 - **A code already used,** such as the one the owner just signed in with, gets its own error and isn't counted: "Wait for the next code". Today's code check doesn't tell the two apart, so step 1 adds that.
 - **Why it is separate from the reveal unlock** (ADR-0033 §2), which starts the count of 10 reveals in 5 minutes over. This confirmation never does.
@@ -163,6 +165,8 @@ After the success test passes:
 Turning the switch off undoes a step for owners; §7 covers going back a release.
 
 ## Questions for the owner, with the maintainer's suggestions
+
+The owner accepted all five suggestions with D41.
 
 1. **Accept a saved key per owner and provider, sealed like the authenticator secret, with the amendments in §2.** Suggestion: yes. The server already sees the key while using it; saving it makes that exposure last as long as the key is saved.
 2. **One confirmation per session, with a code or a passkey, for up to 12 hours or 50 uses.** Suggestion: yes. Confirming also ends any copy of the session stolen earlier. Someone who copies it afterwards could use the key until then.
