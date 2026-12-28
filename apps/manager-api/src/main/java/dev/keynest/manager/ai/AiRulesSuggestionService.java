@@ -69,19 +69,19 @@ public class AiRulesSuggestionService {
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     }
     if (proposed == null)
-      return Suggestion.NONE;
+      return Suggestion.NO_RULES;
     String canonical = checked(proposed);
     if (canonical == null)
-      return Suggestion.NONE;
+      return Suggestion.UNREADABLE;
     AccountPasswordPolicyService.Converted converted;
     try {
       converted = policies.convert(owner, new AccountPasswordPolicyService.ConvertRequest(null, canonical));
     } catch (RuntimeException unreadable) {
-      return Suggestion.NONE;
+      return Suggestion.NOT_USABLE;
     }
     if (!converted.notes().isEmpty() || !schemaAccepts(converted.policyFile()))
-      return Suggestion.NONE;
-    return new Suggestion(true, canonical, converted);
+      return Suggestion.NOT_USABLE;
+    return new Suggestion(true, canonical, converted, null);
   }
 
   /** Plain text the owner pasted: not blank, within the cap, no control characters but line breaks and tabs. */
@@ -124,16 +124,27 @@ public class AiRulesSuggestionService {
   }
 
   /**
-   * The answer. {@code found} is false when the text gave no rules both parsers accept; then nothing else is set.
-   * {@code rules} is Keynest's canonical string; {@code converted} what those rules mean with the account's rules.
+   * The answer. {@code found} is false when the text gave no rules both parsers accept; then only {@code reason} is
+   * set. {@code rules} is Keynest's canonical string; {@code converted} what those rules mean with the account's rules.
+   * {@code reason} says why nothing was found, as a fixed value, never the provider's text: {@code NO_RULES} when the
+   * provider found no password rules, {@code UNREADABLE} when its answer isn't Password Rules Keynest's parser reads
+   * cleanly, and {@code NOT_USABLE} when Keynest reads the rules but can't use them as an item's rules.
    */
-  public record Suggestion(boolean found, String rules, AccountPasswordPolicyService.Converted converted) {
-    static final Suggestion NONE = new Suggestion(false, null, null);
+  public record Suggestion(boolean found, String rules, AccountPasswordPolicyService.Converted converted,
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String reason) {
+    static final Suggestion NO_RULES = new Suggestion(false, null, null, "NO_RULES");
+    static final Suggestion UNREADABLE = new Suggestion(false, null, null, "UNREADABLE");
+    static final Suggestion NOT_USABLE = new Suggestion(false, null, null, "NOT_USABLE");
+
+    /** The fixed result the security event carries (ADR-0009, ADR-0039): FOUND or the reason. */
+    String result() {
+      return found ? "FOUND" : reason;
+    }
 
     /** Debug logging of the answer prints no rules: they come from the owner's pasted text (T11). */
     @Override
     public String toString() {
-      return "Suggestion[found=" + found + "]";
+      return "Suggestion[found=" + found + (reason == null ? "" : ", reason=" + reason) + "]";
     }
   }
 }

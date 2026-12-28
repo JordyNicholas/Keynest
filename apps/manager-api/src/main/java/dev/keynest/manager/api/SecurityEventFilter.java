@@ -76,13 +76,21 @@ public class SecurityEventFilter extends OncePerRequestFilter {
             action = Action.AUTH_SECOND_FACTOR_RECOVERY_CODE;
           if (request.getAttribute(ACTION) instanceof Action refined)
             action = refined;
-          events.record(action, completed ? response.getStatus() : 500, actor);
+          String aiResult = request.getAttribute(SecurityEventLogger.AI_RESULT) instanceof String result
+            ? result
+            : null;
+          int status = completed ? response.getStatus() : 500;
+          if (aiResult == null)
+            events.record(action, status, actor);
+          else
+            events.record(action, status, actor, aiResult);
         } catch (RuntimeException ignored) {
           // Observability failure must not change authorization or mask the application result.
         } finally {
           request.removeAttribute(ACTOR);
           request.removeAttribute(RECOVERY_CODE_USED);
           request.removeAttribute(ACTION);
+          request.removeAttribute(SecurityEventLogger.AI_RESULT);
         }
       }
     }

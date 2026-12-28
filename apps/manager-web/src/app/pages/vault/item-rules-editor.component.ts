@@ -8,7 +8,7 @@ import { CompanionReading, itemRulesInputError, itemRulesMessage, normalizeItemR
 import { SiteRulesLookup, siteRulesDifferences } from './site-rules';
 import { freeTierNote } from '../ai-providers';
 import { ProviderKeyInputDirective } from '../../ui/provider-key-input.directive';
-import { RulesSuggestion, SUGGEST_TEXT_MAX_LENGTH, SuggestionNotes, suggestTextError, suggestionFailure, suggestionNotes } from './rules-suggestion';
+import { RulesSuggestion, SUGGEST_TEXT_MAX_LENGTH, SuggestionNotes, suggestTextError, suggestionFailure, suggestionNone, suggestionNotes } from './rules-suggestion';
 
 /** Why confirmed rules do not apply, by the server's answer (ADR-0032 §4). */
 const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
@@ -253,7 +253,7 @@ export class ItemRulesEditorComponent {
         next: (answer) => {
           if (this.auth.token() !== session) return;
           if (!answer.found || !answer.rules) {
-            this.suggestError.set('Keynest couldn’t turn this text into rules. You can type them instead.');
+            this.suggestError.set(suggestionNone(answer.reason, this.providerName()));
             this.byHandOpen.set(true);
             return;
           }

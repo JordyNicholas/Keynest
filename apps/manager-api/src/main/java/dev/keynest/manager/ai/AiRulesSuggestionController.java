@@ -2,6 +2,7 @@ package dev.keynest.manager.ai;
 
 import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.security.SecurityEventLogger;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.Collections;
@@ -46,8 +47,10 @@ public class AiRulesSuggestionController {
       var keys = Collections.list(request.getHeaders("X-Keynest-AI-Key"));
       if (keys.size() > 1)
         throw new AiFailure(AiFailure.Code.AI_CREDENTIAL_INVALID);
-      return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(suggestions.suggest(user.getId(),
-        node.get("providerId").textValue(), node.get("text").textValue(), keys.isEmpty() ? null : keys.getFirst()));
+      var suggestion = suggestions.suggest(user.getId(), node.get("providerId").textValue(),
+        node.get("text").textValue(), keys.isEmpty() ? null : keys.getFirst());
+      request.setAttribute(SecurityEventLogger.AI_RESULT, suggestion.result());
+      return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(suggestion);
     } catch (AiFailure failure) {
       throw failure;
     } catch (IOException | IllegalArgumentException ignored) {
@@ -56,7 +59,8 @@ public class AiRulesSuggestionController {
   }
 
   @ExceptionHandler(AiFailure.class)
-  public ResponseEntity<Map<String, String>> failure(AiFailure failure) {
+  public ResponseEntity<Map<String, String>> failure(AiFailure failure, HttpServletRequest request) {
+    request.setAttribute(SecurityEventLogger.AI_RESULT, failure.code().name());
     return ResponseEntity.status(failure.code().status()).cacheControl(CacheControl.noStore())
       .body(Map.of("error", failure.code().name()));
   }

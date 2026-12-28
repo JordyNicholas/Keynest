@@ -57,6 +57,12 @@ public class SecurityEventLogger {
     VAULT_ANCHOR_COMPACTION
   }
 
+  /**
+   * The request attribute an AI controller sets to its fixed result (ADR-0010, ADR-0039), which the HTTP event then
+   * carries. Only values in {@link SecurityEvent#AI_RESULTS} are kept.
+   */
+  public static final String AI_RESULT = SecurityEventLogger.class.getName() + ".aiResult";
+
   public enum Outcome {
     SUCCESS, REJECTED, ERROR, OTHER
   }
@@ -70,14 +76,26 @@ public class SecurityEventLogger {
    * or {@code null}; it goes to the row only, never to the log line, which keeps its fixed fields.
    */
   public void record(Action action, int status, UUID accountId) {
+    record(action, status, accountId, null);
+  }
+
+  /** The same, with an AI action's fixed result, or {@code null}; any other value is dropped, never logged. */
+  public void record(Action action, int status, UUID accountId, String aiResult) {
+    String result = aiResult != null && SecurityEvent.AI_RESULTS.contains(aiResult)
+      && (action == Action.AI_RULES_SUGGEST || action == Action.AI_POLICY_EXPLAIN) ? aiResult : null;
     Outcome outcome = status >= 500
       ? Outcome.ERROR
       : status >= 400 ? Outcome.REJECTED : status >= 200 && status < 300 ? Outcome.SUCCESS : Outcome.OTHER;
     UUID eventId = UUID.randomUUID();
     Instant occurredAt = now();
-    LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}", eventId,
-      occurredAt, action, outcome, status);
-    store(() -> SecurityEvent.request(eventId, occurredAt, action, outcome, status, accountId));
+    if (result == null)
+      LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}",
+        eventId, occurredAt, action, outcome, status);
+    else
+      LOG.info(
+        "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={} " + "result={}",
+        eventId, occurredAt, action, outcome, status, result);
+    store(() -> SecurityEvent.request(eventId, occurredAt, action, outcome, status, accountId, result));
   }
 
   /**

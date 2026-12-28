@@ -69,13 +69,16 @@ abstract class SecurityEventStoreContract {
     UUID mismatch = UUID.randomUUID();
     UUID compaction = UUID.randomUUID();
     UUID item = UUID.randomUUID();
+    UUID suggestion = UUID.randomUUID();
     Instant at = Instant.now().truncatedTo(ChronoUnit.MILLIS);
     store.offer(SecurityEvent.request(request, at, Action.VAULT_LIST, Outcome.SUCCESS, 200, owner));
     store
       .offer(SecurityEvent.job(mismatch, at, Action.VAULT_ANCHOR_MISMATCH, Outcome.REJECTED, item, "older", Map.of()));
     store.offer(SecurityEvent.job(compaction, at, Action.VAULT_ANCHOR_COMPACTION, Outcome.SUCCESS, null, null,
       Map.of("failed", 0L, "compacted", 3L, "busy", 1L, "below_threshold", 2L)));
-    assertThat(store.flush()).isEqualTo(3);
+    store
+      .offer(SecurityEvent.request(suggestion, at, Action.AI_RULES_SUGGEST, Outcome.SUCCESS, 200, owner, "UNREADABLE"));
+    assertThat(store.flush()).isEqualTo(4);
 
     var row = jdbc.queryForMap("SELECT * FROM security_events WHERE event_id = ?", request);
     assertThat(((Number) row.get("schema_version")).intValue()).isOne();
@@ -90,6 +93,10 @@ abstract class SecurityEventStoreContract {
     assertThat(row.get("item_id")).isNull();
     assertThat(row.get("mismatch")).isNull();
     assertThat(row.get("counts")).isNull();
+    assertThat(row.get("result")).isNull();
+    // ADR-0039 follow-up: an AI request's fixed result, never text from the owner or the provider.
+    assertThat(jdbc.queryForObject("SELECT result FROM security_events WHERE event_id = ?", String.class, suggestion))
+      .isEqualTo("UNREADABLE");
 
     row = jdbc.queryForMap("SELECT * FROM security_events WHERE event_id = ?", mismatch);
     assertThat(((Number) row.get("http_status")).intValue()).isZero();
