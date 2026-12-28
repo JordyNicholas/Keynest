@@ -11,6 +11,8 @@
 4. The success test is 20 real rule texts, 16 or more matching and faster than typing, with a test key he provides and a cost he approves when it runs.
 5. It is built in the three steps of §6, each with his yes.
 
+**Layout note, December 28, 2026.** After the owner's first try, he approved a new order for §2's area ("Yes, merge the layout"): the pasted text and key come first, the result shows below them in plain words, and the rules field sits under the result as **Password Rules text**. What is sent, the disclosure, the refusals and **Use these rules for this item** are unchanged.
+
 ## Context
 
 Two stuck moments, from the [idea catalog](../../design/ideas/CATALOG.md):
