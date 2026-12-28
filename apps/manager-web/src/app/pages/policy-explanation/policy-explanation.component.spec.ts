@@ -67,7 +67,7 @@ describe('PolicyExplanationComponent', () => {
     const key = create().nativeElement.querySelector('#provider-key') as HTMLInputElement;
     expect(key.type).toBe('text');
     expect(getComputedStyle(key).getPropertyValue('-webkit-text-security')).toBe('disc');
-    expect(key.getAttribute('autocomplete')).toBe('off');
+    expect(key.getAttribute('autocomplete')).toBe('one-time-code');
     expect(key.getAttribute('spellcheck')).toBe('false');
     expect(key.maxLength).toBe(4096);
     expect(key.required).toBe(true);

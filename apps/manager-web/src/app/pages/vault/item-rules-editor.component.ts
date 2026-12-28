@@ -70,7 +70,7 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
             </label>
           }
           <label>{{ providerName() }} API key
-            <input #aiKey knProviderKey name="aiKey" [disabled]="disabled() || suggesting()" />
+            <input #aiKey knProviderKey form="" name="aiKey" [disabled]="disabled() || suggesting()" />
           </label>
           <p class="hint">Only the text above goes to {{ providerName() }}, with your key, including anything it says, such
             as the site’s name. Not this item’s name, address, username or password.</p>

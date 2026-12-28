@@ -106,9 +106,19 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     const key = open(true).nativeElement.querySelector('input[name=aiKey]') as HTMLInputElement;
     expect(key.type).toBe('text');
     expect(getComputedStyle(key).getPropertyValue('-webkit-text-security')).toBe('disc');
-    expect(key.getAttribute('autocomplete')).toBe('off');
+    expect(key.getAttribute('autocomplete')).toBe('one-time-code');
     expect(key.getAttribute('spellcheck')).toBe('false');
     expect(key.hasAttribute('data-1p-ignore')).toBe(true);
+  });
+
+  it('keeps the key out of the item’s form, so no browser saves it as that item’s username', () => {
+    const host: HTMLElement = open(true).nativeElement;
+    const form = document.createElement('form');
+    host.replaceWith(form);
+    form.append(host);
+    expect((host.querySelector('input[name=itemRules]') as HTMLInputElement).form).toBe(form);
+    expect((host.querySelector('input[name=aiKey]') as HTMLInputElement).form).toBeNull();
+    form.replaceWith(host);
   });
 
   it('hides the area when suggestions are on but no provider is offered', () => {
