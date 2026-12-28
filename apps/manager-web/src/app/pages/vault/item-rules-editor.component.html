@@ -81,8 +81,7 @@
               </label>
             }
             <label>Your {{ providerName() }} API key
-              <input #aiKey type="password" name="aiKey" autocomplete="off" spellcheck="false" autocapitalize="none"
-                     autocorrect="off" maxlength="4096" aria-describedby="rules-key-hint" [disabled]="disabled() || suggesting()" />
+              <input #aiKey knProviderKey form="" name="aiKey" aria-describedby="rules-key-hint" [disabled]="disabled() || suggesting()" />
             </label>
             <p id="rules-key-hint" class="hint">{{ providerName() }} turns the text into rules. Keynest uses your key for this
               one request and doesn’t keep it.</p>

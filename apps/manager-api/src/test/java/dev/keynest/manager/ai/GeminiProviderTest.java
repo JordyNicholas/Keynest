@@ -88,7 +88,8 @@ class GeminiProviderTest {
       assertThat(authorization.get()).isNull();
       assertThat(requestUri.get()).isEqualTo(PATH).doesNotContain(AiCoreTest.KEY, "key=");
       var body = AiJson.MAPPER.readTree(requestBody.get());
-      assertThat(body.at("/systemInstruction/parts/0/text").textValue()).isEqualTo(OpenAiProvider.EXPLAIN_INSTRUCTIONS);
+      assertThat(body.at("/systemInstruction/parts/0/text").textValue()).isEqualTo(OpenAiProvider.EXPLAIN_INSTRUCTIONS)
+        .contains("maxAgeDays is only a suggested time", "Leave out minCategories");
       assertThat(body.get("contents").size()).isEqualTo(1);
       assertThat(body.at("/contents/0/role").textValue()).isEqualTo("user");
       assertThat(body.at("/contents/0/parts").size()).isEqualTo(1);

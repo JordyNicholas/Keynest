@@ -4,7 +4,7 @@ The Manager API and web workflow implement [ADR-0010](../architecture/decisions/
 
 ## Manager Web
 
-Open **AI settings → AI setup** in Account settings, or follow **Explain the built-in policy with AI** from the password-policy tool to open that setup. The setup reads which providers the server offers. With two, you choose one, and a key typed before you switch is cleared. With none, it says AI isn't set up. Labels, the disclosure line and errors name the chosen provider, and choosing Google Gemini adds a note on its free-tier terms (see below). The explanation request checks provider access and returns the result to **Why these rules?**. Rejected keys and provider failures return to the same form with different guidance. Closing setup clears any unsubmitted key and cancels the browser’s pending request.
+Open **AI settings → AI setup** in Account settings, or follow **Explain the built-in policy with AI** from the password-policy tool to open that setup. The setup reads which providers the server offers. With two, you choose one, and a key typed before you switch is cleared. With none, it says AI isn't set up. Labels, the disclosure line and errors name the chosen provider, and choosing Google Gemini adds a note on its free-tier terms (see below). The key field is a text field drawn as dots, not a password field, because browsers offer to save what is typed in a password field and ignore `autocomplete="off"` there. It is marked `one-time-code`, so that Chrome doesn't take the key for a username. The explanation request checks provider access and returns the result to **Why these rules?**, where the page scrolls and moves the focus to the answer once the rules above it have loaded. Rejected keys and provider failures return to the same form with different guidance. Closing setup clears any unsubmitted key and cancels the browser’s pending request.
 
 ## Contract
 
@@ -20,7 +20,7 @@ Unknown/duplicate fields, trailing JSON, non-text identifiers and bodies over 81
 
 The response contains `providerId`, `policyId` and `explanation`, with `Cache-Control: no-store`. The explanation is untrusted plain text, nonblank and at most 4000 Java UTF-16 characters. Manager Web renders the explanation through text binding and clears the key input on submission. Credentials remain request-scoped with best-effort mutable-buffer clearing; Java/HTTP/runtime String copies cannot be guaranteed erased.
 
-The provider receives only 11 scalar policy facts: min/max length; upper/lower/digit/symbol requirements; minimum categories; ambiguity, whitespace and username-substring flags; and optional max age. Policy IDs, descriptions, denylists/regexes, accounts, metadata, passwords, envelopes and keys are absent from prompt data.
+The provider receives only 11 scalar policy facts: min/max length; upper/lower/digit/symbol requirements; minimum categories; ambiguity, whitespace and username-substring flags; and optional max age. Policy IDs, descriptions, denylists/regexes, accounts, metadata, passwords, envelopes and keys are absent from prompt data. The fixed instruction sent with the facts says that the max age is only a suggested time between changes, which Keynest uses for reminders, and to leave out the minimum categories when all four character types are required. A model can still ignore it; the rules Keynest applies are the ones in the checklist.
 
 ## Configuration and limits
 

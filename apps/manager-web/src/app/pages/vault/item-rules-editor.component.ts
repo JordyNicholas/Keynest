@@ -7,6 +7,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { CompanionReading, itemRulesInputError, itemRulesMessage, normalizeItemRules } from './item-rules';
 import { SiteRulesLookup, siteRulesDifferences } from './site-rules';
 import { freeTierNote } from '../ai-providers';
+import { ProviderKeyInputDirective } from '../../ui/provider-key-input.directive';
 import { RulesSuggestion, SUGGEST_TEXT_MAX_LENGTH, SuggestionNotes, suggestTextError, suggestionFailure, suggestionNotes } from './rules-suggestion';
 
 /** Why confirmed rules do not apply, by the server's answer (ADR-0032 §4). */
@@ -26,7 +27,7 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
  */
 @Component({
   selector: 'kn-item-rules-editor',
-  imports: [MatButtonModule, NgTemplateOutlet],
+  imports: [MatButtonModule, NgTemplateOutlet, ProviderKeyInputDirective],
   templateUrl: './item-rules-editor.component.html',
   styleUrls: ['../page-shared.css', './item-rules-editor.component.css'],
 })
