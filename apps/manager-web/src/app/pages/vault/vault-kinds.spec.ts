@@ -91,6 +91,13 @@ describe('Adding an item of another kind', () => {
     const { fixture, component } = create();
     component.selectKind('recovery-codes');fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Keep this apart from the password.');
+    const field: HTMLTextAreaElement = fixture.nativeElement.querySelector('textarea[name=codes]');
+    expect(field.getAttribute('autocomplete')).toBe('off'); // or browsers write the codes to their session files
+    // A form of their own: Edge saves the text areas of the form that is sent.
+    expect(field.form!.id).toBe('recovery-codes-only');expect(field.form!.getAttribute('autocomplete')).toBe('off');
+    expect(field.form!.elements.length).toBe(1);
+    fixture.nativeElement.querySelector('form.panel').dispatchEvent(new Event('submit', { cancelable: true }));http.expectNone(items);
+    expect(component.error()).toBe('Enter the recovery codes.'); // the browser no longer checks it
     expect(component.expiryDate()).toBeNull();
     component.forItem.set(loginId);
     const codes = document.createElement('textarea');codes.value = 'abcd-1111\nabcd-2222\nABCD-2222';
@@ -126,13 +133,26 @@ describe('Changing an item of another kind', () => {
   it('replaces a token under its kind rules, without site rules or a policy ID', async () => {
     const { http, content } = await open('/vault/rotate/item-1', tokenItem);
     expect(content.querySelector('h1')?.textContent).toContain('Replace token');
-    content.querySelector<HTMLInputElement>('#rotation-secret')!.value = 'ghp_SyntheticReplacement123';
+    const secret = content.querySelector<HTMLInputElement>('#rotation-secret')!;
+    expect(secret.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write a revealed secret to their session files
+    secret.value = 'ghp_SyntheticReplacement123';
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     content.querySelector('#replace-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     const request = http.expectOne(`${items}/item-1`);
     expect(request.request.method).toBe('PUT');
     expect(request.request.body).toEqual({ password: 'ghp_SyntheticReplacement123', expiresAt: null, notifyBeforeDays: 14 });
     request.flush({});
+  });
+
+  it('keeps replacement recovery codes out of what the browser stores', async () => {
+    const { content, component, http } = await open('/vault/rotate/item-1', { ...tokenItem, policyId: 'keynest.kind.recovery-codes.v1', kind: 'recovery-codes' });
+    const field = content.querySelector<HTMLTextAreaElement>('#rotation-codes')!;
+    expect(field.getAttribute('autocomplete')).toBe('off'); // or browsers write the codes to their session files
+    // A form of their own: Edge saves the text areas of the form that is sent.
+    expect(field.form!.id).toBe('recovery-codes-only');expect(field.form!.getAttribute('autocomplete')).toBe('off');
+    expect(field.form!.elements.length).toBe(1);
+    content.querySelector('#replace-form')!.dispatchEvent(new Event('submit', { cancelable: true }));http.expectNone(`${items}/item-1`);
+    expect(component.error()).toBe('Enter the new recovery codes.');
   });
 
   it('generates a replacement backup passphrase in the browser', async () => {

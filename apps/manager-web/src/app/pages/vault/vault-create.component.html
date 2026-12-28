@@ -60,7 +60,7 @@
     </div>
     <div [hidden]="kind() !== 'recovery-codes'">
       <label>Recovery codes, one per line
-        <textarea #codes name="codes" rows="8" spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"
+        <textarea #codes name="codes" rows="8" form="recovery-codes-only" spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"
                   [required]="kind() === 'recovery-codes'" [disabled]="kind() !== 'recovery-codes'"></textarea>
       </label>
       <p>The codes show on screen while you type or paste them. Keynest keeps the list sealed and counts the codes left.</p>
@@ -104,3 +104,5 @@
     }
   </div>
 </form>
+<!-- The codes belong to a form of their own, which is never sent: Edge saves the text areas of a sent form. -->
+<form id="recovery-codes-only" hidden autocomplete="off"></form>

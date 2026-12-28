@@ -39,12 +39,14 @@
         }
         <p class="kind-rules">{{ kindText[kind()].rules }}</p>
         @if (kind() === 'recovery-codes') {
+          <!-- The codes belong to a form of their own, which is never sent: Edge saves the text areas of a sent form. -->
+          <form id="recovery-codes-only" hidden autocomplete="off"></form>
           <label>New recovery codes, one per line
-            <textarea #replacementCodes id="rotation-codes" rows="8" form="replace-form" spellcheck="false" autocomplete="off"
+            <textarea #replacementCodes id="rotation-codes" rows="8" form="recovery-codes-only" spellcheck="false" autocomplete="off"
                       autocapitalize="none" autocorrect="off" required [disabled]="pending()"
                       (input)="replacementChanged(replacementCodes)"></textarea>
           </label>
-          <form id="replace-form" ngNativeValidate (submit)="save($event, replacementCodes)">
+          <form id="replace-form" ngNativeValidate autocomplete="off" (submit)="save($event, replacementCodes)">
             <ng-container [ngTemplateOutlet]="expiryFields" />
             <ng-container [ngTemplateOutlet]="actions" />
           </form>
@@ -66,7 +68,7 @@
             }
           </div>
           <div role="status">{{ copyStatus() }}</div>
-          <form id="replace-form" ngNativeValidate (submit)="save($event, replacementSecret)">
+          <form id="replace-form" ngNativeValidate autocomplete="off" (submit)="save($event, replacementSecret)">
             <ng-container [ngTemplateOutlet]="expiryFields" />
             <ng-container [ngTemplateOutlet]="actions" />
           </form>
@@ -142,7 +144,7 @@
           </div>
         </details>
       </fieldset>
-      <form id="rotation-form" ngNativeValidate (submit)="save($event, replacement)">
+      <form id="rotation-form" ngNativeValidate autocomplete="off" (submit)="save($event, replacement)">
         <ng-container [ngTemplateOutlet]="expiryFields" />
         <ng-container [ngTemplateOutlet]="actions" />
       </form>

@@ -41,7 +41,7 @@
       </form>
     }
     @case ('scan') {
-      <form ngNativeValidate (ngSubmit)="confirmSetup()" [attr.aria-busy]="busy()">
+      <form ngNativeValidate autocomplete="off" (ngSubmit)="confirmSetup()" [attr.aria-busy]="busy()">
         <p>Step 2 of 3. In your authenticator app, add an account by scanning this code, or type the key below it.</p>
         @if (qr(); as image) {
           <svg class="two-step-qr" role="img" aria-labelledby="two-step-qr-label" [attr.viewBox]="'0 0 ' + image.size + ' ' + image.size"
@@ -77,7 +77,7 @@
       </div>
     }
     @case ('regenerate') {
-      <form ngNativeValidate (ngSubmit)="regenerate()" [attr.aria-busy]="busy()">
+      <form ngNativeValidate autocomplete="off" (ngSubmit)="regenerate()" [attr.aria-busy]="busy()">
         <p>New recovery codes replace all your current ones. {{ passkeyRequired() ? 'Enter your account password, then use a passkey.' : 'Enter your account password and a code from your authenticator app.' }}</p>
         <label for="two-step-password">Account password</label>
         <input id="two-step-password" type="password" name="password" autocomplete="current-password" required
@@ -94,7 +94,7 @@
       </form>
     }
     @case ('disable') {
-      <form ngNativeValidate (ngSubmit)="disable()" [attr.aria-busy]="busy()">
+      <form ngNativeValidate autocomplete="off" (ngSubmit)="disable()" [attr.aria-busy]="busy()">
         <p>Turning it off means your password alone signs in, and removes your passkeys from Keynest. Your current sessions stay signed in.</p>
         <label for="two-step-password">Account password</label>
         <input id="two-step-password" type="password" name="password" autocomplete="current-password" required
@@ -102,7 +102,9 @@
         @if (!passkeyRequired() || useRecoveryCode() || !passkeysSupported) {
           <label for="two-step-code">{{ useRecoveryCode() || passkeyRequired() ? 'Recovery code' : 'Code from your authenticator app' }}</label>
           <input id="two-step-code" type="text" name="proof"
-                 [attr.inputmode]="useRecoveryCode() || passkeyRequired() ? null : 'numeric'" [attr.autocomplete]="useRecoveryCode() || passkeyRequired() ? 'off' : 'one-time-code'" maxlength="64" required
+                 [attr.inputmode]="useRecoveryCode() || passkeyRequired() ? null : 'numeric'" autocomplete="one-time-code"
+                 [attr.data-1p-ignore]="useRecoveryCode() || passkeyRequired() ? '' : null" [attr.data-lpignore]="useRecoveryCode() || passkeyRequired() ? 'true' : null"
+                 [attr.data-bwignore]="useRecoveryCode() || passkeyRequired() ? '' : null" maxlength="64" required
                  [disabled]="busy()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
         }
         <div class="row">

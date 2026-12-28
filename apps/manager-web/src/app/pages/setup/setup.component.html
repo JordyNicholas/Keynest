@@ -17,7 +17,7 @@
       @case ('done') { @if (notice()) { <p role="status">{{ notice() }}</p> } }
       @case ('open') {
         <p>Create the first owner of this installation. Copy the setup token from the API log line that starts with <code>KEYNEST SETUP TOKEN:</code>. The token works once and only for a limited time.</p>
-        <form (submit)="submit($event)" [attr.aria-busy]="busy()">
+        <form autocomplete="off" (submit)="submit($event)" [attr.aria-busy]="busy()">
           <label for="setup-token">Setup token</label>
           <input #setupToken id="setup-token" type="password" autocomplete="one-time-code" spellcheck="false" required maxlength="64" [disabled]="busy()" />
           <label for="setup-email">Owner email</label>

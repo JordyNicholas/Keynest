@@ -10,7 +10,7 @@
       } @else {
         <p>Choose your Keynest password now. After activation, sign in normally. This link cannot claim or reset an existing account.</p>
       }
-      <form (submit)="submit($event)" [attr.aria-busy]="busy()">
+      <form autocomplete="off" (submit)="submit($event)" [attr.aria-busy]="busy()">
         @if (purpose() === 'NEW_ACCOUNT') {
           <label for="verification-password">New Keynest password</label>
           <input #next id="verification-password" [type]="visible() ? 'text' : 'password'" autocomplete="new-password"

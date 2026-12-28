@@ -23,7 +23,7 @@ import { PASSKEY_UNSUPPORTED, Passkeys, checkRefusal } from '../../auth/passkey'
       <p>You revealed several passwords in a few minutes. To reveal more, enter your Keynest password again.</p>
     }
     <kn-inline-error [(message)]="error" />
-    <form id="unlock-reveals-form" (submit)="submit($event)" [attr.aria-busy]="busy()">
+    <form id="unlock-reveals-form" autocomplete="off" (submit)="submit($event)" [attr.aria-busy]="busy()">
       <label for="unlock-reveals-password">Current Keynest password</label>
       <input #password id="unlock-reveals-password" [type]="visible() ? 'text' : 'password'" autocomplete="current-password"
         required maxlength="32768" [disabled]="busy()" />
@@ -31,7 +31,7 @@ import { PASSKEY_UNSUPPORTED, Passkeys, checkRefusal } from '../../auth/passkey'
         (click)="visible.set(!visible())">{{ visible() ? 'Hide password' : 'Show password' }}</button>
       @if (recovery()) {
         <label for="unlock-reveals-code">Recovery code (only if two-step sign-in is on; each code works once)</label>
-        <input #code id="unlock-reveals-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" [disabled]="busy()" />
+        <input #code id="unlock-reveals-code" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore autocapitalize="characters" spellcheck="false" maxlength="64" [disabled]="busy()" />
       } @else {
         <label for="unlock-reveals-code">Code from your authenticator app (only if two-step sign-in is on)</label>
         <input #code id="unlock-reveals-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" [disabled]="busy()" />
