@@ -219,6 +219,10 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     button(fixture, 'Keep the saved rules')!.click();
     fixture.detectChanges();
     expect(fixture.componentInstance.confirmed()).toBe(canonical);
+    // Stop is offered again too, also while an edit waits.
+    button(fixture, 'Change the rules')!.click();
+    fixture.detectChanges();
+    typeRules(fixture, '');
     expect(button(fixture, 'Stop using these rules')).toBeDefined();
   });
 

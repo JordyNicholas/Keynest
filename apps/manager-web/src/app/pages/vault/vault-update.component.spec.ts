@@ -331,5 +331,19 @@ describe('Vault update routes', () => {
     expect(removed.request.body.itemRules).toBe('');
     expect(removed.request.body.policyId).toBe(policyId);
     removed.flush({}, { status: 503, statusText: 'Unavailable' });
+    harness.detectChanges();
+
+    // Nothing was saved, so the owner can take the stop back: the next save leaves the item's rules alone.
+    editorButton('Keep the saved rules').click();
+    harness.detectChanges();
+    http.expectOne(siteRules).flush({ ...notListed, status: 'ITEM_RULES', policy: { id: pageId, rules: { ...strictRules, minLength: 12, maxLength: 12 } } });
+    harness.detectChanges();
+    expect(content.textContent).not.toContain('Saving removes this item’s own rules');
+    password.value = 'Kq7#Zt9!mW2$';
+    save();
+    const again = http.expectOne(endpoint);
+    expect(again.request.body.itemRules).toBeUndefined();
+    expect(again.request.body.policyId).toBe(pageId);
+    again.flush({}, { status: 503, statusText: 'Unavailable' });
   });
 });
