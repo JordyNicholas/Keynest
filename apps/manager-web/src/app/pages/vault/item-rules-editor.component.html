@@ -129,13 +129,15 @@
           } @else {
             <ng-container [ngTemplateOutlet]="rulesField" />
           }
-          @if ((normalized() || canStop()) && !confirmed()) {
+          @if ((normalized() || saved()) && !confirmed()) {
             <div class="row">
               @if (normalized()) {
                 <button type="button" mat-flat-button [disabled]="disabled()" (click)="use()">Use these rules for this item</button>
               }
-              @if (canStop()) {
+              @if (canKeepSaved()) {
                 <button type="button" mat-stroked-button [disabled]="disabled()" (click)="keepSaved()">Keep the saved rules</button>
+              }
+              @if (canStop()) {
                 <button type="button" mat-stroked-button [disabled]="disabled()" (click)="stop()">Stop using these rules</button>
               }
             </div>

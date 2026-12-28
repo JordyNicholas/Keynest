@@ -114,6 +114,8 @@ export class VaultCreatePageComponent {
           itemRules ? { url, itemRules } : { url }, { headers: this.auth.authHeaders() })
           .pipe(map((result) => ({ url, itemRules, result })), catchError((failure) => {
             if (failure?.error?.code === 'VAULT_ITEM_RULES') {
+              // A late refusal of rules that are no longer the ones chosen says nothing about the form.
+              if (this.itemRules() !== itemRules) return of(null);
               // The server could not read the rules: they are no longer confirmed, and the owner sees why.
               this.itemRulesRefused.set(itemRulesMessage(failure.error.violations?.[0]));
               this.itemRules.set(null);

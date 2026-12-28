@@ -55,6 +55,8 @@ export class ItemRulesEditorComponent {
   readonly saved = input<string | null>(null);
   private readonly stoppedSaved = signal(false);
   readonly canStop = computed(() => Boolean(this.saved()) && !this.stoppedSaved());
+  /** The field holds something other than the saved rules, or they were stopped: nothing is saved yet, so they can return. */
+  readonly canKeepSaved = computed(() => Boolean(this.saved()) && (this.stoppedSaved() || this.normalized() !== this.saved()));
   private readonly summary = viewChild.required<ElementRef<HTMLElement>>('summary');
   private readonly inUse = viewChild<ElementRef<HTMLElement>>('inUse');
   private readonly paste = viewChild<ElementRef<HTMLElement>>('paste');
@@ -191,6 +193,7 @@ export class ItemRulesEditorComponent {
   /** Goes back from an edit that isn't confirmed to the saved item's own rules. */
   keepSaved(): void {
     this.endSteps();
+    this.stoppedSaved.set(false);
     this.inputError.set(null);
     this.confirmed.set(this.saved());
     this.focusAfterRender(this.inUse);
@@ -259,7 +262,10 @@ export class ItemRulesEditorComponent {
           this.showResult();
         },
         error: (failure) => {
-          if (this.auth.token() === session) this.suggestError.set(suggestionFailure(failure?.status ?? 0, failure?.error?.error, this.providerName()));
+          if (this.auth.token() !== session) return;
+          const code = failure?.error?.error;
+          this.suggestError.set(suggestionFailure(failure?.status ?? 0, code, this.providerName()));
+          if (code === 'AI_INVALID_OUTPUT') this.byHandOpen.set(true);
         },
       });
   }

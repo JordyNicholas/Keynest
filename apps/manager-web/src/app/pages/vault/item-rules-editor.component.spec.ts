@@ -211,6 +211,17 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     expect((fixture.nativeElement.querySelector('input[name=itemRules]') as HTMLInputElement).value).toBe(canonical);
   });
 
+  it('goes back to the saved rules after the owner stopped them', () => {
+    const fixture = saved();
+    button(fixture, 'Stop using these rules')!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.confirmed()).toBeNull();
+    button(fixture, 'Keep the saved rules')!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.confirmed()).toBe(canonical);
+    expect(button(fixture, 'Stop using these rules')).toBeDefined();
+  });
+
   it('moves the focus from refused rules to step 2, and doesn’t say an unsaved item keeps rules', async () => {
     const fixture = open(true);
     const host: HTMLElement = fixture.nativeElement;
@@ -354,6 +365,15 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     expect(fixture.nativeElement.textContent).toContain('couldn’t turn this text into rules. You can type them instead.');
     expect((fixture.nativeElement.querySelector('input[name=itemRules]') as HTMLInputElement).value).toBe('');
     // The way to type them opens.
+    expect((fixture.nativeElement.querySelector('.by-hand') as HTMLDetailsElement).open).toBe(true);
+  });
+
+  it('opens the field to type the rules when Keynest can’t read the answer', () => {
+    const fixture = open(true);
+    fill(fixture, '8 to 12 characters');
+    http.expectOne(suggest).flush({ error: 'AI_INVALID_OUTPUT' }, { status: 502, statusText: 'Bad Gateway' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('You can type them instead.');
     expect((fixture.nativeElement.querySelector('.by-hand') as HTMLDetailsElement).open).toBe(true);
   });
 });
