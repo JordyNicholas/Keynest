@@ -51,9 +51,10 @@ export class ItemRulesEditorComponent {
   private readonly userOpened = signal(false);
   /** The owner asked to change confirmed rules, so the steps show again. */
   readonly changing = signal(false);
-  /** The form gave rules the owner didn't confirm here: the saved item has them until the owner stops them. */
-  readonly stored = signal(false);
-  private confirmedHere: string | null = null;
+  /** The saved item has its own rules, so an edit that isn't confirmed yet can still be stopped. */
+  readonly saved = input(false);
+  private readonly stoppedSaved = signal(false);
+  readonly canStop = computed(() => this.saved() && !this.stoppedSaved());
   private readonly userOpenedByHand = signal(false);
   private readonly summary = viewChild.required<ElementRef<HTMLElement>>('summary');
   private readonly inUse = viewChild<ElementRef<HTMLElement>>('inUse');
@@ -62,6 +63,7 @@ export class ItemRulesEditorComponent {
   private readonly firstStep = computed(() => this.paste() ?? this.check());
   private readonly result = viewChild<ElementRef<HTMLElement>>('result');
   private readonly ask = viewChild('ask', { read: ElementRef });
+  private readonly aiKey = viewChild<ElementRef<HTMLInputElement>>('aiKey');
   readonly open = computed(() => this.userOpened() || Boolean(this.reading()) || Boolean(this.confirmed()));
   readonly otherPage = computed(() => {
     const page = this.reading();
@@ -101,21 +103,34 @@ export class ItemRulesEditorComponent {
   private request?: Subscription;
 
   constructor() {
+    this.focusOnRefusal();
     // Whether the server offers suggestions is read once per session, when the owner first opens this section.
     effect(() => { if (this.open()) untracked(() => this.suggestion.check()); });
     this.destroyRef.onDestroy(() => this.request?.unsubscribe());
     // The confirmed rules show in the field; a page reading with one field fills it, unconfirmed.
     effect(() => {
       const confirmed = this.confirmed();
-      if (!confirmed) return;
-      if (confirmed !== this.confirmedHere) this.stored.set(true);
-      if (this.normalized() !== confirmed) this.text.set(confirmed);
+      if (confirmed && this.normalized() !== confirmed) this.text.set(confirmed);
     });
     // Only a new reading fills the field, never the owner's own edits.
     effect(() => {
       const page = this.reading();
       untracked(() => {
         if (page && page.fields.length === 1 && !this.confirmed()) this.pick(page.fields[0].rules);
+      });
+    });
+  }
+
+  private focusOnRefusal(): void {
+    // A refusal can take the rules in use, and the focus with them, off the page.
+    effect(() => {
+      if (!this.refused()) return;
+      untracked(() => {
+        this.userOpened.set(true);
+        afterNextRender(() => {
+          const target = (this.inUse() ?? this.firstStep())?.nativeElement;
+          if (target && document.activeElement?.contains(target)) target.focus();
+        }, { injector: this.injector });
       });
     });
   }
@@ -136,6 +151,8 @@ export class ItemRulesEditorComponent {
   }
 
   edited(value: string): void {
+    // Confirmed rules hold the section open; it stays open when an edit unconfirms them.
+    this.userOpened.set(true);
     this.text.set(value);
     this.inputError.set(null);
     // Rules that differ from the confirmed ones are not confirmed.
@@ -146,17 +163,32 @@ export class ItemRulesEditorComponent {
     const error = itemRulesInputError(this.text());
     this.inputError.set(error);
     if (error) return;
-    // The section stays open if the server refuses the rules, so the reason shows.
     this.userOpened.set(true);
-    this.changing.set(false);
+    this.endSteps();
+    this.stoppedSaved.set(false);
+    this.confirmed.set(this.normalized());
+    this.focusAfterRender(this.inUse);
+  }
+
+  /** The steps are done with: drops a suggestion still on its way, which would replace the owner's choice, and the key. */
+  private endSteps(): void {
+    this.request?.unsubscribe();
+    const key = this.aiKey()?.nativeElement;
+    if (key) key.value = '';
     this.notes.set(null);
-    this.confirmedHere = this.normalized();
-    this.confirmed.set(this.confirmedHere);
+    this.suggestError.set(null);
+    this.changing.set(false);
+  }
+
+  /** Leaves the confirmed rules as they are and hides the steps again. */
+  keep(): void {
+    this.endSteps();
     this.focusAfterRender(this.inUse);
   }
 
   /** Shows the steps again. The confirmed rules stay in use until the rules text differs from them. */
   change(): void {
+    this.userOpened.set(true);
     this.changing.set(true);
     this.focusAfterRender(this.firstStep);
   }
@@ -178,6 +210,7 @@ export class ItemRulesEditorComponent {
   /** The owner's own typing in the rules field: notes about a suggestion no longer describe it. */
   typed(value: string): void {
     this.notes.set(null);
+    this.userOpenedByHand.set(true);
     this.edited(value);
   }
 
@@ -191,13 +224,15 @@ export class ItemRulesEditorComponent {
     if (this.suggesting() || this.disabled()) return;
     const key = keyInput.value;
     keyInput.value = '';
-    this.notes.set(null);
     const text = this.siteText();
     const refused = suggestTextError(text, this.secrets()());
     if (refused) { this.suggestError.set(refused);return; }
     if (!/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter the ${this.providerName()} API key without spaces.`);return; }
     const session = this.auth.token();
     this.suggestError.set(null);
+    // The last suggestion's rules belong to the last text; without an answer to this one there is nothing to use.
+    if (this.notes() && !this.confirmed()) this.text.set('');
+    this.notes.set(null);
     this.suggesting.set(true);
     this.request = this.suggestion.suggest(text, key)
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.suggesting.set(false)))
@@ -222,9 +257,8 @@ export class ItemRulesEditorComponent {
 
   stop(): void {
     this.userOpened.set(true);
-    this.changing.set(false);
-    this.stored.set(false);
-    this.confirmedHere = null;
+    this.endSteps();
+    this.stoppedSaved.set(true);
     this.confirmed.set(null);
     this.stopped.emit();
     this.focusAfterRender(this.summary);

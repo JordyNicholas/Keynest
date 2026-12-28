@@ -144,9 +144,120 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     other.remove();
   });
 
-  it('lets the owner stop the saved item’s rules while an edit of them waits for confirmation', () => {
-    const fixture = open(true);
+  /** The rotate form of an item with its own rules: the section is open without the owner opening it. */
+  function saved() {
+    const fixture = TestBed.createComponent(ItemRulesEditorComponent);
+    fixture.componentRef.setInput('saved', true);
     fixture.componentRef.setInput('confirmed', canonical);
+    fixture.detectChanges();
+    http.expectOne(settings).flush({ id: 'keynest.default.v1', rules, aiRulesSuggest: true, aiProviders: [openai] });
+    fixture.detectChanges();
+    return fixture;
+  }
+  const typeRules = (fixture: ReturnType<typeof open>, value: string) => {
+    const field = fixture.nativeElement.querySelector('input[name=itemRules]') as HTMLInputElement;
+    field.value = value;
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  };
+
+  it('keeps the section and the rules text open while the owner edits or clears a saved item’s rules', async () => {
+    const fixture = saved();
+    const section = fixture.nativeElement.querySelector('details.item-rules') as HTMLDetailsElement;
+    button(fixture, 'Change the rules')!.click();
+    fixture.detectChanges();
+    typeRules(fixture, 'minlength: 12;');
+    await fixture.whenStable();
+    expect(section.open).toBe(true);
+    typeRules(fixture, '');
+    await fixture.whenStable();
+    expect(section.open).toBe(true);
+    expect((fixture.nativeElement.querySelector('.by-hand') as HTMLDetailsElement).open).toBe(true);
+    expect(button(fixture, 'Stop using these rules')).toBeDefined();
+  });
+
+  it('offers Stop again after the owner stopped the saved rules, used new ones and edits those', () => {
+    const fixture = saved();
+    button(fixture, 'Stop using these rules')!.click();
+    fixture.detectChanges();
+    expect(button(fixture, 'Stop using these rules')).toBeUndefined();
+    typeRules(fixture, 'minlength: 12;');
+    button(fixture, 'Use these rules')!.click();
+    fixture.detectChanges();
+    button(fixture, 'Change the rules')!.click();
+    fixture.detectChanges();
+    typeRules(fixture, '');
+    expect(button(fixture, 'Stop using these rules')).toBeDefined();
+  });
+
+  it('keeps rules in use as they are with Keep these rules', () => {
+    const fixture = saved();
+    button(fixture, 'Change the rules')!.click();
+    fixture.detectChanges();
+    button(fixture, 'Keep these rules')!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.confirmed()).toBe(canonical);
+    expect(fixture.nativeElement.querySelector('textarea').closest('[hidden]')).not.toBeNull();
+  });
+
+  it('drops a suggestion still on its way, and a typed key, once the owner uses rules', () => {
+    const fixture = open(true);
+    fill(fixture, '10 to 20 characters');
+    const late = http.expectOne(suggest);
+    typeRules(fixture, 'minlength: 12;');
+    (fixture.nativeElement.querySelector('input[name=aiKey]') as HTMLInputElement).value = 'typed-not-sent';
+    button(fixture, 'Use these rules')!.click();
+    fixture.detectChanges();
+    expect(late.cancelled).toBe(true);
+    expect(fixture.componentInstance.confirmed()).toBe('minlength: 12;');
+    expect((fixture.nativeElement.querySelector('input[name=aiKey]') as HTMLInputElement).value).toBe('');
+  });
+
+  it('keeps a result when nothing is sent, and drops its rules when the next text gives none', () => {
+    const fixture = open(true);
+    const host: HTMLElement = fixture.nativeElement;
+    fill(fixture, 'First site: 10 to 20 characters');
+    http.expectOne(suggest).flush(suggested);
+    fixture.detectChanges();
+    fill(fixture, 'Second site', '');
+    http.expectNone(suggest);
+    expect(host.textContent).toContain('What Keynest understood');
+    fill(fixture, 'Second site');
+    http.expectOne(suggest).flush({ found: false });
+    fixture.detectChanges();
+    expect(host.textContent).not.toContain('What Keynest understood');
+    expect((host.querySelector('input[name=itemRules]') as HTMLInputElement).value).toBe('');
+    expect(button(fixture, 'Use these rules')).toBeUndefined();
+  });
+
+  it('describes the result with its warnings, and waits for the server’s offer before showing the steps', () => {
+    const fixture = TestBed.createComponent(ItemRulesEditorComponent);
+    const host: HTMLElement = fixture.nativeElement;
+    fixture.detectChanges();
+    const details = host.querySelector('details') as HTMLDetailsElement;
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Loading…');
+    expect(host.querySelector('input[name=itemRules]')).toBeNull();
+    http.expectOne(settings).flush({ id: 'keynest.default.v1', rules, aiRulesSuggest: true, aiProviders: [openai] });
+    fixture.detectChanges();
+    fill(fixture, '6 to 20 characters');
+    http.expectOne(suggest).flush({ ...suggested, converted: { ...suggested.converted, rules: { ...rules, minLength: 6 } } });
+    fixture.detectChanges();
+    expect(host.querySelector('#rules-result-lines')?.textContent).toContain('shorter than 8 characters');
+  });
+
+  it('says that saved rules stay when the server refuses new ones', () => {
+    const fixture = saved();
+    fixture.componentRef.setInput('refused', 'The minimum length is longer than the maximum.');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Keynest didn’t use the new rules.');
+    expect(fixture.nativeElement.textContent).toContain('This item keeps the rules it had.');
+  });
+
+  it('lets the owner stop the saved item’s rules while an edit of them waits for confirmation', () => {
+    const fixture = saved();
     fixture.detectChanges();
     const stopped = vi.fn();
     fixture.componentInstance.stopped.subscribe(stopped);
