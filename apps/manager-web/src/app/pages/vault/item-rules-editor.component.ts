@@ -51,11 +51,10 @@ export class ItemRulesEditorComponent {
   private readonly userOpened = signal(false);
   /** The owner asked to change confirmed rules, so the steps show again. */
   readonly changing = signal(false);
-  /** The saved item has its own rules, so an edit that isn't confirmed yet can still be stopped. */
-  readonly saved = input(false);
+  /** The saved item's own rules, if any: an edit that isn't confirmed yet can go back to them or stop them. */
+  readonly saved = input<string | null>(null);
   private readonly stoppedSaved = signal(false);
-  readonly canStop = computed(() => this.saved() && !this.stoppedSaved());
-  private readonly userOpenedByHand = signal(false);
+  readonly canStop = computed(() => Boolean(this.saved()) && !this.stoppedSaved());
   private readonly summary = viewChild.required<ElementRef<HTMLElement>>('summary');
   private readonly inUse = viewChild<ElementRef<HTMLElement>>('inUse');
   private readonly paste = viewChild<ElementRef<HTMLElement>>('paste');
@@ -98,8 +97,11 @@ export class ItemRulesEditorComponent {
   readonly suggesting = signal(false);
   readonly suggestError = signal<string | null>(null);
   readonly notes = signal<SuggestionNotes | null>(null);
-  /** The rules text shows when the owner opens it, or when it holds rules that no plain-words summary describes. */
-  readonly byHandOpen = computed(() => this.userOpenedByHand() || (Boolean(this.text()) && !this.notes()));
+  /** The rules text opens for rules that no plain-words summary describes; after that the owner opens or closes it. */
+  readonly byHandOpen = signal(false);
+  /** Rules were on the form before the server said what it offers: the field stays, even if the owner clears it. */
+  private readonly hadText = signal(false);
+  readonly ready = computed(() => this.suggestion.loaded() || this.hadText());
   private request?: Subscription;
 
   constructor() {
@@ -110,7 +112,10 @@ export class ItemRulesEditorComponent {
     // The confirmed rules show in the field; a page reading with one field fills it, unconfirmed.
     effect(() => {
       const confirmed = this.confirmed();
-      if (confirmed && this.normalized() !== confirmed) this.text.set(confirmed);
+      if (!confirmed) return;
+      if (this.normalized() !== confirmed) this.text.set(confirmed);
+      this.hadText.set(true);
+      this.byHandOpen.set(true);
     });
     // Only a new reading fills the field, never the owner's own edits.
     effect(() => {
@@ -122,15 +127,14 @@ export class ItemRulesEditorComponent {
   }
 
   private focusOnRefusal(): void {
-    // A refusal can take the rules in use, and the focus with them, off the page.
+    // A refusal can take the rules in use off the page, and the focus with them.
     effect(() => {
       if (!this.refused()) return;
       untracked(() => {
         this.userOpened.set(true);
-        afterNextRender(() => {
-          const target = (this.inUse() ?? this.firstStep())?.nativeElement;
-          if (target && document.activeElement?.contains(target)) target.focus();
-        }, { injector: this.injector });
+        const inUse = this.inUse()?.nativeElement;
+        if (inUse && inUse === document.activeElement)
+          afterNextRender(() => (this.inUse() ?? this.check())?.nativeElement.focus(), { injector: this.injector });
       });
     });
   }
@@ -141,12 +145,9 @@ export class ItemRulesEditorComponent {
     if (open !== this.open()) this.userOpened.set(open);
   }
 
-  byHandToggled(open: boolean): void {
-    if (open !== this.byHandOpen()) this.userOpenedByHand.set(open);
-  }
-
   pick(rules: string): void {
     this.notes.set(null);
+    this.byHandOpen.set(true);
     this.edited(rules);
   }
 
@@ -154,6 +155,7 @@ export class ItemRulesEditorComponent {
     // Confirmed rules hold the section open; it stays open when an edit unconfirms them.
     this.userOpened.set(true);
     this.text.set(value);
+    if (value) this.hadText.set(true);
     this.inputError.set(null);
     // Rules that differ from the confirmed ones are not confirmed.
     if (this.confirmed() !== null && this.confirmed() !== normalizeItemRules(value)) this.confirmed.set(null);
@@ -186,6 +188,14 @@ export class ItemRulesEditorComponent {
     this.focusAfterRender(this.inUse);
   }
 
+  /** Goes back from an edit that isn't confirmed to the saved item's own rules. */
+  keepSaved(): void {
+    this.endSteps();
+    this.inputError.set(null);
+    this.confirmed.set(this.saved());
+    this.focusAfterRender(this.inUse);
+  }
+
   /** Shows the steps again. The confirmed rules stay in use until the rules text differs from them. */
   change(): void {
     this.userOpened.set(true);
@@ -210,7 +220,6 @@ export class ItemRulesEditorComponent {
   /** The owner's own typing in the rules field: notes about a suggestion no longer describe it. */
   typed(value: string): void {
     this.notes.set(null);
-    this.userOpenedByHand.set(true);
     this.edited(value);
   }
 
@@ -241,12 +250,12 @@ export class ItemRulesEditorComponent {
           if (this.auth.token() !== session) return;
           if (!answer.found || !answer.rules) {
             this.suggestError.set('Keynest couldn’t turn this text into rules. You can type them instead.');
-            this.userOpenedByHand.set(true);
+            this.byHandOpen.set(true);
             return;
           }
           this.edited(answer.rules);
           this.notes.set(suggestionNotes(answer));
-          this.userOpenedByHand.set(false);
+          this.byHandOpen.set(false);
           this.showResult();
         },
         error: (failure) => {

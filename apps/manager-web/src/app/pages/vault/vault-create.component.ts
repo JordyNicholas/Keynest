@@ -141,6 +141,12 @@ export class VaultCreatePageComponent {
     this.details.set([]);
   }
 
+  /** New rules clear the last refusal at once; an edit that unconfirms them leaves the reason on the page. */
+  itemRulesChanged(rules: string | null): void {
+    this.itemRules.set(rules);
+    if (rules) this.itemRulesRefused.set(null);
+  }
+
   /** Changes the kind before saving: the secret, the link and the source are cleared, and expiry suits the kind. */
   selectKind(value: string, ...inputs: (HTMLInputElement | HTMLTextAreaElement)[]): void {
     const kind = kindOf(value);
@@ -151,6 +157,7 @@ export class VaultCreatePageComponent {
     this.forItem.set(null);
     // Only a website password has its own rules (ADR-0032 §4).
     this.itemRules.set(null);
+    this.itemRulesRefused.set(null);
     this.error.set('');
     this.details.set([]);
     // Authenticator keys and recovery codes rarely expire; the owner can still set a date.

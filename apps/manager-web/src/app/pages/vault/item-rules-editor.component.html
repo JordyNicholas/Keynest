@@ -58,7 +58,7 @@
     }
 
     <div [hidden]="!!confirmed() && !changing()">
-      @if (!suggestion.loaded() && !text()) {
+      @if (!ready()) {
         <p role="status">Loading…</p>
       } @else {
         @if (suggestion.offered()) {
@@ -122,7 +122,7 @@
             <p class="empty-result">The rules show here in plain words after you press <strong>Suggest rules</strong>.</p>
           }
           @if (suggestion.offered()) {
-            <details #byHand class="by-hand" [open]="byHandOpen()" (toggle)="byHandToggled(byHand.open)">
+            <details #byHand class="by-hand" [open]="byHandOpen()" (toggle)="byHandOpen.set(byHand.open)">
               <summary>{{ notes() ? 'See or edit the rules as text' : 'Or write the rules yourself' }}</summary>
               <ng-container [ngTemplateOutlet]="rulesField" />
             </details>
@@ -135,6 +135,7 @@
                 <button type="button" mat-flat-button [disabled]="disabled()" (click)="use()">Use these rules for this item</button>
               }
               @if (canStop()) {
+                <button type="button" mat-stroked-button [disabled]="disabled()" (click)="keepSaved()">Keep the saved rules</button>
                 <button type="button" mat-stroked-button [disabled]="disabled()" (click)="stop()">Stop using these rules</button>
               }
             </div>
@@ -145,7 +146,7 @@
     </div>
     @if (refused(); as message) {
       <p class="item-rules-error" role="alert">Keynest didn’t use the new rules. {{ message }}
-        @if (confirmed()) { This item keeps the rules it had. }</p>
+        @if (saved() && confirmed()) { This item keeps the rules it had. }</p>
     }
   </div>
 </details>

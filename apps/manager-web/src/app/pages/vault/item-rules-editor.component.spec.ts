@@ -147,7 +147,7 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
   /** The rotate form of an item with its own rules: the section is open without the owner opening it. */
   function saved() {
     const fixture = TestBed.createComponent(ItemRulesEditorComponent);
-    fixture.componentRef.setInput('saved', true);
+    fixture.componentRef.setInput('saved', canonical);
     fixture.componentRef.setInput('confirmed', canonical);
     fixture.detectChanges();
     http.expectOne(settings).flush({ id: 'keynest.default.v1', rules, aiRulesSuggest: true, aiProviders: [openai] });
@@ -198,6 +198,37 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     fixture.detectChanges();
     expect(fixture.componentInstance.confirmed()).toBe(canonical);
     expect(fixture.nativeElement.querySelector('textarea').closest('[hidden]')).not.toBeNull();
+  });
+
+  it('goes back to the saved rules from an edit', () => {
+    const fixture = saved();
+    button(fixture, 'Change the rules')!.click();
+    fixture.detectChanges();
+    typeRules(fixture, '');
+    button(fixture, 'Keep the saved rules')!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.confirmed()).toBe(canonical);
+    expect((fixture.nativeElement.querySelector('input[name=itemRules]') as HTMLInputElement).value).toBe(canonical);
+  });
+
+  it('moves the focus from refused rules to step 2, and doesn’t say an unsaved item keeps rules', async () => {
+    const fixture = open(true);
+    const host: HTMLElement = fixture.nativeElement;
+    document.body.append(host);
+    typeRules(fixture, 'minlength 12');
+    button(fixture, 'Use these rules')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.activeElement?.id).toBe('rules-in-use');
+    // The add form drops refused rules and gives the reason together.
+    fixture.componentInstance.confirmed.set(null);
+    fixture.componentRef.setInput('refused', 'Keynest could not read these rules.');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(host.textContent).toContain('Keynest didn’t use the new rules.');
+    expect(host.textContent).not.toContain('This item keeps the rules it had.');
+    expect(document.activeElement?.id).toBe('rules-step-check');
+    host.remove();
   });
 
   it('drops a suggestion still on its way, and a typed key, once the owner uses rules', () => {
