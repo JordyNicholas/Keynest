@@ -6,12 +6,12 @@
   @if (blocked()) {
     <p class="review" role="status">The restore may have finished. Close this dialog and refresh your Vault before starting another restore. This request will not be retried automatically.</p>
   } @else {
-    <form ngNativeValidate (submit)="preview() && !selectionDirty() ? apply($event) : review($event)">
+    <form ngNativeValidate autocomplete="off" (submit)="preview() && !selectionDirty() ? apply($event) : review($event)">
       <label for="restore-file">Keynest encrypted file (up to 500 items)</label>
       <input #picker id="restore-file" name="restore-file" type="file" accept=".keynest,application/octet-stream" (change)="choose($event)" [disabled]="busy()" />
       @if (filename()) { <p class="filename">Selected: {{ filename() }}</p> }
       <label for="restore-passphrase">Backup passphrase</label>
-      <input #phrase id="restore-passphrase" type="password" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore required maxlength="1024" (input)="invalidateReview()" [disabled]="busy()" />
+      <input #phrase id="restore-passphrase" knMasked required maxlength="1024" (input)="invalidateReview()" [disabled]="busy()" />
       @if (preview(); as preview) {
         @if (selectionDirty()) {
           <p class="review" role="status">Choices changed. Review your selections before confirming. No items have been written.</p>
