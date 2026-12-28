@@ -48,15 +48,20 @@ class AiCoreTest {
 
     int ruleCalls;
     String ruleText;
+    /** The rules the fake answers fields for, or {@code null} for a text with no rules. */
     String rules = "minlength: 10; maxlength: 20; required: digit; allowed: lower, digit;";
+    /** Fields to answer as they are, instead of those for {@code rules}. */
+    RulesFields fields;
     @Override
-    public String suggestRules(String ruleText, ProviderCredential credential) {
+    public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
       ruleCalls++;
       this.ruleText = ruleText;
       lastCredential = credential;
       if (failure != null)
         throw failure;
-      return rules;
+      if (fields != null)
+        return fields;
+      return rules == null ? RulesFieldsFor.none() : RulesFieldsFor.rules(rules);
     }
   }
 

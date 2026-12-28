@@ -84,24 +84,10 @@ public final class GeminiProvider implements AiProvider, AutoCloseable {
   }
 
   @Override
-  public String suggestRules(String ruleText, ProviderCredential credential) {
-    var rules = new LinkedHashMap<String, Object>();
-    rules.put("type", List.of("string", "null"));
-    var schema = Map.of("type", "object", "properties", Map.of("rules", rules), "required", List.of("rules"),
-      "additionalProperties", false);
+  public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
     String input = "<<<KEYNEST_DATA\n" + ruleText + "\nKEYNEST_DATA>>>";
-    var result = call(OpenAiProvider.RULES_INSTRUCTIONS, input, schema, credential);
-    if (result.size() != 1 || !result.has("rules"))
-      throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
-    var value = result.get("rules");
-    if (value.isNull())
-      return null;
-    if (!value.isTextual())
-      throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
-    String text = value.textValue();
-    if (text.isBlank() || text.length() > 1024 || credential.appearsIn(text))
-      throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
-    return text;
+    return RulesFields.read(call(OpenAiProvider.RULES_INSTRUCTIONS, input, RulesFields.schema(), credential),
+      credential);
   }
 
   /**

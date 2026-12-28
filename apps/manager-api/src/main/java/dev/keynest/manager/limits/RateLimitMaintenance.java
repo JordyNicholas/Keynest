@@ -10,7 +10,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
 /**
- * ADR-0027 §2 and §6: each instance refreshes the rate limit table's row count every ten seconds, and one instance at a
+ * ADR-0027 §2 and §7: each instance refreshes the rate limit table's row count every ten seconds, and one instance at a
  * time removes expired windows every minute, in batches of {@value RateLimitWindows#CLEANUP_BATCH} rows. Removing an
  * expired window is safe to repeat: the next request for its key starts a new window either way. Requests also recount
  * when this job's refresh is late (see {@link RateLimitWindows}).

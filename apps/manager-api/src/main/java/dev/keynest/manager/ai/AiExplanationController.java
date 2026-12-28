@@ -47,8 +47,15 @@ public class AiExplanationController {
       var keys = Collections.list(request.getHeaders("X-Keynest-AI-Key"));
       if (keys.size() > 1)
         throw new AiFailure(AiFailure.Code.AI_CREDENTIAL_INVALID);
-      return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(explanations.explain(user.getId(),
-        node.get("providerId").textValue(), node.get("policyId").textValue(), keys.isEmpty() ? null : keys.getFirst()));
+      AiExplanationService.Explanation explanation;
+      AiCallTrace.start();
+      try {
+        explanation = explanations.explain(user.getId(), node.get("providerId").textValue(),
+          node.get("policyId").textValue(), keys.isEmpty() ? null : keys.getFirst());
+      } finally {
+        AiRulesSuggestionController.recordCall(request, AiCallTrace.finish());
+      }
+      return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(explanation);
     } catch (AiFailure failure) {
       throw failure;
     } catch (IOException | IllegalArgumentException ignored) {

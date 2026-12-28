@@ -132,6 +132,49 @@ class SecurityEventTest {
     assertThat(rows.getAllValues().get(1).outcome()).isEqualTo(Outcome.REJECTED);
   }
 
+  /** ADR-0039 §7: an AI request's provider call, as two fixed numbers in the log line and the row's counts. */
+  @Test
+  void anAiProviderCallReachesTheLogLineAndTheRowAsFixedNumbers() {
+    var store = mock(SecurityEventStore.class);
+    var events = new SecurityEventLogger(store);
+    var capture = capture();
+    try {
+      events.record(Action.AI_RULES_SUGGEST, 502, null, "AI_UNAVAILABLE",
+        Map.of("provider_status", 503L, "attempts", 2L));
+      events.record(Action.AI_POLICY_EXPLAIN, 502, null, "AI_UNAVAILABLE",
+        Map.of("provider_status", 0L, "attempts", 2L));
+      var rows = ArgumentCaptor.forClass(SecurityEvent.class);
+      verify(store, org.mockito.Mockito.times(2)).offer(rows.capture());
+      assertThat(capture.messages().get(0))
+        .endsWith("http_status=502 result=AI_UNAVAILABLE provider_status=503 attempts=2");
+      assertThat(capture.messages().get(1)).endsWith("result=AI_UNAVAILABLE provider_status=0 attempts=2");
+      assertThat(rows.getAllValues().get(0).countsText()).isEqualTo("provider_status=503 attempts=2");
+    } finally {
+      release(capture);
+    }
+  }
+
+  @Test
+  void anAiCallOutsideItsFixedRangesOrOnAnotherActionIsDropped() {
+    assertThat(SecurityEvent.aiCall(Map.of("provider_status", 200L, "attempts", 1L))).hasSize(2);
+    assertThat(SecurityEvent.aiCall(Map.of("provider_status", 700L, "attempts", 1L))).isEmpty();
+    assertThat(SecurityEvent.aiCall(Map.of("provider_status", 50L, "attempts", 1L))).isEmpty();
+    assertThat(SecurityEvent.aiCall(Map.of("provider_status", 503L, "attempts", 3L))).isEmpty();
+    assertThat(SecurityEvent.aiCall(Map.of("provider_status", 503, "attempts", 2))).isEmpty();
+    assertThat(SecurityEvent.aiCall(Map.of("provider_status", 503L))).isEmpty();
+    assertThat(SecurityEvent.aiCall(Map.of("provider_status", 503L, "text", 2L))).isEmpty();
+    assertThat(SecurityEvent.aiCall(null)).isEmpty();
+    var store = mock(SecurityEventStore.class);
+    var capture = capture();
+    try {
+      new SecurityEventLogger(store).record(Action.VAULT_REVEAL, 200, null, null,
+        Map.of("provider_status", 503L, "attempts", 2L));
+      assertThat(capture.messages().getFirst()).doesNotContain("provider_status");
+    } finally {
+      release(capture);
+    }
+  }
+
   @Test
   void aRowThatFailsTheChecksIsDroppedButTheLogLineIsWritten() {
     var store = mock(SecurityEventStore.class);
