@@ -1,4 +1,4 @@
-import { suggestionFailure, suggestionNotes, suggestTextError, SUGGEST_TEXT_MAX_LENGTH } from './rules-suggestion';
+import { suggestionFailure, suggestionNone, suggestionNotes, suggestTextError, SUGGEST_TEXT_MAX_LENGTH } from './rules-suggestion';
 
 const rules = { minLength: 10, maxLength: 20, minCategories: 0, requireLower: false, requireUpper: false,
   requireDigit: true, requireSymbol: false, excludeAmbiguous: false, forbidWhitespace: false,
@@ -38,5 +38,12 @@ describe('rules suggestion (ADR-0039 §2)', () => {
     expect(suggestionFailure(502, 'AI_INVALID_OUTPUT')).toContain('couldn’t turn this text into rules');
     expect(suggestionFailure(400, 'AI_CREDENTIAL_INVALID')).toContain('did not accept this key');
     expect(suggestionFailure(500, undefined)).toContain('Try again later');
+  });
+
+  it('says why a suggestion found nothing, by the fixed reason', () => {
+    expect(suggestionNone('NO_RULES', 'Google Gemini')).toContain('Google Gemini found no password rules');
+    expect(suggestionNone('UNREADABLE', 'Google Gemini')).toContain('rules Keynest couldn’t read');
+    expect(suggestionNone('NOT_USABLE')).toContain('can’t use them for an item');
+    expect(suggestionNone(undefined)).toContain('couldn’t turn this text into rules');
   });
 });

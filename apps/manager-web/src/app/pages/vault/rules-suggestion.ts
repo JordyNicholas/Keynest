@@ -14,7 +14,8 @@ export const SUGGEST_TEXT_MAX_LENGTH = 2048;
 export const SHORT_PASSWORD_FLOOR = 8;
 
 /** POST /ai/rules/suggest: Keynest's own rules string and what it computed from it; never the model's text. */
-export type RulesSuggestionAnswer = { found: boolean; rules?: string | null; converted?: ConvertedPolicy | null };
+export type RulesSuggestionAnswer = { found: boolean; rules?: string | null; converted?: ConvertedPolicy | null;
+  reason?: 'NO_RULES' | 'UNREADABLE' | 'NOT_USABLE' };
 
 /** What the page shows about a suggestion, all computed by Keynest. */
 export type SuggestionNotes = { lines: string[]; weaker: string[]; notCarried: string[]; short: boolean };
@@ -56,6 +57,16 @@ export function suggestionNotes(answer: RulesSuggestionAnswer): SuggestionNotes 
     notCarried: (answer.converted?.notCarried ?? []).map(fieldLabel),
     short: !!rules && rules.minLength < SHORT_PASSWORD_FLOOR,
   };
+}
+
+/** Why a suggestion found nothing, in words, by the server's fixed reason; {@code provider} names the provider. */
+export function suggestionNone(reason: unknown, provider = 'The AI provider'): string {
+  switch (reason) {
+    case 'NO_RULES': return `${provider} found no password rules in this text. Check that you pasted the rules, or type them instead.`;
+    case 'UNREADABLE': return `${provider} answered with rules Keynest couldn’t read, so Keynest set them aside. Try again, or type the rules.`;
+    case 'NOT_USABLE': return 'Keynest read the suggested rules but can’t use them for an item. You can type them instead.';
+  }
+  return 'Keynest couldn’t turn this text into rules. You can type them instead.';
 }
 
 /** A suggestion failure in words, by the server's fixed code; {@code provider} names the chosen provider. */
