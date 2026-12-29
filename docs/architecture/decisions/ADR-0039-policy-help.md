@@ -11,6 +11,8 @@
 4. The success test is 20 real rule texts, 16 or more matching and faster than typing, with a test key he provides and a cost he approves when it runs.
 5. It is built in the three steps of §6, each with his yes.
 
+**Owner decision, December 28, 2026 (D40): one last try.** Run 2 of the success test matched 6 of 20, below the bar. The maintainer reported that the AI plan stops there under the rule agreed in D38, and suggested one more try first, built the way the owner had described: the model only fills in simple fields and Keynest's own code writes the rules, with a retry when the provider gives no answer, 20 new texts and the same bar. The owner answered: "Build the second try". §7 records it. If it misses again, the AI plan stops for good. The build needs his yes before it merges.
+
 **Layout note, December 28, 2026.** After the owner's first try, he approved a new order for §2's area ("Yes, merge the layout"): the pasted text and key come first, the result shows below them in plain words, and the rules field sits under the result as **Password Rules text**. What is sent, the disclosure, the refusals and **Use these rules for this item** are unchanged.
 
 ## Context
@@ -95,6 +97,15 @@ Before the feature is described as useful, the maintainer records, in the reposi
 1. **API** (feature, needs the owner's yes): the preview route, the suggestion route and its switch, the new `AiProvider` method and its OpenAI implementation, the `aiRulesSuggest` field, the fake adapter cases and the tests in §5.
 2. **Manager Web** (feature, needs the owner's yes): the preview line in Account rules settings and the suggestion area in the item rules editor, with their tests.
 3. **Guides and the success test** (documentation): the owner guide, the API reference, the ADR-0010 and ADR-0019 notes, the T16 update and the recorded test.
+
+### 7. The second try (D40, December 28, 2026)
+
+Run 2 showed two failures that this design can fix without changing what goes to the provider: the model wrote symbol sets the parser refuses (all six `UNREADABLE` answers were texts with a custom set of symbols), and seven requests got no usable answer from Gemini, with no way to tell why.
+
+1. **The model fills in fields; Keynest writes the rules.** The provider no longer writes Password Rules. It answers a strict JSON object of fixed fields (`RulesFields`): whether the text has rules, the two lengths, whether each kind of character is required, allowed or not allowed, whether a letter of either case or a digit or symbol is required, which symbols may be used (any, only those listed, or all but those listed) and the list itself, a narrower list for a required symbol, what the text says about spaces, and the repeat limit. Every field is required, the object takes no others, and the lists are at most 200 characters; anything else is `AI_INVALID_OUTPUT`. Keynest writes the rules from the fields, keeping only ASCII punctuation from a list, so the provider's words never reach the rules. The answer then goes through every check of §2 unchanged. Fields that contradict each other give `UNREADABLE`, and fields that say nothing at all give `NO_RULES`. The same instructions and schema go to OpenAI and Gemini.
+2. **One more attempt when the provider gave no answer.** ADR-0010 and ADR-0019 said no automatic retries, so a lost answer is never replayed and paid twice. The transport now makes at most one more attempt, only when the provider answered 502 or 503, which say it didn't handle the request (unavailable or overloaded), or the connection couldn't be made. A 500 or 504 may come after the provider ran the request, so it isn't retried. Both attempts share the same 15-second total limit; the second waits a second and starts only if at least five seconds are left. A slow or lost answer, a 429, a refused key or any other status is never sent again. A retry sends the same text and key to the same provider a second time. Admission counts the request once. This applies to both AI routes.
+3. **Why a provider call failed, as fixed numbers.** Each AI security event adds `provider_status`, the provider's HTTP status or `0` when no complete answer came back, and `attempts`, 1 or 2, in the log line and the row's counts. Never a provider's text, header or request ID.
+4. **Run 3 is the last.** Twenty new texts, with expected rules checked by a second reader who saw only the texts. The fields were designed from the 26 texts of runs 1 and 2, which are kept as development cases; the new texts were written down while the code was being written, three phrases in the draft instructions that echoed them were taken out, and a test checks that no part of them appears in the instructions. The bar stays 16 of 20. Typing isn't timed, by the owner's choice, so the run can show accuracy only. If run 3 misses the bar, the AI plan stops for good, and the suggestion stays off by default.
 
 ## Questions for the owner, with the maintainer's suggestions
 

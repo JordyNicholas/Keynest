@@ -1,6 +1,6 @@
 # Policy help success test (ADR-0039 §4)
 
-**Status: run 2 failed the bar, with 6 of 20 matching (see [Results](#results)).** On December 28 the owner chose one last try, with a different design, before the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) stops; until a run passes, typing stays the main way to enter a website's own rules. The test makes live provider calls with Google Gemini ([ADR-0040](../../architecture/decisions/ADR-0040-gemini-provider.md)) or OpenAI, and is the owner's to run with his own key, as [ADR-0010](../../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) require.
+**Status: run 3, the last try, is prepared ([ADR-0039 §7](../../architecture/decisions/ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026), owner decision D40).** Runs 1 and 2 missed the bar (see [Results](#results)). For run 3 the model only fills in simple fields and Keynest writes the rules, a provider that gives no answer gets one more attempt, and the 20 texts are new. It runs once that design is merged and on the test site. If it misses the bar, the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) stops for good; until a run passes, typing stays the main way to enter a website's own rules. The test makes live provider calls with Google Gemini ([ADR-0040](../../architecture/decisions/ADR-0040-gemini-provider.md)) or OpenAI, and is the owner's to run with his own key, as [ADR-0010](../../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) require.
 
 ## What it measures
 
@@ -11,17 +11,19 @@
 
 The suggestion passes if it matches on **at least 16 of 20** and takes **less time than typing**. If it doesn't, Keynest keeps typing as the main way, says so in the guides, and doesn't start step 2 of the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md), the operator's own model.
 
+For run 3 the owner chose not to time typing (D40), so it measures accuracy only: 16 of 20 is the bar, and the results say plainly that speed against typing wasn't measured.
+
 ## Method
 
-1. **Collect 20 texts.** Take them from different websites' sign-up or change-password pages, as the pages show them. Include a few that are vague, a few with rules the Password Rules language can't say, and one or two pages with no rules. Record each site's name and the date. Leave out anything personal. **Done:** the [20 texts](policy-help-success-texts.md).
-2. **Write the expected rules by hand.** For each text, write the Password Rules string. A second reader checks them. **Done:** the [expected rules](policy-help-success-answers.md), on their own page, each checked by a test to pass Keynest's own checks unchanged.
+1. **Collect 20 texts.** Take them from different websites' sign-up or change-password pages, as the pages show them. Include a few that are vague, a few with rules the Password Rules language can't say, and one or two pages with no rules. Record each site's name and the date. Leave out anything personal. **Done for run 3:** [20 new texts](policy-help-success-texts.md), none used before. Texts used in a run are kept only as [development cases](policy-help-development-texts.json).
+2. **Write the expected rules by hand.** For each text, write the Password Rules string. A second reader checks them. **Done for run 3:** the [expected rules](policy-help-success-answers.md), on their own page, written before any code was tuned and checked by a second reader who saw only the texts; where the two readings differed, both count, fixed before the run. A test checks that each can be reached through Keynest's checks.
 3. **Run the suggestions,** with the script (below) or by hand, under the Keynest default account rules, on a deployment with `KEYNEST_AI_ENABLED=true`, `KEYNEST_AI_RULES_SUGGEST_ENABLED=true` and a reviewed model: `KEYNEST_AI_GEMINI_MODEL` for Gemini, or `KEYNEST_AI_OPENAI_MODEL` for OpenAI. On the Render [test deployment](../../operators/test-deployment.md), see [Gemini on the Render test deployment](#gemini-on-the-render-test-deployment). The local Compose files don't forward AI settings, so on Docker Desktop they need a Compose override file.
-4. **Time typing.** Time yourself writing the rules for the 20 texts by hand, without looking at the expected rules: the script's `--time-typing` mode shows each text and times you.
-5. **Compare.** A suggestion matches when Keynest's answer says the same rules as the expected ones: the same properties and classes, in any order. "No rules" matches the text that has none. The script does this for you. Each miss is then checked against the [expected rules page](policy-help-success-answers.md#notes-for-the-run): a different but sensible reading is noted rather than counted as a miss.
+4. **Time typing** (not in run 3, by the owner's choice). Time yourself writing the rules for the 20 texts by hand, without looking at the expected rules: the script's `--time-typing` mode shows each text and times you.
+5. **Compare.** A suggestion matches when Keynest's answer says the same rules as the expected ones, or as a second reading listed beside them: the same properties and classes, in any order. "No rules" matches the text that has none. The script does this for you. For run 3 every sensible reading is listed before the run, so any other answer counts as a miss.
 6. **Record.** Write the provider, the model, the date, each result and time, and the total cost the provider's dashboard shows (none on Gemini's free tier). Results are recorded per provider: a pass with Gemini counts for the bar, and a later OpenAI run would get its own table. Never record the key, request IDs or raw provider answers.
 7. **Restore.** Set `KEYNEST_AI_RULES_SUGGEST_ENABLED=false` afterwards.
 
-The instructions sent to the provider are tuned on the Password Rules language and on examples of their own, never on the test texts; a test checks that they hold none of the 20 texts.
+The instructions sent to the provider describe the fields and give examples of their own. The fields were designed from the 26 texts of runs 1 and 2. The 20 new texts and their expected rules were written down while the code was being written, before the instructions were finished; three phrases in the draft instructions that echoed them were taken out, and a test checks that no part of a test text appears in the instructions.
 
 ## Run it with the script
 
@@ -38,7 +40,7 @@ The instructions sent to the provider are tuned on the Password Rules language a
 3. It runs the 20 texts one every 13 seconds, because Keynest allows five suggestions a minute, so a run takes about five minutes. If the provider's quota is used up, it waits a minute and tries that text once more.
 4. It prints each text's result and time, the number that match, and writes them to a CSV file in the folder you ran it from. The file holds Keynest's answers and the times, and nothing secret. Send that file, or the printed summary.
 5. If you stop it with Ctrl+C, the texts already run are in the file.
-6. For the time by hand, run `python scripts/policy_help_success_test.py --time-typing` and write the rules for each text as it shows them. It needs no server and no key.
+6. Run 3 doesn't time typing. To time it anyway, run `python scripts/policy_help_success_test.py --time-typing` and write the rules for each text as it shows them. It needs no server and no key.
 
 `--only 3 7` runs just those texts, for a quick check.
 
@@ -49,14 +51,14 @@ Open the add form, or **Rotate**, for a website item whose site isn't on the sha
 ## What the messages mean
 
 - **Free-tier data terms.** On Gemini's free tier, Google may use what is sent to improve its products and people may review it. The 20 texts are public site rules, so that's acceptable for this test; send nothing else.
-- **No password rules found** (`NO_RULES`): the provider said the text has no rules. For text 20 that's a match; for any other text it's a miss.
-- **Rules Keynest couldn't read** (`UNREADABLE`): the provider answered, but not with Password Rules that Keynest's parser reads cleanly, so Keynest set the answer aside. It counts as a miss.
+- **No password rules found** (`NO_RULES`): the provider said the text has no rules. For the one text with no rules that's a match; for any other text it's a miss.
+- **Rules Keynest couldn't read** (`UNREADABLE`): the provider's fields contradicted each other, such as a shortest length above the longest, or gave rules that failed Keynest's checks, so Keynest set them aside. It counts as a miss.
 - **Rules Keynest can't use** (`NOT_USABLE`): Keynest read the rules but can't use them for an item. It counts as a miss.
 - **Too many requests or quota used up** (`AI_RATE_LIMITED`): wait a minute and try that text again; a wait doesn't count against the time.
 - **Google Gemini did not accept this key** (`AI_PROVIDER_AUTH_FAILED`): check that the key's restrictions include the Generative Language API.
-- **If every request fails** (`AI_UNAVAILABLE`), Google may have refused the request format or the model name. Check the model name first, then record the outcome; it means the adapter needs a fix, not that the suggestion is bad.
+- **No answer from the provider** (`AI_UNAVAILABLE` or `AI_TIMEOUT`): Keynest already tried once more if the provider answered 502 or 503 or couldn't be reached. It counts as a miss. If every request fails, Google may have refused the request format or the model name: check the model name first, then record the outcome.
 
-The same fixed result is in each request's security event (`result=`), never the text or the provider's answer, so an operator can see it in the API log.
+The same fixed result is in each request's security event (`result=`), with the provider's HTTP status (`provider_status=`, `0` when no answer came back) and the number of attempts (`attempts=`), never the text or the provider's answer, so an operator can see in the API log why a request failed.
 
 ## Gemini on the Render test deployment
 
@@ -90,7 +92,7 @@ The exact steps for the owner's run with a Google key on the free tier. Nobody e
 | 4 | Brandwatch | Match |
 | 5 | FFIEC Central Data Repository | Miss: no rules came back |
 
-A fourth miss would have left the run at most 15 of 20, below the bar. The misses were texts that list or forbid specific symbols. The instructions didn't explain how to write a set of symbols, and a set written with `-` in the middle or `]` inside is refused by Keynest's parser, but the page then said the same thing whether the provider found no rules or wrote rules Keynest couldn't read, so the cause of each miss can't be told now. Text 18 was also tried once with its expected rules pasted in with it, so it doesn't count. These six texts were retired and replaced (see the [expected rules page](policy-help-success-answers.md#texts-retired-after-the-stopped-first-run)).
+A fourth miss would have left the run at most 15 of 20, below the bar. The misses were texts that list or forbid specific symbols. The instructions didn't explain how to write a set of symbols, and a set written with `-` in the middle or `]` inside is refused by Keynest's parser, but the page then said the same thing whether the provider found no rules or wrote rules Keynest couldn't read, so the cause of each miss can't be told now. Text 18 was also tried once with its expected rules pasted in with it, so it doesn't count. These six texts were retired and replaced (they are now [development cases](policy-help-development-texts.json)).
 
 ### Run 2, December 28, 2026: below the bar
 
@@ -124,3 +126,13 @@ A fourth miss would have left the run at most 15 of 20, below the bar. The misse
 - **Provider failures:** seven requests answered `502 AI_UNAVAILABLE`, which the API log records with no more detail. The Gemini adapter gives that code for any answer from Google other than 200, 401, 403, 429 or a bad-key 400, and when the connection fails. The cause, for example a busy free-tier model, wasn't recorded.
 - **Wrong rules:** text 8's answer joins upper and lower into one `required`, which means either case, where the text requires both.
 - **Speed:** the 13 requests that got an answer took 1.1 to 11.3 seconds, 3.5 on average.
+
+### Run 3: the last try
+
+Recorded before the run, on December 28, 2026: it uses the [20 new texts](policy-help-success-texts.md) and the design of [ADR-0039 §7](../../architecture/decisions/ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026); the bar is 16 of 20; typing isn't timed, by the owner's choice; and if it misses, the AI plan stops for good.
+
+| # | Site | Result | Seconds | Note |
+| --- | --- | --- | --- | --- |
+| — | Not run yet | | | |
+
+**Provider:** — **Model:** — **Total cost:** — **Outcome:** —

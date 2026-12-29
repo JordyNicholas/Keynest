@@ -36,7 +36,7 @@ The owner asked for it while running that test: a Google key used in one AI form
 | ADR-0019: "Persistent BYOK keys … are deferred pending custody, retention and tenant-isolation ADRs" | This ADR: custody and isolation in §3, retention in §4 |
 | ADR-0038: the owner's own key "for one request", and "Stored provider keys" as separate work | This ADR is that work |
 
-**Still forbidden:** a server-wide or shared key; the key in browser storage, a URL, a cookie, a log, a trace, a security event, an error, a support bundle, a prompt or a model's answer; reading it back; sending it to another provider; checking it in the background; automatic retries beyond the one more attempt that ADR-0039 §7 (D40) sets for a request the provider didn't handle. Agent access and `keynest run` (ADR-0038) may not use a saved key; that would need its own decision.
+**Still forbidden:** a server-wide or shared key; the key in browser storage, a URL, a cookie, a log, a trace, a security event, an error, a support bundle, a prompt or a model's answer; reading it back; sending it to another provider; checking it in the background; automatic retries beyond the one more attempt that [ADR-0039 §7](ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026) (D40) sets for a request the provider didn't handle. Agent access and `keynest run` (ADR-0038) may not use a saved key; that would need its own decision.
 
 ### 3. Custody
 

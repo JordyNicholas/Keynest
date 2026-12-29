@@ -20,12 +20,21 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | --- | --- |
 | Off until set up | A provider with no or an invalid model isn't offered and is refused before admission with zero calls (`GeminiProviderTest`, `AiExplanationIntegrationTest`, `AiRulesSuggestionIntegrationTest`); `aiProviders` lists only configured providers (`AiRulesSuggestionIntegrationTest`, `AiDisabledIntegrationTest`) |
 | Destination and key | One fixed address with only the checked model name in it; the key only in `x-goog-api-key`, never in the address or body; successive and concurrent keys never mix; the test seam allows only loopback at the same path (`GeminiProviderTest`) |
-| Transport | The shared `AiTransport`: no redirects, no inherited proxy, 32 KiB, no compressed answers, slow-body timeout, no retries (`GeminiProviderTest`, `OpenAiProviderTest`) |
+| Transport | The shared `AiTransport`: no redirects, no inherited proxy, 32 KiB, no compressed answers, slow-body timeout, at most one more attempt when the provider said it didn't handle the request or couldn't be reached (ADR-0039 §7) (`GeminiProviderTest`, `OpenAiProviderTest`) |
 | Output | One candidate, `STOP`, role `model`, one text part not marked as a thought, with the schema's one field; a blocked prompt, safety, length or recitation stop, two candidates or parts, a function call, extra fields or the echoed key are refused (`GeminiProviderTest`) |
 | Errors | Only Google's machine-readable reason is read; 401, 403 and `API_KEY_INVALID` give `AI_PROVIDER_AUTH_FAILED`, 429 gives `AI_RATE_LIMITED`, anything else `AI_UNAVAILABLE` (`GeminiProviderTest`) |
 | End to end and logs | The explanation runs through the real Gemini adapter against a loopback Gemini (`AiExplanationIntegrationTest`); the T11 canary sends a suggestion and a refused answer echoing the key and text through it (`SecretCanaryLoggingHttpContract`) |
 | Manager Web | The chosen provider is named everywhere, a key is cleared on switching, and the free-tier note shows for Gemini (`item-rules-editor.component.spec.ts`, `policy-explanation.component.spec.ts`) |
 | Live provider | Pending: the owner's success test run with his Gemini key |
+
+**Amended by [ADR-0039 §7](ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026) (owner decision D40, December 28, 2026).** The no-retry rule gains one bounded exception, and the suggestion's output changes shape. Its evidence:
+
+| Scenario | Evidence |
+| --- | --- |
+| Retry | One more attempt after 502 or 503 and after a refused connection, recorded as two attempts; never after 400, 401, 429, 500 or 504; both attempts inside one total limit, so a slow first attempt leaves no second (`GeminiProviderTest`, `OpenAiProviderTest`) |
+| Output | Strict fixed fields, every one required and no others; a wrong type, value or field, a list over 200 characters, or the key is refused (`GeminiProviderTest`, `OpenAiProviderTest`); contradictory fields give `UNREADABLE`, and a key in a list never reaches the rules (`AiRulesSuggestionIntegrationTest`); every expected answer of the success test and of the 26 development texts can be reached through the fields (`PolicyHelpSuccessTextsTest`) |
+| Events | `provider_status` and `attempts` only for the two AI actions, only in their fixed ranges (`SecurityEventTest`) |
+| Live provider | Pending: run 3 of the [success test](../../design/ai/policy-help-success-test.md), the owner's to run |
 
 ## Context and observed source
 
@@ -59,7 +68,7 @@ Fixed hostnames still depend on DNS, TLS, routing and operator infrastructure. T
 
 ### Bounds, failures and retention
 
-Retain ADR-0010's current ceilings and no-retry behavior. A new adapter/use case must use the same or lower reviewed body/output/time/concurrency/rate bounds until separately approved; do not multiply invocation budgets through parallel fan-out. Admission and authorization happen before acquiring provider resources. Bound reads while receiving, reject unexpected encodings/shape, and cancel local work on timeout/interruption. Client cancellation does not guarantee upstream cancellation or prevent billing; a lost response must not trigger automatic replay.
+Retain ADR-0010's current ceilings and its retry rule: at most one more attempt, only after a 502, 503 or refused connection (ADR-0039 §7). A new adapter/use case must use the same or lower reviewed body/output/time/concurrency/rate bounds until separately approved; do not multiply invocation budgets through parallel fan-out. Admission and authorization happen before acquiring provider resources. Bound reads while receiving, reject unexpected encodings/shape, and cancel local work on timeout/interruption. Client cancellation does not guarantee upstream cancellation or prevent billing; a lost response must not trigger automatic replay.
 
 Keep stable sanitized errors and fixed action/outcome events. Never retain prompts, completions, credentials, provider request IDs or sensitive data in logs, HTTP wire capture, traces, APM, crash artifacts or support bundles. This includes proxies/collectors outside the application. No automatic conversation history, retrieval or cache. Provider retention/training and pricing terms must be reviewed for the actual account/model when live verification is approved; request flags alone do not establish zero retention or a monetary cap.
 
@@ -70,7 +79,7 @@ Keep stable sanitized errors and fixed action/outcome events. Never retain promp
 | Disabled, anonymous, invalid body/provider/policy/key, over budget | Zero adapter/network calls; core workflows work |
 | Secret-bearing unknown fields, mixed users/keys/providers, concurrent calls | Projection excludes sentinels; credentials never cross requests or destinations |
 | Redirect, injected URL/header/proxy, private/metadata/DNS change | Refused by the reviewed connection/network boundary; no credential sent to another destination |
-| Slow/oversized/encoded/refusal/tool/malformed response | Bounded cancellation/refusal, sanitized error and no retry |
+| Slow/oversized/encoded/refusal/tool/malformed response | Bounded cancellation/refusal, sanitized error and no retry (a retry follows only a 502, 503 or refused connection) |
 | Exact/transformed secret reflection, malicious instructions | No privileged effect; reflection handling/redaction limits explicit; output never executable |
 | Failure through browser, API, adapter and collector | No credential/prompt/body in retained diagnostics; inspect synthetic sentinels only |
 | Unavailable provider or interrupted request | Core unaffected; uncertainty/billing limits shown; no automatic replay |

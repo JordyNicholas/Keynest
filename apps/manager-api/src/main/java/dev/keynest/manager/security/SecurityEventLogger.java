@@ -62,6 +62,11 @@ public class SecurityEventLogger {
    * carries. Only values in {@link SecurityEvent#AI_RESULTS} are kept.
    */
   public static final String AI_RESULT = SecurityEventLogger.class.getName() + ".aiResult";
+  /**
+   * The request attribute an AI controller sets to its provider call's fixed numbers (ADR-0039 §7), a map of
+   * {@code provider_status} and {@code attempts}, which the HTTP event then carries as counts. Anything else is dropped.
+   */
+  public static final String AI_CALL = SecurityEventLogger.class.getName() + ".aiCall";
 
   public enum Outcome {
     SUCCESS, REJECTED, ERROR, OTHER
@@ -81,21 +86,34 @@ public class SecurityEventLogger {
 
   /** The same, with an AI action's fixed result, or {@code null}; any other value is dropped, never logged. */
   public void record(Action action, int status, UUID accountId, String aiResult) {
-    String result = aiResult != null && SecurityEvent.AI_RESULTS.contains(aiResult)
-      && (action == Action.AI_RULES_SUGGEST || action == Action.AI_POLICY_EXPLAIN) ? aiResult : null;
+    record(action, status, accountId, aiResult, null);
+  }
+
+  /**
+   * The same, with an AI action's provider call ({@code provider_status} and {@code attempts}), or {@code null}. Values
+   * outside their fixed ranges are dropped, never logged.
+   */
+  public void record(Action action, int status, UUID accountId, String aiResult, Map<?, ?> aiCall) {
+    boolean ai = action == Action.AI_RULES_SUGGEST || action == Action.AI_POLICY_EXPLAIN;
+    String result = ai && aiResult != null && SecurityEvent.AI_RESULTS.contains(aiResult) ? aiResult : null;
+    Map<String, Long> call = ai ? SecurityEvent.aiCall(aiCall) : Map.of();
     Outcome outcome = status >= 500
       ? Outcome.ERROR
       : status >= 400 ? Outcome.REJECTED : status >= 200 && status < 300 ? Outcome.SUCCESS : Outcome.OTHER;
     UUID eventId = UUID.randomUUID();
     Instant occurredAt = now();
-    if (result == null)
+    if (result == null && call.isEmpty())
       LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}",
         eventId, occurredAt, action, outcome, status);
-    else
-      LOG.info(
-        "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={} " + "result={}",
-        eventId, occurredAt, action, outcome, status, result);
-    store(() -> SecurityEvent.request(eventId, occurredAt, action, outcome, status, accountId, result));
+    else {
+      StringBuilder extra = new StringBuilder();
+      if (result != null)
+        extra.append(" result=").append(result);
+      call.forEach((name, value) -> extra.append(' ').append(name).append('=').append(value));
+      LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}{}",
+        eventId, occurredAt, action, outcome, status, extra);
+    }
+    store(() -> new SecurityEvent(eventId, occurredAt, action, outcome, status, accountId, null, null, call, result));
   }
 
   /**

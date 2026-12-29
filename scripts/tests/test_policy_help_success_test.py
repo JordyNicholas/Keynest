@@ -51,6 +51,8 @@ class FakeKeynest(BaseHTTPRequestHandler):
       text = next(t for t in TEXTS if t['text'] == body['text'])
       if text['n'] == 2:
         self.reply(200, {'found': False, 'reason': 'UNREADABLE'})
+      elif text.get('also'):
+        self.reply(200, {'found': True, 'rules': text['also'][-1], 'converted': {}})
       elif text['expected'] is None:
         self.reply(200, {'found': False, 'reason': 'NO_RULES'})
       else:
@@ -93,8 +95,9 @@ class SuccessTestScriptTest(unittest.TestCase):
     rows = list(csv.DictReader(results.open(encoding='utf-8-sig')))
     self.assertEqual(len(rows), 20)
     self.assertEqual(rows[1]['outcome'], 'UNREADABLE')
-    self.assertEqual(rows[19]['outcome'], 'NO_RULES')
-    self.assertEqual(rows[19]['match'], 'True')
+    self.assertEqual(rows[12]['outcome'], 'NO_RULES')
+    self.assertEqual(rows[12]['match'], 'True')
+    self.assertEqual(rows[15]['match'], 'True', 'another reading fixed before the run counts as a match')
 
   def test_the_key_and_password_are_never_printed_saved_or_sent_anywhere_else(self):
     code, output, results = self.run_script()
@@ -124,7 +127,7 @@ class SuccessTestScriptTest(unittest.TestCase):
     self.assertEqual(success_test.check_api('https://example.com/api/v1/'), 'https://example.com/api/v1')
 
   def test_only_runs_the_chosen_texts(self):
-    code, output, _ = self.run_script('--only', '3', '20')
+    code, output, _ = self.run_script('--only', '3', '13')
     self.assertEqual(code, 0)
     self.assertIn('2 of 2 match', output)
 

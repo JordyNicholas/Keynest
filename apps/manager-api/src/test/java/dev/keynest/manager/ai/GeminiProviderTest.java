@@ -157,6 +157,88 @@ class GeminiProviderTest {
     }
   }
 
+  /** ADR-0039 §7: a provider that gave no answer it can have run gets one more attempt, and the trace says so. */
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(ints = {502, 503})
+  void triesOnceMoreAfterAServerErrorAndRecordsTheCall(int status) {
+    handler = exchange -> {
+      if (calls.get() == 1)
+        respond(exchange, status, "{}");
+      else
+        respond(exchange, 200, valid("Policy explanation."));
+    };
+    AiCallTrace.start();
+    try (var provider = provider(Duration.ofSeconds(10)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThat(provider.explain(facts(), credential)).isEqualTo("Policy explanation.");
+      assertThat(calls.get()).isEqualTo(2);
+    } finally {
+      assertThat(AiCallTrace.finish()).isEqualTo(new AiCallTrace.Call(200, 2));
+    }
+  }
+
+  @Test
+  void stopsAfterTheSecondAttemptAndRecordsTheStatus() {
+    handler = exchange -> respond(exchange, 503, "{}");
+    AiCallTrace.start();
+    try (var provider = provider(Duration.ofSeconds(10)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThatThrownBy(() -> provider.explain(facts(), credential)).hasMessage("AI_UNAVAILABLE").hasNoCause();
+      assertThat(calls.get()).isEqualTo(2);
+    } finally {
+      assertThat(AiCallTrace.finish()).isEqualTo(new AiCallTrace.Call(503, 2));
+    }
+  }
+
+  /** A refused key, a quota, a bad request, a 500 or a 504 is never sent again: the provider may have run it. */
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(ints = {400, 401, 429, 500, 504})
+  void neverTriesAgainAfterAnAnswerTheProviderGave(int status) {
+    handler = exchange -> respond(exchange, status, "{}");
+    AiCallTrace.start();
+    try (var provider = provider(Duration.ofSeconds(10)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThatThrownBy(() -> provider.explain(facts(), credential)).isInstanceOf(AiFailure.class);
+      assertThat(calls.get()).isEqualTo(1);
+    } finally {
+      assertThat(AiCallTrace.finish()).isEqualTo(new AiCallTrace.Call(status, 1));
+    }
+  }
+
+  @Test
+  void aRefusedConnectionIsTriedOnceMoreAndRecordedAsNoAnswer() throws Exception {
+    URI closed;
+    try (var socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
+      closed = URI.create("http://127.0.0.1:" + socket.getLocalPort() + endpoint.getPath());
+    }
+    AiCallTrace.start();
+    long started = System.nanoTime();
+    try (var provider = new GeminiProvider(closed, Duration.ofSeconds(10), MODEL);
+      var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThatThrownBy(() -> provider.explain(facts(), credential)).hasMessage("AI_UNAVAILABLE").hasNoCause();
+    } finally {
+      assertThat(AiCallTrace.finish()).isEqualTo(new AiCallTrace.Call(0, 2));
+    }
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(10));
+  }
+
+  @Test
+  void bothAttemptsShareOneTotalLimit() {
+    handler = exchange -> {
+      if (calls.get() == 1) {
+        try {
+          Thread.sleep(5_500);
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+        }
+      }
+      respond(exchange, 503, "{}");
+    };
+    long started = System.nanoTime();
+    try (var provider = provider(Duration.ofSeconds(10)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThatThrownBy(() -> provider.explain(facts(), credential)).hasMessage("AI_UNAVAILABLE");
+      assertThat(calls.get()).isEqualTo(1);
+    }
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(10));
+  }
+
   @Test
   void neverFollowsRedirects() {
     var redirected = new AtomicInteger();
@@ -314,17 +396,20 @@ class GeminiProviderTest {
   }
 
   @Test
-  void suggestRulesSendsOnlyTheDelimitedTextWithANullableSchema() throws Exception {
+  void suggestRulesSendsOnlyTheDelimitedTextAndReadsTheFields() throws Exception {
     String text = "At least 10 characters, one digit.";
-    handler = exchange -> respond(exchange, 200, part("{\"rules\":\"minlength: 10; required: digit;\"}"));
+    handler = exchange -> respond(exchange, 200, part(RulesFieldsFor.json("minlength: 10; required: digit;")));
     try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
-      assertThat(provider.suggestRules(text, credential)).isEqualTo("minlength: 10; required: digit;");
+      var fields = provider.suggestRules(text, credential);
+      assertThat(fields.minLength()).isEqualTo(10);
+      assertThat(fields.digit()).isEqualTo(RulesFields.Use.REQUIRED);
       var body = AiJson.MAPPER.readTree(requestBody.get());
       assertThat(body.at("/systemInstruction/parts/0/text").textValue()).isEqualTo(OpenAiProvider.RULES_INSTRUCTIONS);
       assertThat(body.at("/contents/0/parts/0/text").textValue())
         .isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
-      assertThat(body.at("/generationConfig/responseJsonSchema/properties/rules/type").toString())
-        .isEqualTo("[\"string\",\"null\"]");
+      assertThat(body.at("/generationConfig/responseJsonSchema/properties/min_length/type").toString())
+        .isEqualTo("[\"integer\",\"null\"]");
+      assertThat(body.at("/generationConfig/responseJsonSchema/required").size()).isEqualTo(RulesFields.NAMES.size());
       assertThat(body.at("/generationConfig/responseJsonSchema/additionalProperties").booleanValue()).isFalse();
       assertThat(body.at("/generationConfig/maxOutputTokens").intValue()).isEqualTo(512);
       assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY, "tools", "cachedContent");
@@ -332,23 +417,32 @@ class GeminiProviderTest {
   }
 
   @Test
-  void suggestRulesAnswersNullWhenTheTextHasNoRules() throws Exception {
-    handler = exchange -> respond(exchange, 200, part("{\"rules\":null}"));
+  void suggestRulesSaysWhenTheTextHasNoRules() throws Exception {
+    handler = exchange -> respond(exchange, 200, part(RulesFieldsFor.json(RulesFieldsFor.none())));
     try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
-      assertThat(provider.suggestRules("Welcome!", credential)).isNull();
+      assertThat(provider.suggestRules("Welcome!", credential).found()).isFalse();
     }
   }
 
   @Test
   void suggestRulesRefusesOtherShapesLongTextAndTheKey() throws Exception {
-    for (byte[] invalid : List.of(part("{\"rules\":\"minlength: 10;\",\"apply\":true}"), part("{\"rules\":10}"),
-      part("{\"rules\":\"   \"}"), part("{\"rules\":\"" + "x".repeat(1025) + "\"}"),
-      part("{\"rules\":\"minlength: 10; " + AiCoreTest.KEY + "\"}"), part("{\"other\":\"x\"}"),
-      valid("an explanation instead"), "not-json".getBytes(StandardCharsets.UTF_8))) {
+    for (byte[] invalid : List.of(
+      part(RulesFieldsFor.json("minlength: 10; required: digit;").replace("}", ",\"apply\":true}")),
+      part(
+        RulesFieldsFor.json("minlength: 10; required: digit;").replace("\"min_length\":10", "\"min_length\":\"10\"")),
+      part(RulesFieldsFor.json("minlength: 10; required: digit;").replace("\"digit\":\"required\"",
+        "\"digit\":\"always\"")),
+      part(RulesFieldsFor.json("minlength: 10; required: digit;").replace(",\"max_consecutive\":null", "")),
+      part(RulesFieldsFor.json("minlength: 10; required: digit;").replace("\"symbols_list\":null",
+        "\"symbols_list\":\"" + "!".repeat(201) + "\"")),
+      part(RulesFieldsFor.json("minlength: 10; required: digit;").replace("\"symbols_list\":null",
+        "\"symbols_list\":\"" + AiCoreTest.KEY + "\"")),
+      part("{\"rules\":\"minlength: 10;\"}"), valid("an explanation instead"),
+      "not-json".getBytes(StandardCharsets.UTF_8))) {
       handler = exchange -> respond(exchange, 200, invalid);
       try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
-        assertThatThrownBy(() -> provider.suggestRules("8 or more", credential)).hasMessage("AI_INVALID_OUTPUT")
-          .hasNoCause();
+        assertThatThrownBy(() -> provider.suggestRules("8 or more", credential))
+          .describedAs(new String(invalid, StandardCharsets.UTF_8)).hasMessage("AI_INVALID_OUTPUT").hasNoCause();
       }
     }
   }

@@ -171,7 +171,8 @@ def run_one(client: Client, provider: str, text: dict, key: str) -> dict:
   if answer.get("found") is True and isinstance(answer.get("rules"), str):
     result["answer"] = answer["rules"]
     result["outcome"] = "FOUND"
-    result["match"] = expected is not None and same_rules(answer["rules"], expected)
+    readings = ([expected] if expected is not None else []) + list(text.get("also") or [])
+    result["match"] = any(same_rules(answer["rules"], reading) for reading in readings)
   else:
     result["outcome"] = str(answer.get("reason") or "NOT_FOUND")
     result["match"] = expected is None
