@@ -9,6 +9,7 @@ import { AuthService } from '../../auth/auth.service';
 import { BuiltInPolicy } from '../tools/built-in-policy';
 import { CharacterClassName, CharacterSets, SetMember } from '../tools/character-rules';
 import { describeSet } from '../tools/password-policy-checks';
+import { SessionFailures } from '../session-failure';
 import { InlineErrorComponent } from '../inline-error.component';
 import { fieldLabel, ruleChanges } from './rule-changes';
 import { PolicyImpact, impactSummary } from './impact-summary';
@@ -174,6 +175,7 @@ const classOptions: readonly { key: CharacterClassName; label: string }[] = [
 export class PasswordPolicySettingsComponent {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
+  private readonly failures = inject(SessionFailures);
   private readonly destroyRef = inject(DestroyRef);
   private readonly url = `${inject(API_BASE_URL)}/account/password-policy`;
   readonly error = signal('');
@@ -281,9 +283,9 @@ export class PasswordPolicySettingsComponent {
       .subscribe({
         next: (policy) => { if (!this.current()) return;this.accept(policy); this.siteRules.set(null);this.notCarried.set([]);
           this.status.set('Password policy saved. Reload any open password forms.'); },
-        error: ({ status }) => { if (this.current()) this.error.set(status === 401 ? 'Your session expired. Sign in again.'
+        error: (failed) => { const { status } = failed;if (this.current()) this.error.set(this.failures.stale(failed) ?? (status === 401 ? 'Your session expired. Sign in again.'
           : status === 403 ? 'This request was refused. Reload the page and try again.'
-          : 'Could not save the policy. Use lengths from 8 to 128, at most 20 blocked strings of 64 characters each, a run limit from 1 to 16, and allowed characters that every required group can use.'); },
+          : 'Could not save the policy. Use lengths from 8 to 128, at most 20 blocked strings of 64 characters each, a run limit from 1 to 16, and allowed characters that every required group can use.')); },
       });
   }
 
@@ -311,11 +313,11 @@ export class PasswordPolicySettingsComponent {
             this.askToUnlock();
             return;
           }
-          this.error.set(failure?.status === 401 ? 'Your session expired. Sign in again.'
+          this.error.set(this.failures.stale(failure) ?? (failure?.status === 401 ? 'Your session expired. Sign in again.'
             : failure?.status === 429 ? 'Keynest is already checking your passwords. Try again in a few seconds.'
             : failure?.status === 400 ? 'Keynest can’t check these rules. Use lengths from 8 to 128, at most 20 blocked strings of 64 characters each, no more than 16 of the same character in a row, and allowed characters that include every character you require.'
             : failure?.status === 403 ? 'This request was refused. Reload the page and try again.'
-            : 'Could not check the impact. Try again.');
+            : 'Could not check the impact. Try again.'));
         },
       });
   }
@@ -351,12 +353,13 @@ export class PasswordPolicySettingsComponent {
           this.siteRulesOn.set(policy.siteRules !== false);
           this.switchStatus.set(this.siteRulesOn() ? 'Websites’ own rules are on.' : 'Websites’ own rules are off. Your rules apply to every item.');
         },
-        error: ({ status }) => {
+        error: (failed) => {
+          const { status } = failed;
           if (!this.current()) return;
           this.siteRulesOn.set(before);
-          this.error.set(status === 401 ? 'Your session expired. Sign in again.'
+          this.error.set(this.failures.stale(failed) ?? (status === 401 ? 'Your session expired. Sign in again.'
             : status === 403 ? 'This request was refused. Reload the page and try again.'
-            : 'Could not change this setting. Try again.');
+            : 'Could not change this setting. Try again.'));
         },
       });
   }
@@ -433,8 +436,8 @@ export class PasswordPolicySettingsComponent {
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.converting.set(false)))
       .subscribe({
         next: (result) => { if (this.current()) next(result); },
-        error: ({ status }) => { if (this.current()) this.error.set(status === 401 ? 'Your session expired. Sign in again.'
-          : status === 403 ? 'This request was refused. Reload the page and try again.' : failure); },
+        error: (failed) => { const { status } = failed;if (this.current()) this.error.set(this.failures.stale(failed) ?? (status === 401 ? 'Your session expired. Sign in again.'
+          : status === 403 ? 'This request was refused. Reload the page and try again.' : failure)); },
       });
   }
 

@@ -6,6 +6,7 @@ import { Subscription, timeout } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
+import { SessionFailures } from '../session-failure';
 import { InlineErrorComponent } from '../inline-error.component';
 
 @Component({
@@ -30,6 +31,7 @@ import { InlineErrorComponent } from '../inline-error.component';
 export class RequestVerificationDialogComponent {
   readonly dialog = inject<MatDialogRef<RequestVerificationDialogComponent>>(MatDialogRef);
   readonly auth = inject(AuthService);
+  private readonly failures = inject(SessionFailures);
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
   private readonly session = this.auth.token();
@@ -54,8 +56,11 @@ export class RequestVerificationDialogComponent {
           if (attempt !== this.attempt || this.auth.token() !== this.session) return;
           this.busy.set(false);this.notice.set('If verification can be requested, a link will arrive. Open it ' + (this.auth.browserCookie ? 'in this browser while signed in' : 'in this same tab/session') + '. Check your inbox before explicitly resending; requests are limited.');
         },
-        error: ({status, error}) => {
+        error: (failure) => {
+          const { status, error } = failure;
           if (attempt !== this.attempt || this.auth.token() !== this.session) return;
+          const stale = this.failures.stale(failure);
+          if (stale) { this.busy.set(false);this.error.set(stale);return; }
           // A browser-session CSRF/Origin refusal is also a 403, but it never checked the password.
           this.busy.set(false);this.error.set(status === 403 && error?.code !== 'PASSWORD_VERIFICATION_FAILED' && this.auth.browserCookie
             ? 'This request was refused. Reload the page and try again.'

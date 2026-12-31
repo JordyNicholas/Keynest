@@ -11,6 +11,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { PreserveDisclosureSizeDirective } from '../../ui/preserve-disclosure-size.directive';
+import { SavedAiKeysComponent } from '../ai-keys/saved-ai-keys.component';
 import { PolicyExplanationComponent } from '../policy-explanation/policy-explanation.component';
 import { PasswordPolicySettingsComponent } from './password-policy-settings.component';
 import { TwoStepSignInComponent } from './two-step-sign-in.component';
@@ -22,7 +23,7 @@ import { BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from '../../auth/br
 import { RecentActivityComponent } from './recent-activity.component';
 @Component({
   selector: 'kn-account-page',
-  imports: [InlineErrorComponent, MatButtonModule, MatDialogModule, PreserveDisclosureSizeDirective, PolicyExplanationComponent, PasswordPolicySettingsComponent, TwoStepSignInComponent, ApiHealthPageComponent, RecentActivityComponent],
+  imports: [InlineErrorComponent, MatButtonModule, MatDialogModule, PreserveDisclosureSizeDirective, PolicyExplanationComponent, SavedAiKeysComponent, PasswordPolicySettingsComponent, TwoStepSignInComponent, ApiHealthPageComponent, RecentActivityComponent],
   templateUrl: './account.component.html',
   styleUrls: ['../page-shared.css', './account.component.css'],
 })
@@ -40,6 +41,7 @@ export class AccountPageComponent {
   readonly browserCookie = this.auth.browserCookie;
   readonly policyOpen = signal(false);
   readonly activityOpen = signal(false);
+  readonly savedKeysOpen = signal(false);
   readonly healthOpen = signal(false);
   readonly error = signal('');
   readonly loggingOut = signal(false);
@@ -108,7 +110,7 @@ export class AccountPageComponent {
       if (this.destroyRef.destroyed) return;
       this.loggingOut.set(false);
       if (!this.auth.signedIn()) {
-        this.aiSetupOpen.set(false);this.error.set('');void this.router.navigateByUrl('/');
+        this.aiSetupOpen.set(false);this.savedKeysOpen.set(false);this.error.set('');void this.router.navigateByUrl('/');
       } else if (this.browserCookie) {
         this.error.set(BROWSER_SIGN_OUT_UNCERTAIN);
       }

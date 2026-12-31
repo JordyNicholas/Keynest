@@ -9,6 +9,7 @@ import { Subscription } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { MaskedInputDirective } from '../../ui/masked-input.directive';
+import { SessionFailures } from '../session-failure';
 import { InlineErrorComponent } from '../inline-error.component';
 
 type Match = { targetId: string; label: string; createdAt: string; updatedAt: string; changedFields: string[] };
@@ -30,6 +31,7 @@ const UNCERTAIN = 'The restore may have finished. Close this dialog and refresh 
 export class VaultRestoreDialogComponent {
   readonly dialog = inject<MatDialogRef<VaultRestoreDialogComponent, RestoreResult>>(MatDialogRef);
   private readonly auth = inject(AuthService);
+  private readonly failures = inject(SessionFailures);
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
   private readonly destroy = inject(DestroyRef);
@@ -217,6 +219,8 @@ export class VaultRestoreDialogComponent {
       RESTORE_PLAN_INVALID: 409, RESTORE_CHANGED: 409, RESTORE_REQUEST_TOO_LARGE: 413, RESTORE_LIMIT_EXCEEDED: 413, RESTORE_COMPARISON_LIMIT: 413, RESTORE_EMPTY: 422, RESTORE_BUSY: 503 };
     const code = response.error?.code;
     if (applying && (typeof code !== 'string' || !Object.hasOwn(codes, code) || codes[code] !== response.status)) { this.uncertain();return; }
+    const stale = this.failures.stale(response);
+    if (stale) { this.refuse(`${stale} Choose your file again.`);return; }
     this.refuse(code === 'RESTORE_SELECTION_INVALID' ? 'The selected actions or confirmation are no longer valid. Choose your file and review again.'
       : response.status === 403 ? 'Account password verification failed. Choose your file and review again.'
       : response.status === 409 ? 'The file or receiving Vault changed, or the review expired or was used. Choose your file and review again.'

@@ -7,6 +7,7 @@
  * API paths, statuses and error codes the front forwarded: never cookie values, tokens, bodies or credentials.
  */
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
@@ -18,9 +19,34 @@ export const ORIGIN = 'https://localhost:8443';
 export const API = 'http://127.0.0.1:8080';
 const ELEMENT = 'element-6066-11e4-a4b3-1fbd8d4d7f8b';
 const FORWARDED = ['accept', 'content-type', 'content-length', 'cookie', 'origin', 'authorization', 'x-keynest-browser',
-  'x-keynest-csrf', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-user'];
+  'x-keynest-csrf', 'x-keynest-ai-key', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-user'];
 
 export const pause = ms => new Promise(done => setTimeout(done, ms));
+
+/** RFC 6238 code for a base32 key (SHA-1, 6 digits, 30 s), as an authenticator app would show it (ADR-0029). */
+function totp(key, step) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const char of key.replace(/[\s=]/g, '').toUpperCase()) {
+    const value = alphabet.indexOf(char);
+    assert.ok(value >= 0, 'authenticator key is base32');
+    bits += value.toString(2).padStart(5, '0');
+  }
+  const secret = Buffer.from(bits.match(/.{8}/g).map(byte => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const mac = createHmac('sha1', secret).update(counter).digest();
+  const offset = mac[mac.length - 1] & 0x0f;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+const totpStep = () => Math.floor(Date.now() / 30000);
+/** A code is accepted once per 30 s step, so each use waits for a step after the last one used. */
+let lastStep = 0;
+export async function nextCode(key) {
+  while (totpStep() <= lastStep) await pause(250);
+  lastStep = totpStep();
+  return totp(key, lastStep);
+}
 
 /** Retries a step until it succeeds or the time runs out, for elements that appear or settle after an animation. */
 export async function eventually(step, timeout = 20_000) {

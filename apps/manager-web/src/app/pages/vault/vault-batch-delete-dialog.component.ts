@@ -6,6 +6,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Subscription } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
+import { SessionFailures } from '../session-failure';
 import { InlineErrorComponent } from '../inline-error.component';
 
 /**
@@ -34,6 +35,7 @@ const REFUSALS: Readonly<Record<string, number>> = { DELETE_INVALID_REQUEST: 400
 export class VaultBatchDeleteDialogComponent {
   readonly dialog = inject<MatDialogRef<VaultBatchDeleteDialogComponent, BatchDeleteResult>>(MatDialogRef);
   private readonly auth = inject(AuthService);
+  private readonly failures = inject(SessionFailures);
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
   private readonly destroyRef = inject(DestroyRef);
@@ -87,6 +89,8 @@ export class VaultBatchDeleteDialogComponent {
     this.cancel();
     const status = response.status;
     if (status === 401) { this.auth.clearSession();this.dialog.close();return; }
+    const stale = this.failures.stale(response);
+    if (stale) { this.error.set(`${stale} Nothing was ${this.permanent ? 'deleted' : 'moved'}.`);return; }
     const code = response.error?.code;
     // A refusal is only trusted when the server documents its code with this status; the rate limiter sends a bare 429
     // before the request reaches the handler. A lost connection, a gateway error or an unknown code may come after the

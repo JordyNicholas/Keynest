@@ -9,8 +9,8 @@
  *
  * Steps: sign-in from the home page; the session cookie's attributes as Safari stores them; reveal; the reveal
  * budget and the password prompt that lifts it; add an item; delete it, recover it from Recently deleted, delete it
- * again and delete it for good; a second tab that shares the session; sign-out in one
- * tab ending the other; and that a bearer sent from the page is refused. Output is a stage name, plus on failure the
+ * again and delete it for good; two-step sign-in turned on, then a made-up AI provider key saved with a code, used and
+ * removed (ADR-0041); a second tab that shares the session; sign-out in one tab ending the other; and that a bearer sent from the page is refused. Output is a stage name, plus on failure the
  * page's origin, path and title, element counts, the app's alert and status text, cookie names and the API paths,
  * statuses and error codes it forwarded: never cookie values, tokens, response bodies or credentials.
  *
@@ -21,7 +21,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { ORIGIN, eventually, front, seed, webDriver } from './webdriver-fixture.mjs';
+import { ORIGIN, eventually, front, nextCode, seed, webDriver } from './webdriver-fixture.mjs';
 
 const DRIVER = process.env.KEYNEST_SAFARI_DRIVER ?? 'http://127.0.0.1:4444';
 const SESSION = '__Host-keynest-session';
@@ -36,7 +36,7 @@ assert.ok(Number.isInteger(budget) && budget >= 1 && budget <= 5, 'a small revea
 let stage = 'START';
 /** API paths and statuses the front forwarded, for failure reports (no bodies, headers or values). */
 const forwarded = [];
-const { command, elements, find, click, type, waitText, gone, path, keynestCookies, start, end, where } =
+const { command, elements, find, click, type, textOf, waitText, waitTextStarts, gone, path, keynestCookies, start, end, where } =
   webDriver(DRIVER, forwarded);
 
 async function reveal(secret) {
@@ -143,6 +143,53 @@ async function main() {
     await click('[role="dialog"] button[type="submit"]');
     await gone('#batch-delete-count');
     await gone('button[aria-label="Delete Safari-added item for good"]');
+
+    // ADR-0041: the runner's hosts file leads both AI providers' names back to the runner, where nothing listens on 443,
+    // so no key leaves it: Keynest saves the key unchecked, and a use fails only once the key was read.
+    stage = 'TWO_STEP';
+    await command('POST', '/url', { url: ORIGIN + '/account' });
+    await click('#two-step-enable');
+    await type('#two-step-password', PASSWORD);
+    await click('#two-step-sign-in form button[type="submit"]');
+    const key = (await textOf('#two-step-secret')).replace(/\s/g, '');
+    await type('#two-step-confirm-code', await nextCode(key));
+    await click('#two-step-sign-in form button[type="submit"]');
+    await find('#two-step-recovery-codes');
+    await click('#two-step-saved');
+    await click('#two-step-done');
+    await waitTextStarts('#two-step-state', 'On.');
+
+    stage = 'AI_KEY_SAVE';
+    const aiKey = `AIza-fixture-${randomUUID()}`;
+    const cookieBefore = (await keynestCookies()).find(entry => entry.name === SESSION).value;
+    await click('#ai-settings summary');
+    await click('#saved-key-add');
+    await type('#saved-key-value', aiKey);
+    await click('#saved-key-save');
+    await type('#confirm-ai-key-password', PASSWORD);
+    await type('#confirm-ai-key-code', await nextCode(key));
+    await click('button[form="confirm-ai-key-form"]');
+    await find('#saved-keys-list');
+    const cookieAfter = (await keynestCookies()).find(entry => entry.name === SESSION).value;
+    assert.ok(cookieBefore !== cookieAfter, 'the confirmation replaced the session cookie');
+
+    stage = 'AI_KEY_USE';
+    await click('#ai-settings details + details summary');
+    await find('kn-saved-key-note');
+    assert.equal((await elements('#provider-key')).length, 0, 'no key field while the saved key is used');
+    await click('kn-policy-explanation button[type="submit"]');
+    await eventually(async () => assert.ok(forwarded.some(entry => entry.startsWith('POST /api/v1/ai/policy/explain 502')),
+      'the saved key was used and the provider can not be reached'));
+    assert.equal((await elements('#confirm-ai-key-code')).length, 0, 'saving already confirmed this session');
+
+    stage = 'AI_KEY_REMOVE';
+    await click('.saved-key-remove');
+    await click('#saved-key-remove-confirm');
+    await gone('#saved-keys-list');
+    await find('#saved-key-add');
+    const stored = await command('POST', '/execute/sync', { args: [],
+      script: 'return JSON.stringify([Object.assign({}, sessionStorage), Object.assign({}, localStorage)]);' });
+    assert.ok(!stored.includes(aiKey), 'no AI key in storage');
 
     stage = 'SECOND_TAB';
     const first = await command('GET', '/window');

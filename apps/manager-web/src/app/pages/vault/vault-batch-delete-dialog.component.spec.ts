@@ -6,6 +6,7 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
+import { BROWSER_CSRF_RETRY, SessionFailures } from '../session-failure';
 import { BatchDeleteData, VaultBatchDeleteDialogComponent } from './vault-batch-delete-dialog.component';
 
 const ids = ['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'];
@@ -100,6 +101,15 @@ describe('Vault batch delete dialog', () => {
     expect(auth.token()).toBe('');expect(ref.close).toHaveBeenCalledWith();
     ref.close.mockClear();auth.setSession('another-synthetic-session', 'sample@example.test');fixture.detectChanges();
     expect(ref.close).toHaveBeenCalled();
+  });
+
+  it('says to try again, and that nothing was moved, when the tab’s session check was out of date', () => {
+    const { component, http, fill } = open();
+    vi.spyOn(TestBed.inject(SessionFailures), 'stale').mockReturnValue(BROWSER_CSRF_RETRY);
+    fill('2', 'Synthetic current credential');component.confirm(new Event('submit'));
+    http.expectOne('/api/v1/vault/items/batch-delete').flush({ error: 'browser_csrf_replaced' }, { status: 403, statusText: 'Forbidden' });
+    expect(component.error()).toBe(`${BROWSER_CSRF_RETRY} Nothing was moved.`);
+    expect(component.busy()).toBe(false);expect(ref.close).not.toHaveBeenCalled();
   });
 
   it('deletes items in Recently deleted for good through their own route (ADR-0036)', () => {

@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { MatDialogRef } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
 import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
+import { BrowserSessionService } from '../../auth/browser-session.service';
 import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { RequestVerificationDialogComponent } from './request-verification-dialog.component';
 
@@ -86,6 +87,13 @@ describe('Owner email verification request in browser-cookie builds', () => {
     expect(request.request.headers.has('Authorization')).toBe(false);
     request.flush({}, { status: 202, statusText: 'Accepted' });
     expect(component.notice()).toContain('in this browser while signed in');
+  });
+  it('says to try again when the tab’s session check was out of date', () => {
+    const refresh = vi.spyOn(TestBed.inject(BrowserSessionService), 'refreshPresentation').mockResolvedValue(undefined);
+    const { component, request } = submitted();
+    request.flush({ error: 'browser_csrf_required' }, { status: 403, statusText: 'Forbidden' });
+    expect(component.error()).toContain('Try again');expect(component.busy()).toBe(false);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
   it('tells a refused request apart from a wrong password', () => {
     let { component, request } = submitted();
