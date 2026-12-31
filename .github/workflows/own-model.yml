@@ -1,0 +1,69 @@
+name: Own model
+
+# ADR-0042 section 6: Keynest with a small open model beside it, on a network with no way out. It proves the private
+# address, the request and a real model's answer. Started by hand, and on pull requests that change the setup itself.
+# Disposable: a synthetic owner, no secrets, and an image and a model fixed by digest.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "deploy/docker-compose.ollama.yml"
+      - "scripts/own_model_check.py"
+      - ".github/workflows/own-model.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  own-model:
+    name: Own model
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMPOSE_PROJECT_NAME: keynest-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_FILE: deploy/docker-compose.yml:deploy/docker-compose.ollama.yml
+      KEYNEST_OLLAMA_MODEL: qwen2.5:1.5b
+      # Apache 2.0. The ID that ollama.com lists for the tag, which is the start of the model file list's SHA-256.
+      KEYNEST_OLLAMA_MODEL_ID: 65ec06548149
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Test the check itself
+        run: python3 -m unittest discover -s scripts/tests -p 'test_own_model_check.py'
+
+      - name: Download the model and compare its ID
+        run: |
+          docker compose run --rm ollama-pull | tee "$RUNNER_TEMP/models.txt"
+          awk -v model="$KEYNEST_OLLAMA_MODEL" -v id="$KEYNEST_OLLAMA_MODEL_ID" \
+            '$1 == model && $2 == id { found = 1 } END { exit !found }' "$RUNNER_TEMP/models.txt"
+
+      - name: Start Keynest, PostgreSQL and the model's server
+        run: |
+          docker compose up --build -d
+          scripts/fixtures/wait-api-ready.sh
+
+      - name: The model's server has no way out and no published port
+        run: |
+          test -z "$(docker compose ps ollama --format '{{range .Publishers}}{{if .PublishedPort}}{{.PublishedPort}}{{end}}{{end}}')"
+          if docker compose exec -T ollama timeout 30 ollama pull qwen2.5:0.5b > /dev/null 2>&1; then
+            echo "the model's server reached the internet"; exit 1
+          fi
+
+      - name: Ask for the explanation and the 20 texts
+        run: python3 scripts/own_model_check.py --disposable
+
+      - name: No address of the model's server in Keynest's log
+        run: |
+          docker compose logs --no-color manager-api > "$RUNNER_TEMP/api.log"
+          ! grep -F "ollama:11434" "$RUNNER_TEMP/api.log" > /dev/null
+
+      - name: Show the model's server log when something failed
+        if: failure()
+        run: docker compose logs --no-color --tail 80 ollama
+
+      - name: Remove the stack
+        if: always()
+        run: docker compose down --volumes --remove-orphans

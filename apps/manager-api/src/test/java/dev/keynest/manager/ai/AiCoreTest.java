@@ -174,6 +174,23 @@ class AiCoreTest {
     third.close();
   }
 
+  /** ADR-0042 §4: the operator's own servers together take one place, and never the other providers' last one. */
+  @Test
+  void ownServersGetOneRequestAtATimeWhileOthersGoOn() {
+    var admission = new AiAdmission();
+    var own = admission.acquire(UUID.randomUUID(), true);
+    assertThatThrownBy(() -> admission.acquire(UUID.randomUUID(), true)).hasMessage("AI_CAPACITY_LIMITED");
+    var other = admission.acquire(UUID.randomUUID(), false);
+    own.close();
+    own.close();
+    var second = admission.acquire(UUID.randomUUID());
+    // Both places are taken, so an own server is refused and keeps nothing.
+    assertThatThrownBy(() -> admission.acquire(UUID.randomUUID(), true)).hasMessage("AI_CAPACITY_LIMITED");
+    second.close();
+    admission.acquire(UUID.randomUUID(), true).close();
+    other.close();
+  }
+
   private static final class MutableClock extends Clock {
     long millis = 120_000;
     @Override

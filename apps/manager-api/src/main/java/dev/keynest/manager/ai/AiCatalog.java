@@ -12,7 +12,7 @@ import java.util.List;
 /** ADR-0040 §2: a provider is offered only when AI is on and the operator has set that provider up. */
 @Component
 public class AiCatalog implements AiOffer {
-  /** The order Manager Web lists them in. With more than one it chooses none in advance (ADR-0042 §1). */
+  /** The order Manager Web lists them in, before the operator's own servers in the order of their settings. With more than one it chooses none in advance (ADR-0042 §1). */
   private static final List<String> ORDER = List.of("openai", "anthropic", "gemini", "mistral", "groq", "openrouter",
     "kimi", "deepseek");
   private static final Logger log = LoggerFactory.getLogger(AiCatalog.class);
@@ -33,9 +33,9 @@ public class AiCatalog implements AiOffer {
     if (!properties.isEnabled())
       return List.of();
     return providers.stream().filter(AiProvider::configured)
-      .map(
-        provider -> new Provider(provider.id(), provider.name(), provider.model(), provider.tried(), provider.notice()))
-      .sorted(Comparator.comparingInt((Provider provider) -> position(provider.id())).thenComparing(Provider::id))
+      .sorted(Comparator.comparingInt(provider -> position(provider.id())))
+      .map(provider -> new Provider(provider.id(), provider.name(), provider.model(), provider.tried(),
+        provider.needsKey(), provider.ownServer(), provider.notice()))
       .toList();
   }
 

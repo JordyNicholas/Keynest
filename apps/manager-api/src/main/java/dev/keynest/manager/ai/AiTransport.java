@@ -19,11 +19,13 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
  * The one way an AI adapter reaches its provider (ADR-0010, ADR-0019): HTTP/1.1, no redirects, no proxy whatever the
- * JVM settings, a 3-second connection limit, a total limit of at most 15 seconds for every attempt together, at most
+ * JVM settings, a 3-second connection limit, a total limit of at most 15 seconds for every attempt together (60 for
+ * the operator's own servers, ADR-0042 §4), at most
  * one more attempt when the provider said it didn't handle the request or couldn't be reached (ADR-0039 §7) and didn't
  * say not to (ADR-0042 §7), no compressed answers and a 32 KiB answer limit. The answer bytes are zeroed once the
  * adapter has read them, and every failure becomes a fixed {@link AiFailure} code with no provider text.
@@ -61,7 +63,16 @@ final class AiTransport implements AutoCloseable {
   private boolean closed;
 
   AiTransport(Duration timeout) {
-    if (timeout.isNegative() || timeout.isZero() || timeout.compareTo(Duration.ofSeconds(15)) > 0) {
+    this(timeout, Duration.ofSeconds(15));
+  }
+
+  /** For a server the operator added, which may have to load its model first (ADR-0042 §4). */
+  static AiTransport forOwnServer(Duration timeout) {
+    return new AiTransport(timeout, Duration.ofSeconds(60));
+  }
+
+  private AiTransport(Duration timeout, Duration bound) {
+    if (timeout.isNegative() || timeout.isZero() || timeout.compareTo(bound) > 0) {
       throw new IllegalArgumentException("AI transport timeout exceeds its bound");
     }
     this.timeout = timeout;
@@ -135,10 +146,16 @@ final class AiTransport implements AutoCloseable {
    * have run it.
    */
   <T> T post(URI endpoint, Map<String, String> headers, byte[] body, Reader<T> reader) {
+    return post(() -> endpoint, headers, body, reader);
+  }
+
+  /** The same, asking {@code destination} where to go before each attempt, so a checked address is never an old one. */
+  <T> T post(Supplier<URI> destination, Map<String, String> headers, byte[] body, Reader<T> reader) {
     long deadline = System.nanoTime() + timeout.toNanos();
     for (int attempt = 1;; attempt++) {
       try {
-        return once(endpoint, headers, body, reader, deadline, attempt < MAX_ATTEMPTS, info -> new LimitedBody());
+        return once(destination.get(), headers, body, reader, deadline, attempt < MAX_ATTEMPTS,
+          info -> new LimitedBody());
       } catch (NoAnswer retry) {
         long left = deadline - System.nanoTime();
         if (attempt >= MAX_ATTEMPTS || left < RETRY_WAIT.plus(RETRY_MIN_LEFT).toNanos())

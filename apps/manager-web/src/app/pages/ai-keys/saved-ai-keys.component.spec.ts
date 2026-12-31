@@ -195,6 +195,32 @@ describe('Saved AI keys (ADR-0041)', () => {
       expect(host.querySelector('#saved-keys-list')).toBeNull();
     });
 
+    it('saves a key for the operator’s own server unchecked, and offers none for a server without keys (ADR-0042 §4)', () => {
+      const keyed = { id: 'custom-0123456789abcdef012345678', name: 'Rented server', needsKey: true, ownServer: 'public' };
+      const open1 = open({ ...EMPTY, confirmation: PROVEN, providers: [keyed, { ...keyed, id: 'custom-free', name: 'Home', needsKey: false, ownServer: 'private' }] });
+      open1.click('#saved-key-add');
+      expect(open1.host.querySelector('#saved-key-provider')).toBeNull();
+      expect(open1.host.querySelector('#saved-key-check')!.textContent).toContain('can’t check a key for this server');
+      open1.submit(SECRET);
+      expect(open1.host.textContent).toContain('Saving the key…');
+      http.expectOne({ url: URL, method: 'POST' }).flush({ checked: false });
+      listed(EMPTY);open1.fixture.detectChanges();
+      expect(open1.host.querySelector('#saved-keys-notice')!.textContent).toContain('couldn’t check it with Rented server');
+    });
+
+    it('lists a key for a server that is gone without its ID, to remove only (ADR-0042 §4)', () => {
+      const id = 'custom-0123456789abcdef012345678';
+      const { fixture, host, click } = open({ ...EMPTY, keys: [{ ...KEY, providerId: id, providerName: id }] });
+      expect(host.querySelector('#saved-keys-list strong')!.textContent).toBe('A server that is no longer offered');
+      expect(host.querySelector('.saved-key-replace')).toBeNull();
+      click('.saved-key-remove');
+      expect(host.querySelector('#saved-key-remove-question')!.textContent).toContain('no longer offered? Keynest can’t use this key any more.');
+      click('#saved-key-remove-confirm');
+      http.expectOne(`${URL}/${id}/remove`).flush({});fixture.detectChanges();
+      expect(host.querySelector('#saved-keys-notice')!.textContent).toContain('also revoke it on that server.');
+      expect(host.textContent).not.toContain(id);
+    });
+
     it('names the company to check a refused key at', () => {
       const refused = { ...KEY, refusedAt: '2026-12-31T11:00:00Z' };
       const { host } = open({ ...EMPTY, keys: [refused, { ...refused, providerId: 'anthropic', providerName: 'Anthropic Claude' }, { ...refused, providerId: 'openai', providerName: 'OpenAI' }] });

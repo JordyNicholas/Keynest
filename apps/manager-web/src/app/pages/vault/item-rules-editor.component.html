@@ -86,7 +86,7 @@
               <kn-ai-provider-notice [provider]="provider" />
               @if (savedKey(); as key) {
                 <kn-saved-key-note [key]="key" [disabled]="disabled() || suggesting()" (another)="useAnotherKey()" />
-              } @else {
+              } @else if (provider.needsKey) {
                 <label>Your {{ providerName() }} API key
                   <input #aiKey knProviderKey form="rules-suggest-key" name="aiKey" aria-describedby="rules-key-hint" [disabled]="disabled() || suggesting()" />
                 </label>
@@ -97,7 +97,7 @@
                   one request and doesn’t keep it.</p>
               }
               <div class="what-is-sent">
-                <p class="hint">Only the text above goes to {{ providerName() }}, with your key, including anything it says, such
+                <p class="hint">Only the text above goes to {{ providerName() }}{{ provider.needsKey ? ', with your key' : '' }}, including anything it says, such
                   as the site’s name, so paste only the site’s public rules. Not this item’s name, address, username or password.</p>
               </div>
             }

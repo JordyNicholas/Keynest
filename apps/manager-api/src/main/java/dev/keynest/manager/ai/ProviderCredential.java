@@ -15,6 +15,15 @@ public final class ProviderCredential implements AutoCloseable {
     value = supplied.toCharArray();
   }
 
+  /** For a server that needs no key (ADR-0042 §4): it is never sent, and it never appears in an answer. */
+  static ProviderCredential none() {
+    return new ProviderCredential();
+  }
+
+  private ProviderCredential() {
+    value = new char[0];
+  }
+
   /** The key as ASCII bytes, to be sealed; the caller clears them. */
   byte[] toBytes() {
     byte[] bytes = new byte[value.length];

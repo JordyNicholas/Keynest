@@ -17,6 +17,8 @@ It also needs:
 
 The Compose files don't forward AI settings, so add them to your own configuration.
 
+**Keys for [a server of your own](ai-own-server.md)** set to `KEY=user` can be saved too. Keynest can't check them first. A key belongs to one address and model, so after you change either, it is no longer used.
+
 ### Before you turn it on
 
 Saving is refused while the key that would protect it isn't fit for it:

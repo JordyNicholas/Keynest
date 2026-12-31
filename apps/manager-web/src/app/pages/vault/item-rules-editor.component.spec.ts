@@ -318,6 +318,25 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     expect(stopped).toHaveBeenCalledOnce();
   });
 
+  it('sends the text without a key to a server that needs none, and says where it runs (ADR-0042 §4)', () => {
+    const own = { id: 'custom-0123456789abcdef012345678', name: 'Rented server', model: 'm', needsKey: false, ownServer: 'public' };
+    const fixture = open(true, [], [own]);
+    const host: HTMLElement = fixture.nativeElement;
+    expect(host.querySelector('input[name=aiKey]')).toBeNull();
+    expect(host.textContent).toContain('set up this server, on the public internet.');
+    expect(host.textContent).toContain('Only the text above goes to Rented server, including');
+    const area = host.querySelector('textarea[name=siteText]') as HTMLTextAreaElement;
+    area.value = '8 characters or more';
+    area.dispatchEvent(new Event('input'));
+    fixture.componentInstance.suggest();
+    const request = http.expectOne(suggest);
+    expect(request.request.headers.has('X-Keynest-AI-Key')).toBe(false);
+    expect(request.request.body).toEqual({ providerId: own.id, text: '8 characters or more' });
+    request.flush({ found: false, reason: 'NO_RULES' });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Rented server found no password rules in this text.');
+  });
+
   it('chooses none of two in advance, shows the chosen one’s notice and sends its id (ADR-0040 §3, ADR-0042 §1)', () => {
     const fixture = open(true, [], [{ id: 'gemini', name: 'Google Gemini', tried: true, notice: { company: 'Google',
       training: 'On the free tier, Google may use it.', keeps: '55 days.', place: 'Any country.',
