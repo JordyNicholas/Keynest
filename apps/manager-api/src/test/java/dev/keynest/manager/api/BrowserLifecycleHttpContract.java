@@ -1527,6 +1527,30 @@ abstract class BrowserLifecycleHttpContract {
       java.time.OffsetDateTime.ofInstant(expires, java.time.ZoneOffset.UTC), owner);
   }
 
+  /** An active session's CSRF value must last as long as the session, or its requests are refused 30 minutes in. */
+  @Test
+  void anOwnerRequestMovesTheCsrfExpiryWithTheSession() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var session = signIn(owner.email(), PASSWORD);
+    var jdbc = new org.springframework.jdbc.core.JdbcTemplate(data);
+    // 29 minutes after sign-in: the session and its CSRF value both have one minute left.
+    for (String table : new String[]{"auth_sessions", "browser_csrf_sessions"}) {
+      String key = table.equals("auth_sessions") ? "token_digest" : "session_digest";
+      assertThat(jdbc.update(
+        "UPDATE " + table + " SET created_at = ?, expires_at = ? WHERE " + key
+          + " IN (SELECT token_digest FROM auth_sessions WHERE user_id = ? AND transport_kind = 'BROWSER_COOKIE')",
+        java.time.OffsetDateTime.now().minusMinutes(29), java.time.OffsetDateTime.now().plusMinutes(1), owner.userId()))
+        .isEqualTo(1);
+    }
+    assertThat(send(
+      get(ApiPaths.VAULT_ITEMS).header("Cookie", session.cookie()).header(BrowserCsrfComponents.HEADER, session.csrf()))
+      .getStatus()).isEqualTo(200);
+    var csrfExpiry = jdbc.queryForObject("SELECT c.expires_at FROM browser_csrf_sessions c JOIN auth_sessions s "
+      + "ON s.token_digest = c.session_digest WHERE s.user_id = ?", java.time.OffsetDateTime.class, owner.userId());
+    assertThat(csrfExpiry.toInstant()).as("moves with the session").isEqualTo(browserExpiry(owner.userId()))
+      .isAfter(java.time.Instant.now().plusSeconds(28 * 60));
+  }
+
   /** ADR-0033 §2: 30 minutes without an owner request ends a browser session, and 12 hours in all. */
   @Test
   void browserSessionsEndWhenIdleAndAfterTheirLifetime() throws Exception {

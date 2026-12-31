@@ -64,7 +64,7 @@ Refusal codes:
 - `403`: CSRF, Origin or browser-marker refusal.
 - `404`: an unknown browser route.
 
-Cookies use `Secure; HttpOnly; Path=/; SameSite=Lax` with no `Domain`. The session cookie has no persistent lifetime. On the server a session ends after 30 minutes without an owner request and after 12 hours in all, whichever comes first ([settings](#settings)): each owner request through the cookie moves the expiry to 30 minutes from then, never past the 12 hours, and writes at most once a minute. The expiry in an identity response is the one at that moment.
+Cookies use `Secure; HttpOnly; Path=/; SameSite=Lax` with no `Domain`. The session cookie has no persistent lifetime. On the server a session ends after 30 minutes without an owner request and after 12 hours in all, whichever comes first ([settings](#settings)): each owner request through the cookie moves the expiry to 30 minutes from then, never past the 12 hours, and writes at most once a minute. The session's CSRF value always ends with the session. The expiry in an identity response is the one at that moment.
 
 ## Vault items with a browser session
 

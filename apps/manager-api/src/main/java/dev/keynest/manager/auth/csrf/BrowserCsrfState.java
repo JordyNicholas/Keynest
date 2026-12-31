@@ -197,6 +197,9 @@ public class BrowserCsrfState {
   }
 
   private int prune(Instant now) {
+    // A request that began before the expiry may be moving it right now, in a transaction of at most 10 seconds
+    // (AuthenticatedSessionResolver.extend). Wait it out; reads refuse an expired binding meanwhile.
+    Instant settled = now.minusSeconds(60);
     int changed = update("""
       DELETE FROM browser_csrf_bootstraps WHERE binding_digest IN (SELECT binding_digest FROM browser_csrf_bootstraps
         WHERE expires_at <= ? ORDER BY expires_at, binding_digest LIMIT ?)
@@ -207,7 +210,7 @@ public class BrowserCsrfState {
           WHERE b.expires_at <= ? OR NOT EXISTS (SELECT 1 FROM auth_sessions s WHERE s.token_digest = b.session_digest
             AND s.transport_kind = 'BROWSER_COOKIE' AND s.expires_at > ?)
           ORDER BY b.expires_at, b.session_digest LIMIT ?)
-        """, utc(now), utc(now), limits.batch() - changed);
+        """, utc(settled), utc(settled), limits.batch() - changed);
     if (changed < limits.batch())
       changed += update("""
         DELETE FROM browser_csrf_admissions WHERE id IN (SELECT id FROM browser_csrf_admissions
