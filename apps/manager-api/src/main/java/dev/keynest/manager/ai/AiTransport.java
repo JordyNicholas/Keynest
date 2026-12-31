@@ -24,9 +24,9 @@ import java.util.regex.Pattern;
 /**
  * The one way an AI adapter reaches its provider (ADR-0010, ADR-0019): HTTP/1.1, no redirects, no proxy whatever the
  * JVM settings, a 3-second connection limit, a total limit of at most 15 seconds for every attempt together, at most
- * one more attempt when the provider said it didn't handle the request or couldn't be reached (ADR-0039 §7), no compressed answers
- * and a 32 KiB answer limit. The answer bytes are zeroed once the adapter has read them, and every failure becomes a
- * fixed {@link AiFailure} code with no provider text.
+ * one more attempt when the provider said it didn't handle the request or couldn't be reached (ADR-0039 §7) and didn't
+ * say not to (ADR-0042 §7), no compressed answers and a 32 KiB answer limit. The answer bytes are zeroed once the
+ * adapter has read them, and every failure becomes a fixed {@link AiFailure} code with no provider text.
  */
 final class AiTransport implements AutoCloseable {
   static final int MAX_ANSWER_BYTES = 32768;
@@ -36,7 +36,8 @@ final class AiTransport implements AutoCloseable {
   static final int OUTPUT_TOKENS_WITH_THINKING = 2048;
   /** At most one more attempt, only when the provider said it didn't handle the request (ADR-0039 §7). */
   static final int MAX_ATTEMPTS = 2;
-  static final java.util.Set<Integer> RETRY_STATUSES = java.util.Set.of(502, 503);
+  /** Unavailable or overloaded. 529 is Anthropic's "temporarily overloaded" (ADR-0042 §7). */
+  static final java.util.Set<Integer> RETRY_STATUSES = java.util.Set.of(502, 503, 529);
   static final Duration RETRY_WAIT = Duration.ofSeconds(1);
   static final Duration RETRY_MIN_LEFT = Duration.ofSeconds(5);
   private static final Pattern MODEL = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}");
@@ -96,10 +97,11 @@ final class AiTransport implements AutoCloseable {
   }
 
   /**
-   * One request, with at most one more attempt (ADR-0039 §7) when the provider answered 502 or 503, which say it
-   * didn't handle the request (unavailable or overloaded), or the connection couldn't be made. Both attempts share one total limit;
-   * the second waits a second first and starts only if at least five seconds are left. A slow or lost answer is never
-   * sent again, because the provider may have run it.
+   * One request, with at most one more attempt (ADR-0039 §7) when the provider answered 502, 503 or 529, which
+   * say it didn't handle the request (unavailable or overloaded), or the connection couldn't be made. An answer with
+   * {@code x-should-retry: false} is final. Both attempts share one total limit; the second waits a second first and
+   * starts only if at least five seconds are left. A slow or lost answer is never sent again, because the provider may
+   * have run it.
    */
   <T> T post(URI endpoint, Map<String, String> headers, byte[] body, Reader<T> reader) {
     long deadline = System.nanoTime() + timeout.toNanos();
@@ -148,7 +150,7 @@ final class AiTransport implements AutoCloseable {
       bytes = response.body();
       answered = true;
       AiCallTrace.attempt(response.statusCode());
-      if (mayRetry && RETRY_STATUSES.contains(response.statusCode()))
+      if (mayRetry && RETRY_STATUSES.contains(response.statusCode()) && !saysNotToRetry(response))
         throw new NoAnswer(AiFailure.Code.AI_UNAVAILABLE);
       boolean compressed = !response.headers().firstValue("Content-Encoding").orElse("identity")
         .equalsIgnoreCase("identity");
@@ -186,6 +188,12 @@ final class AiTransport implements AutoCloseable {
       if (bytes != null)
         Arrays.fill(bytes, (byte) 0);
     }
+  }
+
+  /** OpenAI and Anthropic send this header; any one of its values saying no is enough. */
+  private static boolean saysNotToRetry(HttpResponse<?> response) {
+    return response.headers().allValues("x-should-retry").stream()
+      .anyMatch(value -> value.strip().equalsIgnoreCase("false"));
   }
 
   @Override

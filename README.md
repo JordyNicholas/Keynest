@@ -355,9 +355,10 @@ commit secrets.
 | `KEYNEST_AI_ENABLED` | `false` | Optional BYOK policy explanation |
 | `KEYNEST_AI_RULES_SUGGEST_ENABLED` | `false` | Rules suggested from pasted text; also needs `KEYNEST_AI_ENABLED` |
 | `KEYNEST_AI_SAVED_KEYS_ENABLED` | `false` | Owners with two-step sign-in may save their AI key, sealed; also needs `KEYNEST_AI_ENABLED` and browser sessions ([guide](docs/operators/saved-ai-keys.md)) |
-| `KEYNEST_AI_PROVIDERS` | none | Reviewed AI providers to offer, such as `openai,gemini` ([guide](docs/api/policy-explanations.md#configuration-and-limits)) |
+| `KEYNEST_AI_PROVIDERS` | none | Reviewed AI providers to offer, such as `openai,anthropic,gemini` ([guide](docs/api/policy-explanations.md#configuration-and-limits)) |
 | `KEYNEST_AI_OPENAI_MODEL` | none | Another OpenAI model than the reviewed one; also turns OpenAI on |
 | `KEYNEST_AI_GEMINI_MODEL` | none | Another pinned Google Gemini model than the reviewed one; also turns Gemini on |
+| `KEYNEST_AI_ANTHROPIC_MODEL` | none | Another Anthropic model than the reviewed one; `KEYNEST_AI_PROVIDERS` must still name `anthropic` |
 | `KEYNEST_API_BASE_URL` | `/api/v1` in production Web builds | Web → API destination; local `ng serve` uses `http://localhost:8080/api/v1` |
 
 Operator reference: [runtime](docs/operators/runtime.md),

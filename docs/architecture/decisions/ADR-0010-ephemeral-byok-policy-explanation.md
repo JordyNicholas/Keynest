@@ -12,7 +12,7 @@ Accepted in maintainer-approved PR #96 on November 11, 2026. This document adds 
 
 **Amended by [ADR-0041](ADR-0041-saved-ai-keys.md) (owner decision D41, December 28, 2026).** One exception to the key serving one invocation and never being stored: an owner with two-step sign-in on may save their own key, sealed, with a remove route and no readback. The two AI routes take one optional field, `savedKey`, in place of the key header. Saving adds one fixed, read-only address per provider that checks the key. It is off until the operator sets `KEYNEST_AI_SAVED_KEYS_ENABLED`, and a key given per request stays as decided here.
 
-**Amended by [ADR-0042](ADR-0042-any-ai-provider.md) (owner decision D42, December 31, 2026), step 1.** A provider is offered when the operator names it in `KEYNEST_AI_PROVIDERS` or sets its model. The 512 output tokens become 2,048 for a model whose thinking Keynest doesn't know how to turn down. The OpenAI adapter passes over reasoning items and messages marked `commentary`, unread, turns reasoning off for the models that allow it, and answers `AI_RATE_LIMITED` for HTTP 429. A made-up key may be sent once per provider to see how it refuses one; that is never evidence that the provider works.
+**Amended by [ADR-0042](ADR-0042-any-ai-provider.md) (owner decision D42, December 31, 2026), step 1.** A provider is offered when the operator names it in `KEYNEST_AI_PROVIDERS` or sets its model. The 512 output tokens become 2,048 for a model whose thinking Keynest doesn't know how to turn down. The OpenAI adapter passes over reasoning items and messages marked `commentary`, unread, turns reasoning off for the models that allow it, and answers `AI_RATE_LIMITED` for HTTP 429. A made-up key may be sent once per provider to see how it refuses one; that is never evidence that the provider works. **Step 2:** Anthropic is a third provider at one more fixed address, `https://api.anthropic.com/v1/messages`, with the key in `x-api-key`; it sends what the others send, under the same transport, bounds, admission, events and output checks, and is offered only when `KEYNEST_AI_PROVIDERS` names it. A 529 answer gets the same one more attempt as a 503, and an answer with `x-should-retry: false` gets none.
 
 ## Context
 
@@ -57,7 +57,7 @@ Initial ceilings for implementation and tests:
 | Generated output | 512 tokens where supported; explanation at most 4000 characters |
 | Concurrent calls | 2 per API instance |
 | Invocation rate | 5/minute per authenticated user and 20/minute per instance |
-| Automatic retries | At most one more attempt, only after a 502 or 503 or a refused connection, inside the same total limit (ADR-0039 §7) |
+| Automatic retries | At most one more attempt, only after a 502, 503 or 529 or a refused connection, and not when the answer says `x-should-retry: false`, inside the same total limit (ADR-0039 §7, ADR-0042 §7) |
 
 Release limits may be lowered; raising them requires a reviewed rationale. Bounds reduce exposure but do not guarantee a monetary ceiling: provider pricing/token accounting vary, and in-memory per-instance counters multiply across replicas. Cancellation must stop local work promptly, though it may not prevent upstream billing.
 
