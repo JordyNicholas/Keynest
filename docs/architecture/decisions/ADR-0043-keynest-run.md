@@ -53,6 +53,7 @@ It is for people and CI. **A token given to an AI agent gives that agent every s
 | ADR-0027 §7: events are queued, never in the way of a request, and can be dropped | Except those three events: if one can't be written, the step doesn't happen |
 | ADR-0033 §2: a browser session reveals 10 passwords in 5 minutes before asking for the password | Unchanged for sessions. A run token has its own limits in §4 |
 | ADR-0034 §5: the steps a passkey challenge can be for | One more, making a run token |
+| ADR-0041 §5: five wrong answers close the saved AI key confirmation | The count is shared with making a run token, so wrong answers there close it too |
 | Today only a signed-in session can read a Vault secret | A second way, limited to the items the owner put in the token |
 
 **Still forbidden:** a token that can change anything, list or search the Vault, export, manage the account or make another token; a token without an expiry; the owner's saved AI key in a run (ADR-0041 §2); and a secret or token in a log, an event, an error or a URL.
@@ -75,7 +76,7 @@ It is for people and CI. **A token given to an AI agent gives that agent every s
 
 This does two jobs with no new cryptography. Someone who reads the database doesn't learn that an item is called `STRIPE_LIVE_KEY`, which ADR-0035 already hides elsewhere. And someone who can write to it but lacks the vault keys can't add a token, give one more items, move it to another owner or make it last longer: the envelope no longer opens and the token is refused. §9 says what they can still do.
 
-Creating one is refused while the vault key is the public demo key, or while the keyring is on but not yet writing with data keys, as for saved AI keys. The data key reseal moves these rows too, and a retiring key is kept while a token uses it. With the keyring on, a row that names no data key of its owner is never opened, so turning the keyring on ends the tokens made before. A token whose details can't be read is refused, and is listed as unreadable so that the owner can revoke it.
+Creating one is refused while the vault key is the public demo key, or while the keyring is on but not yet writing with data keys, as for saved AI keys. The data key reseal moves these rows too, and a retiring key is kept while a token uses it. With the keyring on, a row that names no data key of its owner is never opened, so turning the keyring on ends the tokens made before. The hourly job deletes such a row, and the reseal deletes one that fails authentication under a data key that did unwrap, because nothing can open it any more. Any other failure keeps the token, refused and listed as unreadable, because an operator may be able to repair the keyring.
 
 ### 4. Using a token
 
@@ -91,12 +92,12 @@ Creating one is refused while the vault key is the public demo key, or while the
 - **Every check runs on every use,** in one transaction: the switch, the token, its expiry, that its owner may still sign in, and for each item what a reveal checks. Nothing is cached, so a revoked token fails at its next use. A run already past the check may finish.
 - **All or nothing.** If any item is in Recently deleted, gone, or refused by a check on that item, the answer is `409 RUN_SECRET_UNAVAILABLE` with the variable names affected and no secret at all. A command must not start with half its settings. When the anchor, the keyring or the limits themselves can't answer, it is `503`, and trying later can help.
 - **Limits.** The route joins the rate-limited `POST` routes, counted per client address (30 a minute by default). The same limit also counts per token, across all addresses, in the same shared table.
-- **An unknown, expired or revoked token** gets the same `401`, so the answer doesn't say which. With the switch off, every request gets `404`, whatever it carries.
+- **An unknown, expired or revoked token,** or one whose details fail authentication, gets the same `401`, so the answer doesn't say which. With the switch off, a request that passes the rate limit and the browser-page check gets `404`, whatever it carries.
 
 ### 5. Making, seeing and ending tokens
 
 - **Making one** needs a browser session, the account password, and a code or passkey if two-step sign-in is on. A recovery code isn't taken. With **Passkey required** on, a code isn't taken either. The proof is for this one token: nothing stays unlocked. A passkey challenge gets its own purpose, `RUN_TOKEN`. Two-step sign-in isn't required, unlike for saved AI keys, because without it the password alone already opens the whole Vault. This matters because a token outlives the session that made it, so a stolen session alone must not be enough.
-- **Guessing.** The route joins the rate-limited `POST` routes. With two-step sign-in on, wrong answers here and in the saved AI key confirmation (ADR-0041 §5) share one count per owner: the fifth closes both until a right code or passkey, for example at the next sign-in.
+- **Guessing.** The route joins the rate-limited `POST` routes. With two-step sign-in on, wrong answers here and in the saved AI key confirmation share one count per owner: the fifth closes both until the owner signs in again with a code or passkey.
 - **The page lists** each token's name, items and variable names, creation, expiry, last use and number of uses. The token itself is shown once, as plain text and not in a form field, because Chrome and Edge write field contents to disk to restore tabs. **Revoke** needs only the session, because it reduces risk.
 - **Everything that signs the owner out elsewhere also ends their tokens,** in the same transaction: changing the password, **Sign out everywhere**, turning two-step sign-in on, and turning **Passkey required** on. The dialogs say how many tokens will end. Turning two-step sign-in off, adding or removing a passkey, and new recovery codes sign nobody out, so tokens stay. An owner who thinks someone got in shouldn't have to remember a second list. The cost is that CI needs new tokens after a password change.
 - **Also deleted:** expired tokens, by an hourly job; all of them, by the compromise procedure and by the script a database restore requires (`invalidate-restored-authority.sql`), since a restore could bring back a revoked one (that script is for PostgreSQL, and the guide gives the statement for H2); and one owner's, by the two `remove-second-factor` scripts, which end that owner's sessions.
@@ -108,7 +109,8 @@ Creating one is refused while the vault key is the public demo key, or while the
 ### 6. The record
 
 - Events `RUN_TOKEN_CREATE`, `RUN_TOKEN_REVOKE` and `RUN_TOKEN_USE` carry the outcome, the owner and the token's ID, in a new column `run_token_id`. Never the token, its name, a variable name, an item or a secret.
-- Other events are queued and can be dropped under load. These three aren't: the row is written in the transaction that makes, revokes or uses the token, with the token's last use and count. If it can't be saved, no token is made and no secret is returned. A refused attempt is an ordinary queued event.
+- Other events are queued and can be dropped under load. These three aren't: the row is written in the transaction that makes, revokes or uses the token, with the token's last use and count. If it can't be saved, no token is made and no secret is returned. The log line is still written, with the same event ID, and a success isn't recorded a second time as an ordinary HTTP event. A refused attempt is an ordinary queued event.
+- Tokens that end with a password change, **Sign out everywhere**, two-step sign-in or **Passkey required** each get a `RUN_TOKEN_REVOKE` row in that same transaction. The hourly job, the compromise procedure and the scripts write none, and the guide says so.
 - **Recent activity** shows creations and revocations. Uses stay out of that list, so a busy CI job can't push a reveal off it. The token's own row shows the last use and the count, and a revoked token's events stay for as long as the operator keeps events (90 days by default).
 
 ### 7. The command
@@ -121,13 +123,13 @@ Creating one is refused while the vault key is the public demo key, or while the
 | Token | `KEYNEST_TOKEN`, or a file named by `KEYNEST_TOKEN_FILE` or `--token-file`. With neither, at a terminal, it asks and hides what is typed. There is no `--token` option, because arguments show in process lists and shell history. A token file may end in a line break and may be the UTF-16 that Windows PowerShell's `>` writes. On Linux and macOS a file that other users can read gives a warning, not a refusal, because Docker and Kubernetes mount secrets that way. On Windows its permissions aren't checked |
 | Own certificate authority | `KEYNEST_CA_FILE`, a PEM file that is trusted besides the usual authorities, for self-hosters. Certificate checks can't be turned off |
 | The server's answer | Checked again before use: at most 25 names, each allowed by the rules in §3, so a wrong server can't set `LD_PRELOAD` |
-| The command's environment | Everything it would have had, plus the secrets, minus `KEYNEST_TOKEN` and `KEYNEST_TOKEN_FILE`. A secret replaces a variable with the same name, and one line on the error output names it. On Windows names are compared without regard to case |
-| Characters | If a secret or an argument can't be written in the system's encoding, or a secret holds a NUL, the command doesn't start and the message names the variable. Java would otherwise replace the character without a word, for example in a container with no locale set |
+| The command's environment | Everything it would have had, plus the secrets, minus `KEYNEST_TOKEN` and `KEYNEST_TOKEN_FILE`. A secret replaces a variable with the same name, and one line on the error output names it. On Windows names are compared without regard to case, and the folder that the `jpackage` launcher adds to `PATH` is taken out |
+| Characters | If a secret or an argument can't be written in the system's encoding, or a secret holds a NUL, the command doesn't start and the message names the variable. Java would otherwise replace the character without a word, for example in a container with no locale set. On Windows the launcher itself changes an argument with a character outside the system's code page before Keynest sees it; build step 3 must detect that, or the guide says so **[needs verification]** |
 | When Keynest can't be reached, or refuses | The command doesn't start. Nothing is cached or written to disk |
 | Exit code | The command's own. `125` when Keynest fails, `126` when the command can't be started and `127` when it isn't found, as Docker does |
-| Ctrl+C | The terminal sends it to the command too. `keynest` waits and ends with the command's code |
-| Stop signals (Linux, macOS) | `keynest` passes any of them on as `SIGTERM`, waits, and ends with the command's code. Java can't tell which signal came. Killing `keynest` by force leaves the command running |
-| Being ended on Windows | There is no such signal, so the command is ended by force |
+| Ctrl+C at a terminal | The terminal sends it to the command too. `keynest` neither passes it on nor stops: it waits and ends with the command's code |
+| Stop signals (Linux, macOS) | `SIGTERM` and `SIGHUP` are passed on as `SIGTERM`, and so is `SIGINT` when `keynest` isn't at a terminal. Then it waits and ends with the command's code. This uses `sun.misc.Signal` from the JDK's `jdk.unsupported` module, because Java's supported interface can't tell signals apart. Killing `keynest` by force leaves the command running |
+| Being ended on Windows | Closing the console window ends the command by force. If `keynest` itself is killed, the command keeps running **[needs verification]** |
 | Messages | To the error output, naming variables but never values |
 
 **Hiding secrets in the output.** When the output is captured, as in CI logs, Keynest passes it through and replaces each exact secret of 8 characters or more with `[hidden by Keynest]`. This catches the common accident, a debug line that prints the environment into a stored log. At a terminal the command gets the terminal directly instead, so colors, prompts and progress bars work, and nothing is hidden.
@@ -141,7 +143,7 @@ Creating one is refused while the vault key is the public demo key, or while the
 
 **Windows.** `npm`, `yarn` and many others are `.cmd` files there, which Windows runs through `cmd.exe`, and its rules for quoting arguments [can be abused](https://kb.cert.org/vuls/id/123335). Keynest looks the command up through `PATH` and `PATHEXT`. It starts an `.exe` directly. For a `.cmd` or `.bat` it puts every argument in quotes and refuses one that quotes can't make safe (with `"`, `%` or a line break), saying which, instead of guessing. The Windows tests in build step 3 settle the exact list, including arguments that end in a backslash **[needs verification]**.
 
-**Language and packaging.** Java 21, in a new module `apps/cli`, with nothing but the JDK's own library. Each release gets one zip each for Windows x64, macOS on Apple silicon, Linux x64 and Linux arm64. Each carries a trimmed Java, so nobody installs Java first. A plain JAR serves everything else, such as Alpine Linux, for those who have Java 21. The Windows zip holds a real `keynest.exe` made with `jpackage`, never a `.bat`, because a `.bat` would run every argument through `cmd.exe` before Keynest could check it. Measured on the maintainer's Linux machine with a prototype: about 0.55 seconds from start to a finished command, a 21 MB compressed runtime and 40 MB unpacked.
+**Language and packaging.** Java 21, in a new module `apps/cli`, with nothing but the JDK's own library. Each release gets one zip each for Windows x64, macOS on Apple silicon, Linux x64 and Linux arm64. Each carries a trimmed Java, so nobody installs Java first. A plain JAR serves everything else, such as Alpine Linux, for those who have Java 21. The Windows zip holds a real `keynest.exe` made with `jpackage`, never a `.bat`, because a `.bat` would run every argument through `cmd.exe` before Keynest could check it. Measured on the maintainer's Linux machine with a prototype, not on Windows or macOS: about 0.55 seconds from start to a finished command, a 21 MB compressed runtime and 40 MB unpacked.
 
 | Option | For | Against |
 | --- | --- | --- |
@@ -179,7 +181,7 @@ Files are published only on GitHub Releases, with checksums and provenance like 
 - **Making one:** without the password, with a wrong or used code, a recovery code, a passkey made for another step, a bearer session, no CSRF value, the fifth wrong answer, too many tokens, items or names, and each refused name.
 - **Keyring,** on PostgreSQL and H2: the reseal, a retiring key kept while a token uses it, turning the keyring on later, a damaged row, keyring off, and the demo key refused.
 - **Record:** each creation, revocation and use has its event row and count, and none happens when they can't be written. Events and logs at TRACE hold no token, name, variable or secret.
-- **The command,** on real Linux, Windows and macOS runners: exit codes, Ctrl+C and stop signals, a missing command, no locale set, `.cmd` files with difficult arguments, spaces and accents in paths, a secret with line breaks and quotes, a server that is down, slow, redirects, has a wrong certificate or sends a refused name, each kind of token file, each case of the hiding rule, hiding a secret split across two writes, and that no message holds a secret or the token.
+- **The command,** on real Linux, Windows and macOS runners: exit codes, Ctrl+C and stop signals, a command that handles Ctrl+C and carries on, arguments outside the Windows code page, a missing command, no locale set, `.cmd` files with difficult arguments, spaces and accents in paths, a secret with line breaks and quotes, a server that is down, slow, redirects, has a wrong certificate or sends a refused name, each kind of token file, each case of the hiding rule, hiding a secret split across two writes, and that no message holds a secret or the token.
 
 ## Build order
 
@@ -194,7 +196,7 @@ Turning the switch off and restarting stops every token. **Before going back a r
 
 1. **A token covers only the items you pick, for at most 90 days, and never an authenticator key or recovery codes.** Suggestion: yes.
 2. **Whatever signs you out elsewhere also ends your run tokens:** changing your password, signing out everywhere, turning on two-step sign-in or **Passkey required**. Suggestion: yes. It is the safe answer when you think someone got in. The cost is making new tokens for CI afterwards.
-3. **The command is written in Java and downloads as a zip from GitHub, about 21 MB.** Suggestion: yes. It adds no new language. The cost is about half a second per run, and probably a warning from Windows and macOS at first start, because it isn't signed.
+3. **The command is written in Java and downloads as a zip from GitHub.** Suggestion: yes. It adds no new language. The cost, in a Linux test, is about 21 MB and half a second per run, and probably a warning from Windows and macOS at first start, because it isn't signed.
 4. **Accept the design and build it now, in the four steps above, off by default.** Suggestion: yes. The main cost: anyone who steals a token can read its items from anywhere until it expires or you revoke it. Building now also moves it ahead of the plan, which put it in M3 and after your own AI model (D4, D37).
 
 ## References
