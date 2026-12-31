@@ -66,6 +66,8 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0040 Google Gemini as a second AI provider](decisions/ADR-0040-gemini-provider.md) was **accepted** on December 23, 2026 (#598; owner decision D39). A Gemini adapter behind the same `AiProvider` port, at one fixed Google address, with the owner's key per request and the same limits and output checks, off until the operator sets a Gemini model; Manager Web names the provider and notes Google's free-tier data terms.
 
+[0041 An owner's AI provider key, saved and confirmed once per session](decisions/ADR-0041-saved-ai-keys.md) was **accepted** on December 28, 2026 (#605; owner decision D41). One provider key per owner and provider, sealed like the authenticator secret, saved only with two-step sign-in on, and used after one code or passkey per browser session; off by default. Using a key once stays. The policy help success test it waited for passed on December 31, 2026; not built yet.
+
 ## Proposed decisions
 
 None is open.
