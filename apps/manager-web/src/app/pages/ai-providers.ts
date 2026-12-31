@@ -3,16 +3,23 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { AuthService } from '../auth/auth.service';
 import { API_BASE_URL } from '../injectionTokens';
 
-/** An AI provider this Keynest server offers, as GET /account/password-policy names it (ADR-0040 §2). */
-export type AiProviderOption = { id: string; name: string };
+/** What a provider does with the text, in Keynest's words from the provider's own pages (ADR-0042 §5). */
+export type AiProviderNotice = { company: string; training: string; keeps: string; place: string; terms: string; checkedOn: string };
 
-/** ADR-0040 §3: Google's free-tier terms let it use and review what is sent. */
-const FREE_TIER_NOTE = 'On Gemini’s free tier, Google may use what you send to improve its products and people may '
-  + 'review it';
+/**
+ * An AI provider this Keynest server offers, as GET /account/password-policy names it (ADR-0040 §2), with its model,
+ * whether that pair passed the success test with a real key, and its data notice (ADR-0042 §5 and §6).
+ */
+export type AiProviderOption = { id: string; name: string; model: string; tried: boolean; notice: AiProviderNotice | null };
 
-/** The free-tier note for a provider, or null when it has none. {@code ending} finishes the sentence. */
-export function freeTierNote(provider: AiProviderOption | null, ending = '.'): string | null {
-  return provider?.id === 'gemini' ? FREE_TIER_NOTE + ending : null;
+const sentence = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 300;
+
+/** The notice when every part is there and its link is a web address, or null. */
+function noticeOf(value: unknown): AiProviderNotice | null {
+  const { company, training, keeps, place, terms, checkedOn } = (value ?? {}) as Partial<Record<keyof AiProviderNotice, unknown>>;
+  return sentence(company) && sentence(training) && sentence(keeps) && sentence(place) && sentence(terms)
+    && terms.startsWith('https://') && typeof checkedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(checkedOn)
+    ? { company, training, keeps, place, terms, checkedOn } : null;
 }
 
 /** Keeps only well-formed entries, so nothing odd from the server reaches a label. */
@@ -20,7 +27,8 @@ export function providerList(value: unknown): AiProviderOption[] {
   if (!Array.isArray(value)) return [];
   return value.filter((entry): entry is AiProviderOption => typeof entry?.id === 'string'
     && /^[a-z0-9-]{1,32}$/.test(entry.id) && typeof entry?.name === 'string' && entry.name.length > 0
-    && entry.name.length <= 40).map(({ id, name }) => ({ id, name }));
+    && entry.name.length <= 40).map((entry) => ({ id: entry.id, name: entry.name,
+      model: typeof entry.model === 'string' ? entry.model : '', tried: entry.tried === true, notice: noticeOf(entry.notice) }));
 }
 
 /**
@@ -40,11 +48,14 @@ export class AiProviders {
   readonly failed = signal(false);
   readonly providers = signal<AiProviderOption[]>([]);
   readonly rulesSuggest = signal(false);
-  /** The chosen provider; before a choice, the one with a saved key, or else the first one offered. */
+  /**
+   * The chosen provider; before a choice, the one with a saved key, or the only one offered. With more than one and no
+   * saved key it is null: the owner chooses, after seeing where the text goes (ADR-0042 §1).
+   */
   readonly chosen = computed(() => {
     const list = this.providers();
     const named = (id: string | null) => list.find((provider) => provider.id === id);
-    return named(this.chosenId()) ?? named(this.preferredId()) ?? list[0] ?? null;
+    return named(this.chosenId()) ?? named(this.preferredId()) ?? (list.length === 1 ? list[0] : null);
   });
 
   choose(id: string): void {

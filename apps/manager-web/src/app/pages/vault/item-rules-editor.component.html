@@ -74,6 +74,7 @@
             @if (suggestion.providers().length > 1) {
               <label>AI provider
                 <select name="aiProvider" [disabled]="disabled() || suggesting()" (change)="chooseProvider($any($event.target).value)">
+                  @if (!suggestion.provider()) { <option value="" selected disabled>Choose a provider</option> }
                   @for (option of suggestion.providers(); track option.id) {
                     <option [value]="option.id" [selected]="option.id === suggestion.provider()?.id">{{ option.name }}</option>
                   }
@@ -81,23 +82,25 @@
               </label>
             }
             <form id="rules-suggest-key" hidden autocomplete="off" (submit)="$event.preventDefault(); $event.stopPropagation()"></form>
-            @if (savedKey(); as key) {
-              <kn-saved-key-note [key]="key" [disabled]="disabled() || suggesting()" (another)="useAnotherKey()" />
-            } @else {
-              <label>Your {{ providerName() }} API key
-                <input #aiKey knProviderKey form="rules-suggest-key" name="aiKey" aria-describedby="rules-key-hint" [disabled]="disabled() || suggesting()" />
-              </label>
-              @if (savedKeys.forChosen()) {
-                <button type="button" mat-stroked-button id="rules-use-saved-key" [disabled]="disabled() || suggesting()" (click)="useSavedKey()">Use your saved key</button>
+            @if (suggestion.provider(); as provider) {
+              <kn-ai-provider-notice [provider]="provider" />
+              @if (savedKey(); as key) {
+                <kn-saved-key-note [key]="key" [disabled]="disabled() || suggesting()" (another)="useAnotherKey()" />
+              } @else {
+                <label>Your {{ providerName() }} API key
+                  <input #aiKey knProviderKey form="rules-suggest-key" name="aiKey" aria-describedby="rules-key-hint" [disabled]="disabled() || suggesting()" />
+                </label>
+                @if (savedKeys.forChosen()) {
+                  <button type="button" mat-stroked-button id="rules-use-saved-key" [disabled]="disabled() || suggesting()" (click)="useSavedKey()">Use your saved key</button>
+                }
+                <p id="rules-key-hint" class="hint">{{ providerName() }} turns the text into rules. Keynest uses your key for this
+                  one request and doesn’t keep it.</p>
               }
-              <p id="rules-key-hint" class="hint">{{ providerName() }} turns the text into rules. Keynest uses your key for this
-                one request and doesn’t keep it.</p>
+              <div class="what-is-sent">
+                <p class="hint">Only the text above goes to {{ providerName() }}, with your key, including anything it says, such
+                  as the site’s name, so paste only the site’s public rules. Not this item’s name, address, username or password.</p>
+              </div>
             }
-            <div class="what-is-sent">
-              <p class="hint">Only the text above goes to {{ providerName() }}, with your key, including anything it says, such
-                as the site’s name. Not this item’s name, address, username or password.</p>
-              @if (freeTier(); as note) { <p class="hint">{{ note }}</p> }
-            </div>
             <button #ask type="button" mat-stroked-button [disabled]="disabled() || suggesting()" (click)="suggest()">Suggest rules</button>
             <p role="status">{{ suggesting() ? 'Asking ' + providerName() + '…' : savedKeys.asking() && savedKey() ? 'Checking your saved key…' : notes() ? 'The rules are ready to check in step 2.' : '' }}</p>
             @if (suggestError(); as message) { <p class="item-rules-error" role="alert">{{ message }}</p> }

@@ -30,6 +30,10 @@ import java.util.regex.Pattern;
  */
 final class AiTransport implements AutoCloseable {
   static final int MAX_ANSWER_BYTES = 32768;
+  /** What an answer may cost where thinking is off or at the setting the model's family is known to need. */
+  static final int OUTPUT_TOKENS = 512;
+  /** Room for a model that always thinks or that Keynest doesn't know: thinking counts too (ADR-0042 §7). */
+  static final int OUTPUT_TOKENS_WITH_THINKING = 2048;
   /** At most one more attempt, only when the provider said it didn't handle the request (ADR-0039 §7). */
   static final int MAX_ATTEMPTS = 2;
   static final java.util.Set<Integer> RETRY_STATUSES = java.util.Set.of(502, 503);

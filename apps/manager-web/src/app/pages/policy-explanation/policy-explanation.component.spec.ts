@@ -4,14 +4,15 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
 import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
-import { AiProviders } from '../ai-providers';
+import { AiProviders, providerList } from '../ai-providers';
 import { PolicyExplanationComponent } from './policy-explanation.component';
 
 describe('PolicyExplanationComponent', () => {
   const endpoint = '/api/v1/ai/policy/explain';
   const settings = '/api/v1/account/password-policy';
-  const openai = { id: 'openai', name: 'OpenAI' };
-  const gemini = { id: 'gemini', name: 'Google Gemini' };
+  const openai = { id: 'openai', name: 'OpenAI', model: 'gpt-6-luna', tried: false };
+  const gemini = { id: 'gemini', name: 'Google Gemini', model: 'gemini-3.5-flash-lite', tried: true, notice: { company: 'Google', training: 'On the free tier, Google may use it.',
+    keeps: '55 days.', place: 'Any country.', terms: 'https://ai.google.dev/gemini-api/terms', checkedOn: '2026-12-31' } };
 
   function create(providers: unknown = [openai]) {
     const fixture = TestBed.createComponent(PolicyExplanationComponent);
@@ -93,12 +94,23 @@ describe('PolicyExplanationComponent', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('names the provider and sends its id; with two, the owner chooses (ADR-0040 §3)', () => {
+  it('chooses none of two in advance, names the chosen one and sends its id (ADR-0040 §3, ADR-0042 §1)', () => {
     const fixture = create([gemini, openai]);
     const host: HTMLElement = fixture.nativeElement;
-    expect(host.querySelector('button[type=submit]')?.textContent).toContain('Explain with Google Gemini');
-    expect(host.textContent).toContain('Google may use what you send to improve its products');
     const select = host.querySelector('select') as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect(host.querySelector('input')).toBeNull();
+    expect(host.querySelector('button[type=submit]')).toBeNull();
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    TestBed.inject(HttpTestingController).expectNone(endpoint);
+    select.value = 'gemini';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(host.querySelector('button[type=submit]')?.textContent).toContain('Explain with Google Gemini');
+    expect(host.textContent).toContain('On the free tier, Google may use it.');
+    expect(host.textContent).not.toContain('Not tried yet');
+    expect(host.querySelector('kn-ai-provider-notice a')?.getAttribute('href')).toBe('https://ai.google.dev/gemini-api/terms');
+    expect(host.textContent).toMatch(/on .*31.*2026|on .*2026.*31/);
     host.querySelector('input')!.value = 'typed-for-gemini';
     select.value = 'openai';
     select.dispatchEvent(new Event('change'));
@@ -106,6 +118,8 @@ describe('PolicyExplanationComponent', () => {
     expect(host.querySelector('input')!.value).toBe('');
     expect(host.querySelector('label[for=provider-key]')?.textContent).toContain('OpenAI API key');
     expect(host.textContent).not.toContain('Google may use');
+    expect(host.textContent).toContain('Not tried yet. Keynest hasn’t tried OpenAI with the model gpt-6-luna with a real key yet.');
+    expect(host.textContent).toContain('Keynest has no notes on what OpenAI does');
     host.querySelector('input')!.value = 'test-provider-key';
     host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     const request = TestBed.inject(HttpTestingController).expectOne(endpoint);
@@ -118,6 +132,14 @@ describe('PolicyExplanationComponent', () => {
     expect(host.querySelector('select')).toBeNull();
     expect(request.request.body).toEqual({ providerId: 'gemini', policyId: 'keynest.default.v1' });
     request.flush({ explanation: 'Example' });
+  });
+
+  it('drops a notice with a part missing or a link that isn’t a web address', () => {
+    for (const notice of [{ ...gemini.notice, terms: 'javascript:alert(1)' }, { ...gemini.notice, keeps: 7 },
+      { ...gemini.notice, checkedOn: 'soon' }, 'x']) {
+      expect(providerList([{ ...gemini, notice }])[0].notice).toBeNull();
+    }
+    expect(providerList([gemini])[0].notice).toEqual(gemini.notice);
   });
 
   it('shows no form when the server offers no provider, and ignores malformed entries', () => {

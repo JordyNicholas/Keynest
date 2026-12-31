@@ -30,12 +30,13 @@ export class SavedAiKeysComponent {
   readonly browserSession = this.auth.browserCookie;
   private request?: Subscription;
   private readonly keyInput = viewChild<ElementRef<HTMLInputElement>>('newKey');
+  private readonly providerChoice = viewChild<ElementRef<HTMLSelectElement>>('providerChoice');
   private readonly top = viewChild<ElementRef<HTMLElement>>('top');
   private readonly confirmRemove = viewChild('confirmRemove', { read: ElementRef });
   readonly busy = signal(false);
   readonly error = signal('');
   readonly notice = signal('');
-  /** The provider of the key being saved; the form shows while it is set. */
+  /** The provider of the key being saved; the form shows while it isn't null. Empty until the owner chooses one. */
   readonly saving = signal<string | null>(null);
   /** The provider of the key the owner is asked about before it is removed. */
   readonly removing = signal<string | null>(null);
@@ -68,7 +69,13 @@ export class SavedAiKeysComponent {
     if (this.busy()) return;
     this.reset();
     this.saving.set(providerId);
-    this.focus(this.keyInput);
+    this.focus(providerId ? this.keyInput : this.providerChoice);
+  }
+
+  /** Opens the form for a new key. With more than one provider the owner chooses, so no key goes to a wrong one. */
+  add(): void {
+    const unsaved = this.unsaved();
+    this.begin(unsaved.length === 1 ? unsaved[0].id : '');
   }
 
   chooseProvider(id: string): void {

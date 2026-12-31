@@ -46,6 +46,15 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Logs | `SavedAiKeyLoggingTest` and `AiKeyConfirmationsTraceTest` at TRACE |
 | Browser | `verify-browser-session.mjs` (Chrome and Firefox, including the profile on disk) and `verify-safari-session.mjs` |
 
+**Amended by [ADR-0042](ADR-0042-any-ai-provider.md) (owner decision D42, December 31, 2026), step 1.** No new destination. Its evidence:
+
+| Scenario | Evidence |
+| --- | --- |
+| Off until named | Nothing is offered until the operator names a provider or sets its model; an unknown name is ignored, and a wrong model is never swapped (`AiCatalogTest`) |
+| What the page says | Every reviewed provider has a complete data notice and only the tried pair says so (`AiCatalogTest`); no provider is chosen in advance, and the notice and label show for the chosen one (`policy-explanation.component.spec.ts`, `item-rules-editor.component.spec.ts`, `saved-ai-keys.component.spec.ts`) |
+| OpenAI's answers | Reasoning items and `commentary` messages are passed over; no final message, two, an unknown phase, a tool call, a refusal, a cut-off answer or the echoed key is refused (`OpenAiProviderTest`) |
+| Live provider | None for OpenAI. The owner has no key, and the page says that nobody has tried it |
+
 ## Context and observed source
 
 At `24727e837d771e247230f41e78ab17128f4ee1ec`, [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) governs authenticated, default-off explanation of one built-in policy. [AiExplanationService](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/AiExplanationService.java), [PolicyFacts](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/PolicyFacts.java) and [OpenAiProvider](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/OpenAiProvider.java) implement a scalar projection, request-scoped credential and fixed HTTPS destination. The [backend contract](../../api/policy-explanations.md) records mock tests and remaining live-provider verification. The Account settings explanation UI exists; it is not an agent gateway or policy-editing capability.

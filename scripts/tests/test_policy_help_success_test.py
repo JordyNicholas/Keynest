@@ -36,7 +36,8 @@ class FakeKeynest(BaseHTTPRequestHandler):
 
   def do_GET(self):
     FakeKeynest.seen.append(('GET', self.path, dict(self.headers), None))
-    self.reply(200, {'mode': 'default', 'aiProviders': [{'id': 'gemini', 'name': 'Google Gemini'}]})
+    self.reply(200, {'mode': 'default', 'aiProviders': [
+      {'id': 'gemini', 'name': 'Google Gemini', 'model': 'gemini-test'}, {'id': 'openai', 'name': 'OpenAI'}]})
 
   def do_POST(self):
     body = json.loads(self.rfile.read(int(self.headers['Content-Length'])) or b'{}')
@@ -125,6 +126,20 @@ class SuccessTestScriptTest(unittest.TestCase):
     with self.assertRaises(success_test.Failure):
       success_test.check_api('https://user:pw@example.com/api/v1')
     self.assertEqual(success_test.check_api('https://example.com/api/v1/'), 'https://example.com/api/v1')
+
+  def test_runs_any_provider_the_server_offers_and_names_the_model(self):
+    code, output, _ = self.run_script('--only', '3')
+    self.assertEqual(code, 0)
+    self.assertIn('Provider: gemini. Model: gemini-test.', output)
+    code, output, _ = self.run_script('--only', '3', '--provider', 'openai')
+    self.assertEqual(code, 0)
+    self.assertEqual([s[3]['providerId'] for s in FakeKeynest.seen if s[1] == '/api/v1/ai/rules/suggest'],
+      ['gemini', 'openai'])
+    code, output, _ = self.run_script('--only', '3', '--provider', 'anthropic')
+    self.assertEqual(code, 1)
+    self.assertIn("doesn't offer anthropic", output)
+    with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+      success_test.main(['--api', self.api, '--provider', 'Bad Id'])
 
   def test_only_runs_the_chosen_texts(self):
     code, output, _ = self.run_script('--only', '3', '13')

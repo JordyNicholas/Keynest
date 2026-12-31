@@ -99,7 +99,7 @@ class GeminiProviderTest {
       assertThat(generation.get("responseMimeType").textValue()).isEqualTo("application/json");
       assertThat(generation.at("/responseJsonSchema/required/0").textValue()).isEqualTo("explanation");
       assertThat(generation.at("/responseJsonSchema/additionalProperties").booleanValue()).isFalse();
-      assertThat(generation.get("maxOutputTokens").intValue()).isEqualTo(512);
+      assertThat(generation.get("maxOutputTokens").intValue()).isEqualTo(2048);
       assertThat(generation.get("candidateCount").intValue()).isEqualTo(1);
       assertThat(generation.has("thinkingConfig")).isFalse();
       assertThat(body.size()).isEqualTo(3);
@@ -138,6 +138,8 @@ class GeminiProviderTest {
       assertThat(
         AiJson.MAPPER.readTree(requestBody.get()).at("/generationConfig/thinkingConfig/thinkingLevel").textValue())
         .isEqualTo("minimal");
+      assertThat(AiJson.MAPPER.readTree(requestBody.get()).at("/generationConfig/maxOutputTokens").intValue())
+        .isEqualTo(512);
     }
   }
 
@@ -411,7 +413,7 @@ class GeminiProviderTest {
         .isEqualTo("[\"integer\",\"null\"]");
       assertThat(body.at("/generationConfig/responseJsonSchema/required").size()).isEqualTo(RulesFields.NAMES.size());
       assertThat(body.at("/generationConfig/responseJsonSchema/additionalProperties").booleanValue()).isFalse();
-      assertThat(body.at("/generationConfig/maxOutputTokens").intValue()).isEqualTo(512);
+      assertThat(body.at("/generationConfig/maxOutputTokens").intValue()).isEqualTo(2048);
       assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY, "tools", "cachedContent");
     }
   }

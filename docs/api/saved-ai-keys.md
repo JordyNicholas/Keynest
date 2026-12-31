@@ -19,7 +19,7 @@ Listing and removing work with a bearer session too, and whatever the switches a
 
 ```json
 {"available": true, "secondFactor": true,
- "providers": [{"id": "gemini", "name": "Google Gemini"}],
+ "providers": [{"id": "gemini", "name": "Google Gemini", "model": "gemini-3.5-flash-lite", "tried": true, "notice": {…}}],
  "keys": [{"providerId": "gemini", "providerName": "Google Gemini", "savedAt": "2026-12-31T10:00:00Z",
            "lastUsedAt": null, "refusedAt": null}],
  "uses": 0, "usesSince": "2026-12-24T10:00:00Z",
@@ -27,6 +27,7 @@ Listing and removing work with a bearer session too, and whatever the switches a
 ```
 
 - **`available`** is `true` when the switches are on and the request comes from a browser session. When it is `false`, `providers` is empty and `confirmation` is `null`.
+- **`providers`** has the same entries as [`aiProviders`](policy-help.md#rules-suggestion).
 - **`refusedAt`** says when the provider last refused the key. A later success clears it. Keynest never tries a refused key again by itself.
 - **`uses`** counts uses of all the owner's saved keys since `usesSince`, normally the last seven days. It is approximate: security events can be dropped under load or kept for less time.
 - **`confirmation`** is this session's, or `null`.

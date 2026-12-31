@@ -1,6 +1,7 @@
 package dev.keynest.manager.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.keynest.manager.config.AiOffer;
 import dev.keynest.manager.config.AiProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -27,13 +28,21 @@ public final class GeminiProvider implements AiProvider, AutoCloseable {
   private static final String METHOD = ":generateContent";
   private static final Set<String> PART_FIELDS = Set.of("text", "thoughtSignature", "thought");
   private static final Pattern LIGHT_GEMINI_3 = Pattern.compile("gemini-3(?:\\.[56])?-flash(?:-preview)?(?:-\\d+)?");
+  static final AiProviderEntry ENTRY = new AiProviderEntry("gemini", "Google Gemini", "gemini-3.5-flash-lite",
+    "gemini-3.5-flash-lite",
+    new AiOffer.Notice("Google",
+      "On the free tier, Google may use it to improve its products and people may review it. On the paid tier, it "
+        + "doesn’t.",
+      "55 days, to check for misuse. The free tier’s terms set no limit for other uses.",
+      "Any country where Google or its agents have facilities.", "https://ai.google.dev/gemini-api/terms",
+      "2026-12-31"));
   private final AiTransport transport;
   private final URI endpoint;
   private final String model;
 
   @Autowired
   public GeminiProvider(AiProperties properties) {
-    this(null, Duration.ofSeconds(15), properties.getGeminiModel());
+    this(null, Duration.ofSeconds(15), ENTRY.model(properties, properties.getGeminiModel()));
   }
 
   // Package-private seam for loopback mock-server tests; never exposed as configuration.
@@ -51,17 +60,32 @@ public final class GeminiProvider implements AiProvider, AutoCloseable {
 
   @Override
   public String id() {
-    return "gemini";
+    return ENTRY.id();
   }
 
   @Override
   public String name() {
-    return "Google Gemini";
+    return ENTRY.name();
   }
 
   @Override
   public boolean configured() {
     return endpoint != null;
+  }
+
+  @Override
+  public String model() {
+    return model;
+  }
+
+  @Override
+  public boolean tried() {
+    return ENTRY.tried(model);
+  }
+
+  @Override
+  public AiOffer.Notice notice() {
+    return ENTRY.notice();
   }
 
   @Override
@@ -91,10 +115,10 @@ public final class GeminiProvider implements AiProvider, AutoCloseable {
   }
 
   /**
-   * ADR-0040 §1: the least thinking the model family allows, because thinking counts against the 512 output tokens.
-   * The table follows Google's thinking guide for the models listed in December 2026; a model it doesn't know, or an
-   * image model, gets no setting and the model's default. A wrong setting fails closed: Google answers 400, so
-   * {@code AI_UNAVAILABLE}, and the guide recommends a Flash or Flash-Lite model.
+   * ADR-0040 §1: the least thinking the model family allows, because thinking counts against the output tokens. The
+   * table follows Google's thinking guide for the models listed in December 2026; a model it doesn't know, or an image
+   * model, gets no setting, the model's default and more output tokens (ADR-0042 §7). A wrong setting fails closed:
+   * Google answers 400, so {@code AI_UNAVAILABLE}, and the guide recommends a Flash or Flash-Lite model.
    */
   static Map<String, Object> thinking(String model) {
     String name = model.toLowerCase(Locale.ROOT);
@@ -118,9 +142,10 @@ public final class GeminiProvider implements AiProvider, AutoCloseable {
     var generation = new LinkedHashMap<String, Object>();
     generation.put("responseMimeType", "application/json");
     generation.put("responseJsonSchema", schema);
-    generation.put("maxOutputTokens", 512);
-    generation.put("candidateCount", 1);
     var thinking = thinking(model);
+    generation.put("maxOutputTokens",
+      thinking == null ? AiTransport.OUTPUT_TOKENS_WITH_THINKING : AiTransport.OUTPUT_TOKENS);
+    generation.put("candidateCount", 1);
     if (thinking != null)
       generation.put("thinkingConfig", thinking);
     var body = new LinkedHashMap<String, Object>();

@@ -12,7 +12,7 @@ With this feature on, an owner can save their own OpenAI or Google Gemini key in
 
 It also needs:
 
-- `KEYNEST_AI_ENABLED=true` and at least one provider's model ([settings](../api/policy-explanations.md#configuration-and-limits));
+- `KEYNEST_AI_ENABLED=true` and at least one provider ([settings](../api/policy-explanations.md#configuration-and-limits));
 - [browser sessions](browser-sessions.md), because a bearer session can't save or use a key.
 
 The Compose files don't forward AI settings, so add them to your own configuration.

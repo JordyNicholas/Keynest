@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — December 31, 2026 (America/Sao_Paulo; #617, owner decision D42). It is step 2 of the [AI plan](ADR-0038-ai-plan.md), widened at the owner's request. Each build step changes where AI data can go, so each needs the owner's yes before it merges. Nothing is built yet. Once built, it amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md), [ADR-0019](ADR-0019-ai-egress-boundaries.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0039](ADR-0039-policy-help.md), [ADR-0040](ADR-0040-gemini-provider.md) and [ADR-0041](ADR-0041-saved-ai-keys.md) as §8 says.
+**Accepted** — December 31, 2026 (America/Sao_Paulo; #617, owner decision D42). It is step 2 of the [AI plan](ADR-0038-ai-plan.md), widened at the owner's request. Each build step changes where AI data can go, so each needs the owner's yes before it merges. **Step 1 is built** (OpenAI repaired, the provider list, the tried label and the data notices); steps 2 to 5 are not. It amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md), [ADR-0019](ADR-0019-ai-egress-boundaries.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0039](ADR-0039-policy-help.md), [ADR-0040](ADR-0040-gemini-provider.md) and [ADR-0041](ADR-0041-saved-ai-keys.md) as §8 says, each part once its step is built.
 
 **What the owner asked for, December 31, 2026:**
 
@@ -24,13 +24,13 @@ No new AI feature is in this ADR. The two existing ones, the policy explanation 
 - Gemini has run with a real key. It passed the [success test](../../design/ai/policy-help-success-test.md) on December 31 with 16 of 20, exactly the bar, and Google accepted a saved key the same day.
 - Saved keys (ADR-0041) work for any adapter: one key per owner and provider, sealed and bound to that provider.
 
-### OpenAI is in the code but probably doesn't work
+### OpenAI was in the code but probably didn't work
 
-The adapter has only ever met mock servers. Compared with OpenAI's current documentation, it has three gaps:
+Before step 1, the adapter had only ever met mock servers. Compared with OpenAI's current documentation, it had three gaps:
 
-1. **It refuses normal answers.** `OpenAiProvider.read` accepts only an answer whose `output` has exactly one item. OpenAI [warns](https://developers.openai.com/api/docs/guides/text.md) that the array "often has more than one item in it", including data about reasoning. A developer [reported](https://community.openai.com/t/gpt-6-luna-occasionally-returns-an-additional-message-item-for-structured-outputs/1401886) `gpt-6-luna` answering with two messages, working notes marked `commentary` and then the JSON marked `final_answer`, with reasoning off.
-2. **It never turns reasoning down.** Current models [reason at `medium` by default](https://developers.openai.com/api/docs/guides/reasoning.md), and reasoning counts against the adapter's 512 output tokens.
-3. **A used-up quota looks like an outage.** HTTP 429 answers `AI_UNAVAILABLE`, where Gemini's answers `AI_RATE_LIMITED`.
+1. **It refused normal answers.** `OpenAiProvider.read` accepted only an answer whose `output` has exactly one item. OpenAI [warns](https://developers.openai.com/api/docs/guides/text.md) that the array "often has more than one item in it", including data about reasoning. A developer [reported](https://community.openai.com/t/gpt-6-luna-occasionally-returns-an-additional-message-item-for-structured-outputs/1401886) `gpt-6-luna` answering with two messages, working notes marked `commentary` and then the JSON marked `final_answer`, with reasoning off.
+2. **It never turned reasoning down.** Current models [reason at `medium` by default](https://developers.openai.com/api/docs/guides/reasoning.md), and reasoning counts against the adapter's 512 output tokens.
+3. **A used-up quota looked like an outage.** HTTP 429 answered `AI_UNAVAILABLE`, where Gemini's answers `AI_RATE_LIMITED`.
 
 Saved keys cover OpenAI, but how OpenAI answers the key check is unverified, as ADR-0041 says. No success test has run with it.
 
@@ -46,7 +46,7 @@ Saved keys cover OpenAI, but how OpenAI answers the key check is unverified, as 
 | The operator | Whether AI is on, which listed providers to offer, and any server of their own to add |
 | The user | Which offered provider to use, with their own key, after seeing where the text goes |
 
-With more than one provider offered and no saved key, Manager Web selects none in advance. Today it selects the first.
+With more than one provider offered and no saved key, Manager Web selects none in advance. Before step 1 it selected the first.
 
 ADR-0038's fixed rules hold, apart from the size, time and retry limits amended in §8: the person decides, secrets never reach a model, two parsers run before anyone sees a proposal, no item names, addresses or usernames go to a provider, and AI is off by default.
 
@@ -158,7 +158,7 @@ The owner can't test most of these. So a provider and model pair has one of two 
 **What stands in for a real key:**
 
 1. **Contract tests against documented answers.** For each entry, a mock server answers with the examples from the provider's own pages, with page and date recorded: success, reasoning beside the answer, refusal, cut-off answer, wrong key, quota and overload. It also rejects any request field the provider doesn't document.
-2. **One request with a made-up key.** Run by the maintainer once per provider and recorded, as done for Google in #613. It shows that the address and certificate are right and how a refused key is answered. It doesn't prove that a good key works, or that the header is the right one. It costs nothing and needs no account.
+2. **One request with a made-up key.** Run by the maintainer once per provider and recorded, as done for Google in #613. OpenAI's hasn't been sent: the maintainer's computer can't reach OpenAI's API. It shows that the address and certificate are right and how a refused key is answered. It doesn't prove that a good key works, or that the header is the right one. It costs nothing and needs no account.
 3. **A real model in the project's own checks, for the custom path.** A manually started GitHub job runs a small open model in a container beside Keynest's API. It proves the private address binding, the request and a real model's answer, for free and without the owner. The image and the model file are pinned by digest, and the job has no secrets. The 20 texts run too, but a small model's score is recorded, not required. **[needs verification]:** that a small model answers within 60 seconds on such a machine.
 
 **Moving to tried.** Anyone with a key can run the existing script, which step 1 teaches to take any offered provider. The bar stays 16 of 20, the first complete run counts, and the result page names the provider and model. The current 20 texts may be used for each provider as long as the shared instructions and fields haven't changed since run 3, because nothing was tuned on them. A change to those needs 20 new texts. A pair that runs and misses the bar loses the rules suggestion and keeps the explanation.
@@ -172,7 +172,7 @@ The owner can't test most of these. So a provider and model pair has one of two 
 - **Room for models that always think.** The limit stays 512 output tokens where thinking can be turned off. Some models, such as Kimi's K3 series, always think, and thinking counts against the limit. Their entries ask for the least thinking and allow 2,048. As `GeminiProvider` does today, each entry has a small table of model families and their thinking setting. A model the table doesn't know gets no thinking setting and the higher limit, so an operator's existing `KEYNEST_AI_OPENAI_MODEL` keeps working. The models Gemini's table already knows keep 512, as run 3 used. For listed providers, the time and answer-size limits don't change.
 - **Retry.** An answer with `x-should-retry: false` is never retried. Anthropic's 529, "temporarily overloaded", counts like the 503 that already gets one more attempt.
 
-**OpenAI, repaired.** It sends the lowest reasoning effort the model allows. It accepts `reasoning` items, and messages whose [`phase`](https://javadoc.io/static/com.openai/openai-java/4.42.0/com/openai/models/responses/ResponseOutputMessage.Phase.html) is `commentary`, without reading them. It needs exactly one other message, with `phase` absent or `final_answer`. Any other item is refused. HTTP 429 answers `AI_RATE_LIMITED`. The suggested model is `gpt-6-luna`, the [cheapest current one](https://developers.openai.com/api/docs/models/gpt-6-luna.md), which allows reasoning to be off. OpenAI lists no dated version of it, so it can change without notice.
+**OpenAI, repaired.** It turns reasoning off for the models whose own page says it can be, `gpt-6-luna` and `gpt-6-sol`. It accepts `reasoning` items, and messages whose [`phase`](https://javadoc.io/static/com.openai/openai-java/4.42.0/com/openai/models/responses/ResponseOutputMessage.Phase.html) is `commentary`, without reading them. It needs exactly one other message, with `phase` absent or `final_answer`. Any other item is refused. HTTP 429 answers `AI_RATE_LIMITED`. The suggested model is `gpt-6-luna`, the [cheapest current one](https://developers.openai.com/api/docs/models/gpt-6-luna.md), which allows reasoning to be off. OpenAI lists no dated version of it, so it can change without notice.
 
 **DeepSeek** uses the same adapter without `store` and `strict`, which its page doesn't document, and with effort `none`. Its entry says which fields to leave out.
 
@@ -222,7 +222,7 @@ Each step is its own PR with a review and the owner's yes.
 | Step | What | What changes for security |
 | --- | --- | --- |
 | 1 | OpenAI repaired, the list with its setting, the tried label and data notices, for OpenAI and Gemini | No new destination. The OpenAI answer reader accepts two more kinds of item, unread. A limit of 2,048 tokens for OpenAI and Gemini models Keynest doesn't know |
-| 2 | Anthropic | One new address. One more retried status |
+| 2 | Anthropic, and `x-should-retry: false` for every provider | One new address. One more retried status |
 | 3 | The shared Chat adapter with Kimi, Mistral, Groq and OpenRouter, and DeepSeek on the Responses adapter | Five new addresses, three of whose companies say they may train on text unless the user opts out. A higher token limit for models that always think |
 | 4 | Custom servers, the Compose file and the test with a real small model | **The largest change:** the first address not fixed in code, the first plain `http` and the first request without a key |
 | 5 | More providers from the list, a small PR each | One new address each |

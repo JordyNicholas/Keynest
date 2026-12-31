@@ -2,6 +2,8 @@ package dev.keynest.manager.ai;
 
 import dev.keynest.manager.config.AiOffer;
 import dev.keynest.manager.config.AiProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.Comparator;
@@ -11,14 +13,19 @@ import java.util.Map;
 /** ADR-0040 §2: a provider is offered only when AI is on and the operator has set that provider up. */
 @Component
 public class AiCatalog implements AiOffer {
-  /** OpenAI first, so an upgrade keeps the provider owners already used as the one chosen by default. */
+  /** The order Manager Web lists them in. With more than one it chooses none in advance (ADR-0042 §1). */
   private static final Map<String, Integer> ORDER = Map.of("openai", 0, "gemini", 1);
+  private static final Logger log = LoggerFactory.getLogger(AiCatalog.class);
   private final AiProperties properties;
   private final List<AiProvider> providers;
 
   public AiCatalog(AiProperties properties, List<AiProvider> providers) {
     this.properties = properties;
     this.providers = List.copyOf(providers);
+    var known = providers.stream().map(AiProvider::id).toList();
+    long unknown = properties.getProviders().stream().filter(name -> !known.contains(name)).count();
+    if (properties.isEnabled() && unknown > 0)
+      log.warn("KEYNEST_AI_PROVIDERS holds {} name(s) that Keynest has no provider for; they are ignored", unknown);
   }
 
   @Override
@@ -26,8 +33,10 @@ public class AiCatalog implements AiOffer {
     if (!properties.isEnabled())
       return List.of();
     return providers.stream().filter(AiProvider::configured)
-      .map(provider -> new Provider(provider.id(), provider.name())).sorted(Comparator
-        .comparing((Provider provider) -> ORDER.getOrDefault(provider.id(), ORDER.size())).thenComparing(Provider::id))
+      .map(provider -> new Provider(provider.id(), provider.name(), provider.model(), provider.tried(),
+        provider.notice()))
+      .sorted(Comparator.comparing((Provider provider) -> ORDER.getOrDefault(provider.id(), ORDER.size()))
+        .thenComparing(Provider::id))
       .toList();
   }
 

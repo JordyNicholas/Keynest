@@ -318,11 +318,27 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     expect(stopped).toHaveBeenCalledOnce();
   });
 
-  it('names the chosen provider, notes Gemini’s free tier and sends the chosen id (ADR-0040 §3)', () => {
-    const fixture = open(true, [], [{ id: 'gemini', name: 'Google Gemini' }, openai]);
+  it('chooses none of two in advance, shows the chosen one’s notice and sends its id (ADR-0040 §3, ADR-0042 §1)', () => {
+    const fixture = open(true, [], [{ id: 'gemini', name: 'Google Gemini', tried: true, notice: { company: 'Google',
+      training: 'On the free tier, Google may use it.', keeps: '55 days.', place: 'Any country.',
+      terms: 'https://ai.google.dev/gemini-api/terms', checkedOn: '2026-12-31' } }, openai]);
     const host: HTMLElement = fixture.nativeElement;
+    const select = host.querySelector('select[name=aiProvider]') as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect(host.querySelector('input[name=aiKey]')).toBeNull();
+    const area = host.querySelector('textarea[name=siteText]') as HTMLTextAreaElement;
+    area.value = '8 characters or more';
+    area.dispatchEvent(new Event('input'));
+    fixture.componentInstance.suggest();
+    fixture.detectChanges();
+    http.expectNone(suggest);
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('Choose an AI provider first.');
+    select.value = 'gemini';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(host.textContent).toContain('On the free tier, Google may use it.');
+    expect(host.textContent).not.toContain('Not tried yet');
     expect(host.textContent).toContain('Only the text above goes to Google Gemini, with your key');
-    expect(host.textContent).toContain('so paste only the site’s public rules.');
     expect(host.querySelector('input[name=aiKey]')?.closest('label')?.textContent).toContain('Google Gemini API key');
     fill(fixture, '8 characters or more');
     const first = http.expectOne(suggest);
@@ -330,7 +346,6 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     first.flush({ error: 'AI_RATE_LIMITED' }, { status: 429, statusText: 'Too Many Requests' });
     fixture.detectChanges();
     expect(host.textContent).toContain('quota with the provider is used up');
-    const select = host.querySelector('select[name=aiProvider]') as HTMLSelectElement;
     const key = host.querySelector('input[name=aiKey]') as HTMLInputElement;
     key.value = 'typed-for-gemini';
     select.value = 'openai';
@@ -338,7 +353,9 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     fixture.detectChanges();
     expect(key.value).toBe('');
     expect(host.textContent).toContain('Only the text above goes to OpenAI');
-    expect(host.textContent).not.toContain('public rules');
+    expect(host.textContent).not.toContain('On the free tier');
+    expect(host.textContent).toContain('Not tried yet. Keynest hasn’t tried OpenAI with a real key yet.');
+    expect(host.textContent).toContain('paste only the site’s public rules');
     fill(fixture, '8 characters or more');
     const second = http.expectOne(suggest);
     expect(second.request.body.providerId).toBe('openai');

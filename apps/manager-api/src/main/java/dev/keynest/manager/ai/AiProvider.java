@@ -1,5 +1,7 @@
 package dev.keynest.manager.ai;
 
+import dev.keynest.manager.config.AiOffer;
+
 /** Provider-neutral boundary. Credentials are transport-only, never prompt data. */
 public interface AiProvider {
   String id();
@@ -9,6 +11,21 @@ public interface AiProvider {
 
   /** Whether the operator has set this provider up; a provider that isn't is never offered or called (ADR-0040 §2). */
   boolean configured();
+
+  /** The model in use, which Manager Web names when nobody has tried it with a real key (ADR-0042 §6). */
+  default String model() {
+    return "";
+  }
+
+  /** Whether this provider and model passed the success test with a real key (ADR-0042 §6). */
+  default boolean tried() {
+    return false;
+  }
+
+  /** What the provider does with the text (ADR-0042 §5). Every real adapter has one; without it the page says so. */
+  default AiOffer.Notice notice() {
+    return null;
+  }
 
   String explain(PolicyFacts facts, ProviderCredential credential);
 
