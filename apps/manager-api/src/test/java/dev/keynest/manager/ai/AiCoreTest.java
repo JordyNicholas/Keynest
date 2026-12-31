@@ -191,6 +191,16 @@ class AiCoreTest {
     other.close();
   }
 
+  /** Set here and not left to Java's default, which a JVM option can switch off (ADR-0042 §4). */
+  @Test
+  void everyTransportAsksForTheServersNameToMatchItsCertificate() {
+    try (var hosted = new AiTransport(java.time.Duration.ofSeconds(1));
+      var own = AiTransport.forOwnServer(java.time.Duration.ofSeconds(1))) {
+      for (var transport : List.of(hosted, own))
+        assertThat(transport.client().sslParameters().getEndpointIdentificationAlgorithm()).isEqualTo("HTTPS");
+    }
+  }
+
   private static final class MutableClock extends Clock {
     long millis = 120_000;
     @Override

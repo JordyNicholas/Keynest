@@ -479,7 +479,7 @@ describe('Item rules editor: suggestions with a saved AI key (ADR-0041 §9)', ()
     http.expectOne(settings).flush({ rules, aiRulesSuggest: true, aiProviders });
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Loading…');
-    http.expectOne('/api/v1/account/ai-keys').flush({ available: true, secondFactor: true, providers: [], keys, uses: 0, confirmation });
+    http.expectOne('/api/v1/account/ai-keys').flush({ available: true, secondFactor: true, providers: aiProviders, keys, uses: 0, confirmation });
     fixture.detectChanges();
     return { fixture, host: fixture.nativeElement as HTMLElement };
   }
@@ -517,7 +517,7 @@ describe('Item rules editor: suggestions with a saved AI key (ADR-0041 §9)', ()
     expect(host.textContent).not.toContain('Checking your saved key…'); // OpenAI has none
     const typed = host.querySelector<HTMLInputElement>('input[name=aiKey]')!;
     typed.value = 'typed-for-openai';
-    http.expectOne('/api/v1/account/ai-keys').flush({ available: true, secondFactor: true, providers: [], keys: [key], uses: 0,
+    http.expectOne('/api/v1/account/ai-keys').flush({ available: true, secondFactor: true, providers: [{ id: 'openai', name: 'OpenAI' }, { id: 'gemini', name: 'Google Gemini' }], keys: [key], uses: 0,
       confirmation: { until: '2999-01-01T00:00:00Z', usesLeft: 50, saveUntil: null } });
     const request = http.expectOne(suggest);
     expect(request.request.body).toEqual({ providerId: 'gemini', text: 'At least 10 characters.', savedKey: true });

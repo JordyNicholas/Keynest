@@ -86,7 +86,8 @@ final class AiTransport implements AutoCloseable {
     return parameters;
   }
 
-  private synchronized HttpClient client() {
+  // Package-private so that a test can read its settings.
+  synchronized HttpClient client() {
     if (closed)
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     if (client == null)

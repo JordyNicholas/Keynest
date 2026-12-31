@@ -183,7 +183,7 @@ describe('PolicyExplanationComponent', () => {
 
 /** #413 slice 8a: browser-cookie builds send the CSRF header and the key header, never a bearer. */
 const KEY = { providerId: 'gemini', providerName: 'Google Gemini', savedAt: '2026-12-31T10:00:00Z', lastUsedAt: null, refusedAt: null };
-const NO_KEYS = { available: true, secondFactor: true, providers: [], keys: [], uses: 0, usesSince: null, confirmation: null };
+const NO_KEYS = { available: true, secondFactor: true, providers: [{ id: 'openai', name: 'OpenAI' }, { id: 'gemini', name: 'Google Gemini' }], keys: [], uses: 0, usesSince: null, confirmation: null };
 const CONFIRMED = { ...NO_KEYS, keys: [KEY], confirmation: { until: '2999-01-01T00:00:00Z', usesLeft: 50, saveUntil: null } };
 
 describe('PolicyExplanationComponent in browser-cookie builds', () => {

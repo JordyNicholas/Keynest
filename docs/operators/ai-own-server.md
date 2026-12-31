@@ -33,7 +33,7 @@ The local Compose file is a demo with public passwords ([local setup](local-setu
 | Setting (`KEYNEST_AI_CUSTOM_0_…` to `KEYNEST_AI_CUSTOM_4_…`) | Meaning |
 | --- | --- |
 | `NAME` | What users see, 1 to 40 characters. Give each server its own |
-| `URL` | Scheme, host, port and base path, such as `http://192.168.1.20:11434/v1`. Keynest adds `/chat/completions`. No user name, query or `..` |
+| `URL` | Scheme, host, port and base path, such as `http://192.168.1.20:11434/v1`. Keynest adds `/chat/completions`. At most 300 characters, with no user name, query or `..` |
 | `MODEL` | The model's name as that server knows it, such as `qwen2.5:7b` |
 | `NETWORK` | `private` for this computer or a private network, or `public`. There is no default |
 | `KEY` | `none`, or `user` when each user brings a key |
@@ -82,7 +82,8 @@ Link-local addresses, where most clouds hand out a machine's own credentials, ar
 - **Time.** A request may take 60 seconds in all instead of 15, because a computer at home can be slow to load a model. A reverse proxy in front of Keynest must wait longer than that, for example `proxy_read_timeout 75s` in nginx.
 - **One at a time.** All your servers together get one request at a time, so that a slow one can't hold up the other providers. A second one is told to try again later.
 - **No key needed.** With `KEY=none`, any signed-in user can use the server, within the [AI limits](../api/policy-explanations.md#configuration-and-limits). A request that carries a key is refused.
-- **Saved keys.** With `KEY=user`, users can save a key ([guide](saved-ai-keys.md)). Keynest can't check it first. If you change the server's address or model, a saved key isn't used for the new one. Its owner sees "A server that is no longer offered" and can remove it.
+- **Saved keys.** With `KEY=user`, users can save a key ([guide](saved-ai-keys.md)). Keynest can't check it first. If you change the server's address or model, a saved key isn't used for the new one. Its owner sees "A server that is no longer offered" and can remove it. The same happens while you set `KEY=none`.
+- **Changing a server.** After you put another server in the same place, ask users to reload Keynest. A page that was already open can still show the old name.
 - **What users read.** Always "Not tried yet", that you set the server up, whether it is on a private network or the public internet, and that Keynest can't see what it does with their text. They never see its address. With `KEY=user`, the ID that pages use for the server is made from its address and model, so a signed-in user who guesses both could confirm the guess.
 - **Answers.** Servers differ in how well they keep to a schema, so Keynest sends the schema twice, in the request's own field and in the instructions. It repairs no answer: anything but the exact fields is refused, and the user is told that Keynest couldn't read it.
 

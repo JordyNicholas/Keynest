@@ -216,9 +216,19 @@ describe('Saved AI keys (ADR-0041)', () => {
       click('.saved-key-remove');
       expect(host.querySelector('#saved-key-remove-question')!.textContent).toContain('no longer offered? Keynest can’t use this key any more.');
       click('#saved-key-remove-confirm');
-      http.expectOne(`${URL}/${id}/remove`).flush({});fixture.detectChanges();
+      http.expectOne(`${URL}/${id}/remove`).flush({ removed: true });
+      listed(EMPTY);fixture.detectChanges();
       expect(host.querySelector('#saved-keys-notice')!.textContent).toContain('also revoke it on that server.');
       expect(host.textContent).not.toContain(id);
+    });
+
+    it('starts with a key that can be used, not with one for a server that is gone or that now needs none (ADR-0042 §4)', () => {
+      const gone = { ...KEY, providerId: 'custom-0123456789abcdef012345678', providerName: 'custom-0123456789abcdef012345678' };
+      open({ ...EMPTY, keys: [gone, KEY] });
+      const ai = TestBed.inject(AiProviders);
+      ai.check();http.expectOne('/api/v1/account/password-policy').flush({ aiProviders: [BOTH[0], { ...BOTH[1], needsKey: false }] });
+      expect(ai.chosen()?.id).toBe('gemini');
+      expect(TestBed.inject(SavedAiKeys).forChosen()).toBeNull();
     });
 
     it('names the company to check a refused key at', () => {
