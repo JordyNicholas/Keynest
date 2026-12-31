@@ -102,12 +102,14 @@ Agents are in between. Claude Code [uses 2026-07-28](https://code.claude.com/doc
 | From a web page | `403` |
 | A cookie and a token together | `400`, as today |
 | No token, or one that is wrong, expired or disconnected | `401` with `WWW-Authenticate`, naming the metadata address and the scope. All look the same |
+| A wrong password, code or passkey when approving | `403` with a code of its own, as for saved AI keys |
+| Already 10 connections, or 10 agents added by hand | `409`; the page says to remove one first |
 | Approving closed after five wrong answers | `403` with a code of its own; the page says to sign in again |
 | Over a limit | `429` with `Retry-After`; `503` if the limits can't be checked |
 | 2026-07-28: missing or mismatched headers; unknown version; unknown method | `400` with `-32020`; `400` with `-32022` and the supported versions; `404` with `-32601` |
 | 2025-11-25: unknown method | `200` with `-32601` |
-| Unknown tool or input | `400` with `-32602` for 2026-07-28, `200` with `-32602` for 2025-11-25. **[needs verification]** against the conformance suite |
-| A domain that isn't a plain host name | A tool answer marked as an error |
+| Unknown tool, or a request that isn't a tool call | `400` with `-32602` for 2026-07-28, `200` with `-32602` for 2025-11-25. **[needs verification]** against the conformance suite |
+| Input that a tool refuses, such as an extra field or a domain that isn't a plain host name | A tool answer marked as an error, as both versions ask, so the agent can correct itself |
 | A bad exchange | `400` with OAuth's own codes: `invalid_grant`, `invalid_request`, `invalid_client`, `invalid_target`, and `unsupported_grant_type` for anything but the one-time code, such as a refresh |
 | Revoking an unknown or ended token | `200`, as for a live one, so the route tells nobody whether a token exists |
 | A bad approval request | §3 |
@@ -258,7 +260,7 @@ Step 5, a login for one task with the owner's approval, needs its own ADR. This 
 | 2 | **Manager Web:** the approval page, Connected agents and adding an agent by hand | A new page that sends the browser to another address, and one more place to return to after sign-in |
 | 3 | **Guides:** connecting an agent, the operator page with proxy examples, the API reference, the threat model | None |
 
-It comes after `keynest run` in the plan's order, and nothing in it depends on that work. Turning the switch off undoes it. A release without it ignores the two tables, and so wouldn't end connections on a password change. Before going back to one, the operator starts once with the switch off, which ends every connection. The rollback guide says so.
+It comes after `keynest run` in the plan's order, and nothing in it depends on that work. Turning the switch off undoes it. A release without it ignores the two tables, and so wouldn't end connections on a password change. Before going back to one, the operator starts once with the switch off, which ends every connection. If that was skipped, the operator starts the newer release once with the switch off before turning it on again; the older one has no agent routes, so nothing can use a token meanwhile. The rollback guide says so.
 
 **Checked by hand after step 2, before the guide says it works:** the owner turns the switch on at the test site, connects Claude Code and disconnects it. The test site follows `main`, so it can't be earlier. The site has to be opened first: it sleeps, takes minutes to wake, and Claude waits 10 seconds. Nobody can test other agents yet, and the guide says which were tried.
 
