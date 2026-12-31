@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed** — December 31, 2026 (America/Sao_Paulo). It is step 2 of the [AI plan](ADR-0038-ai-plan.md), widened at the owner's request. Nothing is built until the owner accepts it, and each build step changes where AI data can go, so each needs the owner's yes before it merges. On acceptance it amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md), [ADR-0019](ADR-0019-ai-egress-boundaries.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0039](ADR-0039-policy-help.md), [ADR-0040](ADR-0040-gemini-provider.md) and [ADR-0041](ADR-0041-saved-ai-keys.md) as §8 says.
+**Accepted** — December 31, 2026 (America/Sao_Paulo; #617, owner decision D42). It is step 2 of the [AI plan](ADR-0038-ai-plan.md), widened at the owner's request. Each build step changes where AI data can go, so each needs the owner's yes before it merges. Nothing is built yet. Once built, it amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md), [ADR-0019](ADR-0019-ai-egress-boundaries.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0039](ADR-0039-policy-help.md), [ADR-0040](ADR-0040-gemini-provider.md) and [ADR-0041](ADR-0041-saved-ai-keys.md) as §8 says.
 
 **What the owner asked for, December 31, 2026:**
 
@@ -10,7 +10,9 @@
 - For the own model, both a computer at home and a hosted server. The owner has no Anthropic or OpenAI key and runs no local model, so can't test them: "we can base the implementation on what we built for Gemini as the standard and expand this to other providers", and "the more options of AI providers we cover on Keynest, the better".
 - "Kimi, DeepSeek, and any AI tools that make sense here. My thought is that Keynest accepts AI regardless of it's provider, keeping the decision of which one to use for the user."
 
-**Already settled by the owner.** The maintainer suggested one limit: users pick from a reviewed list, and only the person running the server can add another address, because a user who could type one could point the server at private systems. The owner answered "Agreed." That settles the limit, not the rest of this design.
+**Already settled by the owner.** The maintainer suggested one limit: users pick from a reviewed list, and only the person running the server can add another address, because a user who could type one could point the server at private systems. The owner answered "Agreed." That settled the limit, not the rest of this design.
+
+**Owner decision, December 31, 2026 (D42).** The maintainer summarized the design with its build order, what the OpenAI code can't do today, which providers may train on what is sent, and the choice between labelling untried providers and hiding them, and suggested accepting it as written. The owner answered: "Accept the design". So untried providers may be offered with the label in §6, once the operator names them, in the build order below.
 
 No new AI feature is in this ADR. The two existing ones, the policy explanation and the rules suggestion, get more providers.
 
@@ -227,7 +229,9 @@ Each step is its own PR with a review and the owner's yes.
 
 Guides and the threat model change with each step. Turning a step's setting off undoes it, and no step needs a database migration.
 
-## Open choices for the owner, with the maintainer's suggestions
+## Choices the owner made (D42), with the maintainer's suggestions
+
+The owner accepted all three suggestions.
 
 1. **May Keynest offer providers nobody has tried with a real key?** Suggestion: yes, with the label in §6, and only when the operator names them. The other way is to hold each one back until someone runs the test, which could leave most of the list unavailable for a long time.
 2. **Which providers first?** Suggestion: OpenAI, Anthropic, then Kimi, DeepSeek, Mistral, Groq and OpenRouter together, then your own servers. Kimi, DeepSeek and Mistral say they may train on what is sent unless the user opts out, and Mistral's free plan may too. The page tells the user before they choose.
