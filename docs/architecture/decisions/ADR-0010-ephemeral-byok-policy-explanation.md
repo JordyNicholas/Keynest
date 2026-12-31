@@ -10,6 +10,8 @@ Accepted in maintainer-approved PR #96 on November 11, 2026. This document adds 
 
 **Amended by [ADR-0039 §7](ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026) (owner decision D40, December 28, 2026).** Automatic retries change from none to at most one more attempt, only after a 502 or 503 answer or a connection that couldn't be made, within the same 15-second total; a slow or lost answer is still never sent again. The rules suggestion answers fixed fields instead of a Password Rules string, and Keynest writes the rules. AI events add the provider's HTTP status and the number of attempts. Everything else here stands.
 
+**Amended by [ADR-0041](ADR-0041-saved-ai-keys.md) (owner decision D41, December 28, 2026).** One exception to the key serving one invocation and never being stored: an owner with two-step sign-in on may save their own key, sealed, with a remove route and no readback. The two AI routes take one optional field, `savedKey`, in place of the key header. Saving adds one fixed, read-only address per provider that checks the key. It is off until the operator sets `KEYNEST_AI_SAVED_KEYS_ENABLED`, and a key given per request stays as decided here.
+
 ## Context
 
 The charter requires optional, provider-neutral AI using user-owned credentials. Core libraries, vault, sessions, policy validation and readiness already work without AI. Provider networking would add credential custody and third-party data disclosure. The first implementation needs a narrow, testable path before policy mutations or agent permissions are introduced.

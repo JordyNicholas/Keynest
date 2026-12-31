@@ -14,6 +14,8 @@
 
 On question 5 he answered the same day that his key's project is on the free tier ("Free tier"), so the success test run costs nothing and falls under Google's free-tier terms. The suggestion of a dedicated key limited to the Generative Language API stands.
 
+**Amended by [ADR-0041](ADR-0041-saved-ai-keys.md) (owner decision D41, December 28, 2026).** Gemini gains one more fixed address, `GET …/v1beta/models/{model}`, to check a key while it is saved, and a saved key may stand in for the one given per request.
+
 ## Context
 
 Both AI features call one port, `AiProvider`, today with one adapter: OpenAI's Responses API at one fixed address. The features are the policy explanation (ADR-0010) and rules suggested from a site's pasted text (ADR-0039). The request names the provider with `providerId`, and Manager Web always sends `openai`.

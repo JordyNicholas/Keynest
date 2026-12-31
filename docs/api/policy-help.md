@@ -39,7 +39,7 @@ The Manager API and Manager Web implement [ADR-0039](../architecture/decisions/A
 
 ## Rules suggestion
 
-`POST /api/v1/ai/rules/suggest` takes exactly these two fields:
+`POST /api/v1/ai/rules/suggest` takes these two fields, and `"savedKey": true` when a browser session uses the owner's [saved key](saved-ai-keys.md#using-a-saved-key):
 
 ```json
 {"providerId": "openai", "text": "Use 10 to 20 lowercase letters and numbers, with at least one number."}
@@ -47,7 +47,7 @@ The Manager API and Manager Web implement [ADR-0039](../architecture/decisions/A
 
 `providerId` is `openai` or `gemini` ([ADR-0040](../architecture/decisions/ADR-0040-gemini-provider.md)), and must be one the server offers; any other answers `400 AI_PROVIDER_UNSUPPORTED` before admission, with no call.
 
-The provider key goes in `X-Keynest-AI-Key`, as for the [explanation](policy-explanations.md).
+Otherwise the provider key goes in `X-Keynest-AI-Key`, as for the [explanation](policy-explanations.md).
 
 - **What the text may hold.** 1 to 2,048 characters, not blank, with no control characters other than tab and new lines, no Unicode line or paragraph separators, and no `KEYNEST_DATA` marker. A body is at most 8 KiB. Extra fields or a second key header are refused before any provider call.
 - **What the provider receives.** A fixed instruction, which describes a few plain fields to fill in from the text, what to leave out and three worked examples of its own, then the text inside a delimited data block, with a strict schema of those fields ([ADR-0039 §7](../architecture/decisions/ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026)). Nothing else: no item, account or Vault data. The OpenAI adapter sends `store:false`, no tools and at most 512 output tokens. `store:false` doesn't mean OpenAI keeps nothing; its own retention terms still apply. The Gemini adapter sends the same instruction, text block and schema to `generateContent`, with no tools and at most 512 output tokens; on Gemini's free tier Google may use and review what is sent (see [the explanation guide](policy-explanations.md#provider-references-checked-for-implementation)).
