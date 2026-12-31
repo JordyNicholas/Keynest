@@ -35,6 +35,14 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     throw new Error(`no ${url} request`);
   }
 
+  /**
+   * Waits until a message between tabs, or an answer to one, has had its effect: a busy runner can take longer than any
+   * fixed pause. A pause of 20 ms stays only where nothing should happen, where being late can't fail the test.
+   */
+  function heard(effect: () => void): Promise<void> {
+    return vi.waitFor(effect, { timeout: 2000, interval: 5 });
+  }
+
   function control(request: TestRequest, csrf: string | null) {
     expect(request.request.method).toBe('POST');
     expect(request.request.headers.get('X-Keynest-Browser')).toBe('1');
@@ -431,21 +439,18 @@ describe('BrowserSessionService (#413 slice 4)', () => {
     other.postMessage('signed-in');
     const marker = auth.token();
     (await next(BOOTSTRAP)).flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'current-csrf' });
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await heard(() => expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('current-csrf'));
     expect(auth.signedIn()).toBe(true);
-    expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('current-csrf');
     // The same session is not a session change for the pages: the marker is kept.
     expect(auth.token()).toBe(marker);
     // A different account presented by the server is a change.
     other.postMessage('signed-in');
     (await next(BOOTSTRAP)).flush({ authenticated: true, email: 'other@example.invalid', csrf: 'other-csrf' });
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(auth.email()).toBe('other@example.invalid');
+    await heard(() => expect(auth.email()).toBe('other@example.invalid'));
     expect(auth.token()).not.toBe(marker);
     other.postMessage('signed-out');
     (await next(BOOTSTRAP)).flush({ authenticated: false, csrf: 'bootstrap-csrf' });
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(auth.signedIn()).toBe(false);
+    await heard(() => expect(auth.signedIn()).toBe(false));
     // A signed-out tab ignores notices and allocates nothing.
     other.postMessage('signed-in');
     await new Promise(resolve => setTimeout(resolve, 20));
@@ -521,8 +526,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       expect(await result).toEqual({ outcome: 'done', confirmation });
       expect(auth.token()).toBe(marker);expect(auth.emailVerified()).toBe(true);
       expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('new-csrf');
-      await new Promise(resolve => setTimeout(resolve, 20));channel.close();
-      expect(told).toEqual(['signed-in']);
+      await heard(() => expect(told).toEqual(['signed-in']));channel.close();
     });
 
     it('changes nothing on a wrong answer', async () => {
@@ -591,8 +595,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       request.flush(null, { status: 204, statusText: 'No Content' });
       expect(await result).toEqual({ outcome: 'done' });
       expect(auth.signedIn()).toBe(false);
-      await new Promise(resolve => setTimeout(resolve, 20));channel.close();
-      expect(told.length).toBe(1);
+      await heard(() => expect(told.length).toBe(1));channel.close();
     });
 
     it('keeps the tab signed in on a wrong password and reports the fixed error', async () => {

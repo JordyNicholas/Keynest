@@ -623,10 +623,14 @@ async function main() {
     const secret = remember(JSON.parse(seeded.text).password);
 
     stage = 'LAUNCH';
+    const launching = Date.now();
     browser = await puppeteer.launch(BROWSER === 'firefox' ? {
       // The front listens on IPv4 loopback only, so localhost must not resolve to ::1 first.
       browser: 'firefox', executablePath: process.env.FIREFOX_BIN,
       headless: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
+      // The job's first Firefox start reads it from a cold disk while the API, PostgreSQL and Docker share the runner. In
+      // CI run 53034484471 `firefox --version` alone took 8 s (usually 1 to 3) and the 30 s default was not enough.
+      timeout: 120_000,
       // Firefox writes its tabs to disk every 15 s, and less often when idle; every second lets the AI key's check see it.
       extraPrefsFirefox: { 'network.dns.disableIPv6': true, 'browser.sessionstore.interval': 1000,
         'browser.sessionstore.interval.idle': 1000 },
@@ -636,6 +640,7 @@ async function main() {
       args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking', '--ignore-certificate-errors',
         '--host-resolver-rules=MAP localhost 127.0.0.1'],
     });
+    console.log(`KEYNEST_BROWSER_SESSION_LAUNCHED in ${Date.now() - launching} ms`);
     const a = await browser.newPage();
     // Firefox can open a new page behind the start tab, where rendering is throttled; Chrome headless never does.
     await a.bringToFront();

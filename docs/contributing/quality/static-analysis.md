@@ -48,7 +48,7 @@ From the repository root, with the supported JDK, Maven and Docker for existing 
 ```bash
 python3 scripts/java_formatting.py check
 python3 -m unittest discover -s scripts/tests -p 'test_java_analysis.py'
-mvn -B -Pcoverage,static-analysis clean test spotbugs:spotbugs
+mvn -B -Pcoverage,static-analysis clean test com.github.spotbugs:spotbugs-maven-plugin:spotbugs
 python3 scripts/check_java_analysis.py
 python3 scripts/verify_java_analysis.py
 python3 scripts/check_java_coverage.py
