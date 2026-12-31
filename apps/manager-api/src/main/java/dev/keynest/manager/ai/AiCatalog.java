@@ -14,7 +14,7 @@ import java.util.Map;
 @Component
 public class AiCatalog implements AiOffer {
   /** The order Manager Web lists them in. With more than one it chooses none in advance (ADR-0042 §1). */
-  private static final Map<String, Integer> ORDER = Map.of("openai", 0, "gemini", 1);
+  private static final Map<String, Integer> ORDER = Map.of("openai", 0, "anthropic", 1, "gemini", 2);
   private static final Logger log = LoggerFactory.getLogger(AiCatalog.class);
   private final AiProperties properties;
   private final List<AiProvider> providers;

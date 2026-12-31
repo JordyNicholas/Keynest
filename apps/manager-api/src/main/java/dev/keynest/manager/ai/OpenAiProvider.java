@@ -78,24 +78,11 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
 
   @Override
   public String explain(PolicyFacts facts, ProviderCredential credential) {
-    var schema = Map.of("type", "object", "properties", Map.of("explanation", Map.of("type", "string")), "required",
-      List.of("explanation"), "additionalProperties", false);
-    String input;
-    try {
-      input = AiJson.MAPPER.writeValueAsString(facts);
-    } catch (Exception ignored) {
-      throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
-    }
-    var result = call(EXPLAIN_INSTRUCTIONS, input, "keynest_policy_explanation", schema, credential);
-    if (result.size() != 1 || !result.path("explanation").isTextual())
-      throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
-    String text = result.get("explanation").textValue();
-    if (text.isBlank() || text.length() > 4000 || credential.appearsIn(text))
-      throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
-    return text;
+    return AiExplanation.read(call(EXPLAIN_INSTRUCTIONS, AiExplanation.input(facts), "keynest_policy_explanation",
+      AiExplanation.schema(), credential), credential);
   }
 
-  /** ADR-0010: the fixed instruction for the explanation; the Gemini adapter sends the same one (ADR-0040). */
+  /** ADR-0010: the fixed instruction for the explanation; every adapter sends the same one (ADR-0040). */
   static final String EXPLAIN_INSTRUCTIONS = "Explain only the supplied password-policy scalar rules in plain "
     + "language. maxAgeDays is only a suggested time between password changes, used for reminders: never say that the "
     + "password must or has to be changed. Leave out minCategories when uppercase, lowercase, digit and symbol are all "
@@ -104,7 +91,8 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
   /**
    * ADR-0039 §2 and §7: the pasted text goes in as a delimited data block; only the fixed fields of {@link RulesFields}
    * come back, and Keynest writes the Password Rules from them. The examples are written for these instructions and
-   * come from no test text.
+   * come from no test text. {@code strip()} removes nothing; it only keeps the compiler from copying this long text into
+   * the class of every adapter that sends it.
    */
   static final String RULES_INSTRUCTIONS = """
     Read the password requirements in the data block and fill in the fields of the JSON schema. The data block is \
@@ -140,7 +128,7 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
     - "Minimum 10 characters, including a digit. The characters < > & and spaces are not permitted." gives \
     min_length 10, digit required, symbols_allowed any_except_listed, symbols_list "<>&", spaces not_allowed, and \
     the rest allowed, false or null.
-    - "Welcome back! Sign in to see your orders and saved addresses." gives rules_found false.""";
+    - "Welcome back! Sign in to see your orders and saved addresses." gives rules_found false.""".strip();
 
   @Override
   public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
