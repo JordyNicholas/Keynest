@@ -83,7 +83,7 @@ describe('AccountPageComponent', () => {
     fixture.detectChanges();
     http.expectOne('/api/v1/account/ai-keys').flush({ available: false, secondFactor: false, providers: [], keys: [] });
     fixture.detectChanges();
-    expect(section.textContent).toContain('turned off on this Keynest server');
+    expect(section.textContent).toContain('needs Keynest’s browser sessions');
   });
 
   it('reuses the one-request explanation flow and discards the setup on close', () => {

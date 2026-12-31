@@ -550,6 +550,21 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       expect(auth.signedIn()).toBe(false);
     });
 
+    it('waits for a confirmation under way before it says whether a refused request’s session is over', async () => {
+      configure();
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+      const confirmed = sessions.confirmAiKeys({ code: '123456' });
+      const request = await next(CONFIRM);
+      const live = sessions.stillSignedIn();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      http.expectNone(BOOTSTRAP);
+      request.flush({ csrf: 'new-csrf', confirmation });
+      expect((await confirmed).outcome).toBe('done');
+      (await next(BOOTSTRAP)).flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'newer-csrf' });
+      expect(await live).toBe(true);
+      expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('newer-csrf');
+    });
+
     it('asks for a passkey by the step it is for', async () => {
       configure();
       auth.setBrowserSession('owner@example.invalid', 'session-csrf');

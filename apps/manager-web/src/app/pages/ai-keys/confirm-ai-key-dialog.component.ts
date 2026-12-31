@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, HostListener, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, Injector, afterNextRender, effect, inject, signal, viewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -46,6 +46,7 @@ export class ConfirmAiKeyDialogComponent {
   readonly dialog = inject<MatDialogRef<ConfirmAiKeyDialogComponent, AiKeyConfirmation | false>>(MatDialogRef);
   readonly saving = inject<ConfirmAiKeyPurpose>(MAT_DIALOG_DATA) === 'save';
   private readonly auth = inject(AuthService);
+  private readonly injector = inject(Injector);
   private readonly browser = inject(BrowserSessionService);
   private readonly passkeyPrompt = inject(Passkeys);
   readonly passkeys = this.passkeyPrompt.supported();
@@ -118,7 +119,11 @@ export class ConfirmAiKeyDialogComponent {
 
   @HostListener('document:visibilitychange') conceal(): void { this.clear(); }
 
-  private refuse(message: string): void { this.busy.set(false);this.error.set(message); }
+  /** The fields come back enabled, and the focus goes to the first one that has to be typed again. */
+  private refuse(message: string): void {
+    this.busy.set(false);this.error.set(message);
+    afterNextRender(() => (this.password() ?? this.code())?.nativeElement.focus(), { injector: this.injector });
+  }
   private current(): boolean { return !!this.session && this.auth.token() === this.session; }
   private clear(): void {
     for (const field of [this.password(), this.code()]) if (field) field.nativeElement.value = '';

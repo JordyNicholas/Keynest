@@ -1,4 +1,4 @@
-import { Component, ElementRef, Injector, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
 import { Subscription, finalize } from 'rxjs';
@@ -25,6 +25,9 @@ export class SavedAiKeysComponent {
   private readonly auth = inject(AuthService);
   private readonly sessions = inject(BrowserSessionService);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
+  /** A session kept in the browser's cookie can save and use keys; a bearer session can only list and remove them. */
+  readonly browserSession = this.auth.browserCookie;
   private request?: Subscription;
   private readonly keyInput = viewChild<ElementRef<HTMLInputElement>>('newKey');
   private readonly top = viewChild<ElementRef<HTMLElement>>('top');
@@ -86,7 +89,8 @@ export class SavedAiKeysComponent {
     this.focus(this.top);
   }
 
-  /** The key stays in its field until Keynest knows it's the owner, so closing that question loses nothing. */
+  /** The key stays in its field until Keynest knows it's the owner, and returns there if it has to ask a second time, so
+   * closing that question loses nothing. */
   save(event: Event): void {
     event.preventDefault();
     const providerId = this.saving();
@@ -100,6 +104,7 @@ export class SavedAiKeysComponent {
     }
     const session = this.auth.token();
     let key = '';
+    let answered = false;
     this.request = this.saved.save(providerId, () => {
       this.busy.set(true);
       key ||= this.keyInput()?.nativeElement.value ?? '';
@@ -107,6 +112,7 @@ export class SavedAiKeysComponent {
       return key;
     }).pipe(finalize(() => { key = '';this.busy.set(false); })).subscribe({
       next: ({ checked }) => {
+        answered = true;
         if (this.auth.token() !== session) return;
         this.reset();
         this.notice.set(checked ? `${name} accepted this key, and Keynest saved it.`
@@ -117,6 +123,10 @@ export class SavedAiKeysComponent {
         if (this.auth.token() !== session) return;
         this.error.set(this.message(failure, name, 'save'));
         this.focus(this.keyInput);
+      },
+      complete: () => {
+        const field = this.keyInput()?.nativeElement;
+        if (!answered && key && field && this.auth.token() === session) field.value = key;
       },
     });
   }
@@ -134,7 +144,11 @@ export class SavedAiKeysComponent {
         this.notice.set(`Your saved ${key.providerName} key is removed. Older backups of this server can still hold it, encrypted. To make this key useless everywhere, also revoke it at ${company(key)}.`);
         this.focus(this.top);
       },
-      error: (failure) => { if (this.auth.token() === session) this.error.set(this.message(failure, key.providerName, 'remove')); },
+      error: (failure) => {
+        if (this.auth.token() !== session) return;
+        this.error.set(this.message(failure, key.providerName, 'remove'));
+        this.focus(this.confirmRemove);
+      },
     });
   }
 
@@ -156,6 +170,8 @@ export class SavedAiKeysComponent {
   }
 
   private focus(target: () => ElementRef<HTMLElement> | undefined): void {
+    // The section can close while a request is still running.
+    if (this.destroyRef.destroyed) return;
     afterNextRender(() => target()?.nativeElement.focus(), { injector: this.injector });
   }
 

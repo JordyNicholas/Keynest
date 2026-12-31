@@ -373,7 +373,7 @@ async function passkeys(a, { email, owned, replacement, key, recoveryCodes, code
  * asks nothing more; and remove it. The fixture's API can't reach any provider (compose.browser-session.yml), so saving
  * reports an unchecked key and using it fails only once the key was read. Returns the step of the code it used.
  */
-async function savedAiKey(a, b, { email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies }) {
+async function savedAiKey(a, b, { browser, plainPage, profile, email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies }) {
   const answered = (page, path) => page.waitForResponse(response => new URL(response.url()).pathname === path
     && response.request().method() === 'POST');
   const rows = () => sql(`SELECT COUNT(*) FROM account_ai_keys WHERE ${owned};`);
@@ -386,14 +386,34 @@ async function savedAiKey(a, b, { email, owned, replacement, key, codeStepUsed, 
   await b.waitForSelector('form input[name="label"]', { visible: true });
   await fillIn(b, 'form input[name="label"]', typedLabel);
 
+  // The check for the key below means something only if this browser, as launched here, does keep an ordinary field on
+  // disk while its tab is open. The time that takes is then the time the key stays in its field.
+  stage = 'AI_KEY_DISK_CONTROL';
+  const plain = await browser.newPage();
+  await plain.bringToFront();
+  await plain.goto(plainPage, { waitUntil: 'load' });
+  await plain.type('#control', diskControl);
+  const typedAt = Date.now();
+  while (!(await onDisk(profile, diskControl))) {
+    assert.ok(Date.now() - typedAt < 60000, 'the browser keeps an ordinary field on disk');
+    await new Promise(done => setTimeout(done, 500));
+  }
+  const keptAfter = Date.now() - typedAt;
+
   stage = 'AI_KEY_SAVE';
   await a.bringToFront();
   await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
   await clickOn(a, '#ai-settings summary');
+  await settled(a, '#saved-key-add');
   await clickOn(a, '#saved-key-add');
-  // Browsers save a tab's form fields to disk within seconds, so the key stays in its field for a while.
   await fillIn(a, '#saved-key-value', aiKey);
-  await new Promise(done => setTimeout(done, 6000));
+  // Twice as long as the ordinary field took, and looking all the while, since a browser can also rewrite its files.
+  for (const started = Date.now(); Date.now() - started < Math.max(6000, 2 * keptAfter);) {
+    assert.ok(!(await onDisk(profile, aiKey)), 'no AI key on disk while it is in its field');
+    await new Promise(done => setTimeout(done, 500));
+  }
+  await plain.close();
+  await a.bringToFront();
   await clickOn(a, '#saved-key-save');
   await a.waitForSelector('#confirm-ai-key-password', { visible: true });
   await dialogSettled(a);
@@ -435,6 +455,7 @@ async function savedAiKey(a, b, { email, owned, replacement, key, codeStepUsed, 
   await a.bringToFront();
   await clickOn(a, '#ai-settings details + details summary');
   await a.waitForSelector('kn-saved-key-note', { visible: true });
+  await settled(a, 'kn-policy-explanation button[type="submit"]');
   assert.equal(await a.$('#provider-key'), null, 'no key field while the saved key is used');
   const used = answered(a, '/api/v1/ai/policy/explain');
   await clickOn(a, 'kn-policy-explanation button[type="submit"]');
@@ -481,9 +502,10 @@ function mozLz4(file) {
 async function onDisk(profile, value) {
   for (const entry of await readdir(profile, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
-    // A closing browser can still remove its own temporary files.
+    // The browser is still at work: a file can go away, or be half written and then not unpack until the next look.
     const raw = await readFile(join(entry.parentPath, entry.name)).catch(() => Buffer.alloc(0));
-    const file = mozLz4(raw);
+    let file = raw;
+    try { file = mozLz4(raw); } catch { /* looked at as it is */ }
     if (file.includes(value, 0, 'utf8') || file.includes(value, 0, 'utf16le')) return true;
   }
   return false;
@@ -607,7 +629,9 @@ async function main() {
       // The front listens on IPv4 loopback only, so localhost must not resolve to ::1 first.
       browser: 'firefox', executablePath: process.env.FIREFOX_BIN,
       headless: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
-      extraPrefsFirefox: { 'network.dns.disableIPv6': true },
+      // Firefox writes its tabs to disk every 15 s, and less often when idle; every second lets the AI key's check see it.
+      extraPrefsFirefox: { 'network.dns.disableIPv6': true, 'browser.sessionstore.interval': 1000,
+        'browser.sessionstore.interval.idle': 1000 },
     } : {
       ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' }),
       headless: true, pipe: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
@@ -1201,21 +1225,10 @@ async function main() {
     for (const entry of await cookies()) remember(entry.value);
     assert.equal(sql(`SELECT COUNT(*) FROM account_recovery_codes WHERE used_at IS NOT NULL AND ${owned};`), '1',
       'the recovery code is spent');
-    const aiKeyStep = await savedAiKey(a, b, { email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies });
+    const aiKeyStep = await savedAiKey(a, b, { browser, plainPage: `http://127.0.0.1:${hostile.address().port}/plain`, profile, email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies });
     await clickOn(a, '.session-controls button');
     await a.waitForSelector('#home-heading', { visible: true });
 
-    stage = 'AI_KEY_DISK_CONTROL';
-    const plain = await browser.newPage();
-    await plain.bringToFront();
-    await plain.goto(`http://127.0.0.1:${hostile.address().port}/plain`, { waitUntil: 'load' });
-    await plain.type('#control', diskControl);
-    for (const started = Date.now(); !(await onDisk(profile, diskControl));) {
-      assert.ok(Date.now() - started < 60000, 'the browser keeps an ordinary field on disk');
-      await new Promise(done => setTimeout(done, 1000));
-    }
-    await plain.close();
-    await a.bringToFront();
     stage = 'AI_KEY_DISK';
     assert.ok(!(await onDisk(profile, aiKey)), 'no AI key in the files of the browser');
 

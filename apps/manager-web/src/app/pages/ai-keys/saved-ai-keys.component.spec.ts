@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
 import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
+import { AiProviders } from '../ai-providers';
 import { SavedAiKeys } from './saved-ai-keys';
 import { SavedAiKeysComponent } from './saved-ai-keys.component';
 
@@ -21,13 +22,14 @@ describe('Saved AI keys (ADR-0041)', () => {
   let http: HttpTestingController;
   let answers: unknown[];
   let ask: ReturnType<typeof vi.fn>;
+  let open_ = false;
   beforeEach(() => {
     sessionStorage.clear();localStorage.clear();
-    answers = [];
+    answers = [];open_ = false;
     ask = vi.fn(() => ({ afterClosed: () => of(answers.shift()) }));
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
-      { provide: MatDialog, useValue: { open: ask } }] });
+      { provide: MatDialog, useValue: { open: ask, getDialogById: () => open_ ? {} : undefined } }] });
     http = TestBed.inject(HttpTestingController);
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
   });
@@ -116,6 +118,42 @@ describe('Saved AI keys (ADR-0041)', () => {
       again.flush({ key: KEY, checked: true });listed(EMPTY);
     });
 
+    it('puts the key back in its field when the owner closes that second question', () => {
+      const { fixture, host, click, submit } = open({ ...EMPTY, keys: [KEY], confirmation: PROVEN });
+      click('.saved-key-replace');answers = [undefined];submit(SECRET);
+      http.expectOne({ url: URL, method: 'POST' }).flush({ error: 'AI_KEY_PROOF_REQUIRED' }, { status: 403, statusText: 'Forbidden' });
+      fixture.detectChanges();
+      const field = host.querySelector<HTMLInputElement>('#saved-key-value')!;
+      expect(field.value).toBe(SECRET);expect(field.disabled).toBe(false);
+      field.value = '';
+    });
+
+    it('finishes quietly when the section closes while the key is being checked, and then starts with that provider', () => {
+      const { fixture, click, submit } = open({ ...EMPTY, confirmation: PROVEN });
+      const ai = TestBed.inject(AiProviders);
+      ai.check();http.expectOne('/api/v1/account/password-policy').flush({ aiProviders: BOTH });
+      expect(ai.chosen()?.id).toBe('openai');
+      click('#saved-key-add');fixture.componentInstance.chooseProvider('gemini');fixture.detectChanges();
+      submit(SECRET);
+      fixture.destroy();
+      http.expectOne({ url: URL, method: 'POST' }).flush({ key: KEY, checked: true });
+      listed({ ...EMPTY, keys: [KEY] });
+      expect(ai.chosen()?.id).toBe('gemini');
+      expect(TestBed.inject(SavedAiKeys).forChosen()?.providerId).toBe('gemini');
+    });
+
+    it('moves the focus to the new field, the question and back', async () => {
+      const { fixture, host, click } = open({ ...EMPTY, keys: [KEY] });
+      document.body.append(host);
+      click('.saved-key-replace');await fixture.whenStable();
+      expect(document.activeElement?.id).toBe('saved-key-value');
+      fixture.componentInstance.cancel();fixture.detectChanges();await fixture.whenStable();
+      expect(document.activeElement?.className).toBe('saved-keys-top');
+      click('.saved-key-remove');await fixture.whenStable();
+      expect(document.activeElement?.id).toBe('saved-key-remove-confirm');
+      host.remove();
+    });
+
     it('checks the list when saving gets no answer', () => {
       const { fixture, host, click, submit } = open({ ...EMPTY, keys: [KEY], confirmation: PROVEN });
       click('.saved-key-replace');submit(SECRET);
@@ -167,6 +205,7 @@ describe('Saved AI keys (ADR-0041)', () => {
     it('asks once, then goes on with the same request, and doesn’t ask again', () => {
       start(null);answers = [PROVEN];
       const first = use();
+      listed({ ...EMPTY, keys: [KEY] }); // read once more before asking
       expect(ask.mock.calls[0][1].data).toBe('use');
       http.expectOne(FAIL).flush({ ok: true });expect(first.value).toEqual({ ok: true });
       use();http.expectOne(FAIL).flush({ ok: true });
@@ -175,15 +214,45 @@ describe('Saved AI keys (ADR-0041)', () => {
 
     it('sends nothing and ends quietly when the owner closes the question', () => {
       start(null);answers = [undefined];
-      expect(use()).toEqual({ done: true });expect(sent).toBe(0);
+      const seen = use();
+      listed({ ...EMPTY, keys: [KEY] });
+      expect(seen).toEqual({ done: true });expect(sent).toBe(0);
+    });
+
+    it('doesn’t ask when another tab confirmed this session meanwhile', () => {
+      start(null);
+      const seen = use();
+      listed({ ...EMPTY, keys: [KEY], confirmation: PROVEN });
+      http.expectOne(FAIL).flush({ ok: true });
+      expect(seen.value).toEqual({ ok: true });expect(ask).not.toHaveBeenCalled();
+    });
+
+    it('ignores a second press while the question is on its way or open', () => {
+      start(null);answers = [PROVEN];
+      const first = use();
+      expect(use()).toEqual({ done: true });
+      listed({ ...EMPTY, keys: [KEY] });
+      http.expectOne(FAIL).flush({ ok: true });expect(first.value).toEqual({ ok: true });
+      open_ = true;start(null);
+      const third = use();listed({ ...EMPTY, keys: [KEY] });
+      expect(third).toEqual({ done: true });expect(ask).toHaveBeenCalledTimes(1);
     });
 
     it('asks when the confirmation ran out here or at the server, and at most twice', () => {
       start({ until: '2020-01-01T00:00:00Z', usesLeft: 5, saveUntil: null });answers = [PROVEN, PROVEN];
       const result = use();
+      listed({ ...EMPTY, keys: [KEY] });
       http.expectOne(FAIL).flush({ error: 'AI_KEY_CONFIRMATION_REQUIRED' }, { status: 403, statusText: 'Forbidden' });
       http.expectOne(FAIL).flush({ error: 'AI_KEY_CONFIRMATION_REQUIRED' }, { status: 403, statusText: 'Forbidden' });
       expect(ask).toHaveBeenCalledTimes(2);expect(result.error?.error?.error).toBe('AI_KEY_CONFIRMATION_REQUIRED');
+    });
+
+    it('drops an answer that arrives after the session changed', () => {
+      start(PROVEN);saved.load();
+      const late = http.expectOne({ url: URL, method: 'GET' });
+      TestBed.inject(AuthService).setBrowserSession('other@example.invalid', 'other-csrf');
+      late.flush({ ...EMPTY, keys: [KEY, { ...KEY, providerId: 'openai', providerName: 'OpenAI' }] });
+      expect(saved.keys()).toHaveLength(1);
     });
 
     it('forgets everything when another session starts', () => {

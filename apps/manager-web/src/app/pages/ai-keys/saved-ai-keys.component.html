@@ -7,7 +7,9 @@
 } @else if (saved.failed() && !saved.keys().length) {
   <p role="status">Keynest couldn’t load your saved keys. Close and reopen this section to try again.</p>
 } @else {
-  @if (!saved.available()) {
+  @if (!browserSession) {
+    <p id="saved-keys-bearer">Saving and using saved keys needs Keynest’s browser sessions, which this Manager Web doesn’t use.{{ saved.keys().length ? ' You can still remove saved keys here.' : '' }}</p>
+  } @else if (!saved.available()) {
     <p id="saved-keys-off">{{ saved.keys().length ? 'Saved keys are turned off on this Keynest server, so it doesn’t use these. You can still remove them.'
       : 'Saving keys is turned off on this Keynest server. Paste your key each time you use it.' }}</p>
   } @else if (!saved.secondFactor()) {

@@ -3,6 +3,7 @@ import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed,
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { Router } from '@angular/router';
+import { SessionFailures } from '../session-failure';
 import { InlineErrorComponent } from '../inline-error.component';
 import { Observable, defer, finalize, Subscription } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
@@ -21,6 +22,7 @@ import { ProviderKeyInputDirective } from '../../ui/provider-key-input.directive
 export class PolicyExplanationComponent {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
+  private readonly failures = inject(SessionFailures);
   private readonly router = inject(Router);
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly destroyRef = inject(DestroyRef);
@@ -99,8 +101,11 @@ export class PolicyExplanationComponent {
           info: { policyExplanation: explanation },
         });
       },
-      error: ({ error }) => {
+      error: (failure) => {
         if (this.auth.token() !== session) return;
+        const { error } = failure;
+        const stale = this.failures.stale(failure);
+        if (stale) { this.error.set(stale);return; }
         const refused = savedKey && savedKeyFailure(error?.error, provider.name);
         if (refused) { this.error.set(refused);return; }
         switch (error?.error) {

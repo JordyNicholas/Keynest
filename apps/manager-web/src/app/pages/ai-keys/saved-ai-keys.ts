@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
-import { EMPTY, Observable, Subscription, catchError, defer, from, map, of, switchMap, tap, throwError, timeout } from 'rxjs';
+import { EMPTY, Observable, Subscription, catchError, defer, finalize, from, map, of, switchMap, tap, throwError, timeout } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { AiKeyConfirmation } from '../../auth/browser-session.service';
 import { API_BASE_URL } from '../../injectionTokens';
@@ -77,6 +77,8 @@ export class SavedAiKeys {
   private session: string | undefined;
   private request?: Subscription;
   private confirmation: AiKeyConfirmation | null = null;
+  /** A question is open or about to open, so a second press must not start another. */
+  private asking = false;
   readonly loaded = signal(false);
   readonly failed = signal(false);
   /** Whether this session can save and use keys: the server's switch is on and this is a browser session. */
@@ -99,19 +101,22 @@ export class SavedAiKeys {
 
   /** Reads the list again. What this session already showed stays until the answer arrives. */
   load(): void {
+    this.request?.unsubscribe();
+    this.request = this.read().subscribe();
+  }
+
+  /** One read of the list, which ends without an error; nothing is shown once another session took over. */
+  private read(): Observable<void> {
     const session = this.auth.token();
     if (session !== this.session) this.forget();
     this.session = session;
-    if (!session) return;
-    this.request?.unsubscribe();
-    this.request = this.http.get<Listing>(this.url, { headers: this.auth.authHeaders() }).pipe(timeout(15000)).subscribe({
-      next: (body) => { if (this.auth.token() === session) this.show(body); },
-      error: () => {
-        if (this.auth.token() !== session) return;
-        this.failed.set(true);
-        this.loaded.set(true);
-      },
-    });
+    if (!session) return of(undefined);
+    return this.http.get<Listing>(this.url, { headers: this.auth.authHeaders() }).pipe(timeout(15000),
+      map((body) => { if (this.auth.token() === session) this.show(body); }),
+      catchError(() => {
+        if (this.auth.token() === session) { this.failed.set(true);this.loaded.set(true); }
+        return of(undefined);
+      }));
   }
 
   private show(body: Listing | null): void {
@@ -145,7 +150,8 @@ export class SavedAiKeys {
    * Sends a request that uses the saved key. The first one in a session asks for a code or a passkey, then goes on; it
    * completes with nothing when the owner closes that question. The server decides, so when it asks for the
    * confirmation that this tab thought it had, the owner is asked once and the request is sent again: the first one
-   * reached no provider. {@code send} runs again then, so it must read everything it needs.
+   * reached no provider. {@code send} runs again then, so it must read everything it needs. Before asking, the list is
+   * read once more, because another tab may have confirmed this session since.
    */
   use<T>(send: () => Observable<T>): Observable<T> {
     return this.confirmed('use', () => later(this.confirmation?.until) && this.confirmation!.usesLeft > 0,
@@ -167,7 +173,7 @@ export class SavedAiKeys {
     return this.confirmed('save', () => later(this.confirmation?.saveUntil), 'AI_KEY_PROOF_REQUIRED', () =>
       this.http.post<{ checked?: unknown }>(this.url, { providerId },
         { headers: this.auth.authHeaders().set('X-Keynest-AI-Key', takeKey()) }).pipe(timeout(30000)))
-      .pipe(map((answer) => ({ checked: answer?.checked === true })), tap(() => this.load()));
+      .pipe(map((answer) => ({ checked: answer?.checked === true })), tap(() => { this.ai.prefer(providerId);this.load(); }));
   }
 
   /** Removes a saved key. One that is already gone counts as removed. */
@@ -179,7 +185,13 @@ export class SavedAiKeys {
   }
 
   private confirmed<T>(purpose: ConfirmAiKeyPurpose, known: () => boolean, required: string, send: () => Observable<T>): Observable<T> {
-    return defer(() => (known() ? send() : this.ask(purpose, send))).pipe(catchError((failure: unknown) => {
+    return defer(() => {
+      if (known()) return send();
+      if (this.asking) return EMPTY;
+      if (purpose === 'save') return this.ask(purpose, send);
+      this.asking = true;
+      return this.read().pipe(finalize(() => { this.asking = false; }), switchMap(() => (known() ? send() : this.ask(purpose, send))));
+    }).pipe(catchError((failure: unknown) => {
       if (aiFailureCode(failure) !== required) return throwError(() => failure);
       this.confirmation = null;
       return this.ask(purpose, send);
@@ -187,6 +199,7 @@ export class SavedAiKeys {
   }
 
   private ask<T>(purpose: ConfirmAiKeyPurpose, send: () => Observable<T>): Observable<T> {
+    if (this.dialogs.getDialogById('confirm-ai-key')) return EMPTY;
     const session = this.auth.token();
     const dialog = this.dialogs.open<ConfirmAiKeyDialogComponent, ConfirmAiKeyPurpose, AiKeyConfirmation | false>(
       ConfirmAiKeyDialogComponent, { id: 'confirm-ai-key', data: purpose, width: 'min(32rem, 94vw)', maxWidth: '94vw',

@@ -6,6 +6,7 @@ import { AuthService } from '../../auth/auth.service';
 import { MatButtonModule } from '@angular/material/button';
 import { CompanionReading, itemRulesInputError, itemRulesMessage, normalizeItemRules } from './item-rules';
 import { SiteRulesLookup, siteRulesDifferences } from './site-rules';
+import { SessionFailures } from '../session-failure';
 import { freeTierNote } from '../ai-providers';
 import { SavedAiKeys, savedKeyFailure } from '../ai-keys/saved-ai-keys';
 import { SavedKeyNoteComponent } from '../ai-keys/saved-key-note.component';
@@ -97,6 +98,7 @@ export class ItemRulesEditorComponent {
   /** The saved key a suggestion will use, or null when the owner gives one. */
   readonly savedKey = computed(() => (this.another() ? null : this.savedKeys.forChosen()));
   private readonly auth = inject(AuthService);
+  private readonly failures = inject(SessionFailures);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   readonly maxText = SUGGEST_TEXT_MAX_LENGTH;
@@ -297,7 +299,7 @@ export class ItemRulesEditorComponent {
         error: (failure) => {
           if (this.auth.token() !== session) return;
           const code = failure?.error?.error;
-          this.suggestError.set((usesSaved && savedKeyFailure(code, this.providerName()))
+          this.suggestError.set(this.failures.stale(failure) || (usesSaved && savedKeyFailure(code, this.providerName()))
             || suggestionFailure(failure?.status ?? 0, code, this.providerName()));
           if (code === 'AI_INVALID_OUTPUT') this.byHandOpen.set(true);
         },

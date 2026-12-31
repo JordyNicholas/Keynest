@@ -36,6 +36,9 @@ describe('SessionFailures (#435)', () => {
     expect(TestBed.inject(SessionFailures).message({ status: 403, error: STALE }, 'save this Vault item')).toBe(BROWSER_CSRF_RETRY);
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(auth.token()).toBe(marker);
+    // The session was replaced while the request was on its way (ADR-0041 §9).
+    expect(TestBed.inject(SessionFailures).stale({ status: 403, error: { error: 'browser_csrf_replaced' } })).toBe(BROWSER_CSRF_RETRY);
+    expect(TestBed.inject(SessionFailures).stale({ status: 403, error: { code: 'EXPORT_REAUTH_FAILED' } })).toBeNull();
   });
 
   it('keeps the shared message for any other 403 and in bearer builds', () => {

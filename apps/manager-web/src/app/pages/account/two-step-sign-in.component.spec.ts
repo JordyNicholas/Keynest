@@ -92,7 +92,7 @@ describe('Account two-step sign-in (ADR-0029 §7)', () => {
   it('turns it off with a recovery code and reports a wrong code without leaving the step', () => {
     const { fixture, component, host } = open(ON);
     component.begin('disable');fixture.detectChanges();
-    expect(host.querySelector('#two-step-saved-keys')).toBeNull();
+    expect(host.querySelector('#two-step-saved-keys')?.textContent).toContain('deletes any AI provider keys');
     // ADR-0041 §4: turning it off deletes the saved AI keys, so this step says so first when there are any.
     http.expectOne(AI_KEYS).flush({ available: true, secondFactor: true, providers: [], keys: [{ providerId: 'gemini',
       providerName: 'Google Gemini', savedAt: '2026-12-31T10:00:00Z', lastUsedAt: null, refusedAt: null }] });

@@ -157,7 +157,7 @@ describe('Manager entry routes', () => {
     expect(router.url).toBe('/account?ai=policy-explanation#ai-settings');
     http.expectOne('/api/v1/auth/me').flush({ email: 'demo@example.test' });
     harness.detectChanges();
-    expect(harness.routeNativeElement!.querySelector<HTMLDetailsElement>('#ai-settings details')?.open).toBe(true);
+    expect(harness.routeNativeElement!.querySelector<HTMLDetailsElement>('#ai-settings details:has(kn-policy-explanation)')?.open).toBe(true);
     http.expectNone('/api/v1/ai/policy/explain');
     // The setup reads which AI providers the server offers (ADR-0040 §3).
     http.expectOne('/api/v1/account/password-policy')

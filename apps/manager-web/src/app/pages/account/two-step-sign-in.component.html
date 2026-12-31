@@ -96,7 +96,7 @@
     @case ('disable') {
       <form ngNativeValidate autocomplete="off" (ngSubmit)="disable()" [attr.aria-busy]="busy()">
         <p>Turning it off means your password alone signs in, and removes your passkeys from Keynest. Your current sessions stay signed in.</p>
-        @if (savedAiKeys.keys().length) { <p id="two-step-saved-keys">It also deletes the AI provider keys saved on this account.</p> }
+        @if (!savedAiKeys.loaded() || savedAiKeys.failed() || savedAiKeys.keys().length) { <p id="two-step-saved-keys">It also deletes {{ savedAiKeys.keys().length ? 'the' : 'any' }} AI provider keys saved on this account.</p> }
         <label for="two-step-password">Account password</label>
         <input id="two-step-password" type="password" name="password" autocomplete="current-password" required
                [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
