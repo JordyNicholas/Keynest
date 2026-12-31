@@ -72,6 +72,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0043 `keynest run`: a command that starts with chosen Vault secrets](decisions/ADR-0043-keynest-run.md) was **proposed** on December 31, 2026 (step 3 of ADR-0038, roadmap C8 and D4). A token limited to chosen items and at most 90 days, for one route, and a command that starts a program with those secrets in its environment. Off by default. It would amend ADR-0020 to allow that one kind of token.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
