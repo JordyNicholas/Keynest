@@ -59,7 +59,7 @@ Agents are in between. Claude Code [uses 2026-07-28](https://code.claude.com/doc
 - **No tool takes a password** or checks or generates one (roadmap Phase 10).
 - Each tool is marked read-only and answers both as text and as structured data with a fixed schema.
 
-**What `keynest_website_rules` adds to the accepted plan.** ADR-0038 step 4 says "built-in policy rules and capability status only". Website rules are also built in, but the agent supplies the domain. That domain comes from the agent, not from the Vault, and the answer never says whether the owner has a login there. It is question 2 for the owner.
+**What `keynest_website_rules` adds to the accepted plan.** ADR-0038 step 4 says "built-in policy rules and capability status only". Website rules are also built in, but the agent supplies the domain. That domain comes from the agent, not from the Vault, and the answer never says whether the owner has a login there. It is part of the accepted design; see the note under Status.
 
 **What the agent's company sees.** Whatever a tool answers goes to the company that runs the agent's model. The approval page says so. For these three tools that is public data, plus the fact that this person uses Keynest and its address.
 
@@ -75,7 +75,7 @@ Agents are in between. Claude Code [uses 2026-07-28](https://code.claude.com/doc
 | `POST /api/v1/agents/revoke` | Anyone with an agent token, which it ends |
 | Under `/api/v1/account/agents`: list, check a request, approve, disconnect, add an agent by hand, remove one | The owner's browser session, with the CSRF check. A bearer session may only list and disconnect |
 
-- **Credentials don't mix.** A bearer session, a browser cookie or a `keynest run` token is refused at the MCP address. An agent token is refused wherever an owner is needed. On public routes it is ignored, and on the tool routes that take an optional owner it is refused, as any unknown token is today. So it opens nothing that an anonymous caller couldn't. (`keynest run` and its tokens are being designed separately as ADR-0043, which isn't written yet.)
+- **Credentials don't mix.** A bearer session, a browser cookie or a `keynest run` token is refused at the MCP address. An agent token is refused wherever an owner is needed. On public routes it is ignored, and on the tool routes that take an optional owner it is refused, as any unknown token is today. So it opens nothing that an anonymous caller couldn't. (`keynest run` and its tokens are designed separately, in ADR-0043 (#620).)
 - It answers each request with one JSON object. No streams, no server sessions, no subscriptions. `GET` and `DELETE` answer `405`, decided before the token check, because older agents try `GET` first and would read a `401` as a refused token.
 - **Two generations, told apart by the request.** An `initialize` request, or the header `MCP-Protocol-Version: 2025-11-25`, means the older one. Everything else is judged as 2026-07-28.
   - 2026-07-28: `server/discover`, `tools/list` and `tools/call`.
@@ -304,7 +304,7 @@ The security tests live together under one name, run in CI and are described in 
 
 ## Choices the owner made (D44), with the maintainer's suggestions
 
-The owner accepted all three suggestions.
+The owner accepted the design as written. The question named 1 and 3. It didn't spell out 2, which the design includes; see Status.
 
 1. **May Keynest use its own small approval code** (§6), with the independent review required before it ever guards a login? Suggestion: yes.
 2. **May agents look up websites' published rules** (§1)? Suggestion: yes. It is what makes the tools useful now, and the answer says nothing about you.

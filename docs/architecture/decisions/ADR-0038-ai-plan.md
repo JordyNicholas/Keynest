@@ -14,9 +14,9 @@ This is a plan, not a build. It orders the AI and agent work and fixes the rules
 
 **Amended by [ADR-0041](ADR-0041-saved-ai-keys.md) (owner decision D41, December 28, 2026).** The owner's own key may now also be saved, sealed and confirmed once per browser session, so "for one request" has one exception and "Stored provider keys" is done. Agent access and `keynest run` may not use a saved key.
 
-**Amended by [ADR-0044](ADR-0044-read-only-agent-tools.md) (owner decision D44, December 31, 2026).** Step 4 is designed there, on the MCP specification of 2026-07-28, and adds websites' published password rules to what an agent may read.
+**Amended by [ADR-0044](ADR-0044-read-only-agent-tools.md) (owner decision D44, December 31, 2026).** Step 4 is designed there, on the MCP specification of 2026-07-28, also answering 2025-11-25, and adds websites' published password rules to what an agent may read.
 
-**Order changed (owner decision D45, December 31, 2026).** A helper for breach notices, from [the ranked list](../../design/ai/next-features.md), is built first, ahead of the remaining steps. It needs its own ADR.
+**Order changed (owner decision D45, December 31, 2026).** A helper for breach notices, from [the ranked list](../../design/ai/next-features.md), is built ahead of the accepted order. Work already under way on AI providers and `keynest run` continues beside it. It needs its own ADR.
 
 ## Context
 

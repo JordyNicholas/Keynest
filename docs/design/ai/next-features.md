@@ -25,7 +25,7 @@ The limits accepted with the plan hold for all of them: no names, addresses, use
 
 **Build first: the breach helper.** It is the only one that helps everyone who gets such an email, most of it works without AI, and nearly every part exists.
 
-**This changes the accepted order.** The plan (D37) goes from AI providers to `keynest run`, then agent tools, then agent access. The suggestion was to add features 1 and 2 beside the provider work, and leave the agent steps in their order. The owner agreed to feature 1 (D45). Feature 2 hasn't been decided.
+**This changes the accepted order.** The plan (D37) goes from AI providers to `keynest run`, then agent tools, then agent access. The suggestion was to add features 1 and 2 beside the provider work, and leave the agent steps in their order. The owner was asked whether to build feature 1 first, ahead of the accepted order, and said yes (D45). Feature 2 hasn't been decided.
 
 ### 1. Breach helper
 
