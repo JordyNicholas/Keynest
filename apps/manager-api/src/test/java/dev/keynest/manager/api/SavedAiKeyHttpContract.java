@@ -36,6 +36,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -182,6 +183,12 @@ abstract class SavedAiKeyHttpContract {
 
   static Clock testClock() {
     return CLOCK;
+  }
+
+  /** Both databases' runs share this clock in one JVM, and one run moves it by more than the week that events are shown. */
+  @BeforeAll
+  static void clockFromNow() {
+    CLOCK.advance(Duration.between(CLOCK.instant(), Instant.now()).toSeconds());
   }
 
   @BeforeEach
