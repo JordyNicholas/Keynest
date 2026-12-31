@@ -37,4 +37,13 @@ BEGIN
   END IF;
 END;
 $second_factor$;
+-- V33 saved AI provider keys (ADR-0041 §7) are optional for older databases. A restore could bring back a key its owner
+-- has removed since, so every saved key goes; owners save theirs again.
+DO $saved_ai_keys$
+BEGIN
+  IF to_regclass('account_ai_keys') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM account_ai_keys';
+  END IF;
+END;
+$saved_ai_keys$;
 COMMIT;

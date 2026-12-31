@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LegacySchemaMigrationTest {
 
   @Test
-  void baselinesLegacySchemaAndPreservesRowsThroughV32() throws Exception {
+  void baselinesLegacySchemaAndPreservesRowsThroughV33() throws Exception {
     String url = "jdbc:h2:mem:legacy-" + UUID.randomUUID()
       + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
     UUID userId = UUID.randomUUID();
@@ -33,9 +33,9 @@ class LegacySchemaMigrationTest {
     Flyway flyway = Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration")
       .baselineOnMigrate(true).baselineVersion("1").validateMigrationNaming(true).load();
 
-    // V1 is a baseline record; only V2 through V32 execute.
-    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(31);
-    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("32");
+    // V1 is a baseline record; only V2 through V33 execute.
+    assertThat(flyway.migrate().migrationsExecuted).isEqualTo(32);
+    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("33");
 
     try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
       assertThat(singleString(connection, "SELECT token_digest FROM auth_sessions WHERE id = '" + sessionId + "'"))
@@ -45,7 +45,7 @@ class LegacySchemaMigrationTest {
       assertThat(singleLong(connection, """
         SELECT COUNT(*) FROM flyway_schema_history
         WHERE success = TRUE AND version IS NOT NULL
-        """)).isEqualTo(32);
+        """)).isEqualTo(33);
       // V14: existing rows keep their envelope; their Seal format is recorded later by the application.
       assertThat(
         singleLong(connection, "SELECT COUNT(*) FROM vault_items WHERE seal_version IS NULL AND id = '" + itemId + "'"))

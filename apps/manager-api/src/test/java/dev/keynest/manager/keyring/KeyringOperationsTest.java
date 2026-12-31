@@ -649,9 +649,11 @@ class KeyringOperationsTest {
   }
 
   @Test
-  void aCompromiseWhoseKeyringWriteFailsLeavesTheDataKeysRetiringAndTheCodeValid() throws IOException {
+  void aCompromiseWhoseKeyringWriteFailsLeavesTheDataKeysRetiringAndTheCodeValid(CapturedOutput output)
+    throws IOException {
     KeyringFile keyring = stored(SweepFixture.keyring(0, NOW));
     FakeDataKeys dataKeys = new FakeDataKeys(2);
+    dataKeys.savedAiKeys = 3;
     assertThatThrownBy(() -> operations(dataKeys).run(keyring, compromiseSettings("request")))
       .isInstanceOf(KeyringOperations.CodeIssued.class);
     String code = code("compromise");
@@ -672,6 +674,9 @@ class KeyringOperationsTest {
     assertThat(reopen().counter()).isZero();
     assertThat(reopen().keys()).noneMatch(MasterKey::compromised);
     assertThat(codeFile("compromise")).exists();
+    // The saved AI keys are gone already, so the failed start itself says so; the retry has none left to count.
+    String deleted = "3 saved AI provider keys deleted. Tell their owners to revoke those keys";
+    assertThat(output.getAll()).contains(deleted);
 
     KeyringFile replaced = operations(dataKeys).run(reopen(), compromiseSettings(code));
 
@@ -715,6 +720,7 @@ class KeyringOperationsTest {
   private static final class FakeDataKeys implements KeyringOperations.DataKeyRotation {
     private final long active;
     private final java.util.List<String> retired = new java.util.ArrayList<>();
+    private int savedAiKeys;
 
     FakeDataKeys(long active) {
       this.active = active;
@@ -729,6 +735,13 @@ class KeyringOperationsTest {
     public int retire(String scope, java.time.Instant now) {
       retired.add(scope);
       return retired.size() == 1 ? (int) active : 0;
+    }
+
+    @Override
+    public Compromised compromise(java.time.Instant now) {
+      int saved = savedAiKeys;
+      savedAiKeys = 0;
+      return new Compromised(retire(KeyringCodes.ALL, now), saved);
     }
   }
 

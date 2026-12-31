@@ -24,6 +24,8 @@ DELETE FROM second_factor_challenges WHERE owner_id = (SELECT id FROM second_fac
 -- ADR-0034 §6: passkeys and their challenges go with the second factor.
 DELETE FROM passkey_ceremonies WHERE owner_id = (SELECT id FROM second_factor_reset);
 DELETE FROM account_passkeys WHERE owner_id = (SELECT id FROM second_factor_reset);
+-- ADR-0041 §4: saved AI provider keys work only with the second factor they were saved under.
+DELETE FROM account_ai_keys WHERE owner_id = (SELECT id FROM second_factor_reset);
 DELETE FROM account_recovery_codes WHERE owner_id = (SELECT id FROM second_factor_reset);
 DELETE FROM account_second_factor WHERE owner_id = (SELECT id FROM second_factor_reset);
 -- Bearer and browser sessions; browser CSRF bindings follow by cascade.

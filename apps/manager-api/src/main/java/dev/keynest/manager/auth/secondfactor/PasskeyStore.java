@@ -19,7 +19,9 @@ import org.springframework.stereotype.Component;
 final class PasskeyStore {
   /** The step a WebAuthn challenge was issued for (ADR-0034 §5); a challenge works only for its own. */
   enum Purpose {
-    REGISTER, SIGN_IN, UNLOCK, ADD, REQUIRED, RECOVERY_CODES, DISABLE
+    REGISTER, SIGN_IN, UNLOCK, ADD, REQUIRED, RECOVERY_CODES, DISABLE,
+    /** ADR-0041 §5: confirming a browser session to save, or to use, a saved AI provider key. */
+    AI_KEY_SAVE, AI_KEY_USE
   }
 
   /** One stored passkey. The public key is the COSE key; nothing here is secret. */
@@ -170,6 +172,11 @@ final class PasskeyStore {
 
   void deleteCeremony(byte[] digest) {
     jdbc.update("DELETE FROM passkey_ceremonies WHERE challenge_digest = ?", digest);
+  }
+
+  /** Removes every challenge bound to one sign-in or browser session. */
+  void deleteCeremonies(UUID owner, byte[] boundTo) {
+    jdbc.update("DELETE FROM passkey_ceremonies WHERE owner_id = ? AND bound_to = ?", owner, boundTo);
   }
 
   /** Removes the owner's earlier ceremonies for the same step and binding, so one is live at a time. */

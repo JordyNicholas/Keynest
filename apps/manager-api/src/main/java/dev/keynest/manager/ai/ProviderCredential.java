@@ -15,6 +15,33 @@ public final class ProviderCredential implements AutoCloseable {
     value = supplied.toCharArray();
   }
 
+  /** The key as ASCII bytes, to be sealed; the caller clears them. */
+  byte[] toBytes() {
+    byte[] bytes = new byte[value.length];
+    for (int i = 0; i < value.length; i++)
+      bytes[i] = (byte) value[i];
+    return bytes;
+  }
+
+  /** A saved key that was just opened (ADR-0041 §3). Takes the bytes and clears them. */
+  static ProviderCredential opened(byte[] bytes) {
+    char[] characters = new char[bytes.length];
+    try {
+      for (int i = 0; i < bytes.length; i++)
+        characters[i] = (char) (bytes[i] & 0xff);
+      return new ProviderCredential(characters);
+    } finally {
+      Arrays.fill(bytes, (byte) 0);
+      Arrays.fill(characters, '\0');
+    }
+  }
+
+  private ProviderCredential(char[] characters) {
+    if (characters.length == 0)
+      throw new AiFailure(AiFailure.Code.AI_SAVED_KEY_UNAVAILABLE);
+    value = characters.clone();
+  }
+
   String transportValue() {
     if (value.length == 0)
       throw new AiFailure(AiFailure.Code.AI_CREDENTIAL_INVALID);

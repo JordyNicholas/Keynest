@@ -5,7 +5,6 @@ import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.security.SecurityEventLogger;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
-import java.util.Collections;
 import java.util.Map;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -17,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * ADR-0039 §2: rules suggested from the owner's pasted rule text. Same transport rules as the explanation (ADR-0010):
  * owner from the session first, an 8 KiB JSON body of exactly {@code providerId} and {@code text}, the key in
- * {@code X-Keynest-AI-Key}, fixed error codes and no-store.
+ * {@code X-Keynest-AI-Key} or {@code "savedKey": true} in its place (ADR-0041 §5), fixed error codes and no-store.
  */
 @RestController
 public class AiRulesSuggestionController {
@@ -40,18 +39,12 @@ public class AiRulesSuggestionController {
       if (body.length > 8192)
         throw new AiFailure(AiFailure.Code.AI_REQUEST_TOO_LARGE);
       var node = AiJson.read(body, AiFailure.Code.AI_INVALID_REQUEST);
-      if (!node.isObject() || node.size() != 2 || !node.path("providerId").isTextual()
-        || !node.path("text").isTextual()) {
-        throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);
-      }
-      var keys = Collections.list(request.getHeaders("X-Keynest-AI-Key"));
-      if (keys.size() > 1)
-        throw new AiFailure(AiFailure.Code.AI_CREDENTIAL_INVALID);
+      AiKeySource key = AiKeySource.read(request, node, "text");
       AiRulesSuggestionService.Suggestion suggestion;
       AiCallTrace.start();
       try {
         suggestion = suggestions.suggest(user.getId(), node.get("providerId").textValue(), node.get("text").textValue(),
-          keys.isEmpty() ? null : keys.getFirst());
+          key);
       } finally {
         recordCall(request, AiCallTrace.finish());
       }

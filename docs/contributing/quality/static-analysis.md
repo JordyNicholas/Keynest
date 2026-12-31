@@ -76,8 +76,12 @@ The inventory is generated here for readability from the committed entries; the 
 | --- | --- | --- | --- |
 | `dev.keynest.manager.ai.AiExplanationService` | `EI_EXPOSE_REP2`: `constructor (properties)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.ai.AiCatalog` | `EI_EXPOSE_REP2`: `constructor (properties)` | 1 | `operator-configuration-binding` |
+| `dev.keynest.manager.ai.AiProviderCalls` | `EI_EXPOSE_REP2`: `constructor (saved)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.api.RateLimitFilter` | `CT_CONSTRUCTOR_THROW`: `constructor` | 1 | `startup-validation` |
 | `dev.keynest.manager.api.RateLimitFilter` | `EI_EXPOSE_REP2`: `constructor (properties)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.api.SavedAiKeyController` | `EI_EXPOSE_REP2`: `constructor (confirmations)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.api.SavedAiKeyController` | `EI_EXPOSE_REP2`: `constructor (keys)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.api.SavedAiKeyController` | `EI_EXPOSE_REP2`: `constructor (secondFactors)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.api.SecondFactorController` | `EI_EXPOSE_REP2`: `constructor (secondFactors)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.api.VaultExportRequest` | `REC_CATCH_EXCEPTION`: `read` | 1 | `sanitized-failure-boundary` |
 | `dev.keynest.manager.api.VaultRestoreController` | `EI_EXPOSE_REP2`: `constructor (plans)` | 1 | `managed-dependency` |
@@ -131,6 +135,7 @@ The inventory is generated here for readability from the committed entries; the 
 | `dev.keynest.manager.tools.ToolsController` | `CT_CONSTRUCTOR_THROW`: `constructor` | 1 | `startup-validation` |
 | `dev.keynest.manager.tools.ToolsController` | `EI_EXPOSE_REP2`: `constructor (demoProperties)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.vault.VaultController` | `EI_EXPOSE_REP2`: `constructor (vaultService)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.vault.VaultDataKeyReseal` | `EI_EXPOSE_REP2`: `constructor (savedAiKeys)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.vault.VaultExportSelection` | `EI_EXPOSE_REP`: `ids (ids)` | 1 | `unmodifiable-stream-selection` |
 | `dev.keynest.manager.vault.VaultExportSnapshots` | `EI_EXPOSE_REP2`: `constructor (em)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.vault.VaultExportSnapshots` | `EI_EXPOSE_REP2`: `constructor (vault)` | 1 | `managed-dependency` |
@@ -148,6 +153,7 @@ The inventory is generated here for readability from the committed entries; the 
 | `dev.keynest.manager.vault.VaultRestorePlans$Ticket` | `EI_EXPOSE_REP2`: `constructor (entries)` | 1 | `restore-ticket-transport` |
 | `dev.keynest.manager.vault.VaultRestoreService` | `EI_EXPOSE_REP2`: `constructor (em)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.vault.VaultRestoreService` | `EI_EXPOSE_REP2`: `constructor (vault)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.vault.VaultSealMigrator` | `EI_EXPOSE_REP2`: `constructor (savedAiKeys)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.vault.VaultService` | `CT_CONSTRUCTOR_THROW`: `constructor` | 1 | `startup-validation` |
 | `dev.keynest.manager.vault.export.PortableVaultFormat` | `REC_CATCH_EXCEPTION`: `loadSchema` | 1 | `sanitized-failure-boundary` |
 | `dev.keynest.policy.schema.PasswordPolicyDocument` | `EI_EXPOSE_REP`: `appliesTo (appliesTo)` | 1 | `mutable-policy-document` |
@@ -218,3 +224,7 @@ The two `AccountVerificationTransactions` constructor findings retain the Spring
 ## Common passwords file source review (ADR-0030 §9 question 3)
 
 `CommonPasswords` and `PasswordChecks` are new and `final`, and report nothing. `ToolsController`, `VaultService` and `VaultHealthService` now check passwords through `PasswordChecks`, a container-owned collaborator kept in a private final field; their findings, counts and rationales are unchanged, and only their reviewed source digests were refreshed after reviewing the changes. No new reviewed finding, rationale, threshold change or exclusion is added.
+
+## Saved AI provider keys source review (ADR-0041 build step 1)
+
+`AiProviderCalls`, `SavedAiKeyController`, `VaultDataKeyReseal` and `VaultSealMigrator` keep container-owned services (`SavedAiKeys`, and for the controller also `AiKeyConfirmations` and `SecondFactorService`) in private final constructor fields. None is returned, serialized or chosen by an HTTP caller, so their six new `EI_EXPOSE_REP2` findings use `managed-dependency`. `SavedAiKeyStore`, `SavedAiKeySecrets` and `AiKeyConfirmations` are `final` and report nothing. `AuthService`, `BrowserSessionTransactions`, `SecurityEventLogger`, `AiExplanationService` and `AiRulesSuggestionService` keep their findings; their source digests were refreshed after reviewing the saved-key changes in them.

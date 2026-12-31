@@ -1,5 +1,6 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.ai.SavedAiKeys;
 import dev.keynest.manager.auth.secondfactor.SecondFactorKeys;
 
 import dev.keynest.manager.config.VaultKeyProperties;
@@ -34,6 +35,7 @@ public class VaultDataKeyReseal {
   private final VaultSealMigrator migrator;
   private final VaultKeys keys;
   private final SecondFactorKeys secondFactors;
+  private final SavedAiKeys savedAiKeys;
   private final int batchSize;
   private UUID cursor;
   /** Items that failed in this pass, skipped until the next pass so they cannot hold one user's batch forever. */
@@ -56,7 +58,8 @@ public class VaultDataKeyReseal {
   }
 
   public VaultDataKeyReseal(VaultItemRepository items, VaultSealMigrator migrator, VaultKeys keys,
-    VaultKeyProperties properties, SecondFactorKeys secondFactors) {
+    VaultKeyProperties properties, SecondFactorKeys secondFactors, SavedAiKeys savedAiKeys) {
+    this.savedAiKeys = savedAiKeys;
     this.secondFactors = secondFactors;
     this.items = items;
     this.migrator = migrator;
@@ -118,6 +121,14 @@ public class VaultDataKeyReseal {
         // The owner's second-factor secret (ADR-0029) moves off a retiring key with the items.
         if (secondFactors.resealIfRetiring(user))
           resealed++;
+      } catch (RuntimeException failure) {
+        failed++;
+      }
+      try {
+        // And the owner's saved AI provider keys (ADR-0041 §3).
+        SavedAiKeys.Resealed saved = savedAiKeys.resealRetiring(user);
+        resealed += saved.moved();
+        failed += saved.failed();
       } catch (RuntimeException failure) {
         failed++;
       }

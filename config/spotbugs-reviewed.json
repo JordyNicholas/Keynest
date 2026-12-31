@@ -2,7 +2,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.ai.AiExplanationService",
-    "source_sha256": "d9c7a98f856843431d244539096100734c5416228317c4eb71f346d654af3521",
+    "source_sha256": "ab4ca0235873b820a24aa143e97ad0e30b46a927b969e22bf3a1f14bde37dfa5",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -131,7 +131,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.AuthService",
-    "source_sha256": "0e4dd1c2e565c67b8f301db26c366cd35f985d366c698b7b5a1a5b2468e0ff5f",
+    "source_sha256": "39ab6dcc61f450a2a5a60457968c70eb7ddfc2c595eab475341d9d9d58e97fdf",
     "findings": [
       {
         "type": "CT_CONSTRUCTOR_THROW",
@@ -177,7 +177,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.BrowserSessionTransactions",
-    "source_sha256": "8e3779ee3aef90ac6c23f2ab4890ae92bbb2682a2a37b299a7a7d2a5e9e1a2a5",
+    "source_sha256": "d32d970ad21d0e766c9e88d6af4cac330cd920b1c1f4437af3ea244a94b509a9",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -999,7 +999,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultSealMigrator",
-    "source_sha256": "ebd8bcb3341988f4ca1e511db9fba224a8d7b8c3e4c63318a6c46249fe7c33db",
+    "source_sha256": "09753bbac332a7776f893fd3b6f05b58ec2aaecde97a05c28c467b67964845b3",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1014,6 +1014,14 @@
         "priority": 2,
         "method": "<init>",
         "field": "keys",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "savedAiKeys",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -1053,7 +1061,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultDataKeyReseal",
-    "source_sha256": "c9031ac8636aaccb578eca662e903496d2fcacddc99fe315f977bc61594926fd",
+    "source_sha256": "354d9f7db4a4224c02b390315ab4a6ee1099159a098973a09275d4bfdb6397f6",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1068,6 +1076,14 @@
         "priority": 2,
         "method": "<init>",
         "field": "keys",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "savedAiKeys",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -1267,7 +1283,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.security.SecurityEventLogger",
-    "source_sha256": "9177260d6f912f3c1e494f400d45f78b623e8225f17201da1a1153c2cfc1f71a",
+    "source_sha256": "80ca15fee90c196f7ab89228fe7ec39c32244ff38eb1ac9fea93761b48a6a404",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1320,7 +1336,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.ai.AiRulesSuggestionService",
-    "source_sha256": "21d8f5b082c081e349474de52c7ad264112c934986ac5d71b6057115b7203779",
+    "source_sha256": "1541c6a940d4c93d2d87278ba0259952ca9cbf69483c12c7f70377c0676f4b8c",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1375,6 +1391,52 @@
         "field": "aiProviders",
         "count": 1,
         "reason": "unmodifiable-stream-selection"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.ai.AiProviderCalls",
+    "source_sha256": "294a834a03ec2515f3514a88f10cd3b6eb7d036b6557800e7e2f715a43131836",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "saved",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.SavedAiKeyController",
+    "source_sha256": "e34ca5c5eeeea525ef6422f86f06ff7076970dc3cb4f4a83c6add814e31bdbb3",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "confirmations",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "keys",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "secondFactors",
+        "count": 1,
+        "reason": "managed-dependency"
       }
     ]
   }

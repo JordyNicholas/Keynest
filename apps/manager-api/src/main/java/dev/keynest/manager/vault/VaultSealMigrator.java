@@ -1,5 +1,6 @@
 package dev.keynest.manager.vault;
 
+import dev.keynest.manager.ai.SavedAiKeys;
 import dev.keynest.manager.auth.secondfactor.SecondFactorKeys;
 
 import dev.keynest.manager.auth.UserAccountRepository;
@@ -29,9 +30,11 @@ public class VaultSealMigrator {
   private final VaultService vault;
   private final VaultKeys keys;
   private final SecondFactorKeys secondFactors;
+  private final SavedAiKeys savedAiKeys;
 
   public VaultSealMigrator(VaultItemRepository items, UserAccountRepository users, VaultService vault, VaultKeys keys,
-    SecondFactorKeys secondFactors) {
+    SecondFactorKeys secondFactors, SavedAiKeys savedAiKeys) {
+    this.savedAiKeys = savedAiKeys;
     this.secondFactors = secondFactors;
     this.items = items;
     this.users = users;
@@ -133,6 +136,8 @@ public class VaultSealMigrator {
     }
     // The owner's second-factor secret (ADR-0029) is sealed with the same data keys.
     secondFactors.dataKeyIdOf(userId).ifPresent(named::add);
+    // So are the owner's saved AI provider keys (ADR-0041 §3).
+    named.addAll(savedAiKeys.dataKeyIdsOf(userId));
     int deleted = 0;
     Set<String> unused = new HashSet<>();
     for (String dataKeyId : retiring) {

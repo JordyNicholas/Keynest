@@ -137,6 +137,25 @@ public final class GeminiProvider implements AiProvider, AutoCloseable {
       answer -> read(answer, credential));
   }
 
+  @Override
+  public KeyCheck check(ProviderCredential credential) {
+    if (!configured())
+      return KeyCheck.UNKNOWN;
+    try {
+      return transport.get(AiTransport.sibling(endpoint, "/v1beta/models/" + model),
+        Map.of("x-goog-api-key", credential.transportValue()), GeminiProvider::checked);
+    } catch (AiFailure unsettled) {
+      return KeyCheck.UNKNOWN;
+    }
+  }
+
+  private static KeyCheck checked(AiTransport.Answer answer) {
+    int status = answer.status();
+    if (status == 401 || status == 403 || status == 400 && invalidKey(answer))
+      return KeyCheck.REFUSED;
+    return status == 200 ? KeyCheck.ACCEPTED : KeyCheck.UNKNOWN;
+  }
+
   static JsonNode read(AiTransport.Answer answer, ProviderCredential credential) {
     int status = answer.status();
     if (status == 401 || status == 403 || status == 400 && invalidKey(answer))

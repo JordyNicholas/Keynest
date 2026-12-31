@@ -76,6 +76,11 @@ public final class GeminiLoopbackProvider implements AiProvider, AutoCloseable {
   }
 
   @Override
+  public KeyCheck check(ProviderCredential credential) {
+    return delegate.check(credential);
+  }
+
+  @Override
   public void close() {
     delegate.close();
     server.stop(0);
