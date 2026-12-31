@@ -431,7 +431,8 @@ describe('Item rules editor: suggestions with a saved AI key (ADR-0041 §9)', ()
   });
   afterEach(() => { http.verify();TestBed.inject(AuthService).clearSession(); });
 
-  function open(keys: unknown[] = [key]) {
+  function open(keys: unknown[] = [key], aiProviders = [{ id: 'gemini', name: 'Google Gemini' }],
+    confirmation: object | null = { until: '2999-01-01T00:00:00Z', usesLeft: 50, saveUntil: null }) {
     const fixture = TestBed.createComponent(ItemRulesEditorComponent);
     fixture.detectChanges();
     http.expectNone('/api/v1/account/ai-keys');
@@ -439,11 +440,10 @@ describe('Item rules editor: suggestions with a saved AI key (ADR-0041 §9)', ()
     details.open = true;
     details.dispatchEvent(new Event('toggle'));
     fixture.detectChanges();
-    http.expectOne(settings).flush({ rules, aiRulesSuggest: true, aiProviders: [{ id: 'gemini', name: 'Google Gemini' }] });
+    http.expectOne(settings).flush({ rules, aiRulesSuggest: true, aiProviders });
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Loading…');
-    http.expectOne('/api/v1/account/ai-keys').flush({ available: true, secondFactor: true, providers: [], keys, uses: 0,
-      confirmation: { until: '2999-01-01T00:00:00Z', usesLeft: 50, saveUntil: null } });
+    http.expectOne('/api/v1/account/ai-keys').flush({ available: true, secondFactor: true, providers: [], keys, uses: 0, confirmation });
     fixture.detectChanges();
     return { fixture, host: fixture.nativeElement as HTMLElement };
   }
@@ -469,6 +469,33 @@ describe('Item rules editor: suggestions with a saved AI key (ADR-0041 §9)', ()
     expect(host.textContent).toContain('Your saved Google Gemini key is gone, so nothing was sent.');
     expect(host.querySelector('input[name=aiKey]')).not.toBeNull();
     expect(host.querySelector<HTMLTextAreaElement>('textarea[name=siteText]')!.value).toBe('At least 10 characters.');
+  });
+
+  it('sends the text to the provider chosen at the press, whatever changes while Keynest checks the saved key', () => {
+    const { fixture, host } = open([key], [{ id: 'gemini', name: 'Google Gemini' }, { id: 'openai', name: 'OpenAI' }], null);
+    suggestFrom(host, 'At least 10 characters.');
+    const select = host.querySelector<HTMLSelectElement>('select[name=aiProvider]')!;
+    select.value = 'openai';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(host.textContent).not.toContain('Checking your saved key…'); // OpenAI has none
+    const typed = host.querySelector<HTMLInputElement>('input[name=aiKey]')!;
+    typed.value = 'typed-for-openai';
+    http.expectOne('/api/v1/account/ai-keys').flush({ available: true, secondFactor: true, providers: [], keys: [key], uses: 0,
+      confirmation: { until: '2999-01-01T00:00:00Z', usesLeft: 50, saveUntil: null } });
+    const request = http.expectOne(suggest);
+    expect(request.request.body).toEqual({ providerId: 'gemini', text: 'At least 10 characters.', savedKey: true });
+    expect(request.request.headers.has('X-Keynest-AI-Key')).toBe(false);
+    request.flush({ error: 'AI_SAVED_KEY_UNAVAILABLE' }, { status: 503, statusText: 'Service Unavailable' });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Keynest couldn’t open your saved key right now');
+    // Back to Gemini: the key typed for OpenAI doesn't come along.
+    select.value = 'gemini';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    host.querySelector<HTMLButtonElement>('.use-another-key')!.click();
+    fixture.detectChanges();
+    expect(host.querySelector<HTMLInputElement>('input[name=aiKey]')!.value).toBe('');
   });
 
   it('takes another key once and says it isn’t kept', () => {

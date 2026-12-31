@@ -156,6 +156,17 @@ describe('Saved AI keys (ADR-0041)', () => {
       host.remove();
     });
 
+    it('says so, and keeps the key in its field, while another saved key is being checked', () => {
+      const { fixture, host, click, submit } = open(EMPTY);
+      click('#saved-key-add');
+      TestBed.inject(SavedAiKeys).asking.set(true);
+      submit(SECRET);
+      expect(host.textContent).toContain('still checking another saved key');
+      expect(host.querySelector<HTMLInputElement>('#saved-key-value')!.value).toBe(SECRET);
+      expect(ask).not.toHaveBeenCalled();
+      host.querySelector<HTMLInputElement>('#saved-key-value')!.value = '';fixture.destroy();
+    });
+
     it('checks the list when saving gets no answer', () => {
       const { fixture, host, click, submit } = open({ ...EMPTY, keys: [KEY], confirmation: PROVEN });
       click('.saved-key-replace');submit(SECRET);
@@ -254,6 +265,19 @@ describe('Saved AI keys (ADR-0041)', () => {
       http.expectOne(FAIL).flush({ error: 'AI_KEY_CONFIRMATION_REQUIRED' }, { status: 403, statusText: 'Forbidden' });
       http.expectOne(FAIL).flush({ error: 'AI_KEY_CONFIRMATION_REQUIRED' }, { status: 403, statusText: 'Forbidden' });
       expect(ask).toHaveBeenCalledTimes(2);expect(result.error?.error?.error).toBe('AI_KEY_CONFIRMATION_REQUIRED');
+    });
+
+    it('never opens a second question while another request is asking', () => {
+      start(PROVEN);held = new Subject();
+      const late = use();
+      const request = http.expectOne(FAIL);
+      saved['confirmation'] = null; // as after new recovery codes, which end the confirmation
+      const page = saved.save('gemini', () => SECRET).subscribe();
+      expect(ask).toHaveBeenCalledTimes(1);
+      request.flush({ error: 'AI_KEY_CONFIRMATION_REQUIRED' }, { status: 403, statusText: 'Forbidden' });
+      expect(ask).toHaveBeenCalledTimes(1);expect(saved.asking()).toBe(true);
+      expect(late.error?.error?.error).toBe('AI_KEY_CONFIRMATION_REQUIRED');
+      page.unsubscribe();
     });
 
     it('drops an answer that arrives after the session changed', () => {

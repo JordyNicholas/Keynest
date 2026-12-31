@@ -99,7 +99,7 @@
               @if (freeTier(); as note) { <p class="hint">{{ note }}</p> }
             </div>
             <button #ask type="button" mat-stroked-button [disabled]="disabled() || suggesting()" (click)="suggest()">Suggest rules</button>
-            <p role="status">{{ suggesting() ? 'Asking ' + providerName() + '…' : savedKeys.asking() ? 'Checking your saved key…' : notes() ? 'The rules are ready to check in step 2.' : '' }}</p>
+            <p role="status">{{ suggesting() ? 'Asking ' + providerName() + '…' : savedKeys.asking() && savedKey() ? 'Checking your saved key…' : notes() ? 'The rules are ready to check in step 2.' : '' }}</p>
             @if (suggestError(); as message) { <p class="item-rules-error" role="alert">{{ message }}</p> }
           </div>
         }

@@ -280,10 +280,13 @@ export class ItemRulesEditorComponent {
     const keyInput = this.aiKey()?.nativeElement;
     const key = usesSaved ? null : keyInput?.value ?? '';
     if (keyInput) keyInput.value = '';
+    // What the owner pressed: the text and the provider can change while Keynest asks who it is.
+    const provider = this.suggestion.provider()?.id;
+    const name = this.providerName();
     const text = this.siteText();
     const refused = suggestTextError(text, this.secrets()());
     if (refused) { this.suggestError.set(refused);return; }
-    if (key !== null && !/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter the ${this.providerName()} API key without spaces.`);return; }
+    if (key !== null && !/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter the ${name} API key without spaces.`);return; }
     const session = this.auth.token();
     this.suggestError.set(null);
     const send = () => defer(() => {
@@ -291,7 +294,7 @@ export class ItemRulesEditorComponent {
       if (this.notes() && !this.confirmed()) this.text.set('');
       this.notes.set(null);
       this.suggesting.set(true);
-      return this.suggestion.suggest(text, key);
+      return this.suggestion.suggest(text, key, provider);
     });
     this.request = (usesSaved ? this.savedKeys.use(send) : send())
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.suggesting.set(false)))
@@ -299,7 +302,7 @@ export class ItemRulesEditorComponent {
         next: (answer) => {
           if (this.auth.token() !== session) return;
           if (!answer.found || !answer.rules) {
-            this.suggestError.set(suggestionNone(answer.reason, this.providerName()));
+            this.suggestError.set(suggestionNone(answer.reason, name));
             this.byHandOpen.set(true);
             return;
           }
@@ -311,8 +314,8 @@ export class ItemRulesEditorComponent {
         error: (failure) => {
           if (this.auth.token() !== session) return;
           const code = failure?.error?.error;
-          this.suggestError.set(this.failures.stale(failure) || (usesSaved && savedKeyFailure(code, this.providerName()))
-            || suggestionFailure(failure?.status ?? 0, code, this.providerName()));
+          this.suggestError.set(this.failures.stale(failure) || (usesSaved && savedKeyFailure(code, name))
+            || suggestionFailure(failure?.status ?? 0, code, name));
           if (code === 'AI_INVALID_OUTPUT') this.byHandOpen.set(true);
         },
       });

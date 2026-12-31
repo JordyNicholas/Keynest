@@ -114,8 +114,8 @@ export class RulesSuggestion {
   }
 
   /** One request, with the key given for it, or with the owner's saved key when {@code key} is null (ADR-0041 §5). */
-  suggest(text: string, key: string | null): Observable<RulesSuggestionAnswer> {
-    const body = { providerId: this.provider()?.id, text };
+  suggest(text: string, key: string | null, providerId = this.provider()?.id): Observable<RulesSuggestionAnswer> {
+    const body = { providerId, text };
     const headers = this.auth.authHeaders();
     return this.http.post<RulesSuggestionAnswer>(`${this.apiBaseUrl}/ai/rules/suggest`,
       key === null ? { ...body, savedKey: true } : body,

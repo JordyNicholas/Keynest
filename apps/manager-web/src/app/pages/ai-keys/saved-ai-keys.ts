@@ -194,6 +194,8 @@ export class SavedAiKeys {
     }).pipe(catchError((failure: unknown) => {
       if (aiFailureCode(failure) !== required) return throwError(() => failure);
       this.confirmation = null;
+      // Another request is already asking, so this one says that it needs it instead of opening a second question.
+      if (this.asking()) return throwError(() => failure);
       return afterAsking(of(undefined));
     }));
   }

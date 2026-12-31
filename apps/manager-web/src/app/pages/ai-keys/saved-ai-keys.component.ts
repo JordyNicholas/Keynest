@@ -98,6 +98,10 @@ export class SavedAiKeysComponent {
     const name = this.savingName();
     this.error.set('');
     this.notice.set('');
+    if (this.saved.asking()) {
+      this.error.set('Keynest is still checking another saved key. Try again in a moment.');
+      return;
+    }
     if (!/^[\x21-\x7e]{1,4096}$/.test(this.keyInput()?.nativeElement.value ?? '')) {
       this.error.set(`Enter the ${name} API key without spaces.`);
       return;
