@@ -92,7 +92,7 @@ Creating one is refused while the vault key is the public demo key, or while the
 - **Every check runs on every use,** in one transaction: the switch, the token, its expiry, that its owner may still sign in, and for each item what a reveal checks. Nothing is cached, so a revoked token fails at its next use. A run already past the check may finish.
 - **All or nothing.** If any item is in Recently deleted, gone, or refused by a check on that item, the answer is `409 RUN_SECRET_UNAVAILABLE` with the variable names affected and no secret at all. A command must not start with half its settings. When the anchor, the keyring or the limits themselves can't answer, it is `503`, and trying later can help.
 - **Limits.** The route joins the rate-limited `POST` routes, counted per client address (30 a minute by default). The same limit also counts per token, across all addresses, in the same shared table.
-- **An unknown, expired or revoked token,** or one whose details fail authentication, gets the same `401`, so the answer doesn't say which. With the switch off, a request that passes the rate limit and the browser-page check gets `404`, whatever it carries.
+- **An unknown, expired or revoked token,** or one whose details fail authentication or name no data key while the keyring is on, gets the same `401`, so the answer doesn't say which. With the switch off, a request that passes the rate limit and the browser credential checks gets `404`, whatever token it carries.
 
 ### 5. Making, seeing and ending tokens
 
@@ -110,7 +110,7 @@ Creating one is refused while the vault key is the public demo key, or while the
 
 - Events `RUN_TOKEN_CREATE`, `RUN_TOKEN_REVOKE` and `RUN_TOKEN_USE` carry the outcome, the owner and the token's ID, in a new column `run_token_id`. Never the token, its name, a variable name, an item or a secret.
 - Other events are queued and can be dropped under load. These three aren't: the row is written in the transaction that makes, revokes or uses the token, with the token's last use and count. If it can't be saved, no token is made and no secret is returned. The log line is still written, with the same event ID, and a success isn't recorded a second time as an ordinary HTTP event. A refused attempt is an ordinary queued event.
-- Tokens that end with a password change, **Sign out everywhere**, two-step sign-in or **Passkey required** each get a `RUN_TOKEN_REVOKE` row in that same transaction. The hourly job, the compromise procedure and the scripts write none, and the guide says so.
+- Tokens that end with a password change, **Sign out everywhere**, two-step sign-in or **Passkey required** each get a `RUN_TOKEN_REVOKE` row in that same transaction. The hourly job, the reseal, the compromise procedure and the scripts write none, and the guide says so.
 - **Recent activity** shows creations and revocations. Uses stay out of that list, so a busy CI job can't push a reveal off it. The token's own row shows the last use and the count, and a revoked token's events stay for as long as the operator keeps events (90 days by default).
 
 ### 7. The command
@@ -127,8 +127,8 @@ Creating one is refused while the vault key is the public demo key, or while the
 | Characters | If a secret or an argument can't be written in the system's encoding, or a secret holds a NUL, the command doesn't start and the message names the variable. Java would otherwise replace the character without a word, for example in a container with no locale set. On Windows the launcher itself changes an argument with a character outside the system's code page before Keynest sees it; build step 3 must detect that, or the guide says so **[needs verification]** |
 | When Keynest can't be reached, or refuses | The command doesn't start. Nothing is cached or written to disk |
 | Exit code | The command's own. `125` when Keynest fails, `126` when the command can't be started and `127` when it isn't found, as Docker does |
-| Ctrl+C at a terminal | The terminal sends it to the command too. `keynest` neither passes it on nor stops: it waits and ends with the command's code |
-| Stop signals (Linux, macOS) | `SIGTERM` and `SIGHUP` are passed on as `SIGTERM`, and so is `SIGINT` when `keynest` isn't at a terminal. Then it waits and ends with the command's code. This uses `sun.misc.Signal` from the JDK's `jdk.unsupported` module, because Java's supported interface can't tell signals apart. Killing `keynest` by force leaves the command running |
+| Ctrl+C at a terminal | The terminal sends it to the command too, also when the output is piped. `keynest` neither passes it on nor stops: it waits and ends with the command's code |
+| Stop signals (Linux, macOS) | `SIGTERM` and `SIGHUP` are passed on as `SIGTERM`, and so is `SIGINT` when `keynest` has no controlling terminal (`/dev/tty` can't be opened). This is separate from the output test below, so `| tee`, `CI` and `--masking` don't change it. Then it waits and ends with the command's code. This uses `sun.misc.Signal` from the JDK's `jdk.unsupported` module, because Java's supported interface can't tell signals apart. Killing `keynest` by force leaves the command running |
 | Being ended on Windows | Closing the console window ends the command by force. If `keynest` itself is killed, the command keeps running **[needs verification]** |
 | Messages | To the error output, naming variables but never values |
 
@@ -181,7 +181,7 @@ Files are published only on GitHub Releases, with checksums and provenance like 
 - **Making one:** without the password, with a wrong or used code, a recovery code, a passkey made for another step, a bearer session, no CSRF value, the fifth wrong answer, too many tokens, items or names, and each refused name.
 - **Keyring,** on PostgreSQL and H2: the reseal, a retiring key kept while a token uses it, turning the keyring on later, a damaged row, keyring off, and the demo key refused.
 - **Record:** each creation, revocation and use has its event row and count, and none happens when they can't be written. Events and logs at TRACE hold no token, name, variable or secret.
-- **The command,** on real Linux, Windows and macOS runners: exit codes, Ctrl+C and stop signals, a command that handles Ctrl+C and carries on, arguments outside the Windows code page, a missing command, no locale set, `.cmd` files with difficult arguments, spaces and accents in paths, a secret with line breaks and quotes, a server that is down, slow, redirects, has a wrong certificate or sends a refused name, each kind of token file, each case of the hiding rule, hiding a secret split across two writes, and that no message holds a secret or the token.
+- **The command,** on real Linux, Windows and macOS runners: exit codes, Ctrl+C and stop signals, a command that handles Ctrl+C and carries on, the same with its output piped, arguments outside the Windows code page, a missing command, no locale set, `.cmd` files with difficult arguments, spaces and accents in paths, a secret with line breaks and quotes, a server that is down, slow, redirects, has a wrong certificate or sends a refused name, each kind of token file, each case of the hiding rule, hiding a secret split across two writes, and that no message holds a secret or the token.
 
 ## Build order
 
