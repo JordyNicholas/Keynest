@@ -2,7 +2,9 @@
 
 ## Status
 
-**Proposed** — December 31, 2026 (America/Sao_Paulo). It is step 3 of the [AI plan](ADR-0038-ai-plan.md) (owner decision D37) and roadmap item C8, and it carries the [ADR-0020](ADR-0020-agent-trust-boundaries.md) amendment that owner decision D4 asks for first. It authorizes no implementation until the owner accepts it. It is a new feature and a security update, so each build step also needs the owner's yes before it merges.
+**Accepted** — December 31, 2026 (America/Sao_Paulo; #620, owner decision D43). It is step 3 of the [AI plan](ADR-0038-ai-plan.md) (owner decision D37) and roadmap item C8, and it carries the [ADR-0020](ADR-0020-agent-trust-boundaries.md) amendment that owner decision D4 asks for first. It is a new feature and a security update, so each of the four build steps also needs the owner's yes before it merges. Nothing is built yet.
+
+**Owner decision, December 31, 2026 (D43).** The maintainer summarized the design: a token reads only the items the owner picks, for at most 90 days; changing the password or signing out everywhere ends every token; someone who steals a token can read its items from anywhere until it expires or is revoked; it goes ahead of milestone 3 and the owner's own AI model in the plan; it stays off until turned on; and each of the four parts still needs the owner's yes. The maintainer suggested accepting it. The owner answered: "Accept the design".
 
 ## Context
 
@@ -192,7 +194,7 @@ Files are published only on GitHub Releases, with checksums and provenance like 
 
 Turning the switch off and restarting stops every token. **Before going back a release, stop every instance and run `DELETE FROM run_tokens;`.** The older release doesn't know the table, so a password change or **Sign out everywhere** there wouldn't end a token, and it would work again after the next upgrade. The migration guide says so.
 
-## Questions for the owner, with the maintainer's suggestions
+## Choices the owner accepted (D43), as the maintainer suggested them
 
 1. **A token covers only the items you pick, for at most 90 days, and never an authenticator key or recovery codes.** Suggestion: yes.
 2. **Whatever signs you out elsewhere also ends your run tokens:** changing your password, signing out everywhere, turning on two-step sign-in or **Passkey required**. Suggestion: yes. It is the safe answer when you think someone got in. The cost is making new tokens for CI afterwards.

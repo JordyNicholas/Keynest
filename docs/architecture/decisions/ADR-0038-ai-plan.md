@@ -14,6 +14,8 @@ This is a plan, not a build. It orders the AI and agent work and fixes the rules
 
 **Amended by [ADR-0041](ADR-0041-saved-ai-keys.md) (owner decision D41, December 28, 2026).** The owner's own key may now also be saved, sealed and confirmed once per browser session, so "for one request" has one exception and "Stored provider keys" is done. Agent access and `keynest run` may not use a saved key.
 
+**Amended by [ADR-0043](ADR-0043-keynest-run.md) (owner decision D43, December 31, 2026).** Step 3, `keynest run`, is designed there and may be built before the owner's own model is finished.
+
 ## Context
 
 ### What Keynest has today

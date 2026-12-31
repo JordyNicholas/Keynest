@@ -70,8 +70,10 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0042 Any AI provider, chosen by the user](decisions/ADR-0042-any-ai-provider.md) was **accepted** on December 31, 2026 (#617, step 2 of ADR-0038, widened at the owner's request; owner decision D42). Users pick from a reviewed list of providers, each at an address fixed in code: OpenAI repaired, Anthropic, Kimi, DeepSeek, Mistral, Groq, OpenRouter and more later. Only the operator can add other servers, such as a model of their own. The page says where the text goes and which providers nobody has tried with a real key. Step 1 is built: OpenAI repaired, the list, the label and the data notices.
 
+[0043 `keynest run`: a command that starts with chosen Vault secrets](decisions/ADR-0043-keynest-run.md) was **accepted** on December 31, 2026 (#620, step 3 of ADR-0038, roadmap C8 and D4; owner decision D43). A token limited to chosen items and at most 90 days, for one route, and a command that starts a program with those secrets in its environment. Off by default. It amends ADR-0020 to allow that one kind of token. Nothing is built yet.
+
 ## Proposed decisions
 
-[0043 `keynest run`: a command that starts with chosen Vault secrets](decisions/ADR-0043-keynest-run.md) was **proposed** on December 31, 2026 (step 3 of ADR-0038, roadmap C8 and D4). A token limited to chosen items and at most 90 days, for one route, and a command that starts a program with those secrets in its environment. Off by default. It would amend ADR-0020 to allow that one kind of token.
+None is open.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
