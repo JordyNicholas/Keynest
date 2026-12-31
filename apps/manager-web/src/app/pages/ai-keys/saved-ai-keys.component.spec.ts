@@ -195,6 +195,13 @@ describe('Saved AI keys (ADR-0041)', () => {
       expect(host.querySelector('#saved-keys-list')).toBeNull();
     });
 
+    it('names the company to check a refused key at', () => {
+      const refused = { ...KEY, refusedAt: '2026-12-31T11:00:00Z' };
+      const { host } = open({ ...EMPTY, keys: [refused, { ...refused, providerId: 'anthropic', providerName: 'Anthropic Claude' }, { ...refused, providerId: 'openai', providerName: 'OpenAI' }] });
+      const texts = Array.from(host.querySelectorAll('.saved-key-refused'), (line) => line.textContent);
+      expect(texts.map((text) => text!.split('check it at ')[1])).toEqual(['Google.', 'Anthropic.', 'OpenAI.']);
+    });
+
     it('starts the AI forms with no provider once turning two-step sign-in off deleted the keys, or when none can be used', () => {
       open({ ...EMPTY, keys: [KEY] });
       const ai = TestBed.inject(AiProviders);

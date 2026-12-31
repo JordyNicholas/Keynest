@@ -9,8 +9,10 @@ import { InlineErrorComponent } from '../inline-error.component';
 import { SavedAiKey, SavedAiKeys, aiFailureCode, keyDate } from './saved-ai-keys';
 
 /** Who runs the provider, for "revoke it at …". */
+const COMPANIES: Readonly<Record<string, string>> = { gemini: 'Google', anthropic: 'Anthropic' };
+
 function company(key: { providerId: string; providerName: string }): string {
-  return key.providerId === 'gemini' ? 'Google' : key.providerName;
+  return Object.hasOwn(COMPANIES, key.providerId) ? COMPANIES[key.providerId] : key.providerName;
 }
 
 /** Account → AI settings → Saved keys (ADR-0041 §9): the owner's saved provider keys, saving, replacing and removing. */

@@ -12,8 +12,9 @@ services:
       KEYNEST_AI_ENABLED: "true"
       KEYNEST_AI_SAVED_KEYS_ENABLED: "true"
       KEYNEST_AI_GEMINI_MODEL: gemini-fixture
-    # Both providers' names lead back to the container, where nothing listens on 443: no key ever leaves the runner, and
+    # The providers' names lead back to the container, where nothing listens on 443: no key ever leaves the runner, and
     # Keynest sees a provider that can't be reached, so it saves the key unchecked and a use fails after the key was read.
     extra_hosts:
       - "generativelanguage.googleapis.com:127.0.0.1"
       - "api.openai.com:127.0.0.1"
+      - "api.anthropic.com:127.0.0.1"

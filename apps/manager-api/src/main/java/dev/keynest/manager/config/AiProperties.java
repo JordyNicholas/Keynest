@@ -12,6 +12,8 @@ public class AiProperties {
   private String openaiModel = "";
   /** ADR-0040: no default; Gemini is offered only once the operator sets a reviewed model. */
   private String geminiModel = "";
+  /** ADR-0042 §3: replaces Anthropic's reviewed model; it doesn't turn Anthropic on by itself. */
+  private String anthropicModel = "";
   /** ADR-0039 §2: rules suggested from pasted text; also needs {@link #isEnabled()}. */
   private boolean rulesSuggestEnabled;
   /** ADR-0041 §6: owners may save their own provider key; also needs {@link #isEnabled()} and browser sessions. */
@@ -67,5 +69,11 @@ public class AiProperties {
   }
   public void setGeminiModel(String model) {
     this.geminiModel = model == null ? "" : model;
+  }
+  public String getAnthropicModel() {
+    return anthropicModel;
+  }
+  public void setAnthropicModel(String model) {
+    this.anthropicModel = model == null ? "" : model;
   }
 }

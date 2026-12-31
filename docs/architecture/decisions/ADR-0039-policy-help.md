@@ -19,6 +19,8 @@
 
 **Amended by [ADR-0041](ADR-0041-saved-ai-keys.md) (owner decision D41, December 28, 2026).** The rules suggestion takes one optional field, `savedKey`, in place of the key header, to use the owner's saved key.
 
+**Amended by [ADR-0042](ADR-0042-any-ai-provider.md) (owner decision D42, December 31, 2026), step 2.** The one more attempt of §7 also follows a 529, Anthropic's "temporarily overloaded", and never an answer with `x-should-retry: false`, whichever provider sends it.
+
 ## Context
 
 Two stuck moments, from the [idea catalog](../../design/ideas/CATALOG.md):

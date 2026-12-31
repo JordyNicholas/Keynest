@@ -161,7 +161,7 @@ class GeminiProviderTest {
 
   /** ADR-0039 §7: a provider that gave no answer it can have run gets one more attempt, and the trace says so. */
   @ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(ints = {502, 503})
+  @org.junit.jupiter.params.provider.ValueSource(ints = {502, 503, 529})
   void triesOnceMoreAfterAServerErrorAndRecordsTheCall(int status) {
     handler = exchange -> {
       if (calls.get() == 1)
@@ -187,6 +187,23 @@ class GeminiProviderTest {
       assertThat(calls.get()).isEqualTo(2);
     } finally {
       assertThat(AiCallTrace.finish()).isEqualTo(new AiCallTrace.Call(503, 2));
+    }
+  }
+
+  /** ADR-0042 §7: the shared transport takes the provider's own word that trying again won't help. */
+  @ParameterizedTest
+  @CsvSource({"502,false,1", "503,False,1", "529,false,1", "503,true,2", "500,true,1", "429,true,1"})
+  void neverTriesAgainWhenTheProviderSaysNotTo(int status, String shouldRetry, int attempts) {
+    handler = exchange -> {
+      exchange.getResponseHeaders().add("x-should-retry", shouldRetry);
+      respond(exchange, status, "{}");
+    };
+    AiCallTrace.start();
+    try (var provider = provider(Duration.ofSeconds(10)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThatThrownBy(() -> provider.explain(facts(), credential)).isInstanceOf(AiFailure.class).hasNoCause();
+      assertThat(calls.get()).isEqualTo(attempts);
+    } finally {
+      assertThat(AiCallTrace.finish()).isEqualTo(new AiCallTrace.Call(status, attempts));
     }
   }
 

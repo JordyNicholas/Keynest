@@ -20,8 +20,10 @@ class AiCatalogTest {
     var properties = new AiProperties();
     properties.setEnabled(true);
     settings.accept(properties);
-    try (var openai = new OpenAiProvider(properties); var gemini = new GeminiProvider(properties)) {
-      return new AiCatalog(properties, List.of(gemini, openai)).providers();
+    try (var openai = new OpenAiProvider(properties);
+      var anthropic = new AnthropicProvider(properties);
+      var gemini = new GeminiProvider(properties)) {
+      return new AiCatalog(properties, List.of(gemini, openai, anthropic)).providers();
     }
   }
 
@@ -59,6 +61,24 @@ class AiCatalogTest {
     })).as("a wrong model is never swapped for another").isEmpty();
   }
 
+  /** ADR-0042 §3: only OpenAI and Gemini, which had their model settings before the list, are on without being named. */
+  @Test
+  void anthropicIsOfferedOnlyWhenTheOperatorNamesIt() {
+    assertThat(offered(properties -> properties.setAnthropicModel("claude-haiku-5-5"))).isEmpty();
+    var named = offered(properties -> properties.setProviders(List.of("gemini", "anthropic", "openai")));
+    assertThat(named).extracting(AiOffer.Provider::id).containsExactly("openai", "anthropic", "gemini");
+    assertThat(named.get(1)).extracting(AiOffer.Provider::name, AiOffer.Provider::model, AiOffer.Provider::tried)
+      .containsExactly("Anthropic Claude", "claude-haiku-5-5", false);
+    assertThat(offered(properties -> {
+      properties.setProviders(List.of("anthropic"));
+      properties.setAnthropicModel("claude-sonnet-5-6");
+    })).extracting(AiOffer.Provider::model).containsExactly("claude-sonnet-5-6");
+    assertThat(offered(properties -> {
+      properties.setProviders(List.of("anthropic"));
+      properties.setAnthropicModel("bad/model");
+    })).isEmpty();
+  }
+
   @Test
   void anUnknownNameIsIgnoredWithOneLogLineThatDoesNotRepeatIt(CapturedOutput output) {
     assertThat(offered(properties -> properties.setProviders(List.of("gemini", "not-a-provider"))))
@@ -68,7 +88,7 @@ class AiCatalogTest {
 
   @Test
   void everyReviewedProviderHasACompleteDataNotice() {
-    for (var entry : List.of(OpenAiProvider.ENTRY, GeminiProvider.ENTRY)) {
+    for (var entry : List.of(OpenAiProvider.ENTRY, AnthropicProvider.ENTRY, GeminiProvider.ENTRY)) {
       var notice = entry.notice();
       assertThat(AiTransport.validModel(entry.suggestedModel())).isTrue();
       assertThat(entry.name()).hasSizeBetween(1, 40);

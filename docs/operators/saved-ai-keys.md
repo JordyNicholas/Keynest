@@ -1,6 +1,6 @@
 # Saved AI provider keys
 
-With this feature on, an owner can save their own OpenAI or Google Gemini key in Keynest instead of pasting it for every request. This page is the operator side of [ADR-0041](../architecture/decisions/ADR-0041-saved-ai-keys.md); see also the [API reference](../api/saved-ai-keys.md) and the [account guide](../manager/account.md#saved-ai-keys).
+With this feature on, an owner can save their own OpenAI, Anthropic or Google Gemini key in Keynest instead of pasting it for every request. This page is the operator side of [ADR-0041](../architecture/decisions/ADR-0041-saved-ai-keys.md); see also the [API reference](../api/saved-ai-keys.md) and the [account guide](../manager/account.md#saved-ai-keys).
 
 **What you take on.** Whoever controls the server or its process can use or read saved keys for as long as they are saved, as they already can the Vault. A key pasted for one request is exposed only while that request runs. A copy of the database without the vault keys doesn't reveal a saved key.
 
@@ -45,7 +45,7 @@ An hourly job deletes unused keys and keys without a data key, and logs how many
 
 ## After an incident
 
-Keynest can't revoke a key at the provider. If the vault keys, the state directory or the server may have been copied, tell the owners who saved a key to revoke it at OpenAI or Google. To delete every saved key at once, stop Manager and run:
+Keynest can't revoke a key at the provider. If the vault keys, the state directory or the server may have been copied, tell the owners who saved a key to revoke it at OpenAI, Anthropic or Google. To delete every saved key at once, stop Manager and run:
 
 ```sql
 DELETE FROM account_ai_keys;

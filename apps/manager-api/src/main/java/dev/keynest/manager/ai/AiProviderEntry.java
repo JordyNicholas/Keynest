@@ -19,6 +19,11 @@ record AiProviderEntry(String id, String name, String suggestedModel, String tri
     return properties.names(id) ? suggestedModel : "";
   }
 
+  /** For a provider that only {@code KEYNEST_AI_PROVIDERS} turns on: its model setting alone offers nothing. */
+  String modelIfNamed(AiProperties properties, String chosen) {
+    return properties.names(id) ? model(properties, chosen) : "";
+  }
+
   boolean tried(String model) {
     return model.equals(triedModel);
   }
