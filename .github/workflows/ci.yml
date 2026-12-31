@@ -56,6 +56,9 @@ jobs:
       - name: Verify coverage gate rejection cases
         run: python3 -m unittest discover -s scripts/tests -p 'test_java_coverage.py'
 
+      - name: Verify byte-checked files keep their line endings on Windows checkouts
+        run: python3 -m unittest discover -s scripts/tests -p 'test_line_endings.py'
+
       - name: Verify PR lifecycle closing-keyword rules
         run: python3 -m unittest discover -s scripts/tests -p 'test_pr_lifecycle.py'
 
