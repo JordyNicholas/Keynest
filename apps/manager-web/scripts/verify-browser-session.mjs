@@ -7,15 +7,16 @@
  * browser (Chrome by default; Firefox with KEYNEST_FIXTURE_BROWSER=firefox and FIREFOX_BIN, D20) then checks cookie
  * attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out, delayed-response ordering,
  * the clear route, two-step sign-in (setup on the Account page, a code and a recovery code at sign-in, ADR-0029),
- * passkeys in Chrome with a virtual authenticator (add, unlock, Passkey required, sign-in, remove; ADR-0034) and
- * bounded maintenance. `--rollback` checks the clear-only mode instead.
+ * a saved AI key (save, a session replaced while another tab holds a half-filled form, use, remove, and no copy of the
+ * key in the browser's files; ADR-0041), passkeys in Chrome with a virtual authenticator (add, unlock, Passkey required,
+ * sign-in, remove; ADR-0034) and bounded maintenance. `--rollback` checks the clear-only mode instead.
  *
  * Output is a fixed stage name only: never cookies, CSRF values, response bodies, DOM or credentials.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer, request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -35,7 +36,7 @@ const PASSWORD = 'Synthetic account password!42';
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const COMPOSE = ['compose', '-f', 'deploy/docker-compose.yml'];
 const FORWARDED = ['accept', 'content-type', 'content-length', 'cookie', 'origin', 'authorization', 'x-keynest-browser',
-  'x-keynest-csrf', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-user'];
+  'x-keynest-csrf', 'x-keynest-ai-key', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-user'];
 
 const args = process.argv.slice(2);
 assert.ok(args[0] === '--disposable' && (args.length === 1 || (args.length === 2 && args[1] === '--rollback')),
@@ -366,6 +367,150 @@ async function passkeys(a, { email, owned, replacement, key, recoveryCodes, code
   await signOut();
 }
 
+/**
+ * ADR-0041 §9, in the session a recovery code just opened: save a made-up provider key with the password and a code,
+ * which replaces the session while tab B holds a half-filled Vault form; tab B then saves that form; use the key, which
+ * asks nothing more; and remove it. The fixture's API can't reach any provider (compose.browser-session.yml), so saving
+ * reports an unchecked key and using it fails only once the key was read. Returns the step of the code it used.
+ */
+async function savedAiKey(a, b, { profile, email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies }) {
+  const answered = (page, path) => page.waitForResponse(response => new URL(response.url()).pathname === path
+    && response.request().method() === 'POST');
+  const rows = () => sql(`SELECT COUNT(*) FROM account_ai_keys WHERE ${owned};`);
+  const typedLabel = 'Half-filled during a confirmation';
+
+  stage = 'AI_KEY_OTHER_TAB';
+  await bootstrapRoom(4);
+  await b.bringToFront();
+  await b.goto(ORIGIN + '/vault/new', { waitUntil: 'networkidle0' });
+  await b.waitForSelector('form input[name="label"]', { visible: true });
+  await fillIn(b, 'form input[name="label"]', typedLabel);
+
+  stage = 'AI_KEY_DISK';
+  await a.bringToFront();
+  await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
+  await clickOn(a, '#ai-settings summary');
+  await settled(a, '#saved-key-add');
+  await clickOn(a, '#saved-key-add');
+  await fillIn(a, '#saved-key-value', aiKey);
+  // Not finding the key means something only if the browser wrote this very page to disk after the key was typed. So an
+  // ordinary field, added next to the key's form and filled after it, has to show up there first.
+  await a.evaluate(() => {
+    const form = document.createElement('form'), field = document.createElement('input');
+    field.id = field.name = 'disk-control';
+    form.append(field);
+    document.querySelector('#saved-key-form').after(form);
+  });
+  await fillIn(a, '#disk-control', diskControl);
+  const noKeyOnDisk = async () => assert.ok(!(await onDisk(profile, aiKey)), 'no AI key on disk while it is in its field');
+  for (let look = 1; !(await onDisk(profile, diskControl)); look++) {
+    assert.ok(look <= 60, 'the browser keeps an ordinary field on disk');
+    await noKeyOnDisk();
+    // A browser can miss one change; the next one makes it write the page again.
+    if (look % 10 === 0) await a.type('#disk-control', '.');
+    await new Promise(done => setTimeout(done, 1000));
+  }
+  for (let look = 0; look < 6; look++) { await noKeyOnDisk();await new Promise(done => setTimeout(done, 1000)); }
+  await a.evaluate(() => document.querySelector('#disk-control').form.remove());
+
+  stage = 'AI_KEY_SAVE';
+  await clickOn(a, '#saved-key-save');
+  await a.waitForSelector('#confirm-ai-key-password', { visible: true });
+  await dialogSettled(a);
+  // A code is taken once per 30 s step, so use a step after the one that signed in earlier.
+  while (totpStep() <= codeStepUsed) await new Promise(done => setTimeout(done, 250));
+  const before = (await cookies()).find(entry => entry.name === SESSION).value;
+  await fillIn(a, '#confirm-ai-key-password', replacement);
+  const usedStep = totpStep();
+  await fillIn(a, '#confirm-ai-key-code', totp(key, usedStep));
+  const confirmed = answered(a, '/api/v1/account/ai-keys/confirm');
+  const saved = answered(a, '/api/v1/account/ai-keys');
+  await clickOn(a, 'button[form="confirm-ai-key-form"]');
+  const confirmation = await confirmed;
+  assert.equal(confirmation.status(), 200, `session confirmed (${confirmation.status()})`);
+  remember(JSON.parse(await confirmation.text()).csrf);
+  const savedAnswer = await saved;
+  assert.equal(savedAnswer.status(), 200, `key saved (${savedAnswer.status()})`);
+  await a.waitForSelector('#saved-keys-list', { visible: true });
+  assert.equal(rows(), '1', 'one saved key');
+  assert.equal(sql(`SELECT COUNT(*) FROM account_ai_keys WHERE ${owned} AND position(convert_to('${aiKey}', 'UTF8') in sealed_key) > 0;`),
+    '0', 'the key is not stored in the clear');
+
+  stage = 'AI_KEY_SESSION_REPLACED';
+  const after = (await cookies()).find(entry => entry.name === SESSION).value;
+  remember(after);
+  assert.ok(before !== after, 'the confirmation issued a new session cookie');
+  const old = await call('POST', '/api/v1/browser/bootstrap', { tls: true, body: '{}', headers: { Origin: ORIGIN,
+    Cookie: `${SESSION}=${before}`, 'X-Keynest-Browser': '1', 'Content-Type': 'application/json' } });
+  assert.equal(old.status, 401, 'the old cookie is dead on the server');
+  await b.bringToFront();
+  assert.equal(await b.$eval('form input[name="label"]', input => input.value), typedLabel, 'the other tab kept its form');
+  await fillIn(b, 'form input[type="password"]', synthPassword('Ff5!'));
+  const created = answered(b, '/api/v1/vault/items');
+  await clickOn(b, 'form button[type="submit"]');
+  assert.equal((await created).status(), 200, 'the other tab saves with the new session');
+  await b.waitForFunction(() => location.pathname === '/vault');
+
+  stage = 'AI_KEY_USE';
+  await a.bringToFront();
+  await clickOn(a, '#ai-settings details + details summary');
+  await a.waitForSelector('kn-saved-key-note', { visible: true });
+  await settled(a, 'kn-policy-explanation button[type="submit"]');
+  assert.equal(await a.$('#provider-key'), null, 'no key field while the saved key is used');
+  const used = answered(a, '/api/v1/ai/policy/explain');
+  await clickOn(a, 'kn-policy-explanation button[type="submit"]');
+  const usedAnswer = await used;
+  assert.equal(usedAnswer.status(), 502, `the provider can not be reached (${usedAnswer.status()})`);
+  assert.equal(await a.$('#confirm-ai-key-code'), null, 'saving already confirmed this session');
+  assert.equal(sql(`SELECT c.uses_left FROM browser_session_ai_confirmations c JOIN auth_sessions s
+    ON s.token_digest = c.session_digest WHERE s.user_id = (SELECT id FROM users WHERE email = '${email}');`), '49', 'one use counted');
+  const storage = await a.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+  noSecretIn(storage, 'no AI key in storage');
+
+  stage = 'AI_KEY_REMOVE';
+  await clickOn(a, '.saved-key-remove');
+  const removed = answered(a, '/api/v1/account/ai-keys/gemini/remove');
+  await clickOn(a, '#saved-key-remove-confirm');
+  assert.equal((await removed).status(), 200, 'key removed');
+  await a.waitForSelector('#saved-key-add', { visible: true });
+  assert.equal(rows(), '0', 'no saved key left');
+  return usedStep;
+}
+
+/** A made-up provider key and a word typed in an ordinary field, to look for in the browser's files. */
+const aiKey = remember(`AIza-fixture-${randomUUID()}`);
+const diskControl = `disk-control-${randomUUID()}`;
+
+/** The raw LZ4 block in Firefox's `mozLz40` files, such as the ones it restores tabs from. */
+function mozLz4(file) {
+  if (file.subarray(0, 8).toString('latin1') !== 'mozLz40\0') return file;
+  const out = Buffer.alloc(file.readUInt32LE(8));
+  let at = 12, to = 0;
+  const length = first => { let total = first;if (first === 15) { let more;do { more = file[at++];total += more; } while (more === 255); }return total; };
+  while (at < file.length) {
+    const token = file[at++];
+    const literals = length(token >> 4);
+    file.copy(out, to, at, at + literals);at += literals;to += literals;
+    if (at >= file.length) break;
+    const back = file.readUInt16LE(at);at += 2;
+    for (let left = length(token & 15) + 4; left > 0; left--, to++) out[to] = out[to - back];
+  }
+  return out.subarray(0, to);
+}
+
+/** Whether a value is in any file of the browser's profile, as UTF-8 or UTF-16. */
+async function onDisk(profile, value) {
+  for (const entry of await readdir(profile, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    // The browser is still at work: a file can go away, or be half written and then not unpack until the next look.
+    const raw = await readFile(join(entry.parentPath, entry.name)).catch(() => Buffer.alloc(0));
+    let file = raw;
+    try { file = mozLz4(raw); } catch { /* looked at as it is */ }
+    if (file.includes(value, 0, 'utf8') || file.includes(value, 0, 'utf16le')) return true;
+  }
+  return false;
+}
+
 async function main() {
   stage = 'BUILD';
   const root = resolve(fileURLToPath(new URL('../dist/manager-web-browser-cookie/browser/', import.meta.url)));
@@ -482,7 +627,9 @@ async function main() {
       // The front listens on IPv4 loopback only, so localhost must not resolve to ::1 first.
       browser: 'firefox', executablePath: process.env.FIREFOX_BIN,
       headless: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
-      extraPrefsFirefox: { 'network.dns.disableIPv6': true },
+      // Firefox writes its tabs to disk every 15 s, and less often when idle; every second lets the AI key's check see it.
+      extraPrefsFirefox: { 'network.dns.disableIPv6': true, 'browser.sessionstore.interval': 1000,
+        'browser.sessionstore.interval.idle': 1000 },
     } : {
       ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' }),
       headless: true, pipe: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
@@ -1076,10 +1223,14 @@ async function main() {
     for (const entry of await cookies()) remember(entry.value);
     assert.equal(sql(`SELECT COUNT(*) FROM account_recovery_codes WHERE used_at IS NOT NULL AND ${owned};`), '1',
       'the recovery code is spent');
+    const aiKeyStep = await savedAiKey(a, b, { profile, email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies });
     await clickOn(a, '.session-controls button');
     await a.waitForSelector('#home-heading', { visible: true });
 
-    if (BROWSER === 'chrome') await passkeys(a, { email, owned, replacement, key, recoveryCodes, codeStepUsed, secret, bootstrapRoom, cookies });
+    stage = 'AI_KEY_DISK';
+    assert.ok(!(await onDisk(profile, aiKey)), 'no AI key in the files of the browser');
+
+    if (BROWSER === 'chrome') await passkeys(a, { email, owned, replacement, key, recoveryCodes, codeStepUsed: aiKeyStep, secret, bootstrapRoom, cookies });
 
     stage = 'MAINTENANCE';
     const rows = Array.from({ length: 250 }, () => `('fixture-${randomBytes(28).toString('hex')}', 'fixture', `
@@ -1105,6 +1256,11 @@ async function main() {
 
     stage = 'LOGS';
     noSecretIn(apiLogs(), 'no credential, CSRF value or secret in API logs');
+
+    stage = 'AI_KEY_DISK_AFTER_CLOSE';
+    await browser.close();
+    browser = undefined;
+    assert.ok(!(await onDisk(profile, aiKey)), 'no AI key in the files of the closed browser');
     return 'KEYNEST_BROWSER_SESSION_PASS';
   } catch (error) {
     // Read the counts while the page is still open; the outer handler prints them.

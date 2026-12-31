@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../auth/auth.service';
-import { API_BASE_URL } from '../../injectionTokens';
+import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { ItemRulesEditorComponent } from './item-rules-editor.component';
 
 const settings = '/api/v1/account/password-policy';
@@ -417,5 +417,111 @@ describe('Item rules editor: rules suggested from a site’s text (ADR-0039 §2)
     http.expectOne(suggest).flush({ found: false, reason: 'UNREADABLE' });
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('OpenAI answered with rules Keynest couldn’t read');
+  });
+});
+
+describe('Item rules editor: suggestions with a saved AI key (ADR-0041 §9)', () => {
+  const key = { providerId: 'gemini', providerName: 'Google Gemini', savedAt: '2026-12-31T10:00:00Z', lastUsedAt: null, refusedAt: null };
+  let http: HttpTestingController;
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' }] });
+    TestBed.inject(AuthService).setBrowserSession('synthetic@example.test', 'session-csrf');
+    http = TestBed.inject(HttpTestingController);
+  });
+  afterEach(() => { http.verify();TestBed.inject(AuthService).clearSession(); });
+
+  function open(keys: unknown[] = [key], aiProviders = [{ id: 'gemini', name: 'Google Gemini' }],
+    confirmation: object | null = { until: '2999-01-01T00:00:00Z', usesLeft: 50, saveUntil: null }) {
+    const fixture = TestBed.createComponent(ItemRulesEditorComponent);
+    fixture.detectChanges();
+    http.expectNone('/api/v1/account/ai-keys');
+    const details = fixture.nativeElement.querySelector('details') as HTMLDetailsElement;
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    fixture.detectChanges();
+    http.expectOne(settings).flush({ rules, aiRulesSuggest: true, aiProviders });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Loading…');
+    http.expectOne('/api/v1/account/ai-keys').flush({ available: true, secondFactor: true, providers: [], keys, uses: 0, confirmation });
+    fixture.detectChanges();
+    return { fixture, host: fixture.nativeElement as HTMLElement };
+  }
+  function suggestFrom(host: HTMLElement, text: string) {
+    const area = host.querySelector<HTMLTextAreaElement>('textarea[name=siteText]')!;
+    area.value = text;
+    area.dispatchEvent(new Event('input'));
+    Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Suggest rules'))!.click();
+  }
+
+  it('sends the text with the saved key and never a key of its own', () => {
+    const { fixture, host } = open();
+    expect(host.querySelector('input[name=aiKey]')).toBeNull();
+    expect(host.textContent).toContain('Using your saved Google Gemini key.');
+    expect(host.textContent).not.toContain('doesn’t keep it');
+    suggestFrom(host, 'At least 10 characters.');
+    const request = http.expectOne(suggest);
+    expect(request.request.body).toEqual({ providerId: 'gemini', text: 'At least 10 characters.', savedKey: true });
+    expect(request.request.headers.has('X-Keynest-AI-Key')).toBe(false);
+    request.flush({ error: 'AI_SAVED_KEY_MISSING' }, { status: 409, statusText: 'Conflict' });
+    http.expectOne('/api/v1/account/ai-keys').flush({ available: true, secondFactor: true, keys: [] });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Your saved Google Gemini key is gone, so nothing was sent.');
+    expect(host.querySelector('input[name=aiKey]')).not.toBeNull();
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[name=siteText]')!.value).toBe('At least 10 characters.');
+  });
+
+  it('sends the text to the provider chosen at the press, whatever changes while Keynest checks the saved key', () => {
+    const { fixture, host } = open([key], [{ id: 'gemini', name: 'Google Gemini' }, { id: 'openai', name: 'OpenAI' }], null);
+    suggestFrom(host, 'At least 10 characters.');
+    const select = host.querySelector<HTMLSelectElement>('select[name=aiProvider]')!;
+    select.value = 'openai';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(host.textContent).not.toContain('Checking your saved key…'); // OpenAI has none
+    const typed = host.querySelector<HTMLInputElement>('input[name=aiKey]')!;
+    typed.value = 'typed-for-openai';
+    http.expectOne('/api/v1/account/ai-keys').flush({ available: true, secondFactor: true, providers: [], keys: [key], uses: 0,
+      confirmation: { until: '2999-01-01T00:00:00Z', usesLeft: 50, saveUntil: null } });
+    const request = http.expectOne(suggest);
+    expect(request.request.body).toEqual({ providerId: 'gemini', text: 'At least 10 characters.', savedKey: true });
+    expect(request.request.headers.has('X-Keynest-AI-Key')).toBe(false);
+    request.flush({ error: 'AI_SAVED_KEY_UNAVAILABLE' }, { status: 503, statusText: 'Service Unavailable' });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Keynest couldn’t open your saved key right now');
+    // Back to Gemini: the key typed for OpenAI doesn't come along.
+    select.value = 'gemini';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    host.querySelector<HTMLButtonElement>('.use-another-key')!.click();
+    fixture.detectChanges();
+    expect(host.querySelector<HTMLInputElement>('input[name=aiKey]')!.value).toBe('');
+  });
+
+  it('takes another key once and says it isn’t kept', () => {
+    const { fixture, host } = open();
+    host.querySelector<HTMLButtonElement>('.use-another-key')!.click();
+    fixture.detectChanges();
+    expect(host.textContent).toContain('doesn’t keep it');
+    host.querySelector<HTMLInputElement>('input[name=aiKey]')!.value = 'synthetic-provider-key';
+    suggestFrom(host, 'At least 10 characters.');
+    const request = http.expectOne(suggest);
+    expect(request.request.body).toEqual({ providerId: 'gemini', text: 'At least 10 characters.' });
+    expect(request.request.headers.get('X-Keynest-AI-Key')).toBe('synthetic-provider-key');
+    request.flush({ found: false, reason: 'NO_RULES' });
+    fixture.detectChanges();
+    host.querySelector<HTMLButtonElement>('#rules-use-saved-key')!.click();
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Using your saved Google Gemini key.');
+  });
+
+  it('refuses text with the form’s password before it asks to confirm or sends anything', () => {
+    const { fixture, host } = open();
+    fixture.componentRef.setInput('secrets', () => ['Synthetic-password-1']);
+    fixture.detectChanges();
+    suggestFrom(host, 'Rules: synthetic-password-1');
+    fixture.detectChanges();
+    http.expectNone(suggest);
+    expect(host.textContent).toContain('contains the password or username');
   });
 });

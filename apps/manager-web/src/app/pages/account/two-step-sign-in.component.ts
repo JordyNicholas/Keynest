@@ -8,6 +8,7 @@ import { AuthService } from '../../auth/auth.service';
 import { BrowserSessionService } from '../../auth/browser-session.service';
 import { groupedSecret, normalizedCode, normalizedRecoveryCode, SecondFactorProof } from '../../auth/second-factor';
 import { PASSKEY_REQUIRED_UNSUPPORTED, Passkeys, checkRefusal } from '../../auth/passkey';
+import { SavedAiKeys } from '../ai-keys/saved-ai-keys';
 import { PasskeysComponent } from './passkeys.component';
 import { qrPath } from './qr-path';
 import { InlineErrorComponent } from '../inline-error.component';
@@ -41,6 +42,8 @@ export class TwoStepSignInComponent {
   private readonly session = this.auth.token();
   private request?: Subscription;
   private downloadUrl = '';
+  /** Turning two-step sign-in off deletes these, so that step says so first (ADR-0041 §4). */
+  readonly savedAiKeys = inject(SavedAiKeys);
   readonly lowCodes = LOW_RECOVERY_CODES;
   private readonly passkeys = inject(Passkeys);
   readonly passkeysSupported = this.passkeys.supported();
@@ -82,6 +85,7 @@ export class TwoStepSignInComponent {
   begin(stage: 'password' | 'regenerate' | 'disable'): void {
     if (this.busy()) return;
     this.clearSecrets();this.error.set('');this.notice.set('');this.stage.set(stage);
+    if (stage === 'disable') this.savedAiKeys.load();
   }
 
   cancel(): void {
@@ -147,6 +151,7 @@ export class TwoStepSignInComponent {
       this.clearSecrets();this.stage.set('status');
       this.notice.set('Two-step sign-in is off. Your password alone signs in again.');
       this.load();
+      if (this.savedAiKeys.loaded()) this.savedAiKeys.load();
     }, 'The password or code was not accepted. Try again.');
   }
 
@@ -182,6 +187,7 @@ export class TwoStepSignInComponent {
     this.notice.set(after === 'enabled' ? 'Two-step sign-in is on. Next time you sign in, Keynest will ask for a code.'
       : 'New recovery codes are ready. The old ones no longer work.');
     this.load();
+    if (after === 'enabled' && this.savedAiKeys.loaded()) this.savedAiKeys.load();
   }
 
   /** Passkey required is on, so codes from the app are refused for these steps. */

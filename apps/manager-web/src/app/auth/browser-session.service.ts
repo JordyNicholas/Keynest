@@ -68,6 +68,12 @@ export type BrowserOwnerOperation = { outcome: 'done' } | { outcome: 'refused'; 
 export type PasskeyCheck = { outcome: 'ready'; options: unknown } | { outcome: 'refused'; status: number; error?: string }
   | { outcome: 'uncertain' };
 
+/** The later steps a passkey can prove, by the server's names. */
+export type PasskeyPurpose = 'unlock' | 'add' | 'required' | 'recovery-codes' | 'disable' | 'ai-key-save' | 'ai-key-use';
+
+/** ADR-0041 §5: until when this session may use a saved AI key, how many uses are left and until when it may save one. */
+export type AiKeyConfirmation = { until: string; usesLeft: number; saveUntil: string | null };
+
 /** Shown when sign-out was not confirmed. */
 export const BROWSER_SIGN_OUT_UNCERTAIN =
   'Sign-out could not be confirmed, so this browser may still be signed in. Choose Sign out again. It is not retried automatically.';
@@ -91,6 +97,7 @@ export class BrowserSessionService implements OnDestroy {
   readonly enabled = this.auth.browserCookie;
   private discovery?: Promise<boolean>;
   private refresh?: Promise<void>;
+  private check?: Promise<boolean>;
   /** The open code step: its challenge and the bootstrap CSRF value it must be sent with. Memory only. */
   private codeStep?: SecondFactorStep & { csrf: string };
   private readonly channel = this.enabled && typeof BroadcastChannel === 'function'
@@ -188,10 +195,10 @@ export class BrowserSessionService implements OnDestroy {
 
   /**
    * ADR-0034 §5: passkey request options for one later step of this session (`POST /browser/passkey-check`): `unlock`,
-   * `add`, `required`, `recovery-codes` or `disable`. The challenge works once, for that step, this session and the
+   * `add`, `required`, `recovery-codes`, `disable`, or `ai-key-save` and `ai-key-use` (ADR-0041 §5). The challenge works once, for that step, this session and the
    * current password.
    */
-  passkeyCheck(purpose: 'unlock' | 'add' | 'required' | 'recovery-codes' | 'disable'): Promise<PasskeyCheck> {
+  passkeyCheck(purpose: PasskeyPurpose): Promise<PasskeyCheck> {
     let options: unknown;
     return this.ownerOperation(async headers => {
       const body = await firstValueFrom(this.http.post<{ passkey?: unknown }>(`${this.api}/browser/passkey-check`,
@@ -302,6 +309,55 @@ export class BrowserSessionService implements OnDestroy {
       this.auth.setBrowserSession(body.email ?? '', body.csrf, body.emailVerified);
       this.announce('signed-in');
     });
+  }
+
+  /**
+   * ADR-0041 §5: confirm this session for saved AI keys (`POST /account/ai-keys/confirm`) with a code or a passkey, and
+   * the password when the owner is about to save one. A right answer replaces the session cookie and CSRF value; the tab
+   * keeps its session marker, so forms keep what was typed, and other tabs ask the server again. When the answer is
+   * lost or says the server failed, the cookie may already have been replaced, so the tab checks its session once.
+   */
+  async confirmAiKeys(proof: { password?: string } & ({ code: string } | { passkey: string })):
+    Promise<{ outcome: 'done'; confirmation: AiKeyConfirmation | null } | Exclude<BrowserOwnerOperation, { outcome: 'done' }>> {
+    let confirmation: AiKeyConfirmation | null = null;
+    const result = await this.ownerOperation(async headers => {
+      try {
+        const body = await firstValueFrom(this.http.post<{ csrf?: unknown; confirmation?: AiKeyConfirmation | null }>(
+          `${this.api}/account/ai-keys/confirm`, proof, { headers }).pipe(timeout(20000)));
+        if (typeof body?.csrf !== 'string' || !body.csrf) throw { status: 0 };
+        this.auth.refreshBrowserSession(this.auth.email(), body.csrf);
+        confirmation = body.confirmation ?? null;
+        this.announce('signed-in');
+      } catch (failure) {
+        const response = failure as { status?: unknown; error?: { error?: unknown } } | null;
+        const status = typeof response?.status === 'number' ? response.status : 0;
+        if (status <= 0 || response?.error?.error === 'AI_KEY_FAILED') await this.reconcile();
+        throw failure;
+      }
+    });
+    return result.outcome === 'done' ? { outcome: 'done', confirmation } : result;
+  }
+
+  /**
+   * Whether the server still has this tab's session after a `401`. A request sent just before the session was replaced
+   * (ADR-0041 §5) is refused although the owner is still signed in. Waits for a replacement that is still under way,
+   * in this tab or another one, and refreshes the CSRF value. It never clears the tab: the page does that on its `401`.
+   */
+  stillSignedIn(): Promise<boolean> {
+    if (!this.enabled || !this.supported() || !this.auth.signedIn()) return Promise.resolve(false);
+    const session = this.auth.token();
+    this.check ??= this.locked(async () => {
+      if (this.auth.token() !== session) return false;
+      try {
+        const presentation = await this.bootstrap();
+        if (!presentation.authenticated || this.auth.token() !== session) return false;
+        this.auth.refreshBrowserSession(presentation.email ?? '', presentation.csrf, presentation.emailVerified);
+        return this.auth.token() === session;
+      } catch {
+        return false;
+      }
+    }).finally(() => { this.check = undefined; });
+    return this.check;
   }
 
   private async ownerOperation(work: (headers: HttpHeaders) => Promise<void>): Promise<BrowserOwnerOperation> {

@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
+import { BROWSER_CSRF_RETRY, SessionFailures } from '../session-failure';
 import { BuiltInPolicy } from './built-in-policy';
 import { CheckPasswordPageComponent } from './check-password.component';
 
@@ -92,6 +93,15 @@ describe('CheckPasswordPageComponent', () => {
     expect(status('Avoid blocked patterns')).toContain('Not met');
     expect(status('Include a lowercase letter')).toContain('Met');
     http.verify();
+  });
+
+  it('says to try again when the tab’s session check was out of date', () => {
+    const { host, http, fixture, submit, type } = open();
+    vi.spyOn(TestBed.inject(SessionFailures), 'stale').mockReturnValue(BROWSER_CSRF_RETRY);
+    type('K7!ymdvRcTzq9pnA');submit();
+    http.expectOne(validationUrl).flush({ error: 'browser_csrf_replaced' }, { status: 403, statusText: 'Forbidden' });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('session check was out of date. Try again.');
   });
 
   it('says when the Manager keeps the check for signed-in owners or has it turned off', () => {

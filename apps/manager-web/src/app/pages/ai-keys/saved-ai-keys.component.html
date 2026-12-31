@@ -1,0 +1,76 @@
+<div #top tabindex="-1" class="saved-keys-top">
+  @if (notice()) { <p role="status" id="saved-keys-notice">{{ notice() }}</p> }
+</div>
+<kn-inline-error [(message)]="error" />
+@if (!saved.loaded()) {
+  <p role="status">Loading your saved keys…</p>
+} @else if (saved.failed() && !saved.keys().length) {
+  <p role="status">Keynest couldn’t load your saved keys. Close and reopen this section to try again.</p>
+} @else {
+  @if (!browserSession) {
+    <p id="saved-keys-bearer">Saving and using saved keys needs Keynest’s browser sessions, which this Manager Web doesn’t use.{{ saved.keys().length ? ' You can still remove saved keys here.' : '' }}</p>
+  } @else if (!saved.available()) {
+    <p id="saved-keys-off">{{ saved.keys().length ? 'Saved keys are turned off on this Keynest server, so it doesn’t use these. You can still remove them.'
+      : 'Saving keys is turned off on this Keynest server. Paste your key each time you use it.' }}</p>
+  } @else if (!saved.secondFactor()) {
+    <p id="saved-keys-two-step">Turn on two-step sign-in to save a key.
+      <a routerLink="/account" fragment="two-step-sign-in">Go to two-step sign-in</a></p>
+  } @else {
+    <p>Save your key once, then confirm with a code or a passkey when you use it. Keynest keeps it encrypted on this
+      server and never shows it again. Whoever runs this server could still read it while it is saved.</p>
+  }
+
+  @if (saved.keys().length) {
+    <ul class="saved-keys" id="saved-keys-list">
+      @for (key of saved.keys(); track key.providerId) {
+        <li>
+          <strong>{{ key.providerName }}</strong>
+          <span class="saved-key-detail">Saved on {{ date(key.savedAt) }}. {{ key.lastUsedAt ? 'Last used on ' + date(key.lastUsedAt) + '.' : 'Not used yet.' }}</span>
+          @if (key.refusedAt) {
+            <span class="saved-key-refused">{{ key.providerName }} refused this key on {{ date(key.refusedAt) }}. Replace it, or check it at {{ company(key) }}.</span>
+          }
+          @if (removing() === key.providerId) {
+            <div role="group" aria-labelledby="saved-key-remove-question">
+              <p id="saved-key-remove-question">Remove your saved {{ key.providerName }} key? You’ll paste a key the next time you use {{ key.providerName }}.</p>
+              <div class="row">
+                <button #confirmRemove mat-flat-button type="button" id="saved-key-remove-confirm" [disabled]="busy()" (click)="remove()">Remove the key</button>
+                <button mat-stroked-button type="button" [disabled]="busy()" (click)="cancel()">Keep it</button>
+              </div>
+            </div>
+          } @else if (saving() !== key.providerId) {
+            <span class="row">
+              @if (canReplace(key)) {
+                <button mat-stroked-button type="button" class="saved-key-replace" [disabled]="busy()" [attr.aria-label]="'Replace the ' + key.providerName + ' key'" (click)="begin(key.providerId)">Replace</button>
+              }
+              <button mat-stroked-button type="button" class="saved-key-remove" [disabled]="busy()" [attr.aria-label]="'Remove the ' + key.providerName + ' key'" (click)="askRemove(key.providerId)">Remove</button>
+            </span>
+          }
+        </li>
+      }
+    </ul>
+    <p class="saved-key-detail">{{ usage() }} Keynest deletes a key you haven’t used for 90 days.</p>
+  }
+
+  @if (canSave()) {
+    @if (saving(); as chosen) {
+      <form id="saved-key-form" autocomplete="off" (submit)="save($event)" [attr.aria-busy]="busy()">
+        @if (!replacing() && unsaved().length > 1) {
+          <label for="saved-key-provider">AI provider</label>
+          <select id="saved-key-provider" name="savedKeyProvider" [disabled]="busy()" (change)="chooseProvider($any($event.target).value)">
+            @for (option of unsaved(); track option.id) { <option [value]="option.id" [selected]="option.id === chosen">{{ option.name }}</option> }
+          </select>
+        }
+        <label for="saved-key-value">{{ replacing() ? 'New ' : '' }}{{ savingName() }} API key</label>
+        <input #newKey knProviderKey id="saved-key-value" name="savedKeyValue" aria-describedby="saved-key-check" [disabled]="busy()" />
+        <p id="saved-key-check" class="saved-key-detail">Keynest checks the key with {{ savingName() }} first. That sends the key and nothing else.</p>
+        <div class="row">
+          <button mat-flat-button type="submit" id="saved-key-save" [disabled]="busy()">{{ replacing() ? 'Replace the key' : 'Save the key' }}</button>
+          <button mat-stroked-button type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
+        </div>
+        @if (busy()) { <p role="status">Checking the key with {{ savingName() }}…</p> }
+      </form>
+    } @else if (unsaved().length) {
+      <button mat-stroked-button type="button" id="saved-key-add" [disabled]="busy()" (click)="begin(unsaved()[0].id)">Save a key</button>
+    }
+  }
+}

@@ -24,14 +24,24 @@ export class SessionFailures {
   private readonly auth = inject(AuthService);
   private readonly browser = inject(BrowserSessionService);
 
+  /**
+   * "Try again" for a request refused because this tab's session check was out of date, or null for any other failure.
+   * That includes a request sent just before the session was replaced (ADR-0041 §9). The check is refreshed once.
+   */
+  stale(failure: unknown): string | null {
+    const response = failure as { status?: unknown; error?: { error?: unknown } | null } | null;
+    if (response?.status !== 403 || !this.auth.browserCookie || !isBrowserCsrfRefusal(response.error?.error)) return null;
+    void this.browser.refreshPresentation();
+    return BROWSER_CSRF_RETRY;
+  }
+
   message(failure: unknown, action: string): string {
+    const stale = this.stale(failure);
+    if (stale) return stale;
     const response = failure as { status?: unknown; error?: { error?: unknown; code?: unknown } | null } | null;
     const status = typeof response?.status === 'number' ? response.status : 0;
     if (status === 401) {
       this.auth.clearSession();
-    } else if (status === 403 && this.auth.browserCookie && isBrowserCsrfRefusal(response?.error?.error)) {
-      void this.browser.refreshPresentation();
-      return BROWSER_CSRF_RETRY;
     } else if (status === 503 && response?.error?.code === 'VAULT_WRITE_UNCERTAIN') {
       return VAULT_WRITE_UNCERTAIN;
     } else if (status === 409 && response?.error?.code === 'VAULT_ITEM_UNAVAILABLE') {

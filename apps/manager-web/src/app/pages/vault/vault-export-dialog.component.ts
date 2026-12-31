@@ -1,5 +1,5 @@
 import { Component, DestroyRef, ElementRef, HostListener, effect, inject, signal, viewChild } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
@@ -7,6 +7,7 @@ import { Subscription } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { MaskedInputDirective } from '../../ui/masked-input.directive';
+import { SessionFailures } from '../session-failure';
 import { InlineErrorComponent } from '../inline-error.component';
 
 type Preview = {
@@ -24,6 +25,7 @@ type Preview = {
 export class VaultExportDialogComponent {
   readonly dialog = inject<MatDialogRef<VaultExportDialogComponent>>(MatDialogRef);
   private readonly auth = inject(AuthService);
+  private readonly failures = inject(SessionFailures);
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
   private readonly destroyRef = inject(DestroyRef);
@@ -74,7 +76,7 @@ export class VaultExportDialogComponent {
             || !/^[0-9a-f]{64}$/.test(preview.snapshot)) { this.error.set('Export review is unavailable. Try again.');return; }
           this.preview.set(preview);
         },
-        error: response => { if (this.current(version)) this.fail(response.status); },
+        error: response => { if (this.current(version)) this.fail(response); },
       });
   }
 
@@ -109,7 +111,7 @@ export class VaultExportDialogComponent {
           this.status.set('Encrypted file download started. Check your browser downloads and keep the passphrase separately.');
         } catch { this.revoke();this.error.set('Your browser could not start the download. Review again to retry.'); }
       },
-      error: response => { if (this.current(version)) this.fail(response.status); },
+      error: response => { if (this.current(version)) this.fail(response); },
     });
   }
 
@@ -130,9 +132,12 @@ export class VaultExportDialogComponent {
     for (const field of [this.account(), this.phrase(), this.confirmation()]) if (field) field.nativeElement.value = '';
   }
   private revoke(): void { clearTimeout(this.revokeTimer);if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);this.objectUrl = undefined; }
-  private fail(status: number): void {
+  private fail(response: HttpErrorResponse): void {
+    const { status } = response;
     this.cancel();
     if (status === 401) { this.auth.clearSession();this.dialog.close();return; }
+    const stale = this.failures.stale(response);
+    if (stale) { this.error.set(stale);return; }
     this.error.set(status === 409 ? 'Your Vault or policy changed. Review the selection again.'
       : status === 403 ? 'Account password verification failed. Review and try again.'
       : status === 404 ? 'Some selected items are unavailable. Close and update the selection.'
