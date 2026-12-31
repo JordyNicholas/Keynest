@@ -136,7 +136,8 @@ flowchart TB
   ([ADR-0039](docs/architecture/decisions/ADR-0039-policy-help.md)): a
   **Check impact** count that uses no AI, and rules suggested from a site's
   text behind its own switch, `KEYNEST_AI_RULES_SUGGEST_ENABLED` (default
-  `false`), whose success test passed narrowly on accuracy (16 of 20). `keynest run` and MCP tools are
+  `false`), whose success test passed narrowly on accuracy (16 of
+  20). `keynest run` and MCP tools are
   accepted plans ([ADR-0038](docs/architecture/decisions/ADR-0038-ai-plan.md)),
   not shipped code.
 

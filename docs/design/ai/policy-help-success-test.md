@@ -131,7 +131,7 @@ A fourth miss would have left the run at most 15 of 20, below the bar. The misse
 
 Recorded before the run, on December 28, 2026: it uses the [20 new texts](policy-help-success-texts.md) and the design of [ADR-0039 §7](../../architecture/decisions/ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026); the bar is 16 of 20; typing isn't timed, by the owner's choice; and if it misses, the AI plan stops for good.
 
-**Provider:** Google Gemini, free tier. **Model:** `gemini-3.5-flash-lite`. **Deployed:** `main` at 36b2f5a (#609) or later. **How:** the [script](#run-it-with-the-script), from the owner's Windows computer, 13:22 to 13:28 UTC. **Total cost:** none. **Time by hand:** not measured, by the owner's choice. **Outcome:** **16 of 20 match, the bar exactly.**
+**Provider:** Google Gemini, free tier. **Model:** `gemini-3.5-flash-lite`. **Deployed:** `main` at 36b2f5a (#609), the live Render deploy for the whole run. **How:** the [script](#run-it-with-the-script), from the owner's Windows computer, 13:22 to 13:28 UTC. **Total cost:** none. **Time by hand:** not measured, by the owner's choice. **Outcome:** **16 of 20 match, the bar exactly.**
 
 | # | Site | Result | Seconds | Note |
 | --- | --- | --- | --- | --- |
@@ -159,10 +159,12 @@ Recorded before the run, on December 28, 2026: it uses the [20 new texts](policy
 **What the results show.**
 - **The fields worked:** every answer was read, and no text came back `UNREADABLE`. All five texts that list the only symbols allowed (2, 6, 11, 16 and 20) got the right set; text 16 missed only on its repeat limit. In run 2, every text with a symbol list missed.
 - **The retry worked, and the cause of a failure now shows:** texts 2 and 5 failed once at Google and were answered on the second attempt. Text 15 got 503, Google's "overloaded", on both attempts; the API log records `provider_status=503 attempts=2`.
-- **Three wrong answers:** two are stricter than the text (4 and 16), so they would only refuse some passwords the site accepts. One is weaker (18): it drops GitHub's "a number and a lowercase letter" for 8-character passwords, so it could give a password the site refuses. The page shows suggested rules for the owner to check before use, which is the guard for this case.
+- **Three wrong answers:** two are stricter than the text (4 and 16), so they would only refuse some passwords the site accepts. One is weaker (18): it drops GitHub's "a number and a lowercase letter" for passwords under 15 characters, so it could give a password the site refuses. The page shows suggested rules for the owner to check before use, which is the guard for this case.
 - **Speed:** the 19 requests that got an answer took 1.0 to 7.7 seconds, 2.6 on average.
 
 **Why it's a narrow pass.**
 - 16 of 20 is the bar exactly: one more miss would have failed it.
 - The texts weren't fully blind. They were collected and given expected rules while the design was being built, and three phrases in the draft instructions that echoed them were taken out before the run (see [Method](#method)).
 - Before this run, the owner reported other runs in which the same text failed once and passed another time. Those runs aren't in the test site's API log, which holds no rules suggestions between the December 28 deploy of #609 and this run, so their results haven't been seen or checked. This record counts only the run above, whose log matches its results file.
+
+**After the run.** By the owner's choice, both AI switches stay on for the test site, because the saved AI key is built next; the Restore steps above are for other deployments. The suggestion is still off by default everywhere else.

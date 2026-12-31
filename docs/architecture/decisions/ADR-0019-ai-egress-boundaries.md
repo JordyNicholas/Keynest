@@ -12,7 +12,7 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Input | Only the pasted text, inside a delimited data block (`OpenAiProviderTest`); text with control characters, line separators or the data-block marker never reaches the provider (`AiRulesSuggestionIntegrationTest`); Manager Web refuses text that contains a password or username of 4 characters or more typed in the form (`rules-suggestion.spec.ts`, `item-rules-editor.component.spec.ts`) |
 | Output | Strict `{"rules": string or null}`; a second field, a non-string, more than 1 KiB, blank or the key is refused (`OpenAiProviderTest`); only a string both parsers accept and the writer gives back the same is answered, in Keynest's own form (`AiRulesSuggestionIntegrationTest`, including prompt-injection answers) |
 | Logs | The T11 canary covers the pasted text, the suggested rules and the key at TRACE (`SecretCanaryLoggingHttpContract`) |
-| Live provider | Pending: the [success test](../../design/ai/policy-help-success-test.md) needs the owner's run with a dedicated key; he chose Gemini's free tier, so it has no cost |
+| Live provider | Done: the owner ran the [success test](../../design/ai/policy-help-success-test.md) with his Gemini key, free tier, at no cost; run 3 passed on accuracy on December 31, 2026 |
 
 **Amended by [ADR-0040](ADR-0040-gemini-provider.md) (owner decision D39, December 23, 2026).** Google Gemini is a second fixed destination, chosen per request with the owner's own key. Its evidence:
 
@@ -25,7 +25,7 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Errors | Only Google's machine-readable reason is read; 401, 403 and `API_KEY_INVALID` give `AI_PROVIDER_AUTH_FAILED`, 429 gives `AI_RATE_LIMITED`, anything else `AI_UNAVAILABLE` (`GeminiProviderTest`) |
 | End to end and logs | The explanation runs through the real Gemini adapter against a loopback Gemini (`AiExplanationIntegrationTest`); the T11 canary sends a suggestion and a refused answer echoing the key and text through it (`SecretCanaryLoggingHttpContract`) |
 | Manager Web | The chosen provider is named everywhere, a key is cleared on switching, and the free-tier note shows for Gemini (`item-rules-editor.component.spec.ts`, `policy-explanation.component.spec.ts`) |
-| Live provider | Pending: the owner's success test run with his Gemini key |
+| Live provider | Done: run 3 of the success test, with his Gemini key, December 31, 2026 |
 
 **Amended by [ADR-0039 §7](ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026) (owner decision D40, December 28, 2026).** The no-retry rule gains one bounded exception, and the suggestion's output changes shape. Its evidence:
 
@@ -34,7 +34,7 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Retry | One more attempt after 502 or 503 and after a refused connection, recorded as two attempts; never after 400, 401, 429, 500 or 504; both attempts inside one total limit, so a slow first attempt leaves no second (`GeminiProviderTest`, `OpenAiProviderTest`) |
 | Output | Strict fixed fields, every one required and no others; a wrong type, value or field, a list over 200 characters, or the key is refused (`GeminiProviderTest`, `OpenAiProviderTest`); contradictory fields give `UNREADABLE`, and a key in a list never reaches the rules (`AiRulesSuggestionIntegrationTest`); every expected answer of the success test and of the 26 development texts can be reached through the fields (`PolicyHelpSuccessTextsTest`) |
 | Events | `provider_status` and `attempts` only for the two AI actions, only in their fixed ranges (`SecurityEventTest`) |
-| Live provider | Pending: run 3 of the [success test](../../design/ai/policy-help-success-test.md), the owner's to run |
+| Live provider | Done: run 3 of the [success test](../../design/ai/policy-help-success-test.md) matched 16 of 20 on December 31, 2026 |
 
 ## Context and observed source
 
