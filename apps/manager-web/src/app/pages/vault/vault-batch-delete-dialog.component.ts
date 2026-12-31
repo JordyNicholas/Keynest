@@ -100,6 +100,7 @@ export class VaultBatchDeleteDialogComponent {
     if (status === 404) { this.dialog.close({ stale: true });return; }
     this.error.set(status === 403 ? `Account password verification failed. Nothing was ${this.permanent ? 'deleted' : 'moved'}.`
       : status === 413 ? `You can delete at most 500 items at once. Nothing was ${this.permanent ? 'deleted' : 'moved'}.`
+      : status === 429 && code === 'RATE_LIMITED' ? `Too many wrong passwords. Nothing was ${this.permanent ? 'deleted' : 'moved'}. Wait a minute and try again.`
       : status === 429 || status === 503 ? `Deleting is busy or unavailable. Nothing was ${this.permanent ? 'deleted' : 'moved'}. Wait and try again.`
       : `The request could not be checked. Nothing was ${this.permanent ? 'deleted' : 'moved'}. Select the items again and try again.`);
   }

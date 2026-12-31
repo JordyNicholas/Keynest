@@ -85,7 +85,10 @@ public class VerificationController {
       case 429 -> "VERIFICATION_BUSY";
       default -> "VERIFICATION_UNAVAILABLE";
     };
-    return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(Map.of("code", code));
+    var builder = PasswordAttemptsLimited.is(failure)
+      ? PasswordAttemptsLimited.builder(failure.getHeaders().getFirst("Retry-After"))
+      : ResponseEntity.status(status).cacheControl(CacheControl.noStore());
+    return builder.body(Map.of("code", code));
   }
   @ExceptionHandler(RuntimeException.class)
   ResponseEntity<Map<String, String>> unavailable(RuntimeException failure) {

@@ -39,6 +39,8 @@ public final class LoginAttemptLimiter {
   static final int MAX_MARKERS_PER_IDENTITY = LoginBudgets.MAX_MARKERS_PER_IDENTITY;
   static final String PAIR_PURPOSE = "login-pair";
   static final String IDENTITY_PURPOSE = "login-identity";
+  static final String SESSION_PASSWORD_PAIR_PURPOSE = "session-password";
+  static final String SESSION_PASSWORD_IDENTITY_PURPOSE = "session-password-all";
   private static final int MAX_IN_FLIGHT_PER_IDENTITY = 2;
   private static final String REASON = "Sign-in is temporarily unavailable. Try again later.";
   private static final Logger LOG = LoggerFactory.getLogger(LoginAttemptLimiter.class);
@@ -84,16 +86,43 @@ public final class LoginAttemptLimiter {
     String identityHex = HexFormat.of().formatHex(identity);
     String pairHex = HexFormat.of().formatHex(pair);
     reserve(identityHex, pairHex, known);
+    Runnable release = () -> release(identityHex, pairHex, known);
+    return admitted(identity, pair, bucket, known, release);
+  }
+
+  /**
+   * ADR-0033 §2: admission for an account password that a signed-in session gives again, with the same limits as
+   * sign-in but a budget of its own per session. Failed sign-ins from outside never use it up, it never slows down
+   * signing in, and guessing from one session never keeps the owner's other sessions from their password steps, such as
+   * signing out all devices. Checks at the same moment are allowed: those without a verdict count toward the limit.
+   */
+  public Attempt beginSessionPassword(String sessionDigest) {
+    if (sessionDigest == null || !sessionDigest.matches("[0-9a-f]{64}"))
+      throw new IllegalArgumentException("Invalid session digest");
+    byte[] identity;
+    byte[] pair;
+    try {
+      identity = limitsKey.digest(SESSION_PASSWORD_IDENTITY_PURPOSE, sessionDigest);
+      pair = limitsKey.digest(SESSION_PASSWORD_PAIR_PURPOSE, sessionDigest);
+    } catch (RuntimeException unavailable) {
+      throw unavailable();
+    }
+    // Only a live session gets here, so it is admitted like a known client: also when outsiders fill the tables.
+    return admitted(identity, pair, UNKNOWN_CLIENT, true, () -> {
+    });
+  }
+
+  private Attempt admitted(byte[] identity, byte[] pair, String bucket, boolean known, Runnable release) {
     Admission admission;
     try {
       admission = budgets.admit(pair, identity, known);
     } catch (RuntimeException unavailable) {
-      release(identityHex, pairHex, known);
+      release.run();
       throw unavailable();
     }
     if (admission instanceof Admitted admitted)
-      return new Attempt(identity, pair, identityHex, pairHex, bucket, known, admitted.counted());
-    release(identityHex, pairHex, known);
+      return new Attempt(identity, pair, bucket, release, admitted.counted());
+    release.run();
     throw limited(admission instanceof Refused refused ? refused.retrySeconds() : 1);
   }
 
@@ -159,21 +188,16 @@ public final class LoginAttemptLimiter {
   public final class Attempt implements AutoCloseable {
     private final byte[] identity;
     private final byte[] pair;
-    private final String identityHex;
-    private final String pairHex;
     private final String bucket;
-    private final boolean wasKnown;
+    private final Runnable release;
     private final List<Counted> counted;
     private boolean completed;
 
-    private Attempt(byte[] identity, byte[] pair, String identityHex, String pairHex, String bucket, boolean wasKnown,
-      List<Counted> counted) {
+    private Attempt(byte[] identity, byte[] pair, String bucket, Runnable release, List<Counted> counted) {
       this.identity = identity;
       this.pair = pair;
-      this.identityHex = identityHex;
-      this.pairHex = pairHex;
       this.bucket = bucket;
-      this.wasKnown = wasKnown;
+      this.release = release;
       this.counted = counted;
     }
 
@@ -201,7 +225,7 @@ public final class LoginAttemptLimiter {
       } catch (RuntimeException unavailable) {
         // The attempt stays held until its window ends; the caller's sign-in outcome is not changed.
         LOG.warn("Sign-in budget update unavailable; the attempt stays held until its window ends.");
-        release(identityHex, pairHex, wasKnown);
+        release.run();
         return;
       }
       try {
@@ -210,7 +234,7 @@ public final class LoginAttemptLimiter {
       } catch (RuntimeException unavailable) {
         LOG.warn("Known-client marker update unavailable; this network is not remembered for this sign-in.");
       } finally {
-        release(identityHex, pairHex, wasKnown);
+        release.run();
       }
     }
   }

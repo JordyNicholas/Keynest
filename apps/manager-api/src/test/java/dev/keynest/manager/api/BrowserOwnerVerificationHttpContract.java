@@ -294,6 +294,17 @@ abstract class BrowserOwnerVerificationHttpContract {
         .as(path).isEqualTo(401);
   }
 
+  @Test
+  void tooManyWrongPasswordsSayWhenToTryAgain() throws Exception {
+    var session = signIn(unverifiedOwner());
+    for (int i = 0; i < 5; i++)
+      assertThat(request(session, session.csrf(), ORIGIN, "wrong synthetic password").getStatus()).isEqualTo(403);
+    var paused = request(session, session.csrf(), ORIGIN, PASSWORD);
+    assertThat(paused.getStatus()).isEqualTo(429);
+    assertThat(body(paused).path("code").asText()).isEqualTo("VERIFICATION_BUSY");
+    assertThat(Integer.parseInt(paused.getHeader("Retry-After"))).isBetween(1, 30);
+  }
+
   /**
    * #438 review: an immediate second request from a sibling session gets the same generic answer and issues nothing,
    * and a rejected resend keeps the earlier proof (generation replacement is covered by the store contracts).

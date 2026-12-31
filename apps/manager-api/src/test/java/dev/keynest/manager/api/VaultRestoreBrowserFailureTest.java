@@ -79,6 +79,27 @@ class VaultRestoreBrowserFailureTest {
     verify(restore, never()).restore(any(), any(), any(), any(), any(), any());
   }
 
+  /** ADR-0033 §2: too many wrong passwords stay 429 with Retry-After, not a failed restore. */
+  @Test
+  void tooManyWrongPasswordsAreARateLimitAndRestoreNothing() throws Exception {
+    var headers = new org.springframework.http.HttpHeaders();
+    headers.set("Retry-After", "30");
+    when(proof.verify(any(), any(), any())).thenThrow(new org.springframework.web.server.ResponseStatusException(
+      org.springframework.http.HttpStatus.TOO_MANY_REQUESTS, "synthetic detail") {
+      @Override
+      public org.springframework.http.HttpHeaders getHeaders() {
+        return headers;
+      }
+    });
+    var response = mvc.perform(browser(post(ApiPaths.VAULT_RESTORE_APPLY)).content("{\"file\":\"" + file()
+      + "\",\"backupPassphrase\":\"Synthetic backup phrase\",\"accountPassword\":\"Synthetic account password\","
+      + "\"planId\":\"" + "A".repeat(43) + "\"}")).andReturn().getResponse();
+    assertThat(response.getStatus()).isEqualTo(429);
+    assertThat(response.getHeader("Retry-After")).isEqualTo("30");
+    assertThat(response.getContentAsString()).isEqualTo("{\"code\":\"RATE_LIMITED\"}");
+    verify(restore, never()).restore(any(), any(), any(), any(), any(), any());
+  }
+
   /**
    * #436 review follow-up: the controller's transaction guard refuses a session revoked after password proof with 401;
    * the service runs this guard inside its transaction (bearer placement: VaultRestoreAuthorizationIntegrationTest).

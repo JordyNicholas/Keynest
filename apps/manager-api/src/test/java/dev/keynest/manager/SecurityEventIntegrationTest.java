@@ -71,7 +71,7 @@ class SecurityEventIntegrationTest {
     }
   }
 
-  /** ADR-0027 §7: each event is also a row; a signed-in request names its owner, a sign-in attempt names nobody. */
+  /** ADR-0027 §7: each event is also a row; a signed-in request and a finished sign-in name their owner, a failed one nobody. */
   @Test
   void rowsMatchTheLogLinesAndNameOnlyTheSignedInOwner() throws Exception {
     String email = "events-owner-sentinel@example.test";
@@ -125,8 +125,7 @@ class SecurityEventIntegrationTest {
     assertThat(failed.get("account_id")).isNull();
     assertThat(((Number) failed.get("http_status")).intValue()).isEqualTo(401);
     Map<String, Object> signedIn = row(ids.get("AUTH_LOGIN"));
-    assertThat(signedIn).containsEntry("outcome", "SUCCESS");
-    assertThat(signedIn.get("account_id")).as("a sign-in is not yet a signed-in request").isNull();
+    assertThat(signedIn).containsEntry("outcome", "SUCCESS").containsEntry("account_id", owner);
     for (Map<String, Object> row : jdbc.queryForList("SELECT * FROM security_events"))
       assertThat(row.toString()).doesNotContain("sentinel", "192.0.2.9", "example.test", "Bearer", token);
   }
