@@ -47,6 +47,7 @@ describe('Account passkeys (ADR-0034 §7)', () => {
     expect(host.querySelector('#passkey-required-needs')?.textContent).toContain('Add a passkey first');
     (host.querySelector('#passkeys-add') as HTMLButtonElement).click();fixture.detectChanges();
     expect(component.name()).toBe('My passkey');
+    expect(host.querySelector<HTMLInputElement>('#passkey-code')!.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write the code to their session files
     component.name.set('Work laptop');component.password.set(PASSWORD);component.code.set('123 456');
     prompt.create.mockResolvedValue({ outcome: 'done', credential: RESPONSE });
     const adding = component.add();
@@ -143,7 +144,9 @@ describe('Account passkeys (ADR-0034 §7)', () => {
     expect(host.querySelector('#passkeys-unsupported')).not.toBeNull();
     expect(host.querySelector('#passkeys-add')).toBeNull();
     component.begin('required-off');fixture.detectChanges();
-    expect(host.querySelector('#passkey-recovery-code')).not.toBeNull();
+    const field = host.querySelector<HTMLInputElement>('#passkey-recovery-code')!;
+    expect(field.getAttribute('autocomplete')).toBe('one-time-code'); // or Edge keeps the code in its form data
+    expect(field.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write the code to their session files
     component.password.set(PASSWORD);component.code.set('ABCD-EFGH-JKMN-PQRS');
     const off = component.requireOff();
     const request = http.expectOne(`${URL}/required`);

@@ -50,6 +50,7 @@ describe('Account two-step sign-in (ADR-0029 §7)', () => {
     expect(host.querySelector('svg.two-step-qr path')?.getAttribute('d')).toMatch(/^M\d+ \d+h1v1h-1z/);
     expect(host.querySelector('#two-step-secret')?.textContent).toBe('JBSW Y3DP EHPK 3PXP');
     expect(host.innerHTML).not.toContain('otpauth://');
+    expect(host.querySelector<HTMLInputElement>('#two-step-confirm-code')!.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write the code to their session files
 
     component.code.set('12345');component.confirmSetup();expect(component.error()).toContain('6-digit');
     component.code.set('123 456');component.confirmSetup();
@@ -75,7 +76,8 @@ describe('Account two-step sign-in (ADR-0029 §7)', () => {
   it('warns when few recovery codes are left and makes new ones with the password and a code', () => {
     const { fixture, component, host } = open({ ...ON, recoveryCodesLeft: 2 });
     expect(host.querySelector('#two-step-low-codes')?.textContent).toContain('only 2 recovery codes');
-    component.begin('regenerate');
+    component.begin('regenerate');fixture.detectChanges();
+    expect(host.querySelector<HTMLInputElement>('#two-step-code')!.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write the code to their session files
     component.password.set('Synthetic account passphrase!42');component.code.set('654321');component.regenerate();
     const request = http.expectOne(`${URL}/recovery-codes`);
     expect(request.request.body).toEqual({ password: 'Synthetic account passphrase!42', code: '654321' });
@@ -87,12 +89,15 @@ describe('Account two-step sign-in (ADR-0029 §7)', () => {
   });
 
   it('turns it off with a recovery code and reports a wrong code without leaving the step', () => {
-    const { component } = open(ON);
+    const { fixture, component, host } = open(ON);
     component.begin('disable');
     component.password.set('Synthetic account passphrase!42');component.code.set('000000');component.disable();
     http.expectOne(`${URL}/disable`).flush({ code: 'SECOND_FACTOR_CODE_INVALID' }, { status: 403, statusText: 'Forbidden' });
     expect(component.stage()).toBe('disable');expect(component.error()).toContain('not accepted');
-    component.toggleRecoveryCode();
+    component.toggleRecoveryCode();fixture.detectChanges();
+    const field = host.querySelector<HTMLInputElement>('#two-step-code')!;
+    expect(field.getAttribute('autocomplete')).toBe('one-time-code'); // or Edge keeps the code in its form data
+    expect(field.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write the code to their session files
     component.password.set('Synthetic account passphrase!42');component.code.set('abcd-efgh-jkmn-pqrs');component.disable();
     const request = http.expectOne(`${URL}/disable`);
     expect(request.request.body).toEqual({ password: 'Synthetic account passphrase!42', recoveryCode: 'abcd-efgh-jkmn-pqrs' });

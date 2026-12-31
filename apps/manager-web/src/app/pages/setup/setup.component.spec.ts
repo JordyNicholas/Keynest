@@ -56,6 +56,7 @@ describe('First-owner setup page', () => {
     const { component, host, http } = setup();
     const router = TestBed.inject(Router);
     vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    expect(host.querySelector<HTMLInputElement>('#setup-password')!.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write a revealed password to their session files
     fill(host, TOKEN, ' Owner@Example.invalid ', 'Synthetic owner password!42');
     component.submit(new Event('submit'));
     component.submit(new Event('submit'));

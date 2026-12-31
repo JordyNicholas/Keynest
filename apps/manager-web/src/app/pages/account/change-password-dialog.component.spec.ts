@@ -42,6 +42,7 @@ describe('Change account password dialog', () => {
     expect(fields.every(field => field.type === 'password')).toBe(true);
     fixture.nativeElement.querySelector('[aria-controls]').click();fixture.detectChanges();
     expect(fields.every(field => field.type === 'text')).toBe(true);
+    expect(fields.every(field => field.form!.getAttribute('autocomplete') === 'off')).toBe(true); // or Chrome and Edge write a revealed password to their session files
     closing.next();expect(fields.every(field => !field.value)).toBe(true);
     expect(TestBed.inject(AuthService).token()).toBe(oldToken);http.expectNone('/api/v1/auth/password');
   });

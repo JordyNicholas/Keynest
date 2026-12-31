@@ -46,7 +46,7 @@
       }
     }
     @case ('add') {
-      <form ngNativeValidate (ngSubmit)="add()" [attr.aria-busy]="busy()">
+      <form ngNativeValidate autocomplete="off" (ngSubmit)="add()" [attr.aria-busy]="busy()">
         <p>{{ current.required ? 'Enter your account password. Then use one of your passkeys, and your browser will ask where to keep the new one.' : 'Enter your account password and a code from your authenticator app. Then your browser will ask where to keep the passkey.' }}</p>
         <label for="passkey-name">Name</label>
         <input id="passkey-name" type="text" name="name" maxlength="64" required autocomplete="off"
@@ -101,14 +101,14 @@
       </form>
     }
     @case ('required-off') {
-      <form ngNativeValidate (ngSubmit)="requireOff()" [attr.aria-busy]="busy()">
+      <form ngNativeValidate autocomplete="off" (ngSubmit)="requireOff()" [attr.aria-busy]="busy()">
         <p>Codes from your authenticator app will sign in again. Enter your account password, then use a passkey{{ supported ? ', or a recovery code if you lost them' : '' }}.</p>
         <label for="passkey-password">Account password</label>
         <input id="passkey-password" type="password" name="password" autocomplete="current-password" required
                [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
         @if (useRecoveryCode() || !supported) {
           <label for="passkey-recovery-code">Recovery code</label>
-          <input id="passkey-recovery-code" type="text" name="recoveryCode" autocomplete="off" maxlength="64" required
+          <input id="passkey-recovery-code" type="text" name="recoveryCode" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore maxlength="64" required
                  [disabled]="busy()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
           <p class="passkey-detail">{{ recoveryCodesLeft() }} of 10 recovery codes left. This uses one.</p>
         }

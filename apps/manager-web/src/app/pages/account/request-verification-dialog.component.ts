@@ -15,7 +15,7 @@ import { InlineErrorComponent } from '../inline-error.component';
     <p>We use the email already stored on your account. {{ auth.browserCookie ? 'Open the link in this browser while this session is signed in.' : 'Return to this same tab and session to open the link.' }} Your account and Vault remain available.</p>
     <kn-inline-error [(message)]="error" />
     @if (notice()) { <p role="status">{{ notice() }}</p> }
-    <form id="owner-verification-form" (submit)="submit($event)" [attr.aria-busy]="busy()">
+    <form id="owner-verification-form" autocomplete="off" (submit)="submit($event)" [attr.aria-busy]="busy()">
       <label for="owner-verification-password">Current Keynest password</label>
       <input #password id="owner-verification-password" [type]="visible() ? 'text' : 'password'" autocomplete="current-password"
         required maxlength="32768" [disabled]="busy()" />

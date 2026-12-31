@@ -133,6 +133,7 @@ describe('Vault update routes', () => {
     expect(content.querySelector('input[name=label]')).toBeNull();
     const input = content.querySelector<HTMLInputElement>('input[autocomplete=new-password]')!;
     expect(input.type).toBe('password');
+    expect(input.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write a revealed password to their session files
     const copy = Array.from(content.querySelectorAll('button'))
       .find((button) => button.textContent?.includes('Copy replacement'))!;
     expect(copy.disabled).toBe(true);

@@ -2,7 +2,8 @@
 @if (notice()) { <p role="status" id="signup-notice">{{ notice() }}</p> }
 @if (insecure) { <p role="alert" id="insecure-page">{{ insecureMessage }}</p> }
 @if (browserUnsupported) { <p role="status" id="browser-session-unsupported">{{ unsupportedMessage }}</p> }
-<form (ngSubmit)="submit()" [attr.aria-busy]="pending()">
+<!-- A code belongs to a form with autocomplete off and is marked one-time-code: Chrome and Edge store it without the first, Edge also without the second. -->
+<form [attr.autocomplete]="step() === 'code' ? 'off' : null" (ngSubmit)="submit()" [attr.aria-busy]="pending()">
   @if (step() === 'code') {
   <h3 id="auth-code-heading" class="auth-code-heading">Two-step sign-in</h3>
   @if (passkeyOffered()) {
@@ -14,7 +15,7 @@
   @if (codeFieldShown()) {
   @if (useRecoveryCode()) {
     <label for="auth-code">Recovery code</label>
-    <input #codeInput id="auth-code" type="text" name="recoveryCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" required
+    <input #codeInput id="auth-code" type="text" name="recoveryCode" autocomplete="one-time-code" data-1p-ignore data-lpignore="true" data-bwignore autocapitalize="characters" spellcheck="false" maxlength="64" required
            aria-describedby="auth-code-help" [disabled]="pending()" [ngModel]="code()" (ngModelChange)="code.set($event)" />
     <p id="auth-code-help">Enter one of the recovery codes you saved when you turned on two-step sign-in. Each code works once. Use one only if you lost your phone or passkey: Keynest never asks for one in an email or message.</p>
   } @else {

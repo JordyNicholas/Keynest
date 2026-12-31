@@ -105,7 +105,9 @@ describe('Shared account-entry form', () => {
       expect(form.step()).toBe('code');expect(form.password()).toBe('');expect(auth.signedIn()).toBe(false);
       const element = fixture.nativeElement as HTMLElement;
       expect(element.querySelector('#auth-password')).toBeNull();
-      expect(element.querySelector('#auth-code')?.getAttribute('autocomplete')).toBe('one-time-code');
+      const field = element.querySelector<HTMLInputElement>('#auth-code')!;
+      expect(field.getAttribute('autocomplete')).toBe('one-time-code');
+      expect(field.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write the code to their session files
       form.code.set('12 34 5');form.submit();
       expect(form.error()).toContain('6-digit');http.expectNone(STEP);
       form.code.set('123 456');form.submit();
@@ -131,9 +133,14 @@ describe('Shared account-entry form', () => {
     });
 
     it('takes a recovery code instead, and Start over drops the challenge without a request', () => {
-      const { form, http, auth } = setup();
+      const { form, fixture, http, auth } = setup();
+      fixture.detectChanges();expect((fixture.nativeElement as HTMLElement).querySelector('form')!.hasAttribute('autocomplete')).toBe(false);
       form.submit();challenge(http);
       form.toggleRecoveryCode();expect(form.useRecoveryCode()).toBe(true);
+      fixture.detectChanges();
+      const field = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('#auth-code')!;
+      expect(field.name).toBe('recoveryCode');expect(field.getAttribute('autocomplete')).toBe('one-time-code'); // or Edge keeps the code in its form data
+      expect(field.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write the code to their session files
       form.code.set('abcd efgh jkmn pqrs');form.submit();
       const request = http.expectOne(STEP);
       expect(request.request.body).toEqual({ challenge: 'synthetic-challenge', recoveryCode: 'abcd efgh jkmn pqrs' });
