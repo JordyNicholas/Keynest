@@ -37,9 +37,8 @@ public final class AnthropicLoopbackProvider implements AiProvider, AutoCloseabl
       exchange.close();
     });
     server.start();
-    delegate = new AnthropicProvider(
-      URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/messages"), Duration.ofSeconds(5),
-      "canary-model");
+    delegate = new AnthropicProvider(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/messages"),
+      Duration.ofSeconds(5), "canary-model");
   }
 
   @Override

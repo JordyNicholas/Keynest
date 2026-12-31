@@ -192,8 +192,8 @@ final class AiTransport implements AutoCloseable {
 
   /** OpenAI and Anthropic send this header; any one of its values saying no is enough. */
   private static boolean saysNotToRetry(HttpResponse<?> response) {
-    return response.headers().allValues("x-should-retry").stream().anyMatch(value -> value.strip()
-      .equalsIgnoreCase("false"));
+    return response.headers().allValues("x-should-retry").stream()
+      .anyMatch(value -> value.strip().equalsIgnoreCase("false"));
   }
 
   @Override

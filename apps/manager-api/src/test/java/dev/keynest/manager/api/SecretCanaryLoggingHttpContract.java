@@ -198,9 +198,9 @@ abstract class SecretCanaryLoggingHttpContract {
     errorBodies.add(refusedGemini.body());
     // ADR-0042: and through the real Anthropic adapter. These are this account's fourth and fifth AI requests, the most
     // one account may make in a minute.
-    var viaAnthropic = send("POST", ApiPaths.AI_RULES_SUGGEST, bearer,
-      JSON.createObjectNode().put("providerId", dev.keynest.manager.ai.AnthropicLoopbackProvider.ID).put("text", pasted)
-        .toString(),
+    var viaAnthropic = send(
+      "POST", ApiPaths.AI_RULES_SUGGEST, bearer, JSON.createObjectNode()
+        .put("providerId", dev.keynest.manager.ai.AnthropicLoopbackProvider.ID).put("text", pasted).toString(),
       "X-Keynest-AI-Key", "synthetic-canary-provider-key");
     assertThat(viaAnthropic.statusCode()).as("rules suggestion through Anthropic").isEqualTo(200);
     String anthropicRules = JSON.readTree(viaAnthropic.body()).path("rules").asText();
