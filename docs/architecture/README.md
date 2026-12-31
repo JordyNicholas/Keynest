@@ -70,6 +70,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0042 Any AI provider, chosen by the user](decisions/ADR-0042-any-ai-provider.md) was **proposed** on December 31, 2026 (step 2 of ADR-0038, widened at the owner's request). Users pick from a reviewed list of providers, each at an address fixed in code: OpenAI repaired, Anthropic, Kimi, DeepSeek, Mistral, Groq, OpenRouter and more later. Only the operator can add other servers, such as a model of their own. The page says where the text goes and which providers nobody has tried with a real key.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
