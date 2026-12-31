@@ -162,7 +162,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.AuthenticatedSessionResolver",
-    "source_sha256": "4194cc1da07512b83ddf4457b95aed8c542ca921c33d2229e033abf533f7261b",
+    "source_sha256": "e36154a061f812b72f5eb52f165f1fd041978db1584c6400e1b3280c4dc1ed06",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
