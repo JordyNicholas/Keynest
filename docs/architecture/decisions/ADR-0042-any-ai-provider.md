@@ -198,7 +198,7 @@ The owner can't test most of these. So a provider and model pair has one of two 
 | Rule today | Amendment |
 | --- | --- |
 | ADR-0019: registered adapters, each with an exact address, and a separate design for any custom one | More entries of the same kind. §4 is that design for servers the operator adds |
-| ADR-0010: 512 output tokens and 15 seconds in all. ADR-0040, question 4: "a lighter model is the fix, not a higher limit" | 2,048 tokens for models that always think or that Keynest doesn't know, because some providers no longer have one that doesn't. 60 seconds for custom servers, one request at a time |
+| ADR-0010: 512 output tokens and 15 seconds in all. ADR-0040, question 4: "a lighter model is the fix, not a higher limit" | 2,048 tokens for models that always think or that Keynest doesn't know (Gemini's known models keep 512, §7), because some providers no longer have one that doesn't. 60 seconds for custom servers, one request at a time |
 | ADR-0010: every request needs a key | Not for a custom server set to `KEY=none` |
 | ADR-0010: no agent "invents a credential" for provider evidence | A made-up key may be sent once per provider to see how it refuses one, as was done for Google. It is never evidence that the provider works |
 | ADR-0039 §7: one more attempt after 502 or 503 | Also after Anthropic's 529, and never when the provider says not to |
