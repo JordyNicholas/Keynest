@@ -37,6 +37,7 @@ describe('Confirming the password to reveal more (ADR-0033)', () => {
 
   it('sends the password, and the code only when one is typed, clears both and closes on success', async () => {
     const { password, code, component } = open();
+    expect(password.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write a revealed password to their session files
     password.value = 'Synthetic current credential';await component.submit(new Event('submit'));
     expect(unlock).toHaveBeenCalledWith('Synthetic current credential', {});
     expect(close).toHaveBeenCalledWith(true);
@@ -49,6 +50,7 @@ describe('Confirming the password to reveal more (ADR-0033)', () => {
     const { fixture, component } = open();
     component.recovery.set(true);fixture.detectChanges();
     const [password, code] = Array.from(fixture.nativeElement.querySelectorAll('input')) as HTMLInputElement[];
+    expect(code.getAttribute('autocomplete')).toBe('one-time-code'); // or Edge keeps the code in its form data
     password.value = 'Synthetic current credential';code.value = ' ABCD-EFGH ';await component.submit(new Event('submit'));
     expect(unlock).toHaveBeenCalledWith('Synthetic current credential', { recoveryCode: 'ABCD-EFGH' });
   });

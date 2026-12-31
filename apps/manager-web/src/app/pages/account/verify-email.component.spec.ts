@@ -26,6 +26,9 @@ describe('Explicit verification landing', () => {
   it('is inert on load and submits exactly once without a session or confirmation field', () => {
     const { fixture, component, token, http, auth } = setup();http.expectNone(() => true);
     expect(fixture.nativeElement.textContent.includes(token)).toBe(false);
+    for (const id of ['#verification-password', '#verification-confirmation']) {
+      expect(fixture.nativeElement.querySelector(id).form.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write a revealed password to their session files
+    }
     passwords(fixture.nativeElement, 'New chosen password!42');component.submit(new Event('submit'));component.submit(new Event('submit'));
     const request = http.expectOne('/api/v1/auth/registrations/activate');
     expect(Object.keys(request.request.body).sort()).toEqual(['newPassword', 'token']);expect(request.request.body.token === token).toBe(true);

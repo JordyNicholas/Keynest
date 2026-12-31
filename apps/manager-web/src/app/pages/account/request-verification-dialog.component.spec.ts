@@ -27,6 +27,7 @@ describe('Owner email verification request', () => {
   it('requires explicit fresh proof, sends no identity fields, clears the form and retains the session', () => {
     const { fixture, input, component, http, submit } = open();http.expectNone(() => true);
     expect(fixture.nativeElement.querySelector('label').htmlFor).toBe(input.id);
+    expect(input.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write a revealed password to their session files
     submit();component.submit(new Event('submit'));expect(input.value).toBe('');
     const request = http.expectOne('/api/v1/account/email-verification/request');
     expect(Object.keys(request.request.body)).toEqual(['currentPassword']);

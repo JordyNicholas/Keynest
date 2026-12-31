@@ -35,6 +35,7 @@ describe('Sign out all devices dialog', () => {
     const { fixture, input, component, http } = open();http.expectNone('/api/v1/auth/logout-all');
     expect(input.type).toBe('password');expect(input.autocomplete).toBe('current-password');
     expect(fixture.nativeElement.querySelector('label').htmlFor).toBe(input.id);
+    expect(input.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write a revealed password to their session files
     const toggle: HTMLButtonElement = fixture.nativeElement.querySelector('[aria-controls]');
     input.value = 'Synthetic current credential';toggle.click();fixture.detectChanges();
     expect(input.type).toBe('text');expect(toggle.getAttribute('aria-pressed')).toBe('true');
