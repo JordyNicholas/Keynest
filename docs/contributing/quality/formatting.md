@@ -24,7 +24,7 @@ python3 scripts/java_formatting.py apply
 python3 scripts/java_formatting.py check
 ```
 
-The wrapper first refuses a formatting profile that contains `ratchetFrom`, then runs `mvn -B -N -Pformatting spotless:check` or `spotless:apply`. `check` is read-only. `apply` changes working-tree Java files; inspect that diff before committing. No hook, automatic commit, member/import rewrite or application refactor is installed. The `-N` root command intentionally formats all configured source patterns without changing the consumer/child build graphs.
+The wrapper first refuses a formatting profile that contains `ratchetFrom`, then runs `mvn -B -N -Pformatting com.diffplug.spotless:spotless-maven-plugin:check` or `:apply` (the full name, because Maven looks a `spotless:` prefix up on Maven Central). `check` is read-only. `apply` changes working-tree Java files; inspect that diff before committing. No hook, automatic commit, member/import rewrite or application refactor is installed. The `-N` root command intentionally formats all configured source patterns without changing the consumer/child build graphs.
 
 Git history is no longer needed for formatting. Normal builds, Docker build contexts and published library POM consumers do not activate the profile. No formatter dependency or JVM agent is added to application runtime.
 
