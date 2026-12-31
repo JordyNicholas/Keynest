@@ -16,6 +16,8 @@ On question 5 he answered the same day that his key's project is on the free tie
 
 **Amended by [ADR-0041](ADR-0041-saved-ai-keys.md) (owner decision D41, December 28, 2026).** Gemini gains one more fixed address, `GET …/v1beta/models/{model}`, to check a key while it is saved, and a saved key may stand in for the one given per request.
 
+**Amended by [ADR-0042](ADR-0042-any-ai-provider.md) (owner decision D42, December 31, 2026), step 1.** Gemini is also on when the operator names it in `KEYNEST_AI_PROVIDERS`, with `gemini-3.5-flash-lite` unless `KEYNEST_AI_GEMINI_MODEL` names another. A model outside its thinking table may use 2,048 output tokens. The free-tier note becomes a data notice, which every provider has. With two providers offered and no saved key, none is chosen in advance.
+
 ## Context
 
 Both AI features call one port, `AiProvider`, today with one adapter: OpenAI's Responses API at one fixed address. The features are the policy explanation (ADR-0010) and rules suggested from a site's pasted text (ADR-0039). The request names the provider with `providerId`, and Manager Web always sends `openai`.

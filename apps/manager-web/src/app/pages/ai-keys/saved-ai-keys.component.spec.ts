@@ -68,6 +68,8 @@ describe('Saved AI keys (ADR-0041)', () => {
       const { fixture, host, click, submit } = open(EMPTY);
       click('#saved-key-add');
       const select = host.querySelector<HTMLSelectElement>('#saved-key-provider')!;
+      // No provider is chosen in advance, so no key can go to the wrong one by default (ADR-0042 §1).
+      expect(select.value).toBe('');expect(host.querySelector('#saved-key-value')).toBeNull();
       select.value = 'gemini';select.dispatchEvent(new Event('change'));fixture.detectChanges();
       const field = host.querySelector<HTMLInputElement>('#saved-key-value')!;
       expect(field.type).toBe('text');
@@ -134,7 +136,7 @@ describe('Saved AI keys (ADR-0041)', () => {
       const { fixture, click, submit } = open({ ...EMPTY, confirmation: PROVEN });
       const ai = TestBed.inject(AiProviders);
       ai.check();http.expectOne('/api/v1/account/password-policy').flush({ aiProviders: BOTH });
-      expect(ai.chosen()?.id).toBe('openai');
+      expect(ai.chosen()).toBeNull();
       click('#saved-key-add');fixture.componentInstance.chooseProvider('gemini');fixture.detectChanges();
       submit(SECRET);
       fixture.destroy();
@@ -153,12 +155,15 @@ describe('Saved AI keys (ADR-0041)', () => {
       expect(document.activeElement?.className).toBe('saved-keys-top');
       click('.saved-key-remove');await fixture.whenStable();
       expect(document.activeElement?.id).toBe('saved-key-remove-confirm');
+      fixture.componentInstance.cancel();fixture.detectChanges();
+      click('#saved-key-add');await fixture.whenStable();
+      expect(document.activeElement?.id).toBe('saved-key-value'); // one provider left, so nothing to choose
       host.remove();
     });
 
     it('says so, and keeps the key in its field, while another saved key is being checked', () => {
       const { fixture, host, click, submit } = open(EMPTY);
-      click('#saved-key-add');
+      click('#saved-key-add');fixture.componentInstance.chooseProvider('openai');fixture.detectChanges();
       TestBed.inject(SavedAiKeys).asking.set(true);
       submit(SECRET);
       expect(host.textContent).toContain('still checking another saved key');
@@ -177,13 +182,31 @@ describe('Saved AI keys (ADR-0041)', () => {
 
     it('removes a key after one question, says where else to revoke it, and takes a missing one as removed', () => {
       const { fixture, host, click } = open({ ...EMPTY, keys: [KEY] });
+      const ai = TestBed.inject(AiProviders);
+      ai.check();http.expectOne('/api/v1/account/password-policy').flush({ aiProviders: BOTH });
+      expect(ai.chosen()?.id).toBe('gemini');
       click('.saved-key-remove');
       http.expectNone(`${URL}/gemini/remove`);
       click('#saved-key-remove-confirm');
       http.expectOne(`${URL}/gemini/remove`).flush({ error: 'AI_SAVED_KEY_MISSING' }, { status: 404, statusText: 'Not Found' });
       listed(EMPTY);fixture.detectChanges();
+      expect(ai.chosen()).toBeNull(); // no saved key left, so the owner chooses
       expect(host.querySelector('#saved-keys-notice')!.textContent).toContain('also revoke it at Google.');
       expect(host.querySelector('#saved-keys-list')).toBeNull();
+    });
+
+    it('starts the AI forms with no provider once turning two-step sign-in off deleted the keys, or when none can be used', () => {
+      open({ ...EMPTY, keys: [KEY] });
+      const ai = TestBed.inject(AiProviders);
+      ai.check();http.expectOne('/api/v1/account/password-policy').flush({ aiProviders: BOTH });
+      expect(ai.chosen()?.id).toBe('gemini');
+      TestBed.inject(SavedAiKeys).deleted();
+      expect(ai.chosen()).toBeNull();
+      listed({ ...EMPTY, secondFactor: false, available: false, keys: [KEY, { ...KEY, providerId: 'openai', providerName: 'OpenAI' }] });
+      TestBed.inject(SavedAiKeys).remove('openai').subscribe();
+      http.expectOne(`${URL}/openai/remove`).flush({ removed: true });
+      expect(ai.chosen()).toBeNull(); // the key that is left can't be used while the switch is off
+      listed({ ...EMPTY, available: false, keys: [KEY] });
     });
 
     it('shows a refusal, the last use and about how many uses, and since when', () => {

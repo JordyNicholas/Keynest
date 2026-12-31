@@ -247,7 +247,9 @@ class AiRulesSuggestionIntegrationTest {
     mvc.perform(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", bearer)).andExpect(status().isOk())
       .andExpect(jsonPath("$.aiRulesSuggest").value(true)).andExpect(jsonPath("$.aiProviders.length()").value(1))
       .andExpect(jsonPath("$.aiProviders[0].id").value("test"))
-      .andExpect(jsonPath("$.aiProviders[0].name").value("Test"));
+      .andExpect(jsonPath("$.aiProviders[0].name").value("Test"))
+      .andExpect(jsonPath("$.aiProviders[0].tried").value(false))
+      .andExpect(jsonPath("$.aiProviders[0].notice").doesNotExist());
   }
 
   /** ADR-0040 §2: with no model set, OpenAI and Gemini are refused before admission, with no call. */

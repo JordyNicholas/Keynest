@@ -17,7 +17,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.ai.AiCatalog",
-    "source_sha256": "a754f0bec5f0620ffd9e1012c459a9248bfcd021485b0d3be17a81f9f1f190b6",
+    "source_sha256": "a47744c8fad96f2d840bb92d5f0ba928236a9da5b9a5d55b4edbc093906be30d",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

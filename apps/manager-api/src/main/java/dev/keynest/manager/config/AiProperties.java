@@ -1,10 +1,14 @@
 package dev.keynest.manager.config;
 
+import java.util.List;
+import java.util.Locale;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "keynest.ai")
 public class AiProperties {
   private boolean enabled;
+  /** ADR-0042 §3: the reviewed providers the operator names; the ones with a model set below are on without it. */
+  private List<String> providers = List.of();
   private String openaiModel = "";
   /** ADR-0040: no default; Gemini is offered only once the operator sets a reviewed model. */
   private String geminiModel = "";
@@ -39,6 +43,18 @@ public class AiProperties {
   }
   public void setSavedKeysEnabled(boolean savedKeysEnabled) {
     this.savedKeysEnabled = savedKeysEnabled;
+  }
+  public List<String> getProviders() {
+    return List.copyOf(providers);
+  }
+  public void setProviders(List<String> providers) {
+    List<String> named = providers == null ? List.of() : providers;
+    this.providers = named.stream().map(name -> name.strip().toLowerCase(Locale.ROOT)).filter(name -> !name.isEmpty())
+      .distinct().toList();
+  }
+  /** Whether the operator named this provider in {@code KEYNEST_AI_PROVIDERS}. */
+  public boolean names(String providerId) {
+    return providers.contains(providerId);
   }
   public String getOpenaiModel() {
     return openaiModel;

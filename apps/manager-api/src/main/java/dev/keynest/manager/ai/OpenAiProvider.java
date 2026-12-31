@@ -1,5 +1,6 @@
 package dev.keynest.manager.ai;
 
+import dev.keynest.manager.config.AiOffer;
 import dev.keynest.manager.config.AiProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -7,19 +8,32 @@ import org.springframework.stereotype.Component;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Component
 public final class OpenAiProvider implements AiProvider, AutoCloseable {
   private static final URI ENDPOINT = URI.create("https://api.openai.com/v1/responses");
+  static final AiProviderEntry ENTRY = new AiProviderEntry("openai", "OpenAI", "gpt-6-luna", null,
+    new AiOffer.Notice("OpenAI", "OpenAI doesn’t train on it, unless the key’s account has opted in.",
+      "Up to 30 days, to check for misuse, or longer where the law or a risk of harm calls for it.",
+      "Depends on the region set for the key’s project. OpenAI’s pages name no default.",
+      "https://developers.openai.com/api/docs/guides/your-data", "2026-12-31"));
+  /**
+   * Models whose own page says that reasoning can be off, read on December 31, 2026. Reasoning counts against the
+   * output tokens, so with it off 512 are enough. Any other model gets no setting, because one it doesn't take is
+   * refused, and more room instead (ADR-0042 §7).
+   */
+  private static final Set<String> REASONING_OFF = Set.of("gpt-6-luna", "gpt-6-sol");
   private final AiTransport transport;
   private final URI endpoint;
   private final String model;
 
   @Autowired
   public OpenAiProvider(AiProperties properties) {
-    this(ENDPOINT, Duration.ofSeconds(15), properties.getOpenaiModel());
+    this(ENDPOINT, Duration.ofSeconds(15), ENTRY.model(properties, properties.getOpenaiModel()));
   }
 
   // Package-private seam for loopback mock-server tests; never exposed as configuration.
@@ -34,17 +48,32 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
 
   @Override
   public String id() {
-    return "openai";
+    return ENTRY.id();
   }
 
   @Override
   public String name() {
-    return "OpenAI";
+    return ENTRY.name();
   }
 
   @Override
   public boolean configured() {
     return AiTransport.validModel(model);
+  }
+
+  @Override
+  public String model() {
+    return model;
+  }
+
+  @Override
+  public boolean tried() {
+    return ENTRY.tried(model);
+  }
+
+  @Override
+  public AiOffer.Notice notice() {
+    return ENTRY.notice();
   }
 
   @Override
@@ -121,16 +150,27 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
   }
 
   /**
-   * One bounded Responses call with a strict JSON schema: no tools, no storage, no streaming, at most 512 output
-   * tokens and a 32 KiB body. Answers the single JSON object the schema describes; anything else is refused.
+   * One bounded Responses call with a strict JSON schema: no tools, no storage, no streaming, reasoning off where the
+   * model allows it, bounded output tokens and a 32 KiB body. Answers the single JSON object the schema describes;
+   * anything else is refused.
    */
   private com.fasterxml.jackson.databind.JsonNode call(String instructions, String input, String schemaName,
     Map<String, Object> schema, ProviderCredential credential) {
     if (!configured()) {
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     }
-    var body = Map.of("model", model, "store", false, "stream", false, "max_output_tokens", 512, "tools", List.of(),
-      "instructions", instructions, "input", input, "text",
+    boolean reasoningOff = REASONING_OFF.contains(model);
+    var body = new LinkedHashMap<String, Object>();
+    body.put("model", model);
+    body.put("store", false);
+    body.put("stream", false);
+    body.put("max_output_tokens", reasoningOff ? AiTransport.OUTPUT_TOKENS : AiTransport.OUTPUT_TOKENS_WITH_THINKING);
+    if (reasoningOff)
+      body.put("reasoning", Map.of("effort", "none"));
+    body.put("tools", List.of());
+    body.put("instructions", instructions);
+    body.put("input", input);
+    body.put("text",
       Map.of("format", Map.of("type", "json_schema", "name", schemaName, "strict", true, "schema", schema)));
     byte[] request;
     try {
@@ -163,6 +203,9 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
     ProviderCredential credential) {
     if (answer.status() == 401 || answer.status() == 403)
       throw new AiFailure(AiFailure.Code.AI_PROVIDER_AUTH_FAILED);
+    // A used-up quota or a limit of the key's account, like Gemini's.
+    if (answer.status() == 429)
+      throw new AiFailure(AiFailure.Code.AI_RATE_LIMITED);
     if (answer.status() != 200)
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     if (answer.compressed())
@@ -171,10 +214,10 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
       throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
     var root = AiJson.read(answer.body(), AiFailure.Code.AI_INVALID_OUTPUT);
     var output = root.path("output");
-    if (!"completed".equals(root.path("status").asText()) || !output.isArray() || output.size() != 1) {
+    if (!"completed".equals(root.path("status").asText()) || !output.isArray()) {
       throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
     }
-    var message = output.get(0);
+    var message = finalMessage(output);
     var content = message.path("content");
     if (!"message".equals(message.path("type").asText()) || !"assistant".equals(message.path("role").asText())
       || !content.isArray() || content.size() != 1 || !"output_text".equals(content.get(0).path("type").asText())
@@ -185,6 +228,28 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
     if (!result.isObject())
       throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
     return result;
+  }
+
+  /**
+   * The one message that is the answer. Current models may add reasoning items and working notes, which OpenAI marks
+   * with {@code phase: commentary}; both are passed over unread. Anything else, or a second answer, is refused.
+   */
+  private static com.fasterxml.jackson.databind.JsonNode finalMessage(com.fasterxml.jackson.databind.JsonNode output) {
+    com.fasterxml.jackson.databind.JsonNode found = null;
+    for (var item : output) {
+      String type = item.path("type").asText();
+      var phase = item.path("phase");
+      if ("reasoning".equals(type) || "message".equals(type) && "commentary".equals(phase.asText()))
+        continue;
+      boolean answer = "message".equals(type)
+        && (phase.isMissingNode() || phase.isNull() || "final_answer".equals(phase.asText()));
+      if (!answer || found != null)
+        throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
+      found = item;
+    }
+    if (found == null)
+      throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
+    return found;
   }
 
   @Override

@@ -151,7 +151,7 @@ export class TwoStepSignInComponent {
       this.clearSecrets();this.stage.set('status');
       this.notice.set('Two-step sign-in is off. Your password alone signs in again.');
       this.load();
-      if (this.savedAiKeys.loaded()) this.savedAiKeys.load();
+      if (this.savedAiKeys.loaded()) this.savedAiKeys.deleted();
     }, 'The password or code was not accepted. Try again.');
   }
 

@@ -1,5 +1,6 @@
 package dev.keynest.manager.config;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 
 /**
@@ -7,8 +8,21 @@ import java.util.List;
  * the AI adapters.
  */
 public interface AiOffer {
-  /** A provider the operator has set up, with the name Manager Web shows. */
-  record Provider(String id, String name) {
+  /**
+   * A provider the operator has set up, with what Manager Web shows before anything is sent (ADR-0042 §5 and §6).
+   *
+   * @param tried whether this provider and model passed the success test with a real key
+   */
+  record Provider(String id, String name, String model, boolean tried,
+    @JsonInclude(JsonInclude.Include.NON_NULL) Notice notice) {
+  }
+
+  /**
+   * What a provider does with the text, in Keynest's words from the provider's own pages.
+   *
+   * @param checkedOn the day Keynest read those pages, as {@code 2026-12-31}
+   */
+  record Notice(String company, String training, String keeps, String place, String terms, String checkedOn) {
   }
 
   /** The providers offered, in a fixed order; empty when AI is off or no provider is set up. */

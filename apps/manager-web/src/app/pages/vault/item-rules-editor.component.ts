@@ -7,7 +7,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { CompanionReading, itemRulesInputError, itemRulesMessage, normalizeItemRules } from './item-rules';
 import { SiteRulesLookup, siteRulesDifferences } from './site-rules';
 import { SessionFailures } from '../session-failure';
-import { freeTierNote } from '../ai-providers';
+import { AiProviderNoticeComponent } from '../ai-provider-notice.component';
 import { SavedAiKeys, savedKeyFailure } from '../ai-keys/saved-ai-keys';
 import { SavedKeyNoteComponent } from '../ai-keys/saved-key-note.component';
 import { ProviderKeyInputDirective } from '../../ui/provider-key-input.directive';
@@ -30,7 +30,7 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
  */
 @Component({
   selector: 'kn-item-rules-editor',
-  imports: [MatButtonModule, NgTemplateOutlet, ProviderKeyInputDirective, SavedKeyNoteComponent],
+  imports: [AiProviderNoticeComponent, MatButtonModule, NgTemplateOutlet, ProviderKeyInputDirective, SavedKeyNoteComponent],
   templateUrl: './item-rules-editor.component.html',
   styleUrls: ['../page-shared.css', './item-rules-editor.component.css'],
 })
@@ -104,7 +104,6 @@ export class ItemRulesEditorComponent {
   readonly maxText = SUGGEST_TEXT_MAX_LENGTH;
   /** The chosen provider's name for labels, messages and the disclosure line (ADR-0040 §3). */
   readonly providerName = computed(() => this.suggestion.provider()?.name ?? 'AI provider');
-  readonly freeTier = computed(() => freeTierNote(this.suggestion.provider(), ', so paste only the site’s public rules.'));
   readonly siteText = signal('');
   readonly suggesting = signal(false);
   readonly suggestError = signal<string | null>(null);
@@ -286,6 +285,7 @@ export class ItemRulesEditorComponent {
     const text = this.siteText();
     const refused = suggestTextError(text, this.secrets()());
     if (refused) { this.suggestError.set(refused);return; }
+    if (!provider) { this.suggestError.set('Choose an AI provider first.');return; }
     if (key !== null && !/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter the ${name} API key without spaces.`);return; }
     const session = this.auth.token();
     this.suggestError.set(null);

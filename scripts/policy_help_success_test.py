@@ -23,6 +23,7 @@ import argparse
 import csv
 import getpass
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -100,6 +101,12 @@ class Client:
     except (UnicodeDecodeError, json.JSONDecodeError):
       return {}
     return value if isinstance(value, dict) else {}
+
+
+def provider_id(value: str) -> str:
+  if not re.fullmatch(r"[a-z0-9-]{1,32}", value):
+    raise argparse.ArgumentTypeError("a provider id has only a to z, 0 to 9 and dashes")
+  return value
 
 
 def sign_in(client: Client, email: str, password: str, ask_code) -> None:
@@ -193,7 +200,8 @@ def time_typing(texts: list[dict], read_line, clock=time.monotonic) -> list[dict
 def main(argv: list[str] | None = None, *, ask=input, ask_secret=getpass.getpass, sleep=time.sleep) -> int:
   parser = argparse.ArgumentParser(description="Run the policy help success test against a Keynest server.")
   parser.add_argument("--api", help="the API address, such as https://your-site.example/api/v1")
-  parser.add_argument("--provider", default="gemini", choices=["gemini", "openai"], help="default: gemini")
+  parser.add_argument("--provider", default="gemini", type=provider_id,
+    help="a provider the server offers, by its id, such as openai (default: gemini)")
   parser.add_argument("--texts", type=Path, default=TEXTS, help=argparse.SUPPRESS)
   parser.add_argument("--only", type=int, nargs="+", metavar="N", help="run only these text numbers")
   parser.add_argument("--pause", type=float, default=DEFAULT_PAUSE, help="seconds between suggestions (default 13)")
@@ -227,8 +235,12 @@ def main(argv: list[str] | None = None, *, ask=input, ask_secret=getpass.getpass
       status, policy = client.get("/account/password-policy")
       if status == 200 and policy.get("mode") not in (None, "default"):
         print("Note: your account isn't on Keynest's default rules, so a few comparisons may differ from the page.")
-      if status == 200 and args.provider not in [p.get("id") for p in policy.get("aiProviders") or []]:
+      offered = {p.get("id"): p for p in policy.get("aiProviders") or []}
+      if status == 200 and args.provider not in offered:
         raise Failure(f"this server doesn't offer {args.provider}; check its AI settings")
+      model = (offered.get(args.provider) or {}).get("model")
+      # Results count for one provider and model, so the record needs both (ADR-0042 §6).
+      print(f"Provider: {args.provider}. Model: {model or 'not named by this server'}.")
       key = ask_secret(f"{args.provider} API key (not shown): ")
       if not key or any(ord(c) < 33 or ord(c) > 126 for c in key):
         raise Failure("the key is empty or has spaces or other characters a key can't have")

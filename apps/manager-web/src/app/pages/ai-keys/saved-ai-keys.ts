@@ -129,9 +129,21 @@ export class SavedAiKeys {
     this.uses.set({ count: typeof uses === 'number' && uses > 0 ? uses : 0, since: optionalText(body?.usesSince) });
     this.confirmation = confirmationOf(body?.confirmation);
     // Only at first: a later answer must not change the provider under a key the owner is typing.
-    if (first) this.ai.prefer(this.available() ? this.keys()[0]?.providerId ?? null : null);
+    if (first) this.startWithSavedKey();
     this.failed.set(false);
     this.loaded.set(true);
+  }
+
+  /** The AI forms start with the provider a usable key is saved for, or with none (ADR-0042 §1). */
+  private startWithSavedKey(): void {
+    this.ai.prefer(this.available() ? this.keys()[0]?.providerId ?? null : null);
+  }
+
+  /** Turning two-step sign-in off deleted every saved key (ADR-0041 §4). */
+  deleted(): void {
+    this.keys.set([]);
+    this.startWithSavedKey();
+    this.load();
   }
 
   private forget(): void {
@@ -144,6 +156,7 @@ export class SavedAiKeys {
     this.providers.set([]);
     this.keys.set([]);
     this.uses.set({ count: 0, since: null });
+    this.ai.prefer(null);
   }
 
   /**
@@ -181,7 +194,12 @@ export class SavedAiKeys {
     return this.http.post(`${this.url}/${encodeURIComponent(providerId)}/remove`, {}, { headers: this.auth.authHeaders() })
       .pipe(timeout(15000), catchError((failure: unknown) => failure instanceof HttpErrorResponse && failure.status === 404
         && aiFailureCode(failure) === 'AI_SAVED_KEY_MISSING' ? of(null) : throwError(() => failure)),
-      tap(() => { this.keys.update((keys) => keys.filter((key) => key.providerId !== providerId));this.load(); }), map(() => undefined));
+      tap(() => {
+        this.keys.update((keys) => keys.filter((key) => key.providerId !== providerId));
+        // Without its key there is no reason to start with this provider (ADR-0042 §1).
+        this.startWithSavedKey();
+        this.load();
+      }), map(() => undefined));
   }
 
   private confirmed<T>(purpose: ConfirmAiKeyPurpose, known: () => boolean, required: string, send: () => Observable<T>): Observable<T> {

@@ -8,14 +8,15 @@ import { InlineErrorComponent } from '../inline-error.component';
 import { Observable, defer, finalize, Subscription } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
-import { AiProviders, freeTierNote } from '../ai-providers';
+import { AiProviderNoticeComponent } from '../ai-provider-notice.component';
+import { AiProviders } from '../ai-providers';
 import { SavedAiKeys, savedKeyFailure } from '../ai-keys/saved-ai-keys';
 import { SavedKeyNoteComponent } from '../ai-keys/saved-key-note.component';
 import { ProviderKeyInputDirective } from '../../ui/provider-key-input.directive';
 
 @Component({
   selector: 'kn-policy-explanation',
-  imports: [InlineErrorComponent, MatButtonModule, ProviderKeyInputDirective, SavedKeyNoteComponent],
+  imports: [AiProviderNoticeComponent, InlineErrorComponent, MatButtonModule, ProviderKeyInputDirective, SavedKeyNoteComponent],
   templateUrl: './policy-explanation.component.html',
   styleUrls: ['../page-shared.css', './policy-explanation.component.css'],
 })
@@ -57,7 +58,6 @@ export class PolicyExplanationComponent {
   /** The providers this server offers and the owner's choice, shared with rule suggestions (ADR-0040 §3). */
   readonly ai = inject(AiProviders);
   readonly providerName = computed(() => this.ai.chosen()?.name ?? 'AI provider');
-  readonly freeTier = computed(() => freeTierNote(this.ai.chosen()));
   readonly policyId = 'keynest.default.v1';
   readonly pending = signal(false);
   readonly error = signal('');

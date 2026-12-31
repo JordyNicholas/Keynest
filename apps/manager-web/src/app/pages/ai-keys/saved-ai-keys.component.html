@@ -52,25 +52,30 @@
   }
 
   @if (canSave()) {
-    @if (saving(); as chosen) {
+    @if (saving() !== null) {
       <form id="saved-key-form" autocomplete="off" (submit)="save($event)" [attr.aria-busy]="busy()">
         @if (!replacing() && unsaved().length > 1) {
           <label for="saved-key-provider">AI provider</label>
-          <select id="saved-key-provider" name="savedKeyProvider" [disabled]="busy()" (change)="chooseProvider($any($event.target).value)">
-            @for (option of unsaved(); track option.id) { <option [value]="option.id" [selected]="option.id === chosen">{{ option.name }}</option> }
+          <select #providerChoice id="saved-key-provider" name="savedKeyProvider" [disabled]="busy()" (change)="chooseProvider($any($event.target).value)">
+            @if (!saving()) { <option value="" selected disabled>Choose a provider</option> }
+            @for (option of unsaved(); track option.id) { <option [value]="option.id" [selected]="option.id === saving()">{{ option.name }}</option> }
           </select>
         }
-        <label for="saved-key-value">{{ replacing() ? 'New ' : '' }}{{ savingName() }} API key</label>
-        <input #newKey knProviderKey id="saved-key-value" name="savedKeyValue" aria-describedby="saved-key-check" [disabled]="busy()" />
-        <p id="saved-key-check" class="saved-key-detail">Keynest checks the key with {{ savingName() }} first. That sends the key and nothing else.</p>
+        @if (saving()) {
+          <label for="saved-key-value">{{ replacing() ? 'New ' : '' }}{{ savingName() }} API key</label>
+          <input #newKey knProviderKey id="saved-key-value" name="savedKeyValue" aria-describedby="saved-key-check" [disabled]="busy()" />
+          <p id="saved-key-check" class="saved-key-detail">Keynest checks the key with {{ savingName() }} first. That sends the key and nothing else.</p>
+        }
         <div class="row">
-          <button mat-flat-button type="submit" id="saved-key-save" [disabled]="busy()">{{ replacing() ? 'Replace the key' : 'Save the key' }}</button>
+          @if (saving()) {
+            <button mat-flat-button type="submit" id="saved-key-save" [disabled]="busy()">{{ replacing() ? 'Replace the key' : 'Save the key' }}</button>
+          }
           <button mat-stroked-button type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
         </div>
         @if (busy()) { <p role="status">Checking the key with {{ savingName() }}…</p> }
       </form>
     } @else if (unsaved().length) {
-      <button mat-stroked-button type="button" id="saved-key-add" [disabled]="busy()" (click)="begin(unsaved()[0].id)">Save a key</button>
+      <button mat-stroked-button type="button" id="saved-key-add" [disabled]="busy()" (click)="add()">Save a key</button>
     }
   }
 }

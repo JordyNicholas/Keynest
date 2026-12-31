@@ -77,7 +77,8 @@ class OpenAiProviderTest {
       var body = AiJson.MAPPER.readTree(requestBody.get());
       assertThat(body.get("store").booleanValue()).isFalse();
       assertThat(body.get("stream").booleanValue()).isFalse();
-      assertThat(body.get("max_output_tokens").intValue()).isEqualTo(512);
+      assertThat(body.get("max_output_tokens").intValue()).isEqualTo(2048);
+      assertThat(body.has("reasoning")).isFalse();
       assertThat(body.get("tools").isEmpty()).isTrue();
       assertThat(body.at("/text/format/strict").booleanValue()).isTrue();
       assertThat(AiJson.MAPPER.readTree(body.get("input").textValue())).isEqualTo(AiJson.MAPPER.valueToTree(facts()));
@@ -92,7 +93,7 @@ class OpenAiProviderTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"401,AI_PROVIDER_AUTH_FAILED", "403,AI_PROVIDER_AUTH_FAILED", "429,AI_UNAVAILABLE", "500,AI_UNAVAILABLE",
+  @CsvSource({"401,AI_PROVIDER_AUTH_FAILED", "403,AI_PROVIDER_AUTH_FAILED", "429,AI_RATE_LIMITED", "500,AI_UNAVAILABLE",
     "302,AI_UNAVAILABLE"})
   void sanitizesUpstreamErrorsWithoutRetry(int status, String code) {
     handler = exchange -> respond(exchange, status, AiCoreTest.KEY);
@@ -264,7 +265,8 @@ class OpenAiProviderTest {
       var body = AiJson.MAPPER.readTree(requestBody.get());
       assertThat(body.get("input").textValue()).isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
       assertThat(body.get("store").booleanValue()).isFalse();
-      assertThat(body.get("max_output_tokens").intValue()).isEqualTo(512);
+      assertThat(body.get("max_output_tokens").intValue()).isEqualTo(2048);
+      assertThat(body.has("reasoning")).isFalse();
       assertThat(body.get("tools").isEmpty()).isTrue();
       assertThat(body.at("/text/format/strict").booleanValue()).isTrue();
       assertThat(body.at("/text/format/schema/properties/min_length/type").toString())
@@ -272,6 +274,66 @@ class OpenAiProviderTest {
       assertThat(body.at("/text/format/schema/required").size()).isEqualTo(RulesFields.NAMES.size());
       assertThat(body.at("/text/format/schema/additionalProperties").booleanValue()).isFalse();
       assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY, "previous_response_id", "conversation");
+    }
+  }
+
+  /** ADR-0042 §7: reasoning counts against the output tokens, so it is off where the model's page says it can be. */
+  @ParameterizedTest
+  @CsvSource({"gpt-6-luna,true", "gpt-6-sol,true", "gpt-6-astra,false", "gpt-6-luna-2027-01-01,false"})
+  void turnsReasoningOffOnlyForModelsKnownToTakeIt(String model, boolean off) throws Exception {
+    try (var provider = new OpenAiProvider(endpoint, Duration.ofSeconds(2), model);
+      var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      provider.explain(facts(), credential);
+      var body = AiJson.MAPPER.readTree(requestBody.get());
+      assertThat(body.at("/reasoning/effort").asText()).isEqualTo(off ? "none" : "");
+      assertThat(body.get("max_output_tokens").intValue()).isEqualTo(off ? 512 : 2048);
+      // Only fields on OpenAI's Responses reference page.
+      assertThat(body.fieldNames()).toIterable().isSubsetOf("model", "store", "stream", "max_output_tokens",
+        "reasoning", "tools", "instructions", "input", "text");
+    }
+  }
+
+  /**
+   * OpenAI's text guide (https://developers.openai.com/api/docs/guides/text.md, read December 31, 2026): the output
+   * "often has more than one item in it". The phases are those of its Java library's ResponseOutputMessage.Phase.
+   */
+  @Test
+  void passesOverReasoningAndWorkingNotes() throws Exception {
+    var reasoning = Map.of("type", "reasoning", "id", "rs_1", "summary", List.of(), "encrypted_content", "opaque");
+    var note = message("Working on it.", "commentary");
+    var answer = message("{\"explanation\":\"The answer.\"}", "final_answer");
+    var plain = message("{\"explanation\":\"The answer.\"}", null);
+    for (var output : List.of(List.of(reasoning, answer), List.of(note, answer), List.of(reasoning, note, answer),
+      List.of(answer, note), List.of(reasoning, plain))) {
+      byte[] body = output(output);
+      handler = exchange -> respond(exchange, 200, body);
+      try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+        assertThat(provider.explain(facts(), credential)).isEqualTo("The answer.");
+      }
+    }
+  }
+
+  @Test
+  void refusesAnswersThatAreNotExactlyOneFinalMessage() throws Exception {
+    var note = message("{\"explanation\":\"Only a note.\"}", "commentary");
+    var answer = message("{\"explanation\":\"The answer.\"}", "final_answer");
+    var plain = message("{\"explanation\":\"The answer.\"}", null);
+    var unknown = message("{\"explanation\":\"The answer.\"}", "something_new");
+    Map<String, Object> refusal = Map.of("type", "message", "role", "assistant", "content",
+      List.of(Map.of("type", "refusal", "refusal", "No.")));
+    for (var output : List.<List<Map<String, Object>>>of(List.of(), List.of(note), List.of(answer, answer),
+      List.of(answer, plain), List.of(unknown), List.of(Map.of("type", "function_call"), answer), List.of(refusal),
+      List.of(message("The key is " + AiCoreTest.KEY, "commentary"), answer))) {
+      byte[] body = output(output);
+      handler = exchange -> respond(exchange, 200, body);
+      try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+        assertThatThrownBy(() -> provider.explain(facts(), credential)).hasMessage("AI_INVALID_OUTPUT").hasNoCause();
+      }
+    }
+    byte[] cutOff = AiJson.MAPPER.writeValueAsBytes(Map.of("status", "incomplete", "output", List.of(answer)));
+    handler = exchange -> respond(exchange, 200, cutOff);
+    try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThatThrownBy(() -> provider.explain(facts(), credential)).hasMessage("AI_INVALID_OUTPUT");
     }
   }
 
@@ -304,6 +366,20 @@ class OpenAiProviderTest {
           .hasNoCause();
       }
     }
+  }
+
+  private static Map<String, Object> message(String text, String phase) {
+    var message = new java.util.LinkedHashMap<String, Object>();
+    message.put("type", "message");
+    message.put("role", "assistant");
+    if (phase != null)
+      message.put("phase", phase);
+    message.put("content", List.of(Map.of("type", "output_text", "text", text)));
+    return message;
+  }
+
+  private static byte[] output(Object items) throws Exception {
+    return AiJson.MAPPER.writeValueAsBytes(Map.of("status", "completed", "output", items));
   }
 
   private static byte[] valid(String explanation) throws Exception {
