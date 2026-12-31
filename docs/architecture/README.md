@@ -72,6 +72,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0044 Read-only agent tools over MCP](decisions/ADR-0044-read-only-agent-tools.md) was proposed on December 31, 2026 (step 4 of ADR-0038, following ADR-0020). An owner approves an AI agent in Manager Web and can disconnect it; the agent reads only public password rules, never the Vault.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
