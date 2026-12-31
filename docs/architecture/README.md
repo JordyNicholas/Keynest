@@ -70,8 +70,10 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0042 Any AI provider, chosen by the user](decisions/ADR-0042-any-ai-provider.md) was **accepted** on December 31, 2026 (#617, step 2 of ADR-0038, widened at the owner's request; owner decision D42). Users pick from a reviewed list of providers, each at an address fixed in code: OpenAI repaired, Anthropic, Kimi, DeepSeek, Mistral, Groq, OpenRouter and more later. Only the operator can add other servers, such as a model of their own. The page says where the text goes and which providers nobody has tried with a real key. Step 1 is built: OpenAI repaired, the list, the label and the data notices.
 
+[0044 Read-only agent tools over MCP](decisions/ADR-0044-read-only-agent-tools.md) was **accepted** on December 31, 2026 (#622, step 4 of ADR-0038, following ADR-0020; owner decision D44). An owner approves an AI agent in Manager Web and can disconnect it; the agent reads only public password rules, never the Vault. Off by default. Nothing is built yet.
+
 ## Proposed decisions
 
-[0044 Read-only agent tools over MCP](decisions/ADR-0044-read-only-agent-tools.md) was proposed on December 31, 2026 (step 4 of ADR-0038, following ADR-0020). An owner approves an AI agent in Manager Web and can disconnect it; the agent reads only public password rules, never the Vault.
+None is open.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.

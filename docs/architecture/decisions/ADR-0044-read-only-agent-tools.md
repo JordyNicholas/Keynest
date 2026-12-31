@@ -2,9 +2,11 @@
 
 ## Status
 
-**Proposed** — December 31, 2026 (America/Sao_Paulo). Step 4 of the [AI plan](ADR-0038-ai-plan.md), and the first surface that [ADR-0020](ADR-0020-agent-trust-boundaries.md) allows. This text authorizes no implementation. Each build step changes who can reach Keynest, so each needs the owner's yes before it merges, and nothing is on by default before the independent security review that M3 requires.
+**Accepted** — December 31, 2026 (America/Sao_Paulo; #622, owner decision D44). Step 4 of the [AI plan](ADR-0038-ai-plan.md), and the first surface that [ADR-0020](ADR-0020-agent-trust-boundaries.md) allows. Nothing is built yet. Each build step changes who can reach Keynest, so each needs the owner's yes before it merges, and nothing is on by default before the independent security review that M3 requires.
 
-It amends ADR-0020 and ADR-0038 as §9 says, once accepted.
+It amends [ADR-0020](ADR-0020-agent-trust-boundaries.md), [ADR-0027](ADR-0027-shared-security-state.md) and [ADR-0038](ADR-0038-ai-plan.md) as §9 says.
+
+**Owner decision, December 31, 2026 (D44).** The maintainer put three numbered decisions to the owner. The second was to accept and merge this design: an agent could ask Keynest for password rules, never for anything in the Vault, and Keynest would use its own small approval code, with an independent security review before it guards a login. The owner answered: "Yes to all three". That short question didn't spell out that agents may look up websites' published rules (§1). The design and the task's report did, and the owner is told again in the next report.
 
 ## Summary
 
@@ -198,9 +200,9 @@ Dynamic registration isn't offered. It is deprecated, and it lets anyone fill th
 
 ### 6. Our own small approval code, not an authorization server
 
-ADR-0020 says to select "a maintained authorization server". Having looked at how the approval would work here, the maintainer suggests changing that. It is question 1 for the owner.
+ADR-0020 says to select "a maintained authorization server". Having looked at how the approval would work here, the maintainer suggested changing that, and the owner agreed (D44).
 
-| | Keynest's own, only what §3 lists (**suggested**) | Spring Security's authorization server | A separate server such as Keycloak |
+| | Keynest's own, only what §3 lists (**chosen**) | Spring Security's authorization server | A separate server such as Keycloak |
 | --- | --- | --- | --- |
 | What runs | One page, two public routes, six owner routes and two metadata documents (§2) | A general OAuth server inside Keynest, with most of it switched off | A second product to install, secure and update |
 | Fits Keynest's approval | Yes. Same sign-in, same fresh proof, same page style | With work. Its approval step expects Spring's own sign-in | No. It has its own accounts and approval page |
@@ -244,7 +246,7 @@ General advice is not to write one's own OAuth server, and that is right for a g
 | ADR-0027 §2 and §7: one rate limit number per route and network address; fixed event fields | A number per purpose and other keys (§2); two more event columns, and an owner on the events of the two public agent routes and of endings by Keynest itself (§7) |
 | The MCP specification: fetch and check an agent's document; short-lived tokens | A list reviewed by a person (§5); a token that lasts 1 to 30 days and can be ended at once (§3) |
 | ADR-0038 step 4: the MCP specification of 2025-11-25 | 2026-07-28, answering 2025-11-25 as well |
-| ADR-0038 step 4: "built-in policy rules and capability status only" | Adds the pinned website rules, if the owner agrees |
+| ADR-0038 step 4: "built-in policy rules and capability status only" | Adds the pinned website rules |
 
 Unchanged: no Vault values, names, addresses, usernames or counts to an agent; no write tool; an AI provider key is never an agent's identity, and a saved key is never used by one (ADR-0041).
 
@@ -300,11 +302,13 @@ The security tests live together under one name, run in CI and are described in 
 - **Tools that check or generate a password.** The password would be in the model's context.
 - **A summary of the Vault's health** (IDEA-016). It would be the most useful tool here. Counts say something about the Vault, and ADR-0038 step 4 excludes them. It needs a new owner decision.
 
-## Questions for the owner, with the maintainer's suggestions
+## Choices the owner made (D44), with the maintainer's suggestions
+
+The owner accepted all three suggestions.
 
 1. **May Keynest use its own small approval code** (§6), with the independent review required before it ever guards a login? Suggestion: yes.
 2. **May agents look up websites' published rules** (§1)? Suggestion: yes. It is what makes the tools useful now, and the answer says nothing about you.
-3. **Accept the design, built in the three steps above?** Suggestion: yes. [The ranked list](../../design/ai/next-features.md) suggests building another feature first, because this one is groundwork.
+3. **Accept the design, built in the three steps above?** Suggestion: yes. [The ranked list](../../design/ai/next-features.md) puts the breach helper first (D45), because this one is groundwork.
 
 ## References
 

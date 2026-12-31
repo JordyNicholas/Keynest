@@ -1,6 +1,6 @@
 # Which AI features to add next
 
-**Status:** proposed, December 31, 2026. A ranked list for the owner to choose from. Nothing here is approved or built, and each feature needs its own ADR and the owner's yes.
+**Status:** a ranked list from December 31, 2026. The owner chose feature 1, the breach helper, to build first (D45) and accepted the design of the agent tools that feature 3 depends on (D44). The rest is a proposal. Nothing here is built, and each feature needs its own ADR and the owner's yes.
 
 It follows the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) and draws on the [idea catalog](../ideas/CATALOG.md), whose intake is closed: features 1 and 2 are new, the rest come from it.
 
@@ -25,7 +25,7 @@ The limits accepted with the plan hold for all of them: no names, addresses, use
 
 **Build first: the breach helper.** It is the only one that helps everyone who gets such an email, most of it works without AI, and nearly every part exists.
 
-**This would change the accepted order.** The plan (D37) goes from AI providers to `keynest run`, then agent tools, then agent access. The suggestion is to add features 1 and 2 beside the provider work, and leave the agent steps in their order. If the owner prefers the plan as it stands, feature 3 comes first.
+**This changes the accepted order.** The plan (D37) goes from AI providers to `keynest run`, then agent tools, then agent access. The suggestion was to add features 1 and 2 beside the provider work, and leave the agent steps in their order. The owner agreed to feature 1 (D45). Feature 2 hasn't been decided.
 
 ### 1. Breach helper
 
