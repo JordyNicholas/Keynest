@@ -1,6 +1,6 @@
 # Policy help success test (ADR-0039 §4)
 
-**Status: run 3, the last try, is prepared ([ADR-0039 §7](../../architecture/decisions/ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026), owner decision D40).** Runs 1 and 2 missed the bar (see [Results](#results)). For run 3 the model only fills in simple fields and Keynest writes the rules, a provider that gives no answer gets one more attempt, and the 20 texts are new. It runs once that design is merged and on the test site. If it misses the bar, the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) stops for good; until a run passes, typing stays the main way to enter a website's own rules. The test makes live provider calls with Google Gemini ([ADR-0040](../../architecture/decisions/ADR-0040-gemini-provider.md)) or OpenAI, and is the owner's to run with his own key, as [ADR-0010](../../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) require.
+**Status: run 3 passed the accuracy bar, narrowly, with 16 of 20 matching (see [Results](#run-3-december-31-2026-passed-narrowly)).** It ran on December 31, 2026, with the design of [ADR-0039 §7](../../architecture/decisions/ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026). Speed against typing wasn't measured, by the owner's choice, so the run shows accuracy only. The suggestion stays off by default, behind its own switch, and typing stays the main way to enter a website's own rules. The test makes live provider calls with Google Gemini ([ADR-0040](../../architecture/decisions/ADR-0040-gemini-provider.md)) or OpenAI, and is the owner's to run with his own key, as [ADR-0010](../../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) require.
 
 ## What it measures
 
@@ -127,12 +127,44 @@ A fourth miss would have left the run at most 15 of 20, below the bar. The misse
 - **Wrong rules:** text 8's answer joins upper and lower into one `required`, which means either case, where the text requires both.
 - **Speed:** the 13 requests that got an answer took 1.1 to 11.3 seconds, 3.5 on average.
 
-### Run 3: the last try
+### Run 3, December 31, 2026: passed, narrowly
 
 Recorded before the run, on December 28, 2026: it uses the [20 new texts](policy-help-success-texts.md) and the design of [ADR-0039 §7](../../architecture/decisions/ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026); the bar is 16 of 20; typing isn't timed, by the owner's choice; and if it misses, the AI plan stops for good.
 
+**Provider:** Google Gemini, free tier. **Model:** `gemini-3.5-flash-lite`. **Deployed:** `main` at 36b2f5a (#609), the live Render deploy for the whole run. **How:** the [script](#run-it-with-the-script), from the owner's Windows computer, 13:22 to 13:28 UTC. **Total cost:** none. **Time by hand:** not measured, by the owner's choice. **Outcome:** **16 of 20 match, the bar exactly.**
+
 | # | Site | Result | Seconds | Note |
 | --- | --- | --- | --- | --- |
-| — | Not run yet | | | |
+| 1 | Oxbury Bank | Match | 4.7 | |
+| 2 | Carleton University (MC1) | Match | 4.0 | Answered on the second attempt |
+| 3 | FIFA World Cup 2026 ticketing | Match | 3.8 | |
+| 4 | UCL (University College London) | Miss: wrong rules | 2.7 | Left `@` and `"` out of the allowed symbols; stricter than the text |
+| 5 | CVS Pharmacy | Match | 7.7 | Answered on the second attempt |
+| 6 | KADOKAWA ID (Japan) | Match | 2.8 | |
+| 7 | Passport Seva (India) | Match | 2.2 | |
+| 8 | Nintendo Account | Match | 2.0 | |
+| 9 | GlobalSign (Pickup Password) | Match | 1.7 | |
+| 10 | Login.gov | Match | 2.3 | |
+| 11 | FirstEnergy | Match | 1.8 | |
+| 12 | MyDisney (Disney, Peru Spanish) | Match | 2.1 | |
+| 13 | Inland Revenue myIR (New Zealand) | Match (no rules) | 2.5 | |
+| 14 | Deutsche Bahn bahn.business | Match | 1.4 | |
+| 15 | Alberta Netcare | Miss: provider failure (`AI_UNAVAILABLE`, 502) | 3.4 | Google answered 503 on both attempts |
+| 16 | myGov (Australia) | Miss: wrong rules | 2.8 | A repeat limit of 1, where the text gives none, 2 or 3; stricter than the text |
+| 17 | U.S. Bank | Match | 1.3 | |
+| 18 | GitHub | Miss: wrong rules | 1.2 | A minimum of 8 with nothing required, which allows passwords the site refuses |
+| 19 | Blizzard Battle.net | Match | 2.0 | |
+| 20 | UFCU (University Federal Credit Union) | Match | 1.0 | |
 
-**Provider:** — **Model:** — **Total cost:** — **Outcome:** —
+**What the results show.**
+- **The fields worked:** every answer was read, and no text came back `UNREADABLE`. All five texts that list the only symbols allowed (2, 6, 11, 16 and 20) got the right set; text 16 missed only on its repeat limit. In run 2, every text with a symbol list missed.
+- **The retry worked, and the cause of a failure now shows:** texts 2 and 5 failed once at Google and were answered on the second attempt. Text 15 got 503, Google's "overloaded", on both attempts; the API log records `provider_status=503 attempts=2`.
+- **Three wrong answers:** two are stricter than the text (4 and 16), so they would only refuse some passwords the site accepts. One is weaker (18): it drops GitHub's "a number and a lowercase letter" for passwords under 15 characters, so it could give a password the site refuses. The page shows suggested rules for the owner to check before use, which is the guard for this case.
+- **Speed:** the 19 requests that got an answer took 1.0 to 7.7 seconds, 2.6 on average.
+
+**Why it's a narrow pass.**
+- 16 of 20 is the bar exactly: one more miss would have failed it.
+- The texts weren't fully blind. They were collected and given expected rules while the design was being built, and three phrases in the draft instructions that echoed them were taken out before the run (see [Method](#method)).
+- Before this run, the owner reported other runs in which the same text failed once and passed another time. Those runs aren't in the test site's API log, which holds no rules suggestions between the December 28 deploy of #609 and this run, so their results haven't been seen or checked. This record counts only the run above, whose log matches its results file.
+
+**After the run.** By the owner's choice, both AI switches stay on for the test site, because the saved AI key is built next; the Restore steps above are for other deployments. The suggestion is still off by default everywhere else.
