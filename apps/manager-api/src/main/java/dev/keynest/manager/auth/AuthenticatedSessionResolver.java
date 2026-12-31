@@ -71,7 +71,9 @@ public final class AuthenticatedSessionResolver {
   /**
    * ADR-0033 §2: an owner request through browser-session authority moves a live browser session's expiry to the
    * idle limit from now, never past its total lifetime. An expiry beyond what the limits allow is lowered at once; a
-   * gain is written only when it is worth at least a minute. Returns whether the session is still live; a database failure throws {@link Unavailable}.
+   * gain is written only when it is worth at least a minute. The session's CSRF value
+   * moves with it, so the caller must have verified that value already. Returns whether the session is still live; a
+   * database failure throws {@link Unavailable}.
    */
   public boolean extend(AuthenticatedSession session) {
     if (session == null || session.transport() != SessionTransport.BROWSER_COOKIE
@@ -130,11 +132,22 @@ public final class AuthenticatedSessionResolver {
         update.setString(3, SessionTransport.BROWSER_COOKIE.name());
         update.setObject(4, OffsetDateTime.ofInstant(expires, ZoneOffset.UTC));
         // Guarded by the expiry read above: a concurrent request that already moved it wins, and this one changes nothing.
-        update.executeUpdate();
+        if (update.executeUpdate() == 1 && target.isAfter(now))
+          moveCsrfExpiry(db, digest, target);
       }
       return target.isAfter(now);
     } finally {
       DataSourceUtils.releaseConnection(db, source);
+    }
+  }
+
+  /** The session's CSRF value ends with the session; otherwise an active session is refused once that value expires. */
+  private void moveCsrfExpiry(java.sql.Connection db, String digest, Instant target) throws SQLException {
+    try (var update = db.prepareStatement("UPDATE browser_csrf_sessions SET expires_at = ? WHERE session_digest = ?")) {
+      DataSourceUtils.applyTimeout(update, source, 5);
+      update.setObject(1, OffsetDateTime.ofInstant(target, ZoneOffset.UTC));
+      update.setString(2, digest);
+      update.executeUpdate();
     }
   }
 

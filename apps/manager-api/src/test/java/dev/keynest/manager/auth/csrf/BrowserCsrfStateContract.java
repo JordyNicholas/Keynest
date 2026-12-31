@@ -401,6 +401,20 @@ abstract class BrowserCsrfStateContract {
     assertThat(rows("browser_csrf_sessions")).isZero();
   }
 
+  /** A request that began just before the expiry may still be extending the session, so cleanup waits a minute. */
+  @Test
+  void cleanupKeepsABindingForAMinuteAfterItsExpiryButItIsRefusedAtOnce() {
+    UUID owner = owner();
+    String cookie = session(owner, true, clock.instant().plusSeconds(600));
+    bind(owner, cookie, nonce());
+    clock.advance(601);
+    assertThat(state.loadSession(cookie).isEmpty()).isTrue();
+    assertThat(state.cleanBatch()).isZero();
+    clock.advance(60);
+    assertThat(state.cleanBatch()).isEqualTo(1);
+    assertThat(rows("browser_csrf_sessions")).isZero();
+  }
+
   @Test
   void oneBatchBudgetCoversEveryStateTableAndNeverEvictsLiveRows() {
     state = replica(new BrowserCsrfState.Limits(4, 3, 4, 8, 2, 3, 2));
