@@ -85,4 +85,4 @@ The local Compose files don't forward AI settings. Rollback needs no migration: 
 
 ## Whether it helps
 
-ADR-0039 §4 asks for a recorded test before the suggestion is described as useful: 20 real rule texts, at least 16 matching rules written by hand, and faster than typing. The test needs a dedicated provider key and a cost decision from the owner, and can use either provider. Its method and results are in the [policy help success test](../design/ai/policy-help-success-test.md). Until it passes, typing the rules stays the main way.
+ADR-0039 §4 asks for a recorded test before the suggestion is described as useful: 20 real rule texts, at least 16 matching rules written by hand, and faster than typing. The test needs a dedicated provider key and a cost decision from the owner, and can use either provider. Its method and results are in the [policy help success test](../design/ai/policy-help-success-test.md). Run 3, on December 31, 2026, matched 16 of 20 with Gemini, the bar exactly; speed wasn't measured. Typing the rules stays the main way, and the suggestion stays off by default.
