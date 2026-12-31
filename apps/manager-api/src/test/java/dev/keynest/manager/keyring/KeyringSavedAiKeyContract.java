@@ -31,8 +31,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * ADR-0041 §3 with real starts, on H2 and PostgreSQL: a saved AI key follows its owner's data keys through a rotation, is deleted by the
- * compromise procedure, and never stays under a key it was not saved with.
+ * ADR-0041 §3 with real starts, on H2 and PostgreSQL: a saved AI key follows its owner's data keys through a rotation,
+ * is deleted by the compromise procedure, and never stays under a key it was not saved with.
  */
 @ExtendWith(OutputCaptureExtension.class)
 abstract class KeyringSavedAiKeyContract {

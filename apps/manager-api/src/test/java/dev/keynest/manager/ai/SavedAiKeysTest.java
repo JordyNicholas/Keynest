@@ -4,6 +4,7 @@ import dev.keynest.manager.auth.AiKeyConfirmations;
 import dev.keynest.manager.auth.AuthenticatedSession;
 import dev.keynest.manager.auth.OwnerSessionProof;
 import dev.keynest.manager.auth.SessionTransport;
+import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.auth.UserAccountRepository;
 import dev.keynest.manager.config.AiProperties;
 import dev.keynest.manager.keyring.VaultKeys;
@@ -12,7 +13,9 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,7 +29,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,6 +49,8 @@ class SavedAiKeysTest {
   private final VaultKeys keys = mock(VaultKeys.class);
   private final AiKeyConfirmations confirmations = mock(AiKeyConfirmations.class);
   private final OwnerSessionProof proof = mock(OwnerSessionProof.class);
+  private final UserAccountRepository users = mock(UserAccountRepository.class);
+  private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
   private SavedAiKeys saved;
 
   @BeforeEach
@@ -55,9 +62,8 @@ class SavedAiKeysTest {
     when(proof.readCurrentHash(any())).thenReturn("synthetic-hash");
     when(store.secondFactor(owner)).thenReturn(Optional.of(OffsetDateTime.now()));
     when(confirmations.maySave(browser)).thenReturn(true);
-    saved = new SavedAiKeys(properties, List.of(provider), admission, store, secrets, keys, confirmations, proof,
-      mock(UserAccountRepository.class), mock(EntityManager.class), Clock.systemUTC(),
-      mock(PlatformTransactionManager.class), Duration.ofDays(90));
+    saved = new SavedAiKeys(properties, List.of(provider), admission, store, secrets, keys, confirmations, proof, users,
+      mock(EntityManager.class), Clock.systemUTC(), transactions, Duration.ofDays(90));
   }
 
   @Test
@@ -123,6 +129,26 @@ class SavedAiKeysTest {
     })).hasMessage("AI_RATE_LIMITED");
     verify(confirmations, never()).countUse(any());
     verify(secrets, never()).open(any());
+  }
+
+  /** A use whose commit fails never reaches a caller who would clear the key, so opening clears it. */
+  @Test
+  void aKeyOpenedInATransactionThatDoesNotCommitIsCleared() {
+    when(store.usable(owner, "gemini")).thenReturn(Optional.of(row()));
+    when(confirmations.find(browser))
+      .thenReturn(Optional.of(new AiKeyConfirmations.Confirmation(Instant.now().plusSeconds(60), 1, null)));
+    when(proof.current(any(), any())).thenReturn(true);
+    when(confirmations.countUse(browser)).thenReturn(true);
+    when(users.findForPolicyUpdate(owner)).thenReturn(Optional.of(mock(UserAccount.class)));
+    when(secrets.open(any())).thenReturn(KEY.getBytes(StandardCharsets.UTF_8));
+    var lost = new TransactionSystemException("synthetic lost commit");
+    doThrow(lost).when(transactions).commit(any());
+    try (var opening = mockStatic(ProviderCredential.class)) {
+      var credential = mock(ProviderCredential.class);
+      opening.when(() -> ProviderCredential.opened(any())).thenReturn(credential);
+      assertThatThrownBy(() -> saved.open(browser, "gemini")).isSameAs(lost);
+      verify(credential).close();
+    }
   }
 
   @Test
