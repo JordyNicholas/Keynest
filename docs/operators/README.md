@@ -14,6 +14,7 @@
 | Configure probes and investigate saturation or session issues | [Runtime operations](runtime.md) |
 | Configure two-step sign-in, keep the clock right, or remove it for an owner who lost the authenticator and every recovery code | [Two-step sign-in](second-factor.md) |
 | Set the passkey RP ID, move an installation that has passkeys, or roll back past passkeys | [Passkeys](passkeys.md) |
+| Let owners save their AI provider keys, and know when those are deleted | [Saved AI provider keys](saved-ai-keys.md) |
 | Check that item details are sealed, restore an older database, or go back to a release before sealed item details | [Sealed item details](metadata-sealing.md) |
 | Change how long deleted Vault items are kept, follow the purge job, or go back to a release before Recently deleted | [Recently deleted](recently-deleted.md) |
 | Know what the bundled site rules list does, or update it | [Site rules list](site-rules.md) |
