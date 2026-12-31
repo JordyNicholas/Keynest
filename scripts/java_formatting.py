@@ -30,7 +30,9 @@ def execute(goal, root=ROOT):
   if executable is None:
     print('FAIL: Maven executable is unavailable.', file=sys.stderr)
     return 1
-  return subprocess.run([executable, '-B', '-N', '-Pformatting', f'spotless:{goal}'],
+  # The plugin's full name, not its `spotless:` prefix: Maven looks a prefix up on Maven Central once a day even when
+  # every artifact is cached. The version comes from the formatting profile.
+  return subprocess.run([executable, '-B', '-N', '-Pformatting', f'com.diffplug.spotless:spotless-maven-plugin:{goal}'],
                         cwd=root, timeout=MAVEN_TIMEOUT_SECONDS).returncode
 
 

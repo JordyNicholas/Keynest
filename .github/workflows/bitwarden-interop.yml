@@ -28,6 +28,10 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+          # Its own cache, see the java job in ci.yml.
+          cache-dependency-path: |
+            **/pom.xml
+            .github/workflows/bitwarden-interop.yml
       - name: Generate synthetic output using the actual Keynest serializer
         run: mvn -B -pl apps/manager-api -am -Dtest=BitwardenInteropFixtureTest -Dsurefire.failIfNoSpecifiedTests=false test
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

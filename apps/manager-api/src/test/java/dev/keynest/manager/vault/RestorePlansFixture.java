@@ -29,9 +29,15 @@ public final class RestorePlansFixture implements AutoCloseable {
     plans = new VaultRestorePlans(source, new DataSourceTransactionManager(source));
   }
 
-  /** Plans on a migrated H2 database of their own. */
+  /**
+   * Plans on a migrated H2 database of their own. When several transactions queue for the guard row, H2 2.5.250 can leave
+   * them all waiting after its holder has committed, until the lock timeout, after which it tries again. With the
+   * default of two seconds, a few such waits in a row pass the plans' ten-second transaction timeout, and an issuer
+   * answers {@code RESTORE_FAILED}. A short lock timeout keeps those waits short. PostgreSQL has no such wait.
+   */
   public static RestorePlansFixture h2() {
-    String url = "jdbc:h2:mem:restore-plans-" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+    String url = "jdbc:h2:mem:restore-plans-" + UUID.randomUUID()
+      + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=50";
     migrate(url, "sa", "");
     return new RestorePlansFixture(url, "sa", "");
   }

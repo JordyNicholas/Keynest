@@ -37,6 +37,12 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
           cache: maven
+          # A cache is written once per key, by whichever job finishes first, and never updated. Every Maven job
+          # downloads different plugins, so each job type hashes a different set of files and keeps a cache of its own;
+          # with a shared key, most jobs downloaded their plugins from Maven Central on every run and met its limit (429).
+          cache-dependency-path: |
+            **/pom.xml
+            scripts/java_formatting.py
 
       - name: Check Java formatting (whole tree)
         run: python3 scripts/java_formatting.py check
@@ -54,7 +60,8 @@ jobs:
         run: python3 -m unittest discover -s scripts/tests -p 'test_pr_lifecycle.py'
 
       - name: Test with coverage (bytecode release 21)
-        run: mvn -B -Pcoverage,static-analysis clean test spotbugs:spotbugs
+        # The plugin's full name: Maven looks a `spotbugs:` prefix up on Maven Central once a day, cached or not.
+        run: mvn -B -Pcoverage,static-analysis clean test com.github.spotbugs:spotbugs-maven-plugin:spotbugs
 
       - name: Enforce source-reviewed static analysis
         run: python3 scripts/check_java_analysis.py
@@ -189,6 +196,11 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
           cache: maven
+          # Its own cache, see the java job.
+          cache-dependency-path: |
+            pom.xml
+            libs/*/pom.xml
+            examples/external-consumer/pom.xml
       - name: Install only the public library artifacts
         run: mvn -B -pl libs/keynest-seal,libs/keynest-policy,libs/keynest-generate -am install -DskipTests
       - name: Verify the standalone consumer and dependency boundary
