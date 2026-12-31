@@ -33,8 +33,8 @@ public class AiCatalog implements AiOffer {
     if (!properties.isEnabled())
       return List.of();
     return providers.stream().filter(AiProvider::configured)
-      .map(provider -> new Provider(provider.id(), provider.name(), provider.model(), provider.tried(),
-        provider.notice()))
+      .map(
+        provider -> new Provider(provider.id(), provider.name(), provider.model(), provider.tried(), provider.notice()))
       .sorted(Comparator.comparing((Provider provider) -> ORDER.getOrDefault(provider.id(), ORDER.size()))
         .thenComparing(Provider::id))
       .toList();
