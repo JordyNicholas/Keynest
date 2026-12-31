@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
 import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
+import { AiProviders } from '../ai-providers';
 import { PolicyExplanationComponent } from './policy-explanation.component';
 
 describe('PolicyExplanationComponent', () => {
@@ -201,6 +202,17 @@ describe('PolicyExplanationComponent in browser-cookie builds', () => {
     request.flush({ error: 'AI_TIMEOUT' }, { status: 504, statusText: 'Gateway Timeout' });fixture.detectChanges();
     host.querySelector<HTMLButtonElement>('#use-saved-key')!.click();fixture.detectChanges();
     expect(host.querySelector('#provider-key')).toBeNull();
+  });
+
+  it('never keeps a typed key under another provider that becomes the choice', () => {
+    const { fixture, host, http } = openWith({ ...CONFIRMED, keys: [{ ...KEY, providerId: 'openai', providerName: 'OpenAI' }] });
+    host.querySelector<HTMLButtonElement>('.use-another-key')!.click();fixture.detectChanges();
+    host.querySelector<HTMLInputElement>('#provider-key')!.value = 'synthetic-openai-key';
+    // A Gemini key saved in the section above makes Gemini the provider to start with.
+    TestBed.inject(AiProviders).prefer('gemini');fixture.detectChanges();
+    expect(host.querySelector<HTMLInputElement>('#provider-key')!.value).toBe('');
+    expect(host.textContent).toContain('Google Gemini API key');
+    http.expectNone('/api/v1/ai/policy/explain');
   });
 
   it('shows the key field when the list can’t be loaded', () => {

@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { Router } from '@angular/router';
@@ -31,6 +31,18 @@ export class PolicyExplanationComponent {
   constructor() {
     this.ai.check();
     this.saved.loadForUse();
+    // Another provider, chosen here or because a key was saved for it: a key typed for the first one must not go to it.
+    let provider: string | undefined;
+    effect(() => {
+      const id = this.ai.chosen()?.id;
+      if (id === provider) return;
+      provider = id;
+      untracked(() => {
+        this.another.set(false);
+        const field = this.keyInput()?.nativeElement;
+        if (field) field.value = '';
+      });
+    });
   }
 
   /** The owner's saved keys, shared with rule suggestions (ADR-0041 §9). */
@@ -71,7 +83,7 @@ export class PolicyExplanationComponent {
     event.preventDefault();
     const session = this.auth.token();
     const provider = this.ai.chosen();
-    if (this.pending() || !session || !provider) return;
+    if (this.pending() || this.saved.asking() || !session || !provider) return;
     const savedKey = this.savedKey();
     let answer: Observable<{ explanation: string }>;
     if (savedKey) {

@@ -140,7 +140,7 @@ export function confirmFailure(status: number, code?: string): string {
     case 'AI_KEY_PASSKEY_INCORRECT': return 'That passkey was not accepted. Try again.';
     case 'AI_KEY_PASSKEY_REQUIRED': return 'Passkey required is on for this account, so use a passkey here.';
     case 'AI_KEY_CONFIRMATION_CLOSED':
-      return 'Too many wrong answers, so saved keys are closed for now. Sign out and sign in again with two-step sign-in. You can still use a key once.';
+      return 'Too many wrong answers, so saved keys are closed for now. Sign out, then sign in again with a code from your app or a passkey, not a recovery code. You can still use a key once.';
     case 'AI_KEY_SECOND_FACTOR_OFF': return 'Turn on two-step sign-in in Account settings first.';
     case 'AI_SAVED_KEY_MISSING': return 'This account has no saved key any more. Reload the page.';
     case 'AI_SAVED_KEYS_DISABLED': case 'AI_KEY_SESSION_REQUIRED': return 'Saved keys are turned off on this Keynest server.';

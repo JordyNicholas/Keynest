@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
 import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { AiProviders } from '../ai-providers';
@@ -22,14 +22,16 @@ describe('Saved AI keys (ADR-0041)', () => {
   let http: HttpTestingController;
   let answers: unknown[];
   let ask: ReturnType<typeof vi.fn>;
-  let open_ = false;
+  let closed: ReturnType<typeof vi.fn>;
+  let held: Subject<unknown> | undefined;
   beforeEach(() => {
     sessionStorage.clear();localStorage.clear();
-    answers = [];open_ = false;
-    ask = vi.fn(() => ({ afterClosed: () => of(answers.shift()) }));
+    answers = [];
+    closed = vi.fn();
+    ask = vi.fn(() => ({ afterClosed: () => held ?? of(answers.shift()), close: closed }));held = undefined;
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
-      { provide: MatDialog, useValue: { open: ask, getDialogById: () => open_ ? {} : undefined } }] });
+      { provide: MatDialog, useValue: { open: ask } }] });
     http = TestBed.inject(HttpTestingController);
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
   });
@@ -233,9 +235,16 @@ describe('Saved AI keys (ADR-0041)', () => {
       expect(use()).toEqual({ done: true });
       listed({ ...EMPTY, keys: [KEY] });
       http.expectOne(FAIL).flush({ ok: true });expect(first.value).toEqual({ ok: true });
-      open_ = true;start(null);
-      const third = use();listed({ ...EMPTY, keys: [KEY] });
-      expect(third).toEqual({ done: true });expect(ask).toHaveBeenCalledTimes(1);
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes the question away with the page that asked, and can ask again', () => {
+      start(null);held = new Subject();
+      const page = saved.use(() => { sent++;return of(1); }).subscribe();
+      listed({ ...EMPTY, keys: [KEY] });
+      expect(saved.asking()).toBe(true);expect(use()).toEqual({ done: true });
+      page.unsubscribe();
+      expect(closed).toHaveBeenCalled();expect(saved.asking()).toBe(false);expect(sent).toBe(0);
     });
 
     it('asks when the confirmation ran out here or at the server, and at most twice', () => {

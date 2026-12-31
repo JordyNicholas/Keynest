@@ -78,7 +78,7 @@ export class SavedAiKeys {
   private request?: Subscription;
   private confirmation: AiKeyConfirmation | null = null;
   /** A question is open or about to open, so a second press must not start another. */
-  private asking = false;
+  readonly asking = signal(false);
   readonly loaded = signal(false);
   readonly failed = signal(false);
   /** Whether this session can save and use keys: the server's switch is on and this is a browser session. */
@@ -185,29 +185,37 @@ export class SavedAiKeys {
   }
 
   private confirmed<T>(purpose: ConfirmAiKeyPurpose, known: () => boolean, required: string, send: () => Observable<T>): Observable<T> {
+    const afterAsking = (first: Observable<unknown>) => this.question(purpose, first, known)
+      .pipe(switchMap((yes) => (yes ? send() : EMPTY)));
     return defer(() => {
       if (known()) return send();
-      if (this.asking) return EMPTY;
-      if (purpose === 'save') return this.ask(purpose, send);
-      this.asking = true;
-      return this.read().pipe(finalize(() => { this.asking = false; }), switchMap(() => (known() ? send() : this.ask(purpose, send))));
+      if (this.asking()) return EMPTY;
+      return afterAsking(purpose === 'use' ? this.read() : of(undefined));
     }).pipe(catchError((failure: unknown) => {
       if (aiFailureCode(failure) !== required) return throwError(() => failure);
       this.confirmation = null;
-      return this.ask(purpose, send);
+      return afterAsking(of(undefined));
     }));
   }
 
-  private ask<T>(purpose: ConfirmAiKeyPurpose, send: () => Observable<T>): Observable<T> {
-    if (this.dialogs.getDialogById('confirm-ai-key')) return EMPTY;
-    const session = this.auth.token();
-    const dialog = this.dialogs.open<ConfirmAiKeyDialogComponent, ConfirmAiKeyPurpose, AiKeyConfirmation | false>(
-      ConfirmAiKeyDialogComponent, { id: 'confirm-ai-key', data: purpose, width: 'min(32rem, 94vw)', maxWidth: '94vw',
-        ariaLabelledBy: 'confirm-ai-key-title', autoFocus: 'first-tabbable', restoreFocus: true });
-    return from(dialog.afterClosed()).pipe(switchMap((confirmation) => {
-      if (!confirmation || this.auth.token() !== session) return EMPTY;
-      this.confirmation = confirmation;
-      return send();
-    }));
+  /** Whether the owner may go on: at once when {@code first} shows a confirmation, or once the dialog got one. */
+  private question(purpose: ConfirmAiKeyPurpose, first: Observable<unknown>, known: () => boolean): Observable<boolean> {
+    return defer(() => {
+      this.asking.set(true);
+      const session = this.auth.token();
+      return first.pipe(switchMap(() => {
+        if (known()) return of(true);
+        if (!session || this.auth.token() !== session) return of(false);
+        const dialog = this.dialogs.open<ConfirmAiKeyDialogComponent, ConfirmAiKeyPurpose, AiKeyConfirmation | false>(
+          ConfirmAiKeyDialogComponent, { id: 'confirm-ai-key', data: purpose, width: 'min(32rem, 94vw)', maxWidth: '94vw',
+            ariaLabelledBy: 'confirm-ai-key-title', autoFocus: 'first-tabbable', restoreFocus: true });
+        // The page that asked can go away first, and takes its question along.
+        return from(dialog.afterClosed()).pipe(finalize(() => dialog.close()), map((confirmation) => {
+          if (!confirmation || this.auth.token() !== session) return false;
+          this.confirmation = confirmation;
+          return true;
+        }));
+      }), finalize(() => this.asking.set(false)));
+    });
   }
 }

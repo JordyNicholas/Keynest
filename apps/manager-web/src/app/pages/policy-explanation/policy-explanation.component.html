@@ -30,6 +30,9 @@
         <button mat-stroked-button type="button" (click)="cancel()">Cancel</button>
       }
     </div>
+    @if (saved.asking() && !pending()) {
+      <p role="status">Checking your saved key…</p>
+    }
     @if (pending()) {
       <p role="status">Requesting an explanation…</p>
     }

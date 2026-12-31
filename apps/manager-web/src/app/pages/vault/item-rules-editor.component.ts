@@ -118,6 +118,18 @@ export class ItemRulesEditorComponent {
 
   constructor() {
     this.focusOnRefusal();
+    // Another provider, chosen here or because a key was saved for it: a key typed for the first one must not go to it.
+    let provider: string | undefined;
+    effect(() => {
+      const id = this.suggestion.provider()?.id;
+      if (id === provider) return;
+      provider = id;
+      untracked(() => {
+        this.another.set(false);
+        const field = this.aiKey()?.nativeElement;
+        if (field) field.value = '';
+      });
+    });
     // Whether the server offers suggestions is read once per session, when the owner first opens this section.
     effect(() => { if (this.open()) untracked(() => { this.suggestion.check();this.savedKeys.loadForUse(); }); });
     this.destroyRef.onDestroy(() => this.request?.unsubscribe());
@@ -263,7 +275,7 @@ export class ItemRulesEditorComponent {
    * cleared at once. With a saved key, the first request of a session asks for a code or a passkey, then goes on.
    */
   suggest(): void {
-    if (this.suggesting() || this.disabled()) return;
+    if (this.suggesting() || this.savedKeys.asking() || this.disabled()) return;
     const usesSaved = this.savedKey() !== null;
     const keyInput = this.aiKey()?.nativeElement;
     const key = usesSaved ? null : keyInput?.value ?? '';

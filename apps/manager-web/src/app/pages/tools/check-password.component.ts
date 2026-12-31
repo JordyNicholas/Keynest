@@ -7,6 +7,7 @@ import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
+import { SessionFailures } from '../session-failure';
 import { InlineErrorComponent } from '../inline-error.component';
 import { BuiltInPolicy } from './built-in-policy';
 import { confirmBuiltInPolicy, PolicyCheck, previewBuiltInPolicy } from './password-policy-checks';
@@ -24,6 +25,7 @@ export class CheckPasswordPageComponent implements OnDestroy {
   private readonly assessment = signal<PolicyCheck[] | null>(null);
 
   private readonly auth = inject(AuthService);
+  private readonly failures = inject(SessionFailures);
 
   readonly signedIn = this.auth.signedIn;
   private readonly navigationInfo = inject(Router).currentNavigation()?.extras.info as { policyExplanation?: unknown } | undefined;
@@ -111,7 +113,7 @@ export class CheckPasswordPageComponent implements OnDestroy {
             this.validationError.set('The Manager API checked a different policy. Reload this page and try again.');
           }
         },
-        error: ({ status }) => this.validationError.set(this.checkErrorMessage(status)),
+        error: (failure) => this.validationError.set(this.failures.stale(failure) ?? this.checkErrorMessage(failure.status)),
       });
   }
 
