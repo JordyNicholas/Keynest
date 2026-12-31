@@ -130,7 +130,8 @@ class AiKeyCheckTest {
     assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(4));
     release.countDown();
     handler = exchange -> respond(exchange, 401, "x".repeat(2_000_000));
-    assertThat(check(id, Duration.ofSeconds(2))).isIn(AiProvider.KeyCheck.UNKNOWN, AiProvider.KeyCheck.REFUSED);
+    assertThat(check(id, Duration.ofSeconds(2)))
+      .isEqualTo(id.equals("gemini") ? AiProvider.KeyCheck.UNKNOWN : AiProvider.KeyCheck.REFUSED);
     // A long list of models is no reason to doubt the key where only the status is read.
     handler = exchange -> respond(exchange, 200, "x".repeat(2_000_000));
     assertThat(check(id, Duration.ofSeconds(2)))

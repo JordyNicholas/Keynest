@@ -28,8 +28,10 @@ public class HostedProviders {
       "Its pages give no fixed time.", "Its pages don’t say. Its terms follow the law of Singapore.",
       "https://platform.kimi.ai/docs/agreement/modeluse", CHECKED)),
     URI.create("https://api.moonshot.ai/v1/chat/completions"), URI.create("https://api.moonshot.ai/v1/models"),
-    "max_completion_tokens", Map.of(), Map.of("kimi-k3.2-flash", new ChatProvider.Thinking(LOW, true), "kimi-k3",
-      new ChatProvider.Thinking(LOW, true), "kimi-k3.1-pro", new ChatProvider.Thinking(LOW, true)));
+    "max_completion_tokens", Map.of(),
+    Map.of("kimi-k3.2-flash", new ChatProvider.Thinking(LOW, true), "kimi-k3", new ChatProvider.Thinking(LOW, true),
+      "kimi-k3.1-pro", new ChatProvider.Thinking(LOW, true), "kimi-k3.1-pro-highspeed",
+      new ChatProvider.Thinking(LOW, true)));
 
   static final ChatProvider.Entry MISTRAL = new ChatProvider.Entry(
     new AiProviderEntry("mistral", "Mistral", "mistral-small-2603", null,
@@ -57,13 +59,15 @@ public class HostedProviders {
 
   /**
    * One address in front of many companies. Every request asks for companies that keep nothing as a routine, don't
-   * collect the text and support every field sent, so a schema is never dropped silently.
+   * collect the text and support every field sent, so a schema is never dropped silently. {@code max_tokens} is the older
+   * of two names for the same limit, kept because the model's own page lists it, and a field that a company doesn't list
+   * would rule that company out.
    */
   static final ChatProvider.Entry OPENROUTER = new ChatProvider.Entry(
     new AiProviderEntry("openrouter", "OpenRouter", "openai/gpt-oss-20b", null, new AiOffer.Notice("OpenRouter",
-      "OpenRouter doesn’t train on it. It passes it to another company that runs the model, and Keynest asks for one "
+      "OpenRouter doesn’t train on it, unless your account has opted in. It passes it to another company that runs the model, and Keynest asks for one "
         + "that doesn’t collect it.",
-      "Not kept as a routine. OpenRouter or that company may keep some to look into misuse, or where the law calls "
+      "Not kept as a routine, unless your account has logging on. OpenRouter or that company may keep some to look into misuse, or where the law calls "
         + "for it.",
       "OpenRouter’s servers are in the United States. The company that runs the model may be anywhere.",
       "https://openrouter.ai/privacy", CHECKED)),

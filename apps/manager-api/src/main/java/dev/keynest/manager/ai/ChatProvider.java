@@ -77,7 +77,8 @@ final class ChatProvider implements AiProvider, AutoCloseable {
 
   @Override
   public boolean configured() {
-    return AiTransport.validBodyModel(model);
+    // OpenRouter's ":online" searches the web with the text, outside the limits asked for (no tools, ADR-0042 §7).
+    return AiTransport.validBodyModel(model) && !model.toLowerCase(java.util.Locale.ROOT).endsWith(":online");
   }
 
   @Override

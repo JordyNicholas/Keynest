@@ -113,6 +113,8 @@ class ChatProviderTest {
       assertThat(AiJson.MAPPER.readTree(body.at("/messages/1/content").textValue()))
         .isEqualTo(AiJson.MAPPER.valueToTree(facts()));
       assertThat(body.at("/response_format/type").textValue()).isEqualTo("json_schema");
+      assertThat(body.at("/response_format/json_schema").fieldNames()).toIterable().containsExactlyInAnyOrder("name",
+        "strict", "schema");
       assertThat(body.at("/response_format/json_schema/strict").booleanValue()).isTrue();
       assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY, "description", "metadata", "user_id");
       try (var next = new ProviderCredential("different-synthetic-credential")) {
@@ -252,7 +254,7 @@ class ChatProviderTest {
   @ParameterizedTest
   @MethodSource("entries")
   void aWrongModelMakesNoRequestAndOnlyTheReviewedAddressIsTaken(ChatProvider.Entry entry) {
-    for (String model : List.of("", "bad model", "/model", "model\n")) {
+    for (String model : List.of("", "bad model", "/model", "model\n", "openai/gpt-oss-20b:online")) {
       try (var provider = provider(entry, model, Duration.ofSeconds(2));
         var credential = new ProviderCredential(AiCoreTest.KEY)) {
         assertThat(provider.configured()).isFalse();
@@ -270,6 +272,17 @@ class ChatProviderTest {
       entry.endpoint() + "/other", entry.endpoint() + "?x=1", "http://127.0.0.1:1/other"))
       assertThatThrownBy(() -> new ChatProvider(entry, URI.create(address), Duration.ofSeconds(2), "test-model"))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @org.junit.jupiter.api.Test
+  void sendsNothingOnceClosedEvenWhenItWasNeverUsed() {
+    var provider = provider(HostedProviders.GROQ);
+    provider.close();
+    provider.close();
+    try (var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThatThrownBy(() -> provider.explain(facts(), credential)).hasMessage("AI_UNAVAILABLE");
+    }
+    assertThat(calls.get()).isZero();
   }
 
   private static Map<String, Object> message(String content) {

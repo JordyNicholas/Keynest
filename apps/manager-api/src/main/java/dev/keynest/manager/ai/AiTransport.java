@@ -58,6 +58,7 @@ final class AiTransport implements AutoCloseable {
   private final Duration timeout;
   /** Made for the first request, so a provider that isn't offered costs no thread. */
   private HttpClient client;
+  private boolean closed;
 
   AiTransport(Duration timeout) {
     if (timeout.isNegative() || timeout.isZero() || timeout.compareTo(Duration.ofSeconds(15)) > 0) {
@@ -67,6 +68,8 @@ final class AiTransport implements AutoCloseable {
   }
 
   private synchronized HttpClient client() {
+    if (closed)
+      throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     if (client == null)
       client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3))
         .followRedirects(HttpClient.Redirect.NEVER).proxy(new ProxySelector() {
@@ -225,9 +228,15 @@ final class AiTransport implements AutoCloseable {
   }
 
   @Override
-  public synchronized void close() {
-    if (client != null)
-      client.close();
+  public void close() {
+    HttpClient made;
+    synchronized (this) {
+      closed = true;
+      made = client;
+    }
+    // Outside the lock: this waits for running requests, and nobody else should wait with it.
+    if (made != null)
+      made.close();
   }
 
   /** Reads nothing of the answer: the connection is given up as soon as the status is known. */
