@@ -38,7 +38,7 @@ The limits accepted with the plan hold for all of them: no names, addresses, use
   - A second pasted-text field, and a longer one. Today's limit is 2,048 characters, and many notices are longer.
   - What is taken out. A notice can hold a reset link, a temporary password or a code, and usually has the person's name and email address. Keynest would remove links, email addresses, the owner's saved usernames and long numbers on its own server, and refuse text that seems to hold a code or password. That is a best effort, not a guarantee: a name or a postal address can remain. So the page shows the text that is left, and the person sends it or not. Today's rule is stricter: it refuses text that holds the form's password or username.
   - It names a company the person has an account with. That comes from the paste, not from the Vault, as with rule text today.
-  - Showing the site the model named. Today no words from a model are ever shown. A site would appear only as a plain host name that also stands in the pasted text or that the person typed.
+  - Showing the site the model named. Today no words from a model are ever shown. A site would appear only as a plain host name that also stands in the text as pasted, compared on Keynest's own server, or that the person typed. If the notice names a company but no site, the page says so and asks for the site.
   - Its own success test.
 - **Not checked:** whether another password manager does this from a pasted notice. Others warn about known breaches from a shared list, which Keynest has only as an idea (roadmap C9).
 
