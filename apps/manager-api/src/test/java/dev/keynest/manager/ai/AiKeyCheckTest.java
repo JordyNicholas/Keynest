@@ -128,17 +128,19 @@ class AiKeyCheckTest {
   @ValueSource(strings = {"gemini", "openai"})
   void usesNoProxy(String id) throws Exception {
     var asked = new AtomicBoolean();
+    int port = server.getAddress().getPort();
     ProxySelector before = ProxySelector.getDefault();
     ProxySelector.setDefault(new ProxySelector() {
       @Override
       public List<Proxy> select(URI uri) {
-        asked.set(true);
+        // The selector is JVM-wide: another test's database pool may be reconnecting, so count only this server.
+        if (uri.getPort() == port)
+          asked.set(true);
         return List.of(Proxy.NO_PROXY);
       }
 
       @Override
       public void connectFailed(URI uri, SocketAddress address, IOException failure) {
-        asked.set(true);
       }
     });
     try {
