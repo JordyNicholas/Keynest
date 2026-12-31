@@ -1,6 +1,6 @@
 # BYOK policy explanations
 
-The Manager API and web workflow implement [ADR-0010](../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md). AI explanations are disabled by default. Existing vault, tools and readiness routes do not invoke a provider.
+The Manager API and web workflow implement [ADR-0010](../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md). An owner's key is used for one request and not kept, unless they [saved it](saved-ai-keys.md). AI explanations are disabled by default. Existing vault, tools and readiness routes do not invoke a provider.
 
 ## Manager Web
 
@@ -13,6 +13,8 @@ Open **AI settings → AI setup** in Account settings, or follow **Explain the b
 ```json
 {"providerId":"openai","policyId":"keynest.default.v1"}
 ```
+
+In place of the key header, a browser session may send a third field, `"savedKey": true`, to use the owner's [saved key](saved-ai-keys.md#using-a-saved-key).
 
 `providerId` is `openai` or `gemini`, and must be one the server offers (see `aiProviders` in the [account rules answer](account-password-policy.md#http-contract)); any other answers `400 AI_PROVIDER_UNSUPPORTED` without a call.
 
@@ -33,7 +35,7 @@ The provider receives only 11 scalar policy facts: min/max length; upper/lower/d
 - Responses are bounded to 32768 bytes while reading; non-identity content encoding is rejected. The OpenAI request sets `store:false`, non-streaming output, an empty tools list, 512 output tokens and strict single-field JSON output. Incomplete/refusal/tool/multiple-message/malformed/extra-field responses are rejected. The Gemini request sends a system instruction, one user part, `responseMimeType: application/json` with the same strict schema, 512 output tokens and one candidate, with no tools, cached content, files or earlier turns. Its answer is used only with one candidate, `finishReason` `STOP`, role `model` and one text part not marked as a thought; a blocked prompt, safety or length stop, a function call or extra fields are rejected. Google's error message text is never read: only `error.details[].reason == API_KEY_INVALID` (or HTTP 401/403) maps to `AI_PROVIDER_AUTH_FAILED`, and HTTP 429, a used-up quota for the key, maps to `AI_RATE_LIMITED`. Output parsing and reflection checks are still enforced locally.
 - Admission has no queue: two active calls, five admitted requests per authenticated user/minute and twenty per process/minute, using fixed windows. Counters reset each minute and retain at most twenty distinct user IDs per window. Repeated lease close cannot increase concurrency. Replicas multiply these bounds; this is not a distributed limiter or monetary guarantee.
 
-The local Compose file intentionally does not forward AI settings or provider keys. Enabling AI in a deployed container needs explicit operator configuration. No server-wide provider key is configured or read. The key is used only in the selected request's upstream authorization header, never prompt/telemetry/persistence.
+The local Compose file intentionally does not forward AI settings or provider keys. Enabling AI in a deployed container needs explicit operator configuration. No server-wide provider key is configured or read. The key is used only in the selected request's upstream authorization header, never prompt/telemetry/persistence; an owner's [saved key](saved-ai-keys.md) is the one exception to the last.
 
 ## Errors and events
 

@@ -57,6 +57,7 @@ See [expiry inputs](../manager/vault.md#additive-api-contract), [native backup a
 | POST | `/tools/validate` | Validate a sample for `create`, `update`, `rotate`, or `generate` |
 | POST | `/tools/hash-password`, `/tools/verify-password` | Hash or verify an Argon2id value. Like `/tools/validate` and `/tools/generate`, open to anyone, to signed-in owners only (`401` otherwise) or to no one (`404`), per [`KEYNEST_PUBLIC_TOOLS`](../operators/runtime.md#who-may-use-the-password-tools) |
 | POST | `/tools/seal`, `/tools/open` | Optional local demo operations |
+| GET, POST | `/account/ai-keys`, `/account/ai-keys/confirm`, `/account/ai-keys/{providerId}/remove` | The owner's [saved AI provider keys](saved-ai-keys.md): list, save, confirm the session, remove. Never returns a key |
 | POST | `/ai/policy/explain` | [Optional authenticated built-in-policy explanation](policy-explanations.md) |
 | POST | `/ai/rules/suggest` | [Optional rules suggested from a site's pasted text](policy-help.md#rules-suggestion), with the owner's key; off unless both AI switches are on |
 

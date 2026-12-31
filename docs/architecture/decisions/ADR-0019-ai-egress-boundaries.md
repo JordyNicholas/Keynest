@@ -36,6 +36,16 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Events | `provider_status` and `attempts` only for the two AI actions, only in their fixed ranges (`SecurityEventTest`) |
 | Live provider | Done: run 3 of the [success test](../../design/ai/policy-help-success-test.md) matched 16 of 20 on December 31, 2026 |
 
+**Amended by [ADR-0041](ADR-0041-saved-ai-keys.md) (owner decision D41, December 28, 2026).** The saved key is the one persistent credential: it serves later requests of its own owner to its own provider only. The owner's data key, or the environment vault key with the keyring off, may also seal it, inside the same process, and is still never sent to a provider. Its evidence for the table below:
+
+| Scenario | Evidence |
+| --- | --- |
+| Custody and isolation | `SavedAiKeysTest`, `SavedAiKeyHttpContract` (H2 and PostgreSQL) and `KeyringSavedAiKeyContract`: no key in the clear in any column or answer; an envelope moved to another owner, provider or save refuses to open; another owner or session never reaches it |
+| Zero provider calls | `SavedAiKeysTest` for the switch; `SavedAiKeyHttpContract` for a bearer session, two-step off, no or used-up confirmation, both or neither key source, and saving without a fresh password |
+| The check | `AiKeyCheckTest`: exact address, headers and empty body, no redirects or proxy, each answer in ADR-0041 §4 |
+| Logs | `SavedAiKeyLoggingTest` and `AiKeyConfirmationsTraceTest` at TRACE |
+| Browser | `verify-browser-session.mjs` (Chrome and Firefox, including the profile on disk) and `verify-safari-session.mjs` |
+
 ## Context and observed source
 
 At `24727e837d771e247230f41e78ab17128f4ee1ec`, [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) governs authenticated, default-off explanation of one built-in policy. [AiExplanationService](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/AiExplanationService.java), [PolicyFacts](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/PolicyFacts.java) and [OpenAiProvider](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/OpenAiProvider.java) implement a scalar projection, request-scoped credential and fixed HTTPS destination. The [backend contract](../../api/policy-explanations.md) records mock tests and remaining live-provider verification. The Account settings explanation UI exists; it is not an agent gateway or policy-editing capability.

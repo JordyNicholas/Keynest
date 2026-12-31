@@ -12,6 +12,8 @@
 
 This is a plan, not a build. It orders the AI and agent work and fixes the rules every step keeps. Each step that changes code gets its own ADR or build PR and the owner's yes before it merges.
 
+**Amended by [ADR-0041](ADR-0041-saved-ai-keys.md) (owner decision D41, December 28, 2026).** The owner's own key may now also be saved, sealed and confirmed once per browser session, so "for one request" has one exception and "Stored provider keys" is done. Agent access and `keynest run` may not use a saved key.
+
 ## Context
 
 ### What Keynest has today
