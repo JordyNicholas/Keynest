@@ -218,6 +218,8 @@ public class SecondFactorService {
       // ADR-0034 §1 and §9: turning it on starts with no passkeys, even ones a previous release left behind.
       jdbc.update("DELETE FROM passkey_ceremonies WHERE owner_id = ?", owner);
       jdbc.update("DELETE FROM account_passkeys WHERE owner_id = ?", owner);
+      // ADR-0041 §4: so do saved AI provider keys, which work only with the second factor they were saved under.
+      jdbc.update("DELETE FROM account_ai_keys WHERE owner_id = ?", owner);
       jdbc.update("DELETE FROM auth_sessions WHERE user_id = ? AND token_digest <> ?", owner, keepSessionDigest);
       return new RecoveryCodesIssued(codes);
     });
@@ -235,6 +237,7 @@ public class SecondFactorService {
     return inOwnerTransaction(owner, authorizationCheck, account -> {
       SecondFactorStore.Factor factor = requireActive(owner);
       proveStepUp(factor, account, proof, sessionDigest, PasskeyStore.Purpose.RECOVERY_CODES);
+      store.endAiKeyConfirmations(owner);
       return new RecoveryCodesIssued(replaceRecoveryCodes(owner));
     });
   }
@@ -415,6 +418,9 @@ public class SecondFactorService {
     }
     if (right) {
       store.deleteChallenge(digest);
+      // ADR-0041 §5: a code or a passkey at sign-in, not a recovery code, opens the saved-key confirmation again.
+      if (accepted != Verdict.ACCEPTED_RECOVERY)
+        store.clearAiKeyAnswers(owner.getId());
       return accepted;
     }
     if (challenge.attemptsLeft() <= 1)
@@ -422,6 +428,99 @@ public class SecondFactorService {
     else
       store.spendAttempt(digest);
     return Verdict.WRONG_CODE;
+  }
+
+  // ---- saved AI provider keys (ADR-0041 §5) ----------------------------------------------------------------------
+
+  /** Wrong answers after which the confirmation closes for the owner, in every session. */
+  public static final int AI_KEY_WRONG_ANSWERS = 5;
+
+  /** What an answer to the saved-key confirmation came to. Only {@code WRONG} counts as a wrong answer. */
+  public enum AiKeyVerdict {
+    CODE, PASSKEY, WRONG,
+    /** The code was right but a sign-in or another step already used it. */
+    ALREADY_USED,
+    /** Passkey required is on, so a code is not taken and was not checked. */
+    PASSKEY_REQUIRED,
+    /** Two-step sign-in is off. */
+    NOT_ON;
+
+    public boolean accepted() {
+      return this == CODE || this == PASSKEY;
+    }
+  }
+
+  /** Whether the owner has two-step sign-in on. */
+  @Transactional(readOnly = true, timeout = 10)
+  public boolean active(UUID owner) {
+    return store.active(owner);
+  }
+
+  /**
+   * Counts one answer before it is checked; {@link #releaseAiKeyAnswer} takes it back unless it was wrong. False when
+   * the confirmation is closed or two-step sign-in is off.
+   */
+  @Transactional(propagation = Propagation.REQUIRES_NEW, timeout = 10)
+  public boolean reserveAiKeyAnswer(UUID owner) {
+    return store.reserveAiKeyAnswer(owner, AI_KEY_WRONG_ANSWERS);
+  }
+
+  @Transactional(propagation = Propagation.REQUIRES_NEW, timeout = 10)
+  public void releaseAiKeyAnswer(UUID owner) {
+    store.releaseAiKeyAnswer(owner);
+  }
+
+  /**
+   * Checks an authenticator code or a passkey made for this step, inside the transaction that then replaces the browser
+   * session. A right answer clears the owner's wrong answers and ends the replaced session's open passkey challenges. A
+   * wrong passkey spends its challenge, so the caller commits after {@code WRONG} too.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public AiKeyVerdict proveForAiKeys(UserAccount account, String sessionDigest, Proof proof, boolean saving) {
+    if (proof.count() != 1 || proof.recoveryCode() != null)
+      throw new IllegalArgumentException("one code or passkey");
+    UUID owner = account.getId();
+    Optional<SecondFactorStore.Factor> factor = store.find(owner).filter(SecondFactorStore.Factor::active);
+    if (factor.isEmpty())
+      return AiKeyVerdict.NOT_ON;
+    AiKeyVerdict verdict;
+    if (proof.passkey() != null) {
+      PasskeyStore.Purpose purpose = saving ? PasskeyStore.Purpose.AI_KEY_SAVE : PasskeyStore.Purpose.AI_KEY_USE;
+      if (!passkeys.verify(owner, purpose, PasskeyCeremonies.sessionBinding(sessionDigest), account.getPasswordHash(),
+        proof.passkey()))
+        return AiKeyVerdict.WRONG;
+      verdict = AiKeyVerdict.PASSKEY;
+    } else {
+      if (passkeys.required(owner))
+        return AiKeyVerdict.PASSKEY_REQUIRED;
+      SecondFactorStore.Factor active = factor.orElseThrow();
+      Instant now = clock.instant();
+      long step = match(active, proof.code(), now);
+      if (step < 0)
+        return matchesAnyStep(active, proof.code(), now) ? AiKeyVerdict.ALREADY_USED : AiKeyVerdict.WRONG;
+      if (!store.acceptStep(owner, step))
+        return AiKeyVerdict.ALREADY_USED;
+      verdict = AiKeyVerdict.CODE;
+    }
+    store.clearAiKeyAnswers(owner);
+    passkeys.endSession(owner, sessionDigest);
+    return verdict;
+  }
+
+  /** ADR-0041 §5: ends the confirmations of all the owner's browser sessions, in the caller's transaction. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void endAiKeyConfirmations(UUID owner) {
+    store.endAiKeyConfirmations(owner);
+  }
+
+  /** Whether a refused code is right for the current time but for a step that was already used. */
+  private boolean matchesAnyStep(SecondFactorStore.Factor factor, String code, Instant now) {
+    byte[] secret = secrets.open(factor.ownerId(), factor.sealedSecret(), factor.rowVersion());
+    try {
+      return Totp.match(secret, code, Totp.step(now), null) >= 0;
+    } finally {
+      Arrays.fill(secret, (byte) 0);
+    }
   }
 
   // ---- internals -------------------------------------------------------------------------------------------------

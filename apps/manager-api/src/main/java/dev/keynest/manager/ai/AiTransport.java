@@ -74,11 +74,21 @@ final class AiTransport implements AutoCloseable {
     return model != null && MODEL.matcher(model).matches();
   }
 
+  /** The same server's address with another path: the fixed host, or a loopback test address. */
+  static URI sibling(URI endpoint, String path) {
+    return endpoint.resolve(path);
+  }
+
   /** Whether {@code endpoint} is the fixed destination or a loopback test address with exactly {@code path}. */
   static boolean allowedDestination(URI endpoint, URI fixed, String path) {
     return fixed.equals(endpoint) || "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
       && path.equals(endpoint.getPath()) && endpoint.getUserInfo() == null && endpoint.getQuery() == null
       && endpoint.getFragment() == null;
+  }
+
+  /** One read-only request with no body, never sent again (ADR-0041 §4). */
+  <T> T get(URI endpoint, Map<String, String> headers, Reader<T> reader) {
+    return once(endpoint, headers, null, reader, System.nanoTime() + timeout.toNanos(), false);
   }
 
   /**
@@ -122,11 +132,14 @@ final class AiTransport implements AutoCloseable {
     boolean answered = false;
     try {
       Duration left = Duration.ofNanos(Math.max(deadline - System.nanoTime(), 1_000_000L));
-      var builder = HttpRequest.newBuilder(endpoint).timeout(left).header("Content-Type", "application/json")
-        .header("Accept", "application/json").header("Accept-Encoding", "identity");
+      var builder = HttpRequest.newBuilder(endpoint).timeout(left).header("Accept", "application/json")
+        .header("Accept-Encoding", "identity");
       headers.forEach(builder::header);
-      pending = client.sendAsync(builder.POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(),
-        info -> new LimitedBody());
+      if (body == null)
+        builder.GET();
+      else
+        builder.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofByteArray(body));
+      pending = client.sendAsync(builder.build(), info -> new LimitedBody());
       HttpResponse<byte[]> response = pending.get(left.toMillis(), TimeUnit.MILLISECONDS);
       bytes = response.body();
       answered = true;

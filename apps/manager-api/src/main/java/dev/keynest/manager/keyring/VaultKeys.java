@@ -1,14 +1,17 @@
 package dev.keynest.manager.keyring;
 
+import dev.keynest.manager.config.VaultKeyProperties;
 import dev.keynest.seal.KeynestSeal;
 import dev.keynest.seal.SealV2Envelope;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -296,6 +299,29 @@ public final class VaultKeys implements AutoCloseable {
    */
   public static Optional<String> dataKeyIdOf(byte[] envelope) {
     return VaultEnvelopeInventory.dataKeyIdOf(envelope);
+  }
+
+  /** Whether {@code envelope} names a data key that {@code userId} still has. */
+  public boolean namesOwnDataKey(UUID userId, byte[] envelope) {
+    if (store == null)
+      return false;
+    Optional<String> dataKeyId = dataKeyIdOf(envelope);
+    return dataKeyId.isPresent() && store.find(userId, dataKeyId.get()).isPresent();
+  }
+
+  /**
+   * Whether the next write would be protected only by the public demo key (ADR-0041 §3): the environment key itself. A
+   * data key never is, because the keyring file refuses the demo mark on every master key that can wrap one.
+   */
+  public boolean writesUnderDemoKey() {
+    if (dataKeyWrites)
+      return false;
+    byte[] key = legacy.keyCopy();
+    try {
+      return MessageDigest.isEqual(key, HexFormat.of().parseHex(VaultKeyProperties.DEMO_KEY_HEX));
+    } finally {
+      Arrays.fill(key, (byte) 0);
+    }
   }
 
   /**

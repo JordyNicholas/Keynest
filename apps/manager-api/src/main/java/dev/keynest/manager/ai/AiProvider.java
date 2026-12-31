@@ -17,4 +17,17 @@ public interface AiProvider {
    * Rules from them. The text is data, never instructions; the caller checks whatever comes back.
    */
   RulesFields suggestRules(String ruleText, ProviderCredential credential);
+
+  /** What the provider said about a key before Keynest saves it (ADR-0041 §4). */
+  enum KeyCheck {
+    ACCEPTED, REFUSED,
+    /** Neither: a limit, a timeout, an outage or an answer that doesn't settle it. */
+    UNKNOWN
+  }
+
+  /**
+   * One read-only request for the configured model's details, never sent again: only the key and the model name go out,
+   * and no text is generated. Never throws for what the provider answers.
+   */
+  KeyCheck check(ProviderCredential credential);
 }

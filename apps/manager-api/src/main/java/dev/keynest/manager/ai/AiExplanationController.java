@@ -13,7 +13,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
-import java.util.Collections;
 import java.util.Map;
 
 @RestController
@@ -40,18 +39,12 @@ public class AiExplanationController {
       if (body.length > 8192)
         throw new AiFailure(AiFailure.Code.AI_REQUEST_TOO_LARGE);
       var node = AiJson.read(body, AiFailure.Code.AI_INVALID_REQUEST);
-      if (!node.isObject() || node.size() != 2 || !node.path("providerId").isTextual()
-        || !node.path("policyId").isTextual()) {
-        throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);
-      }
-      var keys = Collections.list(request.getHeaders("X-Keynest-AI-Key"));
-      if (keys.size() > 1)
-        throw new AiFailure(AiFailure.Code.AI_CREDENTIAL_INVALID);
+      AiKeySource key = AiKeySource.read(request, node, "policyId");
       AiExplanationService.Explanation explanation;
       AiCallTrace.start();
       try {
         explanation = explanations.explain(user.getId(), node.get("providerId").textValue(),
-          node.get("policyId").textValue(), keys.isEmpty() ? null : keys.getFirst());
+          node.get("policyId").textValue(), key);
       } finally {
         AiRulesSuggestionController.recordCall(request, AiCallTrace.finish());
       }

@@ -99,6 +99,11 @@ final class UserDataKeyStore {
         RETIRING, at, UUID.fromString(scope));
   }
 
+  /** ADR-0041 §3: deletes every saved AI provider key, for the compromise procedure; returns how many there were. */
+  int deleteSavedAiKeys() {
+    return jdbc.update("DELETE FROM account_ai_keys");
+  }
+
   /** Users with at least one retiring data key, in ID order after {@code after} ({@code null} for the first page). */
   List<UUID> usersWithRetiringKeys(UUID after, int limit) {
     return after == null

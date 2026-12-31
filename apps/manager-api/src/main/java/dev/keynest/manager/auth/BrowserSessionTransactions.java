@@ -5,6 +5,7 @@ import dev.keynest.manager.auth.secondfactor.SecondFactorService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Optional;
@@ -184,11 +185,63 @@ public final class BrowserSessionTransactions {
     });
   }
 
+  /** The outcome of a saved-key confirmation: the verdict, and the session that replaces this one when it was right. */
+  public record AiKeyConfirmed(SecondFactorService.AiKeyVerdict verdict, Optional<BrowserSessionGrant> grant) {
+    @Override
+    public String toString() {
+      return "AiKeyConfirmed[" + verdict + "]";
+    }
+  }
+
+  /**
+   * ADR-0041 §5: a right authenticator code or passkey confirms a browser session for the owner's saved AI provider keys
+   * and replaces it, so a copy of the cookie taken earlier stops working. The start time stays, so the total lifetime
+   * doesn't restart, and the counted reveals move to the new session. {@code passwordProven} says that the caller just
+   * checked the account password, which also allows saving a key. A wrong answer commits only a spent passkey challenge;
+   * the caller has counted the answer. Empty when this session or its credential is no longer current.
+   */
+  public Optional<AiKeyConfirmed> confirmAiKeys(AuthenticatedSession acting, String verifiedHash,
+    SecondFactorService.Proof answer, boolean passwordProven, AiKeyConfirmations confirmations,
+    Supplier<char[]> generateNonce) {
+    if (acting == null || acting.transport() != SessionTransport.BROWSER_COOKIE || verifiedHash == null
+      || answer == null || confirmations == null || generateNonce == null)
+      throw new IllegalArgumentException("Invalid saved-key confirmation input");
+    var verdict = new AtomicReference<SecondFactorService.AiKeyVerdict>();
+    var grant = committed(pending -> {
+      UUID ownerId = acting.ownerId();
+      var owner = users.findForPolicyUpdate(ownerId).orElse(null);
+      if (owner == null)
+        return Optional.empty();
+      em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
+      if (!owner.isActivationEligible() || !verifiedHash.equals(owner.getPasswordHash())
+        || !proof.current(acting, verifiedHash))
+        return Optional.empty();
+      // The row lock a reveal takes, so no reveal is counted on the old session while its count moves.
+      var started = confirmations.lockSession(acting);
+      if (started.isEmpty())
+        return Optional.empty();
+      verdict.set(secondFactors.proveForAiKeys(owner, acting.digest(), answer, passwordProven));
+      if (!verdict.get().accepted())
+        return Optional.empty();
+      var next = create(ownerId, generateNonce, pending, started.orElseThrow());
+      confirmations.confirm(acting, next.binding().digest(), passwordProven);
+      sessions.deleteBrowserByTokenDigest(acting.digest());
+      return Optional.of(next);
+    });
+    return verdict.get() == null ? Optional.empty() : Optional.of(new AiKeyConfirmed(verdict.get(), grant));
+  }
+
   private BrowserSessionGrant create(UUID ownerId, Supplier<char[]> generateNonce,
     AtomicReference<BrowserSessionGrant> pending) {
+    return create(ownerId, generateNonce, pending, clock.instant().truncatedTo(ChronoUnit.SECONDS));
+  }
+
+  /** {@code created} is now, or the start of the session that this one replaces. */
+  private BrowserSessionGrant create(UUID ownerId, Supplier<char[]> generateNonce,
+    AtomicReference<BrowserSessionGrant> pending, Instant created) {
     // ADR-0033 §2: a new browser session starts with the idle limit, capped by the total lifetime.
-    var created = clock.instant().truncatedTo(ChronoUnit.SECONDS);
-    var grant = BrowserSessionGrant.create(ownerId, clock, limits.expiry(created, created));
+    var now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
+    var grant = BrowserSessionGrant.create(ownerId, clock, limits.expiry(created, now));
     pending.set(grant);
     var binding = grant.binding();
     sessions.saveAndFlush(

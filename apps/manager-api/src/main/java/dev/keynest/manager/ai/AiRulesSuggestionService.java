@@ -31,14 +31,14 @@ public class AiRulesSuggestionService {
 
   private final AiProperties properties;
   private final Map<String, AiProvider> providers;
-  private final AiAdmission admission;
+  private final AiProviderCalls calls;
   private final AccountPasswordPolicyService policies;
 
-  public AiRulesSuggestionService(AiProperties properties, List<AiProvider> providers, AiAdmission admission,
+  public AiRulesSuggestionService(AiProperties properties, List<AiProvider> providers, AiProviderCalls calls,
     AccountPasswordPolicyService policies) {
     this.properties = properties;
     this.providers = providers.stream().collect(Collectors.toUnmodifiableMap(AiProvider::id, Function.identity()));
-    this.admission = admission;
+    this.calls = calls;
     this.policies = policies;
   }
 
@@ -52,21 +52,14 @@ public class AiRulesSuggestionService {
       throw new AiFailure(AiFailure.Code.AI_DISABLED);
   }
 
-  public Suggestion suggest(UUID owner, String providerId, String text, String suppliedKey) {
+  public Suggestion suggest(UUID owner, String providerId, String text, AiKeySource key) {
     requireEnabled();
     AiProvider provider = providers.get(providerId);
     if (provider == null || !provider.configured())
       throw new AiFailure(AiFailure.Code.AI_PROVIDER_UNSUPPORTED);
     if (!acceptable(text))
       throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);
-    RulesFields fields;
-    try (var credential = new ProviderCredential(suppliedKey); var lease = admission.acquire(owner)) {
-      fields = provider.suggestRules(text, credential);
-    } catch (AiFailure failure) {
-      throw failure;
-    } catch (RuntimeException ignored) {
-      throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
-    }
+    RulesFields fields = calls.call(owner, provider, key, credential -> provider.suggestRules(text, credential));
     if (fields == null || !fields.found() || fields.saysNothing())
       return Suggestion.NO_RULES;
     String proposed = fields.toRules();

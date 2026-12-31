@@ -123,7 +123,12 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.ACCOUNT_PASSKEYS, PasskeyController.class, "add", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_PASSKEY_RENAME, PasskeyController.class, "rename", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_PASSKEY_REMOVE, PasskeyController.class, "remove", Access.AUTHENTICATED),
-    new Route("POST", ApiPaths.ACCOUNT_PASSKEYS_REQUIRED, PasskeyController.class, "required", Access.AUTHENTICATED));
+    new Route("POST", ApiPaths.ACCOUNT_PASSKEYS_REQUIRED, PasskeyController.class, "required", Access.AUTHENTICATED),
+    // ADR-0041 §5: saved AI provider keys; the controller refuses a bearer session where a browser session is needed.
+    new Route("GET", ApiPaths.ACCOUNT_AI_KEYS, SavedAiKeyController.class, "list", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_AI_KEYS, SavedAiKeyController.class, "save", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_AI_KEYS_CONFIRM, SavedAiKeyController.class, "confirm", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_AI_KEY_REMOVE, SavedAiKeyController.class, "remove", Access.AUTHENTICATED));
   private static final Map<Route, org.springframework.web.util.pattern.PathPattern> PATTERNS = ROUTES.stream()
     .collect(Collectors.toUnmodifiableMap(Function.identity(),
       route -> PathPatternParser.defaultInstance.parse(route.pattern())));
@@ -176,7 +181,10 @@ public class RouteAccessCatalog {
     // Passkeys (ADR-0034 §5): browser sessions only; password re-checks and an in-transaction check of this session.
     "GET " + ApiPaths.ACCOUNT_PASSKEYS, "POST " + ApiPaths.ACCOUNT_PASSKEYS_OPTIONS,
     "POST " + ApiPaths.ACCOUNT_PASSKEYS, "POST " + ApiPaths.ACCOUNT_PASSKEY_RENAME,
-    "POST " + ApiPaths.ACCOUNT_PASSKEY_REMOVE, "POST " + ApiPaths.ACCOUNT_PASSKEYS_REQUIRED);
+    "POST " + ApiPaths.ACCOUNT_PASSKEY_REMOVE, "POST " + ApiPaths.ACCOUNT_PASSKEYS_REQUIRED,
+    // Saved AI provider keys (ADR-0041 §5): no route returns a key; confirming replaces this exact session.
+    "GET " + ApiPaths.ACCOUNT_AI_KEYS, "POST " + ApiPaths.ACCOUNT_AI_KEYS, "POST " + ApiPaths.ACCOUNT_AI_KEYS_CONFIRM,
+    "POST " + ApiPaths.ACCOUNT_AI_KEY_REMOVE);
 
   /**
    * Filter-side check before routing: eligible only when every catalog route this request could match is eligible, so

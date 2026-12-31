@@ -47,7 +47,9 @@ public class AccountActivityController {
     "AUTH_SECOND_FACTOR_PASSKEY", "BROWSER_UNLOCK_PASSKEY", "BROWSER_UNLOCK_RECOVERY_CODE", "PASSKEY_ADD",
     "PASSKEY_RENAME", "PASSKEY_REMOVE", "PASSKEY_REQUIRED_ON", "PASSKEY_REQUIRED_OFF", "PASSKEY_COUNTER_REFUSED",
     // ADR-0039 §1: an impact preview counts as a reveal, so it is listed like one.
-    "ACCOUNT_POLICY_PREVIEW");
+    "ACCOUNT_POLICY_PREVIEW",
+    // ADR-0041 §8: saved AI provider keys. AI_KEY_USE stays out, so many uses can't push a reveal off the list.
+    "AI_KEY_SAVE", "AI_KEY_REMOVE", "AI_KEY_CONFIRM", "AI_KEY_CONFIRM_PASSKEY");
   private static final String EVENTS = "SELECT occurred_at, action, outcome FROM security_events"
     + " WHERE account_id = ? AND occurred_at > ? AND action IN ("
     + String.join(", ", Collections.nCopies(SHOWN.size(), "?")) + ") ORDER BY occurred_at DESC FETCH FIRST " + LIMIT

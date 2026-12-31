@@ -100,13 +100,47 @@ final class SecondFactorStore {
       sealed, toVersion, owner, fromVersion) == 1;
   }
 
-  /** Deletes the owner's secret, recovery codes, challenges, passkeys and passkey challenges (ADR-0034 §1). */
+  /**
+   * Deletes the owner's secret, recovery codes, challenges, passkeys and passkey challenges (ADR-0034 §1), and their
+   * saved AI provider keys and confirmations, which need two-step sign-in (ADR-0041 §4).
+   */
   void deleteAll(UUID owner) {
+    endAiKeyConfirmations(owner);
+    jdbc.update("DELETE FROM account_ai_keys WHERE owner_id = ?", owner);
     jdbc.update("DELETE FROM passkey_ceremonies WHERE owner_id = ?", owner);
     jdbc.update("DELETE FROM account_passkeys WHERE owner_id = ?", owner);
     jdbc.update("DELETE FROM second_factor_challenges WHERE owner_id = ?", owner);
     jdbc.update("DELETE FROM account_recovery_codes WHERE owner_id = ?", owner);
     jdbc.update("DELETE FROM account_second_factor WHERE owner_id = ?", owner);
+  }
+
+  // ---- the confirmation for saved AI provider keys (ADR-0041 §5) ---------------------------------------------------
+
+  /** Ends the confirmations of all the owner's browser sessions. */
+  void endAiKeyConfirmations(UUID owner) {
+    jdbc.update("DELETE FROM browser_session_ai_confirmations WHERE owner_id = ?", owner);
+  }
+
+  /**
+   * Counts an answer as wrong before it is checked, so answers sent at once cannot get past the limit. False when the
+   * owner has no active second factor or {@code limit} wrong answers already.
+   */
+  boolean reserveAiKeyAnswer(UUID owner, int limit) {
+    return jdbc.update("UPDATE account_second_factor SET ai_key_wrong_answers = ai_key_wrong_answers + 1 "
+      + "WHERE owner_id = ? AND state = ? AND ai_key_wrong_answers < ?", owner, ACTIVE, limit) == 1;
+  }
+
+  /** Takes back a counted answer that turned out not to be a wrong one. */
+  void releaseAiKeyAnswer(UUID owner) {
+    jdbc.update("UPDATE account_second_factor SET ai_key_wrong_answers = ai_key_wrong_answers - 1 "
+      + "WHERE owner_id = ? AND ai_key_wrong_answers > 0", owner);
+  }
+
+  /** A right code or passkey opens the confirmation again. */
+  void clearAiKeyAnswers(UUID owner) {
+    jdbc.update(
+      "UPDATE account_second_factor SET ai_key_wrong_answers = 0 WHERE owner_id = ? AND ai_key_wrong_answers > 0",
+      owner);
   }
 
   void replaceRecoveryCodes(UUID owner, List<byte[]> digests) {

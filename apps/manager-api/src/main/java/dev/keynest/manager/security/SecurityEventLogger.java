@@ -47,6 +47,8 @@ public class SecurityEventLogger {
     PASSKEY_CHECK, PASSKEY_OPTIONS, PASSKEY_ADD, PASSKEY_RENAME, PASSKEY_REMOVE, PASSKEY_REQUIRED, PASSKEY_REQUIRED_ON, PASSKEY_REQUIRED_OFF,
     /** ADR-0034 §4: a passkey's signature counter did not move forward (a cloned security key); status 401. */
     PASSKEY_COUNTER_REFUSED,
+    /** ADR-0041 §8: an owner's saved AI provider key; never the provider, the key or the text. */
+    AI_KEY_SAVE, AI_KEY_REMOVE, AI_KEY_CONFIRM, AI_KEY_CONFIRM_PASSKEY, AI_KEY_USE,
     /** A scheduled master key rotation (ADR-0026 §3): not an HTTP request, so its status is 0. */
     KEYRING_ROTATION_SCHEDULED,
     /** A vault row differs from its owner's rollback anchor (ADR-0025): not an HTTP request, so its status is 0. */

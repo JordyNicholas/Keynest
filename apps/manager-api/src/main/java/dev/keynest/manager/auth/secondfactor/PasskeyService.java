@@ -60,8 +60,9 @@ public class PasskeyService {
   }
 
   /**
-   * Request options for one later step from this session: unlock, adding a passkey, the switch, new recovery codes or
-   * turning two-step sign-in off. The challenge works only for that step, this session and the current password.
+   * Request options for one later step from this session: unlock, adding a passkey, the switch, new recovery codes,
+   * turning two-step sign-in off, or saving or using an AI provider key (ADR-0041 §5). The challenge works only for
+   * that step, this session and the current password.
    */
   public Map<String, Object> check(UUID owner, String sessionDigest, String purpose, Runnable authorizationCheck) {
     requireAvailable();
@@ -112,6 +113,7 @@ public class PasskeyService {
         verified.algorithm(), verified.signCount(), verified.transports(), verified.aaguid(), verified.backupEligible(),
         verified.backedUp(), verified.uvInitialized(), cleanName, clock.instant(), null);
       store.insert(passkey);
+      secondFactors.endAiKeyConfirmations(owner);
       return summary(passkey);
     });
   }
@@ -135,6 +137,7 @@ public class PasskeyService {
       if (store.required(owner) && store.count(owner) <= 1)
         throw new SecondFactorFailure(PASSKEY_LAST_REQUIRED);
       store.delete(owner, id);
+      secondFactors.endAiKeyConfirmations(owner);
       return null;
     });
   }
@@ -167,6 +170,8 @@ public class PasskeyService {
         jdbc.update("DELETE FROM passkey_ceremonies WHERE owner_id = ?", owner);
         jdbc.update("DELETE FROM auth_sessions WHERE user_id = ? AND token_digest <> ?", owner, sessionDigest);
       }
+      // After the sessions, the order in which the cleanup of expired sessions reaches both tables.
+      secondFactors.endAiKeyConfirmations(owner);
       return null;
     });
   }
@@ -185,6 +190,8 @@ public class PasskeyService {
       case "required" -> PasskeyStore.Purpose.REQUIRED;
       case "recovery-codes" -> PasskeyStore.Purpose.RECOVERY_CODES;
       case "disable" -> PasskeyStore.Purpose.DISABLE;
+      case "ai-key-save" -> PasskeyStore.Purpose.AI_KEY_SAVE;
+      case "ai-key-use" -> PasskeyStore.Purpose.AI_KEY_USE;
       default -> throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
     };
   }
