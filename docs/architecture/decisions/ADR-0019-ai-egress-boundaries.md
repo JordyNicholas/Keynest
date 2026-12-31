@@ -68,6 +68,19 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Key check | One read-only request without a body, never sent again, with no redirect or proxy (`AiKeyCheckTest`) |
 | Live provider | No answer from a model: the owner has no key, and the page says that nobody has tried it. The key check's request with a made-up key was answered 401 on December 31, 2026 |
 
+**Step 3** adds five fixed destinations, each with one address on the same host to check a key: `api.mistral.ai`, `api.groq.com`, `openrouter.ai`, `api.moonshot.ai` and `api.deepseek.com`. Its evidence:
+
+| Scenario | Evidence |
+| --- | --- |
+| Off until named | None is offered by default or by its model setting alone, and an operator's settings reach the page in one order (`AiCatalogTest`, `AiHostedProvidersIntegrationTest`) |
+| Only the fixed address | Each entry's test seam takes no other host, path or query; the key check stays on the same server; a wrong model name makes no request (`ChatProviderTest`, `OpenAiProviderTest`) |
+| What they receive | The 11 policy facts or the delimited text, the fixed instruction and Keynest's schema, in fields the provider documents; the key only in `Authorization` (`ChatProviderTest`, `OpenAiProviderTest`) |
+| OpenRouter's companies | Every request asks for zero data retention, no data collection and support for every field (`ChatProviderTest`) |
+| What comes back | Any other `finish_reason`, no choice or two, a tool call, a refusal, content that isn't text, extra fields, an oversized answer or the echoed key is refused; reasoning is passed over unread (`ChatProviderTest`) |
+| Key check | One read-only request without a body, of which only the status is read, so a long list of models doesn't matter (`AiKeyCheckTest`) |
+| Nothing logged | The T11 log canary runs both shared adapters, with a normal answer and an error that echoes the text and the key (`SecretCanaryLoggingHttpContract`) |
+| Live provider | None. The owner has no keys, the maintainer's computer can't reach these addresses, so no made-up key was sent, and the page says that nobody has tried them |
+
 ## Context and observed source
 
 At `24727e837d771e247230f41e78ab17128f4ee1ec`, [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) governs authenticated, default-off explanation of one built-in policy. [AiExplanationService](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/AiExplanationService.java), [PolicyFacts](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/PolicyFacts.java) and [OpenAiProvider](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/OpenAiProvider.java) implement a scalar projection, request-scoped credential and fixed HTTPS destination. The [backend contract](../../api/policy-explanations.md) records mock tests and remaining live-provider verification. The Account settings explanation UI exists; it is not an agent gateway or policy-editing capability.

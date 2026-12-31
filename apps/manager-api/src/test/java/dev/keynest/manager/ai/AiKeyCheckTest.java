@@ -17,6 +17,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -27,6 +28,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** ADR-0041 §4: the check of a key before it is saved, for every adapter, against a loopback mock server. */
 class AiKeyCheckTest {
   private static final String MODEL = "test-model";
+  /** Where each provider's key is checked: the model's details, or a list or key address that needs the key. */
+  private static final Map<String, String> ADDRESS = Map.of("gemini", "/v1beta/models/" + MODEL, "openai",
+    "/v1/models/" + MODEL, "anthropic", "/v1/models/" + MODEL, "deepseek", "/models", "kimi", "/v1/models", "mistral",
+    "/v1/models", "groq", "/openai/v1/models", "openrouter", "/api/v1/key");
 
   private record Seen(String method, String uri, String googleKey, String anthropicKey, String authorization,
     String contentType, int body) {
@@ -65,13 +70,12 @@ class AiKeyCheckTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"gemini", "openai", "anthropic"})
+  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter"})
   void asksOnlyForTheModelsDetailsWithTheKeyInItsHeaderAndNoBody(String id) throws Exception {
     assertThat(check(id, Duration.ofSeconds(2))).isEqualTo(AiProvider.KeyCheck.ACCEPTED);
-    assertThat(seen)
-      .containsExactly(new Seen("GET", id.equals("gemini") ? "/v1beta/models/" + MODEL : "/v1/models/" + MODEL,
-        id.equals("gemini") ? AiCoreTest.KEY : null, id.equals("anthropic") ? AiCoreTest.KEY : null,
-        id.equals("openai") ? "Bearer " + AiCoreTest.KEY : null, null, 0));
+    assertThat(seen).containsExactly(new Seen("GET", ADDRESS.get(id), id.equals("gemini") ? AiCoreTest.KEY : null,
+      id.equals("anthropic") ? AiCoreTest.KEY : null,
+      id.equals("gemini") || id.equals("anthropic") ? null : "Bearer " + AiCoreTest.KEY, null, 0));
   }
 
   @ParameterizedTest
@@ -80,7 +84,10 @@ class AiKeyCheckTest {
     "gemini,204,UNKNOWN", "openai,200,ACCEPTED", "openai,401,REFUSED", "openai,403,UNKNOWN", "openai,400,UNKNOWN",
     "openai,404,UNKNOWN", "openai,429,UNKNOWN", "openai,500,UNKNOWN", "openai,502,UNKNOWN", "openai,503,UNKNOWN",
     "anthropic,200,ACCEPTED", "anthropic,401,REFUSED", "anthropic,403,UNKNOWN", "anthropic,400,UNKNOWN",
-    "anthropic,404,UNKNOWN", "anthropic,429,UNKNOWN", "anthropic,500,UNKNOWN", "anthropic,529,UNKNOWN"})
+    "anthropic,404,UNKNOWN", "anthropic,429,UNKNOWN", "anthropic,500,UNKNOWN", "anthropic,529,UNKNOWN",
+    "deepseek,200,ACCEPTED", "deepseek,401,REFUSED", "deepseek,402,UNKNOWN", "kimi,200,ACCEPTED", "kimi,401,REFUSED",
+    "kimi,403,UNKNOWN", "mistral,200,ACCEPTED", "mistral,401,REFUSED", "groq,200,ACCEPTED", "groq,401,REFUSED",
+    "openrouter,200,ACCEPTED", "openrouter,401,REFUSED", "openrouter,500,UNKNOWN"})
   void readsEachAnswerOnceAsTheDesignSays(String id, int status, AiProvider.KeyCheck expected) throws Exception {
     handler = exchange -> respond(exchange, status, status == 204 ? "" : "{\"echo\":\"" + AiCoreTest.KEY + "\"}");
     assertThat(check(id, Duration.ofSeconds(2))).isEqualTo(expected);
@@ -96,7 +103,7 @@ class AiKeyCheckTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"gemini", "openai", "anthropic"})
+  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter"})
   void neverFollowsARedirect(String id) throws Exception {
     handler = exchange -> {
       if (exchange.getRequestURI().getPath().equals("/leak")) {
@@ -111,7 +118,7 @@ class AiKeyCheckTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"gemini", "openai", "anthropic"})
+  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter"})
   void anAnswerThatNeverComesOrIsTooLargeSettlesNothing(String id) throws Exception {
     var release = new CountDownLatch(1);
     handler = exchange -> {
@@ -124,12 +131,16 @@ class AiKeyCheckTest {
     release.countDown();
     handler = exchange -> respond(exchange, 401, "x".repeat(2_000_000));
     assertThat(check(id, Duration.ofSeconds(2))).isIn(AiProvider.KeyCheck.UNKNOWN, AiProvider.KeyCheck.REFUSED);
+    // A long list of models is no reason to doubt the key where only the status is read.
+    handler = exchange -> respond(exchange, 200, "x".repeat(2_000_000));
+    assertThat(check(id, Duration.ofSeconds(2)))
+      .isEqualTo(id.equals("gemini") ? AiProvider.KeyCheck.UNKNOWN : AiProvider.KeyCheck.ACCEPTED);
     server.stop(0);
     assertThat(check(id, Duration.ofSeconds(1))).as("no server").isEqualTo(AiProvider.KeyCheck.UNKNOWN);
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"gemini", "openai", "anthropic"})
+  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter"})
   void usesNoProxy(String id) throws Exception {
     var asked = new AtomicBoolean();
     int port = server.getAddress().getPort();
@@ -158,6 +169,19 @@ class AiKeyCheckTest {
   private AiProvider.KeyCheck check(String id, Duration timeout) {
     String base = "http://127.0.0.1:" + server.getAddress().getPort();
     try (var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      for (var entry : ChatProviderTest.ENTRIES) {
+        if (entry.about().id().equals(id)) {
+          try (var provider = new ChatProvider(entry, URI.create(base + entry.endpoint().getPath()), timeout, MODEL)) {
+            return provider.check(credential);
+          }
+        }
+      }
+      if (id.equals("deepseek")) {
+        try (var provider = new OpenAiProvider(HostedProviders.DEEPSEEK, URI.create(base + "/responses"), timeout,
+          MODEL)) {
+          return provider.check(credential);
+        }
+      }
       if (id.equals("gemini")) {
         try (var provider = new GeminiProvider(URI.create(base + "/v1beta/models/" + MODEL + ":generateContent"),
           timeout, MODEL)) {

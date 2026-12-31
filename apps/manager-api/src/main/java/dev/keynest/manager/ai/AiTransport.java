@@ -41,6 +41,7 @@ final class AiTransport implements AutoCloseable {
   static final Duration RETRY_WAIT = Duration.ofSeconds(1);
   static final Duration RETRY_MIN_LEFT = Duration.ofSeconds(5);
   private static final Pattern MODEL = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}");
+  private static final Pattern BODY_MODEL = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}");
 
   /** One answer as received; {@code body} is zeroed after the reader returns. */
   record Answer(int status, boolean compressed, byte[] body) {
@@ -54,29 +55,40 @@ final class AiTransport implements AutoCloseable {
     T read(Answer answer);
   }
 
-  private final HttpClient client;
   private final Duration timeout;
+  /** Made for the first request, so a provider that isn't offered costs no thread. */
+  private HttpClient client;
 
   AiTransport(Duration timeout) {
     if (timeout.isNegative() || timeout.isZero() || timeout.compareTo(Duration.ofSeconds(15)) > 0) {
       throw new IllegalArgumentException("AI transport timeout exceeds its bound");
     }
     this.timeout = timeout;
-    this.client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3))
-      .followRedirects(HttpClient.Redirect.NEVER).proxy(new ProxySelector() {
-        @Override
-        public List<Proxy> select(URI uri) {
-          return List.of(Proxy.NO_PROXY);
-        }
-        @Override
-        public void connectFailed(URI uri, SocketAddress address, java.io.IOException failure) {
-        }
-      }).build();
+  }
+
+  private synchronized HttpClient client() {
+    if (client == null)
+      client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3))
+        .followRedirects(HttpClient.Redirect.NEVER).proxy(new ProxySelector() {
+          @Override
+          public List<Proxy> select(URI uri) {
+            return List.of(Proxy.NO_PROXY);
+          }
+          @Override
+          public void connectFailed(URI uri, SocketAddress address, java.io.IOException failure) {
+          }
+        }).build();
+    return client;
   }
 
   /** A reviewed model name: letters, digits, dot, dash and underscore only, so it can never change an address. */
   static boolean validModel(String model) {
     return model != null && MODEL.matcher(model).matches();
+  }
+
+  /** The same for a provider whose model name goes only in the request's body, so {@code /} and {@code :} are safe. */
+  static boolean validBodyModel(String model) {
+    return model != null && BODY_MODEL.matcher(model).matches();
   }
 
   /** The same server's address with another path: the fixed host, or a loopback test address. */
@@ -93,7 +105,23 @@ final class AiTransport implements AutoCloseable {
 
   /** One read-only request with no body, never sent again (ADR-0041 §4). */
   <T> T get(URI endpoint, Map<String, String> headers, Reader<T> reader) {
-    return once(endpoint, headers, null, reader, System.nanoTime() + timeout.toNanos(), false);
+    return once(endpoint, headers, null, reader, System.nanoTime() + timeout.toNanos(), false,
+      info -> new LimitedBody());
+  }
+
+  /** The same, for an address that answers with a long list: only the status is read, and the answer is dropped. */
+  int status(URI endpoint, Map<String, String> headers) {
+    return once(endpoint, headers, null, Answer::status, System.nanoTime() + timeout.toNanos(), false,
+      info -> new DroppedBody());
+  }
+
+  /** What a status says about a key where only 401 means that the key itself is wrong (ADR-0041 §4). */
+  static AiProvider.KeyCheck keyCheck(int status) {
+    return switch (status) {
+      case 200 -> AiProvider.KeyCheck.ACCEPTED;
+      case 401 -> AiProvider.KeyCheck.REFUSED;
+      default -> AiProvider.KeyCheck.UNKNOWN;
+    };
   }
 
   /**
@@ -107,7 +135,7 @@ final class AiTransport implements AutoCloseable {
     long deadline = System.nanoTime() + timeout.toNanos();
     for (int attempt = 1;; attempt++) {
       try {
-        return once(endpoint, headers, body, reader, deadline, attempt < MAX_ATTEMPTS);
+        return once(endpoint, headers, body, reader, deadline, attempt < MAX_ATTEMPTS, info -> new LimitedBody());
       } catch (NoAnswer retry) {
         long left = deadline - System.nanoTime();
         if (attempt >= MAX_ATTEMPTS || left < RETRY_WAIT.plus(RETRY_MIN_LEFT).toNanos())
@@ -132,7 +160,7 @@ final class AiTransport implements AutoCloseable {
   }
 
   private <T> T once(URI endpoint, Map<String, String> headers, byte[] body, Reader<T> reader, long deadline,
-    boolean mayRetry) {
+    boolean mayRetry, HttpResponse.BodyHandler<byte[]> handler) {
     CompletableFuture<HttpResponse<byte[]>> pending = null;
     byte[] bytes = null;
     boolean answered = false;
@@ -145,7 +173,7 @@ final class AiTransport implements AutoCloseable {
         builder.GET();
       else
         builder.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofByteArray(body));
-      pending = client.sendAsync(builder.build(), info -> new LimitedBody());
+      pending = client().sendAsync(builder.build(), handler);
       HttpResponse<byte[]> response = pending.get(left.toMillis(), TimeUnit.MILLISECONDS);
       bytes = response.body();
       answered = true;
@@ -197,8 +225,34 @@ final class AiTransport implements AutoCloseable {
   }
 
   @Override
-  public void close() {
-    client.close();
+  public synchronized void close() {
+    if (client != null)
+      client.close();
+  }
+
+  /** Reads nothing of the answer: the connection is given up as soon as the status is known. */
+  private static final class DroppedBody implements HttpResponse.BodySubscriber<byte[]> {
+    private final CompletableFuture<byte[]> body = new CompletableFuture<>();
+    @Override
+    public CompletionStage<byte[]> getBody() {
+      return body.minimalCompletionStage();
+    }
+    @Override
+    public void onSubscribe(Flow.Subscription subscription) {
+      body.complete(new byte[0]);
+      subscription.cancel();
+    }
+    @Override
+    public void onNext(List<ByteBuffer> buffers) {
+    }
+    @Override
+    public void onError(Throwable failure) {
+      body.completeExceptionally(failure);
+    }
+    @Override
+    public void onComplete() {
+      body.complete(new byte[0]);
+    }
   }
 
   private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
