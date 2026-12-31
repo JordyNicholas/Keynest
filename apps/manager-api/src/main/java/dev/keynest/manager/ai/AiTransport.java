@@ -25,8 +25,8 @@ import java.util.regex.Pattern;
  * The one way an AI adapter reaches its provider (ADR-0010, ADR-0019): HTTP/1.1, no redirects, no proxy whatever the
  * JVM settings, a 3-second connection limit, a total limit of at most 15 seconds for every attempt together, at most
  * one more attempt when the provider said it didn't handle the request or couldn't be reached (ADR-0039 §7) and didn't
- * say not to (ADR-0042 §7), no compressed answers and a 32 KiB answer limit. The answer bytes are zeroed once the adapter has read them, and every failure becomes a
- * fixed {@link AiFailure} code with no provider text.
+ * say not to (ADR-0042 §7), no compressed answers and a 32 KiB answer limit. The answer bytes are zeroed once the
+ * adapter has read them, and every failure becomes a fixed {@link AiFailure} code with no provider text.
  */
 final class AiTransport implements AutoCloseable {
   static final int MAX_ANSWER_BYTES = 32768;

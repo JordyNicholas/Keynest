@@ -210,6 +210,7 @@ abstract class SecretCanaryLoggingHttpContract {
         .put("text", pasted + " " + dev.keynest.manager.ai.AnthropicLoopbackProvider.FAIL).toString(),
       "X-Keynest-AI-Key", "synthetic-canary-provider-key");
     assertThat(refusedAnthropic.statusCode()).as("refused Anthropic answer").isEqualTo(502);
+    assertThat(refusedAnthropic.body()).contains("AI_UNAVAILABLE");
     errorBodies.add(refusedAnthropic.body());
     assertThat(send("POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW, bearer, "{\"mode\":\"default\"}").statusCode())
       .as("impact preview").isEqualTo(200);

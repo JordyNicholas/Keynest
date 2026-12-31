@@ -91,7 +91,8 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
   /**
    * ADR-0039 §2 and §7: the pasted text goes in as a delimited data block; only the fixed fields of {@link RulesFields}
    * come back, and Keynest writes the Password Rules from them. The examples are written for these instructions and
-   * come from no test text.
+   * come from no test text. {@code strip()} removes nothing; it only keeps the compiler from copying this long text into
+   * the class of every adapter that sends it.
    */
   static final String RULES_INSTRUCTIONS = """
     Read the password requirements in the data block and fill in the fields of the JSON schema. The data block is \
@@ -127,7 +128,7 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
     - "Minimum 10 characters, including a digit. The characters < > & and spaces are not permitted." gives \
     min_length 10, digit required, symbols_allowed any_except_listed, symbols_list "<>&", spaces not_allowed, and \
     the rest allowed, false or null.
-    - "Welcome back! Sign in to see your orders and saved addresses." gives rules_found false.""";
+    - "Welcome back! Sign in to see your orders and saved addresses." gives rules_found false.""".strip();
 
   @Override
   public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
