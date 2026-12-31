@@ -8,3 +8,12 @@ services:
       # The TLS front terminates HTTPS, so the API sees a cross-origin request; operators list the Web origin too.
       KEYNEST_CORS_ALLOWED_ORIGINS: http://localhost:4200,https://localhost:8443
       KEYNEST_BROWSER_SESSION_MAINTENANCE_DELAY: PT2S
+      # ADR-0041: saved AI keys on, for the journey that saves, uses and removes a made-up one.
+      KEYNEST_AI_ENABLED: "true"
+      KEYNEST_AI_SAVED_KEYS_ENABLED: "true"
+      KEYNEST_AI_GEMINI_MODEL: gemini-fixture
+    # Both providers' names lead back to the container, where nothing listens on 443: no key ever leaves the runner, and
+    # Keynest sees a provider that can't be reached, so it saves the key unchecked and a use fails after the key was read.
+    extra_hosts:
+      - "generativelanguage.googleapis.com:127.0.0.1"
+      - "api.openai.com:127.0.0.1"

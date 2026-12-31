@@ -117,7 +117,7 @@ New events with the outcome only: `AI_KEY_SAVE`, `AI_KEY_REMOVE`, `AI_KEY_CONFIR
 ### 9. Manager Web
 
 - **Account settings → AI settings** gets **Saved keys**. With two-step off it says "Turn on two-step sign-in to save a key" and links there.
-- **The key field when saving** is the same input as in the AI forms. A browser must neither offer to save the key as a password nor write it to the files it keeps to restore tabs. A test in Chrome, Edge and Firefox looks for the key in the browser's profile on disk.
+- **The key field when saving** is the same input as in the AI forms. A browser must neither offer to save the key as a password nor write it to the files it keeps to restore tabs. A test in Chrome and Firefox looks for the key in the browser's profile on disk, after finding there a word typed in an ordinary field. Edge shares Chrome's engine and isn't run.
 - **Both AI forms** (the explanation, and step 1 of a website's own password rules) replace the key field with "Using your saved Google Gemini key" and a **Use another key once** button. The first press of **Suggest rules** or **Explain** in a session opens the confirmation, then carries on with that request.
 - **Replacing the session without losing work.** Manager Web confirms under its browser-session lock and tells the other tabs, which refresh their CSRF value and keep their pages. This tab and the others keep the marker that pages use to notice a new sign-in, so forms keep what was typed. A `401` to a request sent before the replacement checks the session once more before the page is cleared. If the answer to the confirmation itself is lost, the browser holds an ended session and the owner signs in again.
 - What the page says about the text sent to the provider, the free-tier note and one press per request don't change. "Keynest uses your key for this one request and doesn’t keep it" stays only where that is true.
@@ -150,7 +150,7 @@ New events with the outcome only: `AI_KEY_SAVE`, `AI_KEY_REMOVE`, `AI_KEY_CONFIR
 - **Races:** remove, replace, sign-out, two-step off and a password change during the check and during an AI call; a late refusal not marking a replaced key; the reseal during a use.
 - **The check:** mock servers for both providers, with the exact address, headers and empty body, no redirects or proxy, the key echoed back, and each row of §4's table.
 - **Logs:** the T11 canary takes a saved key through saving, using, refusal and failure at TRACE.
-- **Manager Web:** both forms with and without a saved key, the confirmation continuing the request, a second tab with a half-filled form, a request in flight during the replacement, the notices, keyboard and focus, and the key never in browser storage. The Chrome, Firefox and Safari fixtures save, confirm, use and remove a key against a mock provider.
+- **Manager Web:** both forms with and without a saved key, the confirmation continuing the request, a second tab with a half-filled form, a request in flight during the replacement, the notices, keyboard and focus, and the key never in browser storage. The Chrome, Firefox and Safari fixtures save, confirm, use and remove a key. As built in step 2, they do it with both providers' names pointed at the test machine itself, where nothing answers, so no key can leave it: the key is saved unchecked, and a use fails only after the key was read. The API tests' mock providers cover the answers.
 
 ADR-0019's evidence table gets a section for this use case from these tests.
 
