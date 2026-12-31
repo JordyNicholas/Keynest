@@ -3,6 +3,7 @@ package dev.keynest.manager.auth.secondfactor;
 import dev.keynest.manager.auth.SessionTransport;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.auth.UserAccountRepository;
+import dev.keynest.manager.runtoken.RunTokens;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.net.URLEncoder;
@@ -139,10 +140,12 @@ public class SecondFactorService {
   private final SecureRandom random = new SecureRandom();
   private final TransactionTemplate transaction;
   private final PasskeyCeremonies passkeys;
+  private final RunTokens runTokens;
 
   SecondFactorService(SecondFactorStore store, SecondFactorSecrets secrets, UserAccountRepository users,
     EntityManager em, JdbcTemplate jdbc, Clock clock, PlatformTransactionManager transactions,
-    PasskeyCeremonies passkeys) {
+    PasskeyCeremonies passkeys, RunTokens runTokens) {
+    this.runTokens = runTokens;
     this.passkeys = passkeys;
     this.store = store;
     this.secrets = secrets;
@@ -221,6 +224,8 @@ public class SecondFactorService {
       // ADR-0041 §4: so do saved AI provider keys, which work only with the second factor they were saved under.
       jdbc.update("DELETE FROM account_ai_keys WHERE owner_id = ?", owner);
       jdbc.update("DELETE FROM auth_sessions WHERE user_id = ? AND token_digest <> ?", owner, keepSessionDigest);
+      // ADR-0043 §5: and so do run tokens, as with everything that signs the owner out elsewhere.
+      runTokens.endAll(owner);
       return new RecoveryCodesIssued(codes);
     });
   }
@@ -477,6 +482,24 @@ public class SecondFactorService {
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public AiKeyVerdict proveForAiKeys(UserAccount account, String sessionDigest, Proof proof, boolean saving) {
+    AiKeyVerdict verdict = prove(account, sessionDigest, proof,
+      saving ? PasskeyStore.Purpose.AI_KEY_SAVE : PasskeyStore.Purpose.AI_KEY_USE);
+    if (verdict.accepted())
+      passkeys.endSession(account.getId(), sessionDigest);
+    return verdict;
+  }
+
+  /**
+   * ADR-0043 §5: checks an authenticator code or a passkey made for this step, inside the transaction that then makes a
+   * run token. The answers share the saved-key confirmation's count: a right one clears it. The session stays. A wrong
+   * passkey spends its challenge, so the caller commits after {@code WRONG} too.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public AiKeyVerdict proveForRunToken(UserAccount account, String sessionDigest, Proof proof) {
+    return prove(account, sessionDigest, proof, PasskeyStore.Purpose.RUN_TOKEN);
+  }
+
+  private AiKeyVerdict prove(UserAccount account, String sessionDigest, Proof proof, PasskeyStore.Purpose purpose) {
     if (proof.count() != 1 || proof.recoveryCode() != null)
       throw new IllegalArgumentException("one code or passkey");
     UUID owner = account.getId();
@@ -485,7 +508,6 @@ public class SecondFactorService {
       return AiKeyVerdict.NOT_ON;
     AiKeyVerdict verdict;
     if (proof.passkey() != null) {
-      PasskeyStore.Purpose purpose = saving ? PasskeyStore.Purpose.AI_KEY_SAVE : PasskeyStore.Purpose.AI_KEY_USE;
       if (!passkeys.verify(owner, purpose, PasskeyCeremonies.sessionBinding(sessionDigest), account.getPasswordHash(),
         proof.passkey()))
         return AiKeyVerdict.WRONG;
@@ -503,7 +525,6 @@ public class SecondFactorService {
       verdict = AiKeyVerdict.CODE;
     }
     store.clearAiKeyAnswers(owner);
-    passkeys.endSession(owner, sessionDigest);
     return verdict;
   }
 

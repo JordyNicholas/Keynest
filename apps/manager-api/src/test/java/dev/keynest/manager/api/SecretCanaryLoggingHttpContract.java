@@ -31,7 +31,7 @@ import org.springframework.test.annotation.DirtiesContext;
 
 /**
  * ADR-0033 §5, T11: known canary values (the account password, a Vault password, a bearer, an authenticator key,
- * recovery codes, a backup passphrase, a generated password and a password hash) go through the real HTTP stack with
+ * recovery codes, a backup passphrase, a run token, a generated password and a password hash) go through the real HTTP stack with
  * Keynest, Spring Security and Spring web logging at TRACE (with the operator override the startup guard requires),
  * and none of them may appear in the log output, in a stored security event or in an error body. A failure names only
  * which canary leaked and where, never its value. Two variants: {@link SecretCanaryOperatorDebugTest} as an operator
@@ -59,6 +59,8 @@ abstract class SecretCanaryLoggingHttpContract {
   JdbcTemplate jdbc;
   @Autowired
   SecurityEventStore securityEvents;
+  @Autowired
+  org.springframework.context.ApplicationContext context;
 
   /** ADR-0039 §5: a provider that answers rules, so the pasted text and the suggested rules join the canaries. */
   @org.springframework.boot.test.context.TestConfiguration
@@ -215,6 +217,25 @@ abstract class SecretCanaryLoggingHttpContract {
     assertThat(send("POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW, bearer, "{\"mode\":\"default\"}").statusCode())
       .as("impact preview").isEqualTo(200);
 
+    // ADR-0043 §6: a run token, its name and its variable, in a use, in the list and in refusals.
+    String tokenName = canary("Token");
+    String variable = "CANARY_VARIABLE_"
+      + UUID.randomUUID().toString().replace("-", "").toUpperCase(java.util.Locale.ROOT);
+    UUID owner = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", UUID.class, email);
+    String runToken = dev.keynest.manager.runtoken.RunTokenTestAccess
+      .issue(context, owner, tokenName, variable, UUID.fromString(id)).token();
+    var used = send("POST", ApiPaths.RUN_SECRETS, runToken, "");
+    assertThat(used.statusCode()).as("run").isEqualTo(200);
+    assertThat(used.body()).contains(vaultPassword, tokenName, variable);
+    assertThat(send("GET", ApiPaths.ACCOUNT_RUN_TOKENS, bearer, "").body()).contains(tokenName, variable);
+    error(send("POST", ApiPaths.RUN_SECRETS, runToken, "{\"password\":\"" + vaultPassword + "\"}"));
+    error(send("POST", ApiPaths.RUN_SECRETS, runToken + "x", ""));
+    error(send("GET", ApiPaths.VAULT_ITEMS, runToken, ""));
+    String missing = dev.keynest.manager.runtoken.RunTokenTestAccess
+      .issue(context, owner, tokenName, variable, UUID.randomUUID()).token();
+    // This refusal names the variable, which its owner chose, in the answer only.
+    assertThat(send("POST", ApiPaths.RUN_SECRETS, missing, "").body()).contains("RUN_SECRET_UNAVAILABLE", variable);
+
     // Refused and malformed requests that carry the canaries: the answers must not echo them.
     error(send("POST", ApiPaths.AUTH_LOGIN, null, "{\"email\":\"" + email + "\",\"password\":\"" + master));
     error(send("POST", ApiPaths.AUTH_LOGIN, null, "{\"email\":\"" + email + "\",\"password\":[\"" + master + "\"]}"));
@@ -236,6 +257,10 @@ abstract class SecretCanaryLoggingHttpContract {
     canaries.put("suggested rules", rules);
     canaries.put("rules suggested through Gemini", geminiRules);
     canaries.put("rules suggested through Anthropic", anthropicRules);
+    canaries.put("run token", runToken);
+    canaries.put("second run token", missing);
+    canaries.put("run token name", tokenName);
+    canaries.put("run token variable", variable);
     canaries.put("AI key", "synthetic-canary-provider-key");
     for (int i = 0; i < recoveryCodes.size(); i++)
       canaries.put("recovery code " + (i + 1), recoveryCodes.get(i));

@@ -21,7 +21,9 @@ final class PasskeyStore {
   enum Purpose {
     REGISTER, SIGN_IN, UNLOCK, ADD, REQUIRED, RECOVERY_CODES, DISABLE,
     /** ADR-0041 §5: confirming a browser session to save, or to use, a saved AI provider key. */
-    AI_KEY_SAVE, AI_KEY_USE
+    AI_KEY_SAVE, AI_KEY_USE,
+    /** ADR-0043 §5: making a run token. */
+    RUN_TOKEN
   }
 
   /** One stored passkey. The public key is the COSE key; nothing here is secret. */

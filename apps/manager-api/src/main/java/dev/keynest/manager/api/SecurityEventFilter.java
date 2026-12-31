@@ -38,6 +38,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
   private static final Pattern PASSKEY_REMOVE = Pattern
     .compile(ApiPaths.ACCOUNT_PASSKEYS + "/" + UUID_PATH + "/remove");
   private static final Pattern AI_KEY_REMOVE = Pattern.compile(ApiPaths.ACCOUNT_AI_KEYS + "/[a-z0-9-]{1,32}/remove");
+  private static final Pattern RUN_TOKEN_REVOKE = Pattern
+    .compile(ApiPaths.ACCOUNT_RUN_TOKENS + "/" + UUID_PATH + "/revoke");
   /** The owner account ID central authentication resolved for this request; set only by that filter. */
   static final String ACTOR = SecurityEventFilter.class.getName() + ".actor";
   /** Set by the code step when a recovery code finished the sign-in, so the event says so (ADR-0029). */
@@ -47,6 +49,11 @@ public class SecurityEventFilter extends OncePerRequestFilter {
    * (ADR-0034 §7). Server-side state only, cleared before each request.
    */
   static final String ACTION = SecurityEventFilter.class.getName() + ".action";
+  /**
+   * Set by a handler whose step already wrote its own event row and log line (ADR-0043 §6), so a success isn't recorded a
+   * second time. Any other outcome of the request still is.
+   */
+  static final String STORED = SecurityEventFilter.class.getName() + ".stored";
   private final SecurityEventLogger events;
 
   public SecurityEventFilter(SecurityEventLogger events) {
@@ -60,6 +67,7 @@ public class SecurityEventFilter extends OncePerRequestFilter {
     request.removeAttribute(ACTOR);
     request.removeAttribute(RECOVERY_CODE_USED);
     request.removeAttribute(ACTION);
+    request.removeAttribute(STORED);
     Action action = action(request.getMethod(), request.getRequestURI());
     if (action == null) {
       chain.doFilter(request, response);
@@ -83,11 +91,12 @@ public class SecurityEventFilter extends OncePerRequestFilter {
             : null;
           Map<?, ?> aiCall = request.getAttribute(SecurityEventLogger.AI_CALL) instanceof Map<?, ?> call ? call : null;
           int status = completed ? response.getStatus() : 500;
-          if (aiResult == null && aiCall == null)
+          boolean stored = Boolean.TRUE.equals(request.getAttribute(STORED)) && status >= 200 && status < 300;
+          if (aiResult == null && aiCall == null && !stored)
             events.record(action, status, actor);
-          else if (aiCall == null)
+          else if (aiCall == null && !stored)
             events.record(action, status, actor, aiResult);
-          else
+          else if (!stored)
             events.record(action, status, actor, aiResult, aiCall);
         } catch (RuntimeException ignored) {
           // Observability failure must not change authorization or mask the application result.
@@ -95,6 +104,7 @@ public class SecurityEventFilter extends OncePerRequestFilter {
           request.removeAttribute(ACTOR);
           request.removeAttribute(RECOVERY_CODE_USED);
           request.removeAttribute(ACTION);
+          request.removeAttribute(STORED);
           request.removeAttribute(SecurityEventLogger.AI_RESULT);
           request.removeAttribute(SecurityEventLogger.AI_CALL);
         }
@@ -176,6 +186,12 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.BROWSER_UNLOCK;
       if (ApiPaths.BROWSER_PASSKEY_CHECK.equals(path))
         return Action.PASSKEY_CHECK;
+      if (ApiPaths.RUN_SECRETS.equals(path))
+        return Action.RUN_TOKEN_USE;
+      if (ApiPaths.ACCOUNT_RUN_TOKENS.equals(path))
+        return Action.RUN_TOKEN_CREATE;
+      if (RUN_TOKEN_REVOKE.matcher(path).matches())
+        return Action.RUN_TOKEN_REVOKE;
       if (ApiPaths.ACCOUNT_PASSKEYS_OPTIONS.equals(path))
         return Action.PASSKEY_OPTIONS;
       if (ApiPaths.ACCOUNT_PASSKEYS.equals(path))

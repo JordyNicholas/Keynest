@@ -10,6 +10,8 @@
 3. Security events are kept 90 days by default, configurable.
 4. PostgreSQL is the only implementation; the in-memory limiter and plans are removed once replaced.
 
+**Amended by [ADR-0043](ADR-0043-keynest-run.md) §6 (owner decision D43, December 31, 2026).** Making, revoking and using a run token writes its event in the same transaction, so those three can't be dropped: without the row the step doesn't happen. Every other event stays queued as part 7 says.
+
 This is the M2 Track A item "shared limiter and audit storage, with operation on more than one API instance" ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)). D20 moved it from M1 to M2 on December 11, 2026. It answers review finding E3 ([December 2 review](../../design/2026-12-02-source-product-market-review.md)), which recommends PostgreSQL first and moving the limiter and the audit together, and ADR-0025 part 5, which says the anchor needs a store that serializes writers across instances before several instances are supported.
 
 ## Context

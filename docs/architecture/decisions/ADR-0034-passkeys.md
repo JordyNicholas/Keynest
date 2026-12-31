@@ -12,6 +12,8 @@
 3. webauthn4j-core is the one new runtime dependency, pinned and reviewed in build step 1.
 4. It is built now in the four steps of §11; each build PR still needs the owner's yes before it merges.
 
+**Amended by [ADR-0043](ADR-0043-keynest-run.md) (owner decision D43, December 31, 2026).** §5 gains one more purpose, making a run token.
+
 ## Context
 
 ADR-0029 gave Keynest an optional second factor: a six-digit authenticator code (TOTP) and ten recovery codes. It stops a stolen or guessed password. It does not stop phishing: a page that looks like Manager Web can ask for the password and the current code and pass both to the real API within the code's 90 seconds. ADR-0029 left passkeys out as "a larger design: public keys (D11), origin binding with split-origin installs, and recovery", and ADR-0033 named them as the next ADR for T01 and T25.
