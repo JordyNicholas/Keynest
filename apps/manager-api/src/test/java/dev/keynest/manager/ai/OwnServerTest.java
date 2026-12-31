@@ -29,7 +29,7 @@ class OwnServerTest {
   }
 
   private static OwnServer read(String url, String network, String key) throws OwnServer.Wrong {
-    return OwnServer.read(settings("Home", url, "qwen3:8b", network, key));
+    return OwnServer.read(2, settings("Home", url, "qwen3:8b", network, key));
   }
 
   @ParameterizedTest
@@ -42,7 +42,7 @@ class OwnServerTest {
     assertThat(server.base()).hasToString(base);
     assertThat(server.network()).isEqualTo(ServerNetwork.PRIVATE);
     assertThat(server.needsKey()).isFalse();
-    assertThat(server.id()).matches("custom-[0-9a-f]{25}").hasSize(32);
+    assertThat(server.id()).as("users see it, so it says nothing of the address").isEqualTo("custom-place-2");
     assertThat(server.toString()).isEqualTo("OwnServer[" + server.id() + "]");
   }
 
@@ -83,20 +83,28 @@ class OwnServerTest {
     assertThatThrownBy(() -> read(url, "private", "")).hasMessage("KEY");
     assertThatThrownBy(() -> read(url, "private", "secret-value")).hasMessage("KEY");
     for (String name : List.of("", " ", "x".repeat(41), "a\nb", "a\u202Eb"))
-      assertThatThrownBy(() -> OwnServer.read(settings(name, url, "m", "private", "none"))).hasMessage("NAME");
+      assertThatThrownBy(() -> OwnServer.read(2, settings(name, url, "m", "private", "none"))).hasMessage("NAME");
     for (String model : List.of("", "a b", "-a", "gpt-oss:120b-cloud", "kimi-k2:cloud", "x-CLOUD", "m".repeat(129)))
-      assertThatThrownBy(() -> OwnServer.read(settings("Home", url, model, "private", "none"))).hasMessage("MODEL");
+      assertThatThrownBy(() -> OwnServer.read(2, settings("Home", url, model, "private", "none"))).hasMessage("MODEL");
   }
 
   @Test
-  void theIdFollowsTheAddressAndTheModelAndNothingElse() throws Exception {
-    String first = OwnServer.read(settings("Home", "http://ollama:11434/v1", "qwen3:8b", "private", "none")).id();
-    assertThat(OwnServer.read(settings("Other name", "http://OLLAMA:11434/v1/", "qwen3:8b", "private", "none")).id())
-      .isEqualTo(first);
-    assertThat(OwnServer.read(settings("Home", "http://ollama:11435/v1", "qwen3:8b", "private", "none")).id())
-      .isNotEqualTo(first);
-    assertThat(OwnServer.read(settings("Home", "http://ollama:11434/v1", "qwen3:4b", "private", "none")).id())
-      .isNotEqualTo(first);
+  void withKeysTheIdFollowsTheAddressAndTheModelAndNothingElse() throws Exception {
+    String first = keyed("Home", "https://ollama:11434/v1", "qwen3:8b");
+    assertThat(first).matches("custom-[0-9a-f]{25}").hasSize(32);
+    assertThat(keyed("Other name", "https://OLLAMA:11434/v1/", "qwen3:8b")).isEqualTo(first);
+    assertThat(keyed("Home", "https://ollama:11435/v1", "qwen3:8b")).isNotEqualTo(first);
+    assertThat(keyed("Home", "https://ollama:11434/v1", "qwen3:4b")).isNotEqualTo(first);
+  }
+
+  private static String keyed(String name, String url, String model) throws Exception {
+    return OwnServer.read(2, settings(name, url, model, "private", "user")).id();
+  }
+
+  @Test
+  void aVeryLongAddressIsAWrongSettingAndNotAnError() {
+    for (String url : List.of("http://ollama" + "/a".repeat(5000), "http://ollama/" + "a".repeat(5000)))
+      assertThatThrownBy(() -> read(url, "private", "none")).isInstanceOf(OwnServer.Wrong.class).hasMessage("URL");
   }
 
   @Test

@@ -1,6 +1,6 @@
 name: Own model
 
-# ADR-0042 section 6: Keynest with a small open model beside it, on a network with no way out. It proves the private
+# ADR-0042 section 6: Keynest with a small open model beside it, on a network with no route to the internet. It proves the private
 # address, the request and a real model's answer. Started by hand, and on pull requests that change the setup itself.
 # Disposable: a synthetic owner, no secrets, and an image and a model fixed by digest.
 on:
@@ -45,8 +45,10 @@ jobs:
           docker compose up --build -d
           scripts/fixtures/wait-api-ready.sh
 
-      - name: The model's server has no way out and no published port
+      - name: The model's server has no route to the internet and no published port
         run: |
+          # It runs and holds the model, so the checks below don't pass on a server that is down.
+          docker compose exec -T ollama ollama list | grep -F "$KEYNEST_OLLAMA_MODEL_ID" > /dev/null
           test -z "$(docker compose ps ollama --format '{{range .Publishers}}{{if .PublishedPort}}{{.PublishedPort}}{{end}}{{end}}')"
           if docker compose exec -T ollama timeout 30 ollama pull qwen2.5:0.5b > /dev/null 2>&1; then
             echo "the model's server reached the internet"; exit 1
@@ -58,7 +60,9 @@ jobs:
       - name: No address of the model's server in Keynest's log
         run: |
           docker compose logs --no-color manager-api > "$RUNNER_TEMP/api.log"
-          ! grep -F "ollama:11434" "$RUNNER_TEMP/api.log" > /dev/null
+          test -s "$RUNNER_TEMP/api.log"
+          # Over http Keynest calls the server by the address it checked, so the port finds both forms.
+          ! grep -F "11434" "$RUNNER_TEMP/api.log" > /dev/null
 
       - name: Show the model's server log when something failed
         if: failure()

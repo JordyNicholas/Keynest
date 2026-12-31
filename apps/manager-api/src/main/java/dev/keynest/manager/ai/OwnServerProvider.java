@@ -32,6 +32,7 @@ final class OwnServerProvider implements AiProvider, AutoCloseable {
   private final String slot;
   private final OwnServer server;
   private final Lookup lookup;
+  private final Duration lookupTimeout;
   private final AiTransport transport;
 
   /** @param server the server, or null when this place is not set up or set up wrongly */
@@ -43,6 +44,7 @@ final class OwnServerProvider implements AiProvider, AutoCloseable {
     this.slot = "custom-place-" + place;
     this.server = server;
     this.lookup = lookup;
+    this.lookupTimeout = timeout.compareTo(LOOKUP_TIMEOUT) < 0 ? timeout : LOOKUP_TIMEOUT;
     this.transport = AiTransport.forOwnServer(timeout);
   }
 
@@ -134,10 +136,10 @@ final class OwnServerProvider implements AiProvider, AutoCloseable {
     return URI.create(base.getScheme() + "://" + host + ":" + base.getPort() + base.getRawPath() + "/chat/completions");
   }
 
-  /** The lookup has no limit of its own, so it runs beside the request's thread and is given up after five seconds. */
+  /** The lookup has no limit of its own, so it runs on a thread of its own and is given up after five seconds at most. */
   private InetAddress[] addresses(String host) {
     var answer = new CompletableFuture<InetAddress[]>();
-    Thread.ofVirtual().start(() -> {
+    Thread.ofPlatform().daemon().name("ai-own-server-lookup").start(() -> {
       try {
         answer.complete(lookup.addresses(host));
       } catch (UnknownHostException | RuntimeException failure) {
@@ -145,7 +147,7 @@ final class OwnServerProvider implements AiProvider, AutoCloseable {
       }
     });
     try {
-      return answer.get(LOOKUP_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+      return answer.get(lookupTimeout.toMillis(), TimeUnit.MILLISECONDS);
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);

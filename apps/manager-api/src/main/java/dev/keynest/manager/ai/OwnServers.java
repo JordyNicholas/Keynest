@@ -30,8 +30,8 @@ public class OwnServers {
       if (settings.empty())
         continue;
       try {
-        OwnServer server = OwnServer.read(settings);
-        if (seen.add(server.id()))
+        OwnServer server = OwnServer.read(place, settings);
+        if (seen.add(server.identity()))
           servers[place] = server;
         else
           LOG.warn("KEYNEST_AI_CUSTOM_{} has the same address and model as an earlier server, so it is not offered",

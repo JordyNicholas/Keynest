@@ -104,7 +104,7 @@ class OwnServerProviderTest {
 
   private static OwnServerProvider provider(String url, String network, String key, Duration timeout,
     OwnServerProvider.Lookup lookup) throws Exception {
-    return new OwnServerProvider(0, OwnServer.read(OwnServerTest.settings("Home", url, "qwen3:8b", network, key)),
+    return new OwnServerProvider(0, OwnServer.read(0, OwnServerTest.settings("Home", url, "qwen3:8b", network, key)),
       timeout, lookup);
   }
 
@@ -211,6 +211,26 @@ class OwnServerProviderTest {
       refuses(unknown, ProviderCredential.none(), "AI_UNAVAILABLE");
       refuses(none, ProviderCredential.none(), "AI_UNAVAILABLE");
     }
+  }
+
+  @Test
+  void aLookupThatHangsIsGivenUpWithinTheRequestsTime() throws Exception {
+    var release = new java.util.concurrent.CountDownLatch(1);
+    try (var provider = provider(named(), "private", "none", Duration.ofMillis(300), host -> {
+      try {
+        release.await();
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      return new InetAddress[]{ServerNetwork.literal("127.0.0.1")};
+    })) {
+      long started = System.nanoTime();
+      refuses(provider, ProviderCredential.none(), "AI_UNAVAILABLE");
+      assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(3));
+    } finally {
+      release.countDown();
+    }
+    assertThat(seen).isEmpty();
   }
 
   @Test

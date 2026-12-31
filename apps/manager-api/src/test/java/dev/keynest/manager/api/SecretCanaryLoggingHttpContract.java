@@ -59,6 +59,8 @@ abstract class SecretCanaryLoggingHttpContract {
   JdbcTemplate jdbc;
   @Autowired
   SecurityEventStore securityEvents;
+  @Autowired
+  dev.keynest.manager.ai.AdapterLoopbackProvider canaryOwnServerProvider;
 
   /** ADR-0039 §5: a provider that answers rules, so the pasted text and the suggested rules join the canaries. */
   @org.springframework.boot.test.context.TestConfiguration
@@ -129,7 +131,7 @@ abstract class SecretCanaryLoggingHttpContract {
 
     @org.springframework.context.annotation.Bean
     dev.keynest.manager.ai.AdapterLoopbackProvider canaryOwnServerProvider() throws java.io.IOException {
-      return dev.keynest.manager.ai.AdapterLoopbackProvider.ownServer();
+      return dev.keynest.manager.ai.AdapterLoopbackProvider.ownServerCanary();
     }
   }
 
@@ -279,7 +281,8 @@ abstract class SecretCanaryLoggingHttpContract {
     canaries.put("second bearer", secondBearer);
     canaries.put("third account password", third);
     canaries.put("third bearer", thirdBearer);
-    canaries.put("own server's address", dev.keynest.manager.ai.AdapterLoopbackProvider.OWN_HOST);
+    canaries.put("own server's name", dev.keynest.manager.ai.AdapterLoopbackProvider.OWN_HOST);
+    canaries.put("own server's address", canaryOwnServerProvider.address());
     canaries.put("AI key", "synthetic-canary-provider-key");
     for (int i = 0; i < recoveryCodes.size(); i++)
       canaries.put("recovery code " + (i + 1), recoveryCodes.get(i));

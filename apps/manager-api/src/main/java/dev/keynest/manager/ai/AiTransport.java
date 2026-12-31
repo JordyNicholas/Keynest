@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import javax.net.ssl.SSLParameters;
 
 /**
  * The one way an AI adapter reaches its provider (ADR-0010, ADR-0019): HTTP/1.1, no redirects, no proxy whatever the
@@ -78,12 +79,19 @@ final class AiTransport implements AutoCloseable {
     this.timeout = timeout;
   }
 
+  /** Asks for the server's name to match its certificate here, so that no JVM option can leave that check out. */
+  private static SSLParameters nameChecked() {
+    var parameters = new SSLParameters();
+    parameters.setEndpointIdentificationAlgorithm("HTTPS");
+    return parameters;
+  }
+
   private synchronized HttpClient client() {
     if (closed)
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     if (client == null)
       client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3))
-        .followRedirects(HttpClient.Redirect.NEVER).proxy(new ProxySelector() {
+        .sslParameters(nameChecked()).followRedirects(HttpClient.Redirect.NEVER).proxy(new ProxySelector() {
           @Override
           public List<Proxy> select(URI uri) {
             return List.of(Proxy.NO_PROXY);

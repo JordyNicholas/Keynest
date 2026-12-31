@@ -15,7 +15,7 @@ docker compose -p keynest-local -f deploy/docker-compose.yml -f deploy/docker-co
 docker compose -p keynest-local -f deploy/docker-compose.yml -f deploy/docker-compose.ollama.yml up --build -d
 ```
 
-The first command downloads the model, once. After that the model's server runs on a network with no way out and no published port. Only Keynest can reach it, and what it receives can't leave the computer.
+The first command downloads the model, once. After that the model's server runs on a Docker network with no route to the internet and no published port, so other computers can't reach it and it can't pass the text on to one. Programs on the same computer still can reach it. Keep Docker up to date, because older versions let such a network look up names outside.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -38,10 +38,11 @@ The local Compose file is a demo with public passwords ([local setup](local-setu
 | `NETWORK` | `private` for this computer or a private network, or `public`. There is no default |
 | `KEY` | `none`, or `user` when each user brings a key |
 
-`KEYNEST_AI_ENABLED=true` is needed too. These servers don't go in `KEYNEST_AI_PROVIDERS`. For example:
+`KEYNEST_AI_ENABLED=true` is needed too, and `KEYNEST_AI_RULES_SUGGEST_ENABLED=true` for the rules suggestion. These servers don't go in `KEYNEST_AI_PROVIDERS`. For example:
 
 ```bash
 KEYNEST_AI_ENABLED=true
+KEYNEST_AI_RULES_SUGGEST_ENABLED=true
 KEYNEST_AI_CUSTOM_0_NAME="Home computer"
 KEYNEST_AI_CUSTOM_0_URL=http://192.168.1.20:11434/v1
 KEYNEST_AI_CUSTOM_0_MODEL=qwen2.5:7b
@@ -49,8 +50,10 @@ KEYNEST_AI_CUSTOM_0_NETWORK=private
 KEYNEST_AI_CUSTOM_0_KEY=none
 ```
 
+The Compose files don't forward these settings, except the one above for Ollama, so add them to your own configuration.
+
 - **On this computer, with Keynest in Docker Desktop:** use the host `host.docker.internal`. Ollama and LM Studio listen only on the computer itself by default, and nobody has checked yet whether Docker Desktop on Windows reaches them that way. If it doesn't, the quick way above avoids the question.
-- **On another computer at home:** that server has to listen on the network, for Ollama with `OLLAMA_HOST`. Anyone on the network can then use it, so allow only Keynest's computer in its firewall.
+- **On another computer at home:** that server has to listen on the network, for Ollama with `OLLAMA_HOST`. Anyone on the network can then use it, so allow only Keynest's computer in its firewall. If its name also leads to a public or link-local IPv6 address, Keynest refuses it, so write its private IPv4 address instead.
 - **A rented server:** `NETWORK=public` needs `https` with a valid certificate and `KEY=user`.
 - **Keynest in the cloud can't reach a computer at home.** That includes the [test deployment](test-deployment.md) on Render.
 
@@ -68,7 +71,7 @@ KEYNEST_AI_CUSTOM_0_KEY=none
 Link-local addresses, where most clouds hand out a machine's own credentials, are always refused. So are the known ones of that kind elsewhere, and multicast, reserved and tunnel addresses.
 
 - **With `http`,** the request goes to the address that was just checked. The server sees that address instead of its name.
-- **With `https`,** the certificate must match the name before anything is sent. For a certificate from your own authority, add that authority to Java's trust store. The check can't be turned off.
+- **With `https`,** the certificate must match the name before anything is sent. For a certificate from your own authority, add that authority to Java's trust store. No setting turns the check off.
 - **A key never travels over plain `http`,** except to this same computer. A server elsewhere that needs a key needs `https`.
 - **No redirects and no proxy,** and an answer of at most 32 KiB.
 
@@ -80,7 +83,7 @@ Link-local addresses, where most clouds hand out a machine's own credentials, ar
 - **One at a time.** All your servers together get one request at a time, so that a slow one can't hold up the other providers. A second one is told to try again later.
 - **No key needed.** With `KEY=none`, any signed-in user can use the server, within the [AI limits](../api/policy-explanations.md#configuration-and-limits). A request that carries a key is refused.
 - **Saved keys.** With `KEY=user`, users can save a key ([guide](saved-ai-keys.md)). Keynest can't check it first. If you change the server's address or model, a saved key isn't used for the new one. Its owner sees "A server that is no longer offered" and can remove it.
-- **What users read.** Always "Not tried yet", that you set the server up, whether it is on a private network or the public internet, and that Keynest can't see what it does with their text. They never see its address.
+- **What users read.** Always "Not tried yet", that you set the server up, whether it is on a private network or the public internet, and that Keynest can't see what it does with their text. They never see its address. With `KEY=user`, the ID that pages use for the server is made from its address and model, so a signed-in user who guesses both could confirm the guess.
 - **Answers.** Servers differ in how well they keep to a schema, so Keynest sends the schema twice, in the request's own field and in the instructions. It repairs no answer: anything but the exact fields is refused, and the user is told that Keynest couldn't read it.
 
 ## A local server may not stay local
@@ -93,4 +96,4 @@ Remove the server's settings and restart. No database change is involved. Saved 
 
 ## How this is tested
 
-A GitHub job runs the Compose setup above with `qwen2.5:1.5b`, checks that the model's server has no way out, and asks for the explanation and the [20 test texts](../design/ai/policy-help-success-test.md). It fails if Keynest can't reach the model or accepts none of its answers. The score is printed, not required.
+A GitHub job runs the Compose setup above with `qwen2.5:1.5b`, checks that the model's server can't reach the internet, and asks for the explanation and the [20 test texts](../design/ai/policy-help-success-test.md). It fails if Keynest can't reach the model or accepts none of its answers. The score is printed, not required.

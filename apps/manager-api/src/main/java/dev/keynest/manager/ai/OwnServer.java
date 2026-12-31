@@ -15,12 +15,16 @@ import java.util.regex.Pattern;
  * One server the operator added (ADR-0042 §4), read from its five environment settings. Nothing else can set one: no
  * page and no account.
  *
- * @param id       {@code custom-} and the first 25 hex digits of a SHA-256 digest of the address and the model, so a
- *                 key saved for one address is never sent to another (ADR-0041 §3)
+ * @param id       with keys, {@code custom-} and the first 25 hex digits of a SHA-256 digest of the address and the
+ *                 model, so a key saved for one address is never sent to another (ADR-0041 §3); without keys, only its
+ *                 place, because users see the ID and could check guesses of the address against a digest
+ * @param identity the digest, which finds a second server with the same address and model
  * @param base     scheme, host, port and base path, with no slash at the end
  * @param needsKey whether each user brings a key; if not, a request that carries one is refused
  */
-record OwnServer(String id, String name, URI base, String model, ServerNetwork network, boolean needsKey) {
+record OwnServer(String id, String identity, String name, URI base, String model, ServerNetwork network,
+  boolean needsKey) {
+  private static final int MAX_URL_LENGTH = 300;
   private static final Pattern NAME = Pattern.compile("[\\p{L}\\p{M}\\p{N}\\p{P}\\p{S} ]{1,40}");
   private static final Pattern PATH = Pattern.compile("(/[a-zA-Z0-9_-][a-zA-Z0-9._-]*)*");
   private static final Pattern NUMBERS = Pattern.compile("[0-9.]+");
@@ -35,7 +39,7 @@ record OwnServer(String id, String name, URI base, String model, ServerNetwork n
     }
   }
 
-  static OwnServer read(AiProperties.OwnServerSettings settings) throws Wrong {
+  static OwnServer read(int place, AiProperties.OwnServerSettings settings) throws Wrong {
     String name = settings.getName().strip();
     if (!NAME.matcher(name).matches() || name.length() > 40)
       throw new Wrong("NAME");
@@ -57,7 +61,9 @@ record OwnServer(String id, String name, URI base, String model, ServerNetwork n
     if (network == ServerNetwork.PUBLIC && !needsKey
       || needsKey && "http".equals(base.getScheme()) && !thisMachine(base.getHost()))
       throw new Wrong("KEY");
-    return new OwnServer(id(base, model), name, base, model, network, needsKey);
+    String identity = identity(base, model);
+    return new OwnServer(needsKey ? "custom-" + identity : "custom-place-" + place, identity, name, base, model,
+      network, needsKey);
   }
 
   /** Ollama's names for models that run on its own servers and not on the operator's. */
@@ -67,6 +73,8 @@ record OwnServer(String id, String name, URI base, String model, ServerNetwork n
   }
 
   private static URI base(String url, ServerNetwork network) throws Wrong {
+    if (url.length() > MAX_URL_LENGTH)
+      throw new Wrong("URL");
     try {
       URI given = new URI(url);
       String scheme = given.getScheme() == null ? "" : given.getScheme().toLowerCase(Locale.ROOT);
@@ -110,11 +118,11 @@ record OwnServer(String id, String name, URI base, String model, ServerNetwork n
     return numbers == null ? "localhost".equals(host) : ServerNetwork.loopback(numbers);
   }
 
-  private static String id(URI base, String model) {
+  private static String identity(URI base, String model) {
     try {
       byte[] digest = MessageDigest.getInstance("SHA-256")
         .digest((base + "\n" + model).getBytes(StandardCharsets.UTF_8));
-      return "custom-" + HexFormat.of().formatHex(digest).substring(0, 25);
+      return HexFormat.of().formatHex(digest).substring(0, 25);
     } catch (NoSuchAlgorithmException impossible) {
       throw new IllegalStateException("SHA-256 is missing", impossible);
     }

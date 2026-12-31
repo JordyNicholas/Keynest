@@ -4,8 +4,8 @@
 #   docker compose -p keynest-local -f deploy/docker-compose.yml -f deploy/docker-compose.ollama.yml run --rm ollama-pull
 #   docker compose -p keynest-local -f deploy/docker-compose.yml -f deploy/docker-compose.ollama.yml up --build -d
 #
-# The first command downloads the model, once. The model's server then runs on a network with no way out, so what
-# Keynest sends it can't leave this computer.
+# The first command downloads the model, once. The model's server then runs on a network with no route to the
+# internet and publishes no port.
 services:
   manager-api:
     networks: [default, own-model]
@@ -29,7 +29,7 @@ services:
       - /tmp:mode=1777,nosuid,nodev
     mem_limit: ${KEYNEST_OLLAMA_MEMORY:-6g}
     pids_limit: 512
-    # No published port: only Keynest reaches it.
+    # No published port, and no route to the internet.
     networks: [own-model]
     volumes:
       - keynest_ollama:/root/.ollama

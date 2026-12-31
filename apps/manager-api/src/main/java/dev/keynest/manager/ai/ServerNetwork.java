@@ -58,7 +58,8 @@ enum ServerNetwork {
   private static final List<Range> GLOBAL_IPV6 = ranges("2000::/3");
 
   /** Inside {@code 2000::/3}: protocol assignments with Teredo, documentation and 6to4. NAT64 is outside it. */
-  private static final List<Range> NOT_PUBLIC_IPV6 = ranges("2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20");
+  private static final List<Range> NOT_PUBLIC_IPV6 = ranges("2001::/23", "2001:db8::/32", "2002::/16",
+    "2620:4f:8000::/48", "3fff::/20");
 
   boolean allows(InetAddress address) {
     byte[] bytes = address.getAddress();

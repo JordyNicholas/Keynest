@@ -34,7 +34,7 @@ class ServerNetworkTest {
     // Link-local with the usual cloud metadata addresses, unspecified, multicast, broadcast and reserved.
     "169.254.169.254", "169.254.170.2", "169.254.0.23", "fe80::a9fe:a9fe", "fe80::1", "0.0.0.0", "0.1.2.3", "::",
     "224.0.0.1", "239.255.255.255", "ff02::1", "255.255.255.255", "240.0.0.1", "192.0.0.192", "192.0.2.1", "198.18.0.1",
-    "198.51.100.1", "203.0.113.1", "2001:db8::1", "3fff::1",
+    "198.51.100.1", "203.0.113.1", "2001:db8::1", "3fff::1", "2620:4f:8000::1",
     // Cloud platforms inside the private ranges, or that look public.
     "100.100.100.200", "168.63.129.16", "fd00:ec2::254", "fd00:ec2::23", "fd20:ce::254", "fd00:c1::a9fe:a9fe",
     "fd00:42::42", "fd00:a9fe:a9fe::1", "fd00:100::100:200",

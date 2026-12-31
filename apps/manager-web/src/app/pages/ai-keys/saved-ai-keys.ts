@@ -89,8 +89,8 @@ export class SavedAiKeys {
   readonly uses = signal<{ count: number; since: string | null }>({ count: 0, since: null });
   /** The saved key that a request to the chosen provider can use, or null when the owner gives one. */
   readonly forChosen = computed(() => {
-    const id = this.ai.chosen()?.id;
-    return this.available() ? this.keys().find((key) => key.providerId === id) ?? null : null;
+    const { id, needsKey } = this.ai.chosen() ?? {};
+    return this.available() && needsKey ? this.keys().find((key) => key.providerId === id) ?? null : null;
   });
 
   /** Reads the list for the two AI forms. Bearer sessions can't use a saved key, so nothing is asked there. */
@@ -136,7 +136,9 @@ export class SavedAiKeys {
 
   /** The AI forms start with the provider a usable key is saved for, or with none (ADR-0042 §1). */
   private startWithSavedKey(): void {
-    this.ai.prefer(this.available() ? this.keys()[0]?.providerId ?? null : null);
+    // Not one for a server that is gone, which would leave the usable one unchosen.
+    const usable = this.keys().find((key) => this.providers().some(({ id }) => id === key.providerId));
+    this.ai.prefer(this.available() ? usable?.providerId ?? null : null);
   }
 
   /** Turning two-step sign-in off deleted every saved key (ADR-0041 §4). */

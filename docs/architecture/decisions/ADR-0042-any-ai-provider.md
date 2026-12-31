@@ -116,7 +116,7 @@ Only environment settings set these, so no page or account can. A wrong setting 
 - **The operator's network rules still matter.** ADR-0019 asks for limits on outgoing traffic outside Keynest too. The guide says to allow just the model server's address.
 - **As for every provider:** no redirects, no inherited proxy, the same answer limit, and at most one more attempt.
 - **A key never travels over plain `http`,** except to the same machine.
-- **A saved key follows the address.** A server's ID is `custom-` and the first 25 hex digits of a SHA-256 digest of its address and model, 32 characters in all, which is what the table and the page allow. ADR-0041 binds a saved key to that ID, so after a change the old key can't be opened for the new address. The Account page lists it as "a server that is no longer offered", with **Remove**, and it is deleted after 90 unused days. No migration is needed.
+- **A saved key follows the address.** A server's ID is `custom-` and the first 25 hex digits of a SHA-256 digest of its address and model, 32 characters in all, which is what the table and the page allow. ADR-0041 binds a saved key to that ID, so after a change the old key can't be opened for the new address. The Account page lists it as "a server that is no longer offered", with **Remove**, and it is deleted after 90 unused days. No migration is needed. *As built:* a server without keys is known only by its place, such as `custom-place-0`. It has no saved keys to bind, and signed-in users see the ID, so a digest would let them check guesses of the address.
 
 **Who is trusted.** The operator, who can already read everything the server handles. The model's server isn't: its answers pass the same strict checks as any provider's.
 
