@@ -67,7 +67,7 @@ Two shapes of API cover nearly every provider, so the list needs three adapters,
 - **The Chat Completions shape,** which most others copy: one new shared adapter.
 - **Anthropic's Messages shape:** one new adapter.
 
-Gemini keeps its own. A listed provider that uses a shared shape is **one entry in code**: ID, name, exact address, key header, model, how to turn thinking down, how it takes a schema, the key check and the data notice. An entry holds no logic, and no setting can change its address.
+Gemini keeps its own. A listed provider that uses a shared shape is **one entry in code**: ID, name, exact address, key header, model, how to turn thinking down, how it takes a schema, the key check and the data notice. No setting can change its address. A model name goes only in the request body for these entries, so it may hold `/` and `:`, as Groq's and OpenRouter's do. Where the key check needs the model in its address, today's stricter pattern stays.
 
 | Provider | Shape | JSON that follows the schema | Order |
 | --- | --- | --- | --- |
@@ -76,47 +76,51 @@ Gemini keeps its own. A listed provider that uses a shared shape is **one entry 
 | **Kimi** (Moonshot AI) | Chat | Enforced by default ([docs](https://platform.kimi.ai/docs/api/chat)) | Step 3 |
 | **DeepSeek** | Responses | Offered; strictness not documented ([docs](https://api-docs.deepseek.com/api/create-response.md)). Its Chat API takes no schema | Step 3 |
 | **Mistral** | Chat | Offered with `strict` ([docs](https://docs.mistral.ai/inference/conversations/structured-output/custom.md)) | Step 3 |
-| **Groq** | Chat | Enforced on four listed models ([docs](https://console.groq.com/docs/structured-outputs.md)) | Step 3 |
+| **Groq** | Chat | Enforced on some listed models ([docs](https://console.groq.com/docs/structured-outputs.md)) | Step 3 |
 | **OpenRouter** | Chat | Depends on the company behind it ([docs](https://openrouter.ai/docs/guides/features/structured-outputs.md)) | Step 3 |
 | xAI (Grok), Together, Fireworks, Cerebras, Z.ai | Responses or Chat | Offered by all but Z.ai, which has plain JSON only | Later, a small PR each |
 
-- **OpenRouter** is one address in front of many companies' models, so it gives the widest choice for one review. Keynest always asks it to use only companies that keep nothing (`zdr`) and that support the schema (`require_parameters`).
+- **OpenRouter** is one address in front of many companies' models, so it gives the widest choice for one review. Keynest always [asks it](https://openrouter.ai/docs/guides/routing/provider-selection.md) for companies with zero data retention (`zdr`), that don't collect user data (`data_collection: "deny"`) and that support the schema (`require_parameters`). Companies that may keep text only to prevent abuse still qualify, unless the user's own OpenRouter account is set to "ZDR only". The notice says so.
 - **xAI** waits because its documentation moved from `x.ai` to `grok.com` addresses, and the address must be settled before it goes into code.
-- **Not on the list:** Alibaba's Qwen, Azure OpenAI, Amazon Bedrock and Google Vertex AI. Their addresses differ per customer or their requests need signing, so there is no fixed address to review. An operator can add one that speaks the Chat shape as in §4.
+- **Not on the list:** Alibaba's Qwen, Azure OpenAI, Amazon Bedrock and Google Vertex AI. Their addresses differ per customer or their requests need signing, so there is no fixed address to review. An operator can add one as in §4 if it speaks the Chat shape with a plain key, as Alibaba's documentation describes.
 
 **Adding the next provider** is then one entry, its data notice, the documented examples as test fixtures and a guide row. One test suite runs over every entry. It is still a new destination, so it still needs the owner's yes.
 
-**Turning providers on.** `KEYNEST_AI_PROVIDERS` takes a list, such as `anthropic,kimi,deepseek`, or `all`. It is empty by default, so an upgrade sends nothing anywhere new. `all` also takes in providers that later releases add. Each entry names a reviewed model, and `KEYNEST_AI_<ID>_MODEL` replaces it. The two settings that exist today, `KEYNEST_AI_OPENAI_MODEL` and `KEYNEST_AI_GEMINI_MODEL`, keep turning their provider on by themselves.
+**Turning providers on.** `KEYNEST_AI_PROVIDERS` takes a list of names, such as `anthropic,kimi,deepseek`. It is empty by default, so an upgrade sends nothing anywhere new. There is no `all`, so the operator always names a provider before anyone can send text to it; the guide gives the full list to copy. Each entry names a reviewed model, and `KEYNEST_AI_<ID>_MODEL` replaces it. The two settings that exist today, `KEYNEST_AI_OPENAI_MODEL` and `KEYNEST_AI_GEMINI_MODEL`, keep turning their provider on by themselves.
 
 ### 4. A model of your own
 
-The operator can add up to five servers, at home or hosted. Each speaks the Chat Completions shape at `/v1/chat/completions`, which [Ollama](https://docs.ollama.com/api/openai-compatibility.md), [LM Studio](https://www.lmstudio.ai/docs/developer/openai-compat/structured-output), [vLLM](https://docs.vllm.ai/en/stable/features/structured_outputs/) and llama.cpp's server offer.
+The operator can add up to five servers, at home or hosted. Each speaks the Chat Completions shape, which [Ollama](https://docs.ollama.com/api/openai-compatibility.md), [LM Studio](https://www.lmstudio.ai/docs/developer/openai-compat/structured-output), [vLLM](https://docs.vllm.ai/en/stable/features/structured_outputs/) and llama.cpp's server offer.
 
 | Setting (`KEYNEST_AI_CUSTOM_0_…` to `_4_…`) | Meaning |
 | --- | --- |
 | `NAME` | What users see |
-| `URL` | Scheme, host and port only. A path, query, user name or fragment is refused |
+| `URL` | Scheme, host, port and base path, such as `http://ollama:11434/v1`. Keynest adds `/chat/completions`. A base path holds only letters, digits, `-`, `_`, `.` and `/`, with no `..`. A query, user name or fragment is refused |
 | `MODEL` | Sent in the body, never in the address, so names like `qwen3:8b` are allowed |
 | `NETWORK` | `private` or `public`. No default |
 | `KEY` | `none`, or `user` when the server needs one |
 
-Only environment settings set these, so no page or account can. A wrong setting means that server isn't offered, with one log line that names the setting and not its value. Keynest still starts.
+Only environment settings set these, so no page or account can. A wrong setting means that server isn't offered, with one log line that names the setting and not its value. The same goes for a second server with the same address and model, and for a `NAME` that isn't 1 to 40 characters. Keynest still starts.
 
 **Binding the destination** (what ADR-0019 asks for before any such address):
 
-- **`private`** allows `http` or `https`, and only loopback and private addresses: `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`.
-- **`public`** needs `https`, a certificate that checks out and `KEY=user`, and refuses every private address.
-- **Always refused:** link-local addresses, which include the usual cloud metadata one, other known metadata addresses, multicast, unspecified addresses and IPv6 forms that wrap an IPv4 address.
-- **Checked at every connection, not once.** Keynest looks the name up, and refuses if any address in the answer is of the wrong kind. With `http` it then connects to the address it just checked. With `https` the certificate must match the configured name before the request or the key is sent, so a changed DNS answer reaches at most a failed handshake.
+- **`private`** allows `http` or `https`, and only loopback and private addresses: `127/8`, `::1`, `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`.
+- **`public`** needs `https`, a certificate that checks out and `KEY=user`, and allows only global unicast addresses.
+- **Always refused:** link-local addresses, which include the usual cloud metadata one (`169.254.169.254`); the metadata addresses inside allowed ranges, `fd00:ec2::254`, `100.100.100.200` and `168.63.129.16`; multicast, broadcast and unspecified addresses; and the IPv6 ranges that carry an IPv4 address (NAT64, 6to4, Teredo). Java already turns an IPv4-mapped address into IPv4, and it is judged as that.
+- **Checked before every request, not once.** Keynest looks the name up, and refuses if any address in the answer is of the wrong kind.
+  - **With `http`** it puts the address it just checked in the request's address, so nothing is looked up again. The server then sees that address and not its name in the `Host` header. A server that needs its name there has to use `https`.
+  - **With `https`** Java looks the name up a second time, so a DNS answer that changes in between can still cause a connection and a failed handshake with a wrong host. The certificate must match the configured name before the request, the text or the key is sent. A certificate from a private authority works once the operator adds that authority to Java's trust store. Checking is never turned off.
+  - **An open connection may be reused** only to the same server, by a client that no other provider shares.
+- **The operator's network rules still matter.** ADR-0019 asks for limits on outgoing traffic outside Keynest too. The guide says to allow just the model server's address.
 - **As for every provider:** no redirects, no inherited proxy, the same answer limit, and at most one more attempt.
 - **A key never travels over plain `http`,** except to the same machine.
-- **A saved key follows the address.** A server's ID is `custom-` and part of a SHA-256 digest of its address and model. ADR-0041 binds a saved key to that ID, so after a change the old key can't be opened for the new address. It is deleted after 90 unused days. No migration is needed.
+- **A saved key follows the address.** A server's ID is `custom-` and the first 25 hex digits of a SHA-256 digest of its address and model, 32 characters in all, which is what the table and the page allow. ADR-0041 binds a saved key to that ID, so after a change the old key can't be opened for the new address. The Account page lists it as "a server that is no longer offered", with **Remove**, and it is deleted after 90 unused days. No migration is needed.
 
 **Who is trusted.** The operator, who can already read everything the server handles. The model's server isn't: its answers pass the same strict checks as any provider's.
 
-**Limits that differ.** A home computer can be slow to load a model, so a custom server gets 60 seconds in all, not 15, and only one request at a time, so that it can't take both of the server's two AI places.
+**Limits that differ.** A home computer can be slow to load a model, so a custom server gets 60 seconds in all, not 15, and all custom servers together get one request at a time, so that they can't take both of Keynest's two AI places.
 
-**When a server ignores the schema.** Keynest puts the schema in the instructions as well as in the request. `RulesFields` already refuses anything but the exact fields. Keynest doesn't repair an answer, such as JSON inside a code block. The user sees the usual "couldn't read" message.
+**When a server ignores the schema.** Every custom server gets `max_tokens: 2048`, `stream: false`, the schema in `response_format` and no thinking setting, because servers differ there; the guide recommends a model that doesn't think. Keynest puts the schema in the instructions as well. `RulesFields` already refuses anything but the exact fields. Keynest doesn't repair an answer, such as JSON inside a code block. The user sees the usual "couldn't read" message.
 
 **A local server may not stay local.** Ollama also offers models that run in [its own cloud](https://docs.ollama.com/cloud.md), under names that end in `:cloud` or `-cloud`. Keynest refuses such names, and the guide says to set [`OLLAMA_NO_CLOUD=1`](https://docs.ollama.com/faq.md). Keynest can't see what a server does with the text, and the page says so.
 
@@ -135,8 +139,8 @@ These are drafts from each provider's own pages, as read on December 31, 2026. *
 | DeepSeek | Its [policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) says yes, with opt-out by email. It doesn't mention the API by name | As long as you have an account | China |
 | Mistral | [Free plan: may be](https://help.mistral.ai/en/articles/450104-how-can-i-try-the-api-for-free-with-the-experiment-plan). Otherwise subject to your opt-out | [30 days](https://legal.mistral.ai/terms/privacy-policy) | Mostly European Union |
 | Groq | [Not without permission](https://console.groq.com/docs/legal/services-agreement) | [Not by default](https://console.groq.com/docs/your-data.md), or up to 30 days for reliability and abuse | To check |
-| OpenRouter | [Not unless you opt in](https://www.openrouter.ai/docs/guides/privacy/data-collection) | Not by default. Keynest asks for companies that keep nothing | Depends on the company behind it |
-| A custom server | "Your Keynest operator set up this server. Keynest can't see what it does with your text." | The same | Its host name, and whether the network is private |
+| OpenRouter | [Not unless you opt in](https://www.openrouter.ai/docs/guides/privacy/data-collection) | Not by default. The company behind it may keep text to prevent abuse, unless your OpenRouter account is set to "ZDR only" | Depends on the company behind it |
+| A custom server | "Your Keynest operator set up this server. Keynest can't see what it does with your text." | The same | The name the operator gave it, and whether the network is private. Not its address, which could reveal internal names to every user |
 
 Only two things are ever sent: the website's rule text the user pastes, or the 11 facts of a built-in policy.
 
@@ -152,10 +156,10 @@ The owner can't test most of these. So a provider and model pair has one of two 
 **What stands in for a real key:**
 
 1. **Contract tests against documented answers.** For each entry, a mock server answers with the examples from the provider's own pages, with page and date recorded: success, reasoning beside the answer, refusal, cut-off answer, wrong key, quota and overload. It also rejects any request field the provider doesn't document.
-2. **One request with a made-up key.** Run by the maintainer once per provider and recorded, as done for Google in #613. It proves the address, the certificate, the key header and the wrong-key answer. It costs nothing and needs no account.
+2. **One request with a made-up key.** Run by the maintainer once per provider and recorded, as done for Google in #613. It shows that the address and certificate are right and how a refused key is answered. It doesn't prove that a good key works, or that the header is the right one. It costs nothing and needs no account.
 3. **A real model in the project's own checks, for the custom path.** A manually started GitHub job runs a small open model in a container beside Keynest's API. It proves the private address binding, the request and a real model's answer, for free and without the owner. The image and the model file are pinned by digest, and the job has no secrets. The 20 texts run too, but a small model's score is recorded, not required. **[needs verification]:** that a small model answers within 60 seconds on such a machine.
 
-**Moving to tried.** Anyone with a key can run the existing script. The bar stays 16 of 20, the first complete run counts, and the result page names the provider and model. The current 20 texts may be used for each provider as long as the shared instructions and fields haven't changed since run 3, because nothing was tuned on them. A change to those needs 20 new texts. A pair that runs and misses the bar loses the rules suggestion and keeps the explanation.
+**Moving to tried.** Anyone with a key can run the existing script, which step 1 teaches to take any offered provider. The bar stays 16 of 20, the first complete run counts, and the result page names the provider and model. The current 20 texts may be used for each provider as long as the shared instructions and fields haven't changed since run 3, because nothing was tuned on them. A change to those needs 20 new texts. A pair that runs and misses the bar loses the rules suggestion and keeps the explanation.
 
 **If the owner wants to try some for free:** Groq has a [free plan](https://console.groq.com/docs/rate-limits), OpenRouter has [free models](https://openrouter.ai/docs/faq) and Mistral has a [free plan without a card](https://help.mistral.ai/en/articles/450104-how-can-i-try-the-api-for-free-with-the-experiment-plan). Any one would try the shared adapter with a real key.
 
@@ -163,21 +167,25 @@ The owner can't test most of these. So a provider and model pair has one of two 
 
 **All of them** keep Gemini's rules: the shared transport, no tools, no streaming, no earlier turns, a strict answer reader, and only fixed error codes, never a provider's text. Two rules change for all:
 
-- **Room for models that always think.** The limit stays 512 output tokens where thinking can be turned off. Some models, such as Kimi's K3 series, always think, and thinking counts against the limit. Their entries ask for the least thinking and allow 2,048. The time and answer-size limits don't change.
+- **Room for models that always think.** The limit stays 512 output tokens where thinking can be turned off. Some models, such as Kimi's K3 series, always think, and thinking counts against the limit. Their entries ask for the least thinking and allow 2,048. As `GeminiProvider` does today, each entry has a small table of model families and their thinking setting. A model the table doesn't know gets no thinking setting and the higher limit, so an operator's existing `KEYNEST_AI_OPENAI_MODEL` keeps working. The time and answer-size limits don't change.
 - **Retry.** An answer with `x-should-retry: false` is never retried. Anthropic's 529, "temporarily overloaded", counts like the 503 that already gets one more attempt.
 
-**OpenAI, repaired.** It sends the lowest reasoning effort the model allows. It accepts `reasoning` items and messages marked `commentary` without reading them, and needs exactly one final message. Any other item is refused. HTTP 429 answers `AI_RATE_LIMITED`. The suggested model is `gpt-6-luna`, the [cheapest current one](https://developers.openai.com/api/docs/models/gpt-6-luna.md), which allows reasoning to be off. OpenAI lists no dated version of it, so it can change without notice.
+**OpenAI, repaired.** It sends the lowest reasoning effort the model allows. It accepts `reasoning` items, and messages whose [`phase`](https://javadoc.io/static/com.openai/openai-java/4.42.0/com/openai/models/responses/ResponseOutputMessage.Phase.html) is `commentary`, without reading them. It needs exactly one other message, with `phase` absent or `final_answer`. Any other item is refused. HTTP 429 answers `AI_RATE_LIMITED`. The suggested model is `gpt-6-luna`, the [cheapest current one](https://developers.openai.com/api/docs/models/gpt-6-luna.md), which allows reasoning to be off. OpenAI lists no dated version of it, so it can change without notice.
+
+**DeepSeek** uses the same adapter without `store` and `strict`, which its page doesn't document, and with effort `none`. Its entry says which fields to leave out.
 
 **Anthropic.**
 
 - `POST https://api.anthropic.com/v1/messages`, with the key in `x-api-key` and [`anthropic-version: 2026-10-21`](https://platform.claude.com/docs/en/api/versioning).
 - The fixed instruction goes in `system`, the same single user message as the other adapters, and the schema in `output_config.format`. The schema fits Anthropic's [limits](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules): it has five fields that may be null, and [16 are allowed](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/earlier-models).
-- An answer counts only with `stop_reason: "end_turn"` and exactly one text block. Thinking blocks before it are skipped. A refusal, a cut-off answer or `schema_enforcement_failed` is `AI_INVALID_OUTPUT`.
+- An answer counts only with `stop_reason: "end_turn"` and exactly one text block. Thinking blocks before it are skipped. A refusal, a cut-off answer or `schema_enforcement_failed`, which only later models give, is `AI_INVALID_OUTPUT`.
 - [Errors](https://platform.claude.com/docs/en/api/errors): 401 and 403 mean a refused key, 429 a limit, anything else unavailable. A billing problem is 402, and a spending limit is 400, so the guide explains both.
 - The key check is [`GET /v1/models/{model}`](https://platform.claude.com/docs/en/api/models/retrieve): 200 accepts, 401 refuses, anything else saves unchecked.
-- The suggested model is `claude-haiku-5-5`, with [thinking turned off](https://platform.claude.com/docs/en/build-with-claude/thinking/turn-off). Anthropic's [model page](https://platform.claude.com/docs/en/models/overview) lists it for tasks such as extraction, says every model ID is a pinned version, and gives its retirement as not before October 7, 2027.
+- The suggested model is `claude-haiku-5-5`, with [thinking turned off](https://platform.claude.com/docs/en/build-with-claude/thinking/turn-off). Anthropic's [model page](https://platform.claude.com/docs/en/models/overview) lists it for tasks such as extraction, says every model ID is a pinned version, and [its retirement](https://platform.claude.com/docs/en/about-claude/model-deprecations) is not before October 7, 2027.
 
-**What a request costs the user.** `claude-haiku-5-5` and `gpt-6-luna` both cost $0.10 per million input tokens and $0.50 per million output tokens. A rules suggestion is roughly 1,500 tokens in and 200 out by the maintainer's estimate, so about $0.00025. Either account may need prepaid credit first.
+**What a request costs the user.** At requests this size, `claude-haiku-5-5` and `gpt-6-luna` both cost $0.10 per million input tokens and $0.50 per million output tokens. A rules suggestion is roughly 1,500 tokens in and 200 out by the maintainer's estimate, so about $0.00025. Either account may need prepaid credit first.
+
+**Step 3's models,** confirmed when each entry is built: `kimi-k3.2-flash`, which always thinks; `deepseek-flash` with thinking off; `openai/gpt-oss-20b` on Groq at `low`; and one each for Mistral and OpenRouter, chosen then because their pages read for this design name no clear small default.
 
 **Chat Completions.** `POST` to the entry's address with the instruction, one user message, `response_format: json_schema`, and the entry's own fields for the token limit and for thinking. An answer counts only with one choice, `finish_reason: "stop"`, role `assistant`, text content and no tool call. A separate reasoning field is ignored and never logged.
 
@@ -190,12 +198,15 @@ The owner can't test most of these. So a provider and model pair has one of two 
 | Rule today | Amendment |
 | --- | --- |
 | ADR-0019: registered adapters, each with an exact address, and a separate design for any custom one | More entries of the same kind. §4 is that design for servers the operator adds |
-| ADR-0010: 512 output tokens and 15 seconds in all | 2,048 tokens for models that always think. 60 seconds for custom servers, one request at a time |
+| ADR-0010: 512 output tokens and 15 seconds in all. ADR-0040, question 4: "a lighter model is the fix, not a higher limit" | 2,048 tokens for models that always think or that Keynest doesn't know, because some providers no longer have one that doesn't. 60 seconds for custom servers, one request at a time |
+| ADR-0010: every request needs a key | Not for a custom server set to `KEY=none` |
+| ADR-0010: no agent "invents a credential" for provider evidence | A made-up key may be sent once per provider to see how it refuses one, as was done for Google. It is never evidence that the provider works |
 | ADR-0039 §7: one more attempt after 502 or 503 | Also after Anthropic's 529, and never when the provider says not to |
 | ADR-0038 step 2: one custom destination, so that "no prompt leaves their network" | Up to five, private or public. The promise holds only for a private one that doesn't pass text on, and the page says which it is |
 | ADR-0038 step 2: a key for a custom server is given per request | It may also be saved, under ADR-0041's rules |
 | ADR-0040: a provider is on when its model is set | Still true for OpenAI and Gemini. Others use `KEYNEST_AI_PROVIDERS` |
-| ADR-0041 §4: two key-check addresses | One per entry |
+| ADR-0041 §4: two key-check addresses | One per entry. None for custom servers, whose keys are saved unchecked |
+| The success test page: used texts are kept only as development cases | Run 3's 20 texts may be used once per provider and model while the shared instructions and fields stay the same (§6) |
 
 ### 9. Trying it
 
@@ -210,7 +221,7 @@ Each step is its own PR with a review and the owner's yes.
 | --- | --- | --- |
 | 1 | OpenAI repaired, the list with its setting, the tried label and data notices, for OpenAI and Gemini | No new destination. The OpenAI answer reader accepts two more kinds of item, unread |
 | 2 | Anthropic | One new address. One more retried status |
-| 3 | The shared Chat adapter with Kimi, DeepSeek, Mistral, Groq and OpenRouter | Five new addresses, two of whose companies say they train on text by default. A higher token limit for models that always think |
+| 3 | The shared Chat adapter with Kimi, Mistral, Groq and OpenRouter, and DeepSeek on the Responses adapter | Five new addresses, two of whose companies say they train on text by default. A higher token limit for models that always think |
 | 4 | Custom servers, the Compose file and the test with a real small model | **The largest change:** the first address not fixed in code, the first plain `http` and the first request without a key |
 | 5 | More providers from the list, a small PR each | One new address each |
 
@@ -228,6 +239,7 @@ Guides and the threat model change with each step. Turning a step's setting off 
 - **Terms change.** A data notice is true on its date. The guide has the maintainer check them again with each release that changes the list.
 - **More companies can receive the pasted text,** each under its own terms. A browser check already refuses text that holds the form's password or username.
 - **Models retire.** Each entry needs upkeep, and a retired model answers "unavailable" until an update or the operator's own model setting.
+- **A server without a key can be used by any signed-in session,** a stolen one included, up to the AI limits. It costs the operator computing time, not money or secrets. A key can't be saved for such a server.
 - **An operator can choose badly:** a server that passes text on, or a shared network with plain `http`. Keynest checks the address, not the server's behavior.
 
 **Threat model, when built:** T16 gains the new destinations and the untried state. T29 gains custom servers' keys. A new row covers a custom destination that points, or is made to point, at the wrong system. The owner rates it with step 4.
@@ -236,7 +248,7 @@ Guides and the threat model change with each step. Turning a step's setting off 
 
 - **Every entry:** the exact address, headers and body, the documented answers, no redirect or proxy, the key only in its header, and successive keys never mixing.
 - **Zero calls** when AI is off, a provider isn't offered, a key is missing, or a key is given where none is needed.
-- **Destination binding:** each refused kind of address, IPv4 and IPv6, a name with one good and one bad address, a name whose answer changes between two requests, a wrong certificate, `http` on a public address, a path or user name in the setting, and a saved key after the address changed.
+- **Destination binding:** each refused kind of address, IPv4 and IPv6, a name with one good and one bad address, a name whose answer changes between two requests and between the check and the connection, a wrong certificate, `http` on a public address, a bad path or a user name in the setting, and a saved key after the address changed.
 - **Custom servers:** a slow server, one that ignores the schema, an oversized answer, two requests at once, and other providers working meanwhile.
 - **Logs:** the T11 canary runs each adapter and checks that no custom address, text or key is logged.
 - **Manager Web:** no provider chosen in advance, the notice for every entry, the label, a provider without a key, and keyboard use.
