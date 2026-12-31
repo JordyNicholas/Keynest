@@ -53,7 +53,7 @@ Agents are in between. Claude Code [uses 2026-07-28](https://code.claude.com/doc
 
 - **Every answer comes from the release, never from an account.** Two owners asking the same question get the same bytes. No tool reads the Vault, the account's own rules, counts, settings, names or dates. A disconnected or expired agent gets no answer at all.
 - **No text a person typed** is ever in an answer, so nobody can plant instructions for the agent through Keynest.
-- **`domain` is checked before use:** a plain lowercase ASCII host name of at most 253 characters with at least two labels, no scheme, path, port or IP address. It is looked up in memory, never fetched, stored, logged or put in an error. The answer names the listed domain that matched, which can be a parent, as for Vault items today. Today's lookup also guesses a change-password link for sites that aren't listed; this tool needs its own lookup that says "not listed" instead.
+- **`domain` is checked before use:** a plain lowercase ASCII host name of at most 253 characters with at least two labels, no scheme, path, port or IP address. It is looked up in memory, never fetched, stored, logged or put in an error. The rules can come from a listed parent domain, as for Vault items today, and the answer names the one that matched. The change-password page never does, because the list has shared parents such as `gov.br`. Today's lookup also guesses a link for sites that aren't listed; this tool needs its own lookup that says "not listed" instead.
 - **No tool takes a password** or checks or generates one (roadmap Phase 10).
 - Each tool is marked read-only and answers both as text and as structured data with a fixed schema.
 
@@ -69,14 +69,17 @@ Agents are in between. Claude Code [uses 2026-07-28](https://code.claude.com/doc
 | --- | --- |
 | `POST /api/v1/mcp` | An agent token only |
 | `GET /api/v1/mcp/metadata` and `GET /.well-known/oauth-authorization-server` | Anyone: two fixed documents (§3) |
-| `POST /api/v1/agents/token` and `POST /api/v1/agents/revoke` | Anyone holding a valid code or token |
+| `POST /api/v1/agents/token` | Anyone with a valid one-time code and its secret |
+| `POST /api/v1/agents/revoke` | Anyone with an agent token, which it ends |
 | Under `/api/v1/account/agents`: list, check a request, approve, disconnect, add an agent by hand, remove one | The owner's browser session, with the CSRF check. A bearer session may only list and disconnect |
 
 - **Credentials don't mix.** A bearer session, a browser cookie or a `keynest run` token is refused at the MCP address. An agent token is refused wherever an owner is needed. On public routes it is ignored, as any token is today, so it opens nothing that an anonymous caller couldn't. (`keynest run` and its tokens are being designed separately as ADR-0043, which isn't written yet.)
-- It answers one JSON object per request. No streams, no server sessions, no subscriptions. `GET` and `DELETE` answer `405`, decided before the token check, because older agents try `GET` first and would read a `401` as a refused token.
-- It accepts exactly: `server/discover`, `tools/list` and `tools/call` for 2026-07-28, and `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call` for 2025-11-25.
-- **Checked in this order:** size (16 KiB at most), the limit per network address, `Origin`, token, the other limits, protocol version, headers against the body, method, tool, input.
-- **A request from a web page is refused,** with or without a token: any `Origin` or `Sec-Fetch-Site` header, the rule that bearer tokens have today. **[needs verification]** that no hosted agent sends one from its servers.
+- It answers each request with one JSON object. No streams, no server sessions, no subscriptions. `GET` and `DELETE` answer `405`, decided before the token check, because older agents try `GET` first and would read a `401` as a refused token.
+- **Two generations, told apart by the request.** An `initialize` request, or the header `MCP-Protocol-Version: 2025-11-25`, means the older one. Everything else is judged as 2026-07-28.
+  - 2026-07-28: `server/discover`, `tools/list` and `tools/call`.
+  - 2025-11-25: `initialize`, which needs no version header and always answers `2025-11-25`, whatever version was asked for; `notifications/initialized`, answered `202` with no body; `ping`, `tools/list` and `tools/call`.
+- **Which refusal wins,** when several apply: size (16 KiB at most), web page, the limit per network address, two credentials at once, token, the other limits, protocol version, headers against the body, method, tool, input. A foreign `Origin` may be refused even earlier, by today's CORS filter.
+- **A request from a web page is refused,** with or without a token: any `Origin` or `Sec-Fetch-Site` header, the rule that bearer tokens have today. **[needs verification]** that neither hosted agents nor desktop agents built on a browser engine send one, here and at the exchange and revoke routes.
 - **Tool input with an unknown field is refused.** The protocol's own `_meta` block, which carries the agent's name and tracing fields, is read only for the version and never logged.
 
 **Limits.** Today's rate limiter has one number for all routes, 30 a minute by default, counted per route and network address. Agents need more, and hosted agents share their company's addresses, so the build teaches it a number per purpose and a key other than the address:
@@ -87,7 +90,8 @@ Agents are in between. Claude Code [uses 2026-07-28](https://code.claude.com/doc
 | Connection | 60 a minute |
 | Owner, all connections together | 120 a minute |
 | API instance | 10 calls at once |
-| Network address, at the exchange and revoke routes | 30 a minute, as today |
+| Network address, at the exchange and revoke routes and each owner route that changes or checks something | 30 a minute, as today |
+| Owner, wrong answers when approving | 5, then closed (§4) |
 
 **Refusals.** Each is fixed text, with nothing from the request in it:
 
@@ -96,12 +100,16 @@ Agents are in between. Claude Code [uses 2026-07-28](https://code.claude.com/doc
 | Feature off | `404` on every new route, decided before the token check. Unknown `/api` addresses answer `401` today, so this is a rule of its own |
 | Too large | `413` |
 | From a web page | `403` |
+| A cookie and a token together | `400`, as today |
 | No token, or one that is wrong, expired or disconnected | `401` with `WWW-Authenticate`, naming the metadata address and the scope. All look the same |
 | Over a limit | `429` with `Retry-After`; `503` if the limits can't be checked |
-| Missing or mismatched headers; unknown version | `400` with `-32020`; `400` with `-32022` and the supported versions |
-| Unknown method; unknown tool or input | `404` with `-32601`; `-32602` |
+| 2026-07-28: missing or mismatched headers; unknown version; unknown method | `400` with `-32020`; `400` with `-32022` and the supported versions; `404` with `-32601` |
+| 2025-11-25: unknown method | `200` with `-32601` |
+| Unknown tool or input | `-32602` |
 | A domain that isn't a plain host name | A tool answer marked as an error |
-| A bad exchange | OAuth's own codes: `invalid_grant`, `invalid_request`, `invalid_client`, `invalid_target` |
+| A bad exchange | `400` with OAuth's own codes: `invalid_grant`, `invalid_request`, `invalid_client`, `invalid_target` |
+| Revoking an unknown or ended token | `200`, as for a live one, so the route tells nobody whether a token exists |
+| A bad approval request | §3 |
 
 **Why not the official Java library on the server.** [Version 2.2.0](https://github.com/modelcontextprotocol/java-sdk/releases) supports 2026-07-28, but its servers bring their own servlets, which the route catalog can't see, and one for each generation of the protocol. What Keynest needs is a few fixed JSON answers. The library's *client* and the official [conformance suite](https://github.com/modelcontextprotocol/conformance) are used in the tests instead, so the judge of correctness isn't our own code.
 
@@ -117,7 +125,7 @@ MCP's standard way is OAuth: the agent opens a browser, the person approves, and
 Step by step:
 
 1. The owner adds `https://<their Keynest>/api/v1/mcp` in the agent. Its first request has no token, so Keynest answers `401` and points to its metadata.
-2. The agent opens `https://<their Keynest>/connect` with its ID, return address, PKCE hash, scope, resource and a `state` value of its own. **This page is part of Manager Web.** Nothing is stored about a request that nobody has approved, so strangers can't fill the database.
+2. The agent opens `https://<their Keynest>/connect` with `response_type=code`, its ID, return address, PKCE hash and method, scope, resource and a `state` value of its own. **This page is part of Manager Web.** Nothing is stored about a request that nobody has approved, so strangers can't fill the database.
 3. The owner signs in if needed. The page asks the API to check the request, then shows what §4 describes.
 4. The owner gives fresh proof and chooses how long: **1, 7 or 30 days**, with 7 chosen.
 5. The API checks everything again, creates the connection and a one-time code that lasts 60 seconds, and gives the page the complete return address: code, `state` and issuer. The page sends the browser there.
@@ -125,11 +133,12 @@ Step by step:
 
 **The rules, all enforced on the server:**
 
+- **The request:** a repeated parameter is refused, an unknown one is ignored, and a missing scope means the one scope there is.
 - **PKCE with SHA-256 (`S256`), always.** A request without it, or with `plain`, is refused.
-- **The return address must match** one listed for that agent exactly. For `localhost`, `127.0.0.1` and `[::1]` only the port may differ, as [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) allows and Claude Code needs. Otherwise it must be `https`. Until the agent and the address are both known to be right, errors stay on the page and never redirect.
-- **The resource must be exactly this Keynest's MCP address,** at approval and at the exchange. It is stored with the connection and compared at each call, so moving Keynest to another address ends old connections.
-- **At the exchange,** the agent's ID must be the one approved, and a return address, if sent, must be the stored one.
-- **The code works once.** The exchange claims it in one database update, so two API instances can't both accept it. Its digest is kept while the connection lives. A second use ends the connection, because it means someone copied the code.
+- **The return address must match** one listed for that agent exactly. For `localhost`, `127.0.0.1` and `[::1]` only the port may differ, as [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) allows and Claude Code needs. Otherwise it must be `https`. Until the agent and the address are both known to be right, errors stay on the page and never redirect. After that, `invalid_request`, `invalid_scope`, `invalid_target`, `unsupported_response_type` and `access_denied` go back to the agent, with `state` and the issuer. **The API builds every such address,** for refusals too, so the page never makes one from its own URL.
+- **The resource must be exactly this Keynest's MCP address,** at approval and at the exchange. It is stored with the connection. When the API starts with another address, it ends connections made for the old one.
+- **At the exchange,** the agent's ID, the PKCE secret and, if sent, the return address must be right. A wrong one is refused and doesn't spend the code, so someone who only sees the code can't use it up.
+- **The code works once.** The exchange claims it in one database update, so two API instances can't both accept it. Its digest is kept while the connection lives. A second exchange with the right secret ends the connection, because the code and the secret were both copied. The cost: an agent that lost the answer and tries again has to be approved again.
 - **One scope,** `keynest:public-rules`. Asking for any other is refused.
 - **No secret for the agent itself.** Agents on a computer can't keep one, so none is issued or accepted.
 - **The exchange and revoke routes** take small form-encoded bodies and refuse browser pages, as the bearer sign-in routes do (ADR-0033 §1).
@@ -158,22 +167,24 @@ Step by step:
 
 - The name comes from Keynest's own list, or is the one the owner typed, never one the agent sends. The return address's host is always shown.
 - For an address on this computer, the page adds the warning above, because any program can claim to be Claude Code. For a website it says "claude.ai will be connected".
-- **Fresh proof** is the password, plus a code or passkey when two-step sign-in is on, with the same limits on wrong answers as the reveal unlock (ADR-0033 §2). The page offers a passkey first, because a passkey doesn't work on a copy of the page. Recovery codes aren't taken. With **Passkey required** on, neither are authenticator codes. It is more than public data needs. It makes a stolen session unable to connect an agent, and it is the ceremony step 5 will rely on.
+- **Fresh proof** is the password, plus a code or passkey when two-step sign-in is on. Recovery codes aren't taken. With **Passkey required** on, neither are authenticator codes. A passkey challenge gets a purpose of its own, so one made to unlock or to save an AI key can't approve an agent.
+- **Five wrong answers** close approving for that owner, in every session and on every API instance, until they sign in again or give a right answer. Each is counted before the answer is checked, as for saved AI keys (ADR-0041 §5), in a place that also works without two-step sign-in. The reveal unlock can't be the model: today it has only the per-address limit.
+- The proof is more than public data needs. It makes a stolen session unable to connect an agent, and it is the ceremony step 5 will rely on.
 - **Cancel** returns `access_denied`, with `state` and the issuer, to the agent.
 - The page can't be shown inside another site, as for all of Manager Web (`frame-ancestors 'none'`).
 
 **Account → Connected agents** lists each connection: the name, when it was approved, when it ends and the day it was last used, with **Disconnect**. Disconnecting needs no password, because it only takes access away.
 
-**A connection also ends** at its end date, on a password change, on "sign out everywhere", when a hand-added agent is removed, and when the agent signs out. The script for a restored database, `invalidate-restored-authority.sql`, deletes all of them. Turning the feature off refuses every call and ends all connections at the next start, as turning browser sessions off does today.
+**A connection also ends** at its end date, on a password change, on "sign out everywhere", when a hand-added agent is removed or a known one leaves the list, when the agent signs out, when its code is used twice, and when Keynest moves to another address. The script for a restored database, `invalidate-restored-authority.sql`, deletes all of them. Turning the feature off refuses every call and ends all connections at the next start, as turning browser sessions off does today.
 
-**Several at once.** An owner may connect the same agent on two computers, so a new approval doesn't replace an old one; the page says how many that agent already has. At 10 live connections the page asks the owner to disconnect one first. An approval whose code is never exchanged never shows as connected and is deleted after its 60 seconds.
+**Several at once.** An owner may connect the same agent on two computers, so a new approval doesn't replace an old one; the page says how many that agent already has. The API allows at most 10, checked under the owner's lock and counting approvals still waiting for their exchange; the page then asks the owner to disconnect one. An approval whose code isn't exchanged within its 60 seconds ends as "never used".
 
 ### 5. Which agents
 
 The owner chooses the agent, as they choose the AI provider ([ADR-0042](ADR-0042-any-ai-provider.md) §1).
 
 - **Known agents,** each an entry in code: name, client ID and return addresses, copied from the document the agent's maker publishes. The first is Claude Code, from [its document](https://claude.ai/oauth/claude-code-client-metadata) as read on December 31, 2026. Others are added in small PRs once their document has been read.
-- **Any other agent,** added by the owner on the Account page with a name and a return address. Keynest gives back a client ID to paste into the agent. Claude Code, VS Code and claude.ai's custom connectors all accept one ([Claude](https://claude.com/docs/connectors/building/authentication), [VS Code](https://zuplo.com/learn/mcp/compatibility/clients/vs-code.md)). It works for that owner only. At most 10 per owner.
+- **Any other agent,** added by the owner on the Account page with a name and a return address, which must be `https` or on this computer. Agents that return through an app address of their own (`name://…`) can't be added. Keynest gives back a client ID to paste into the agent. Claude Code, VS Code and claude.ai's custom connectors all accept one ([Claude](https://claude.com/docs/connectors/building/authentication), [VS Code](https://zuplo.com/learn/mcp/compatibility/clients/vs-code.md)). It works for that owner only. At most 10 per owner.
 
 **Keynest never downloads an agent's document. This departs from the specification,** which says that a server offering this kind of ID should fetch the document and must check what it fetched. Fetching would let anyone make Keynest's server call an address they choose, which ADR-0019 and IDEA-R05 rule out. Instead a person reads the document during review and copies it into code. The costs:
 
@@ -202,15 +213,19 @@ General advice is not to write one's own OAuth server, and that is right for a g
 
 ### 7. Storage and records
 
-- **`agent_connections`** is the record of who was allowed what: ID, owner, the agent's list ID or its hand-added ID, name, scope, resource, return address, approved, exchanged, end, how it ended and last-used day, plus the code's digest with its PKCE hash and the token's digest. When a connection ends, its digests are erased at once and the row is kept for 90 days, or for the operator's event retention time if that is set differently, so that an event can still be matched to the agent. The owner sees ended ones under **Past connections**.
+- **`agent_connections`** is the record of who was allowed what: ID, owner, the agent's list ID or its hand-added ID, name, scope, resource, return address, approved, exchanged, end, how it ended and last-used day, plus the code's digest with its PKCE hash and the token's digest. When a connection ends, its digests are erased at once and the row is kept for 90 days, or for the operator's event retention time if that is set differently, so that an event can still be matched to the agent. The owner sees ended ones, unused ones included, under **Past connections**.
 - **`agent_clients`:** the agents an owner added by hand, at most 10. Both tables go with the owner's account row.
 - **Not in `.keynest` exports.**
-- **Events:** `AGENT_APPROVE`, `AGENT_CONNECT` (the exchange), `AGENT_DISCONNECT` and `AGENT_CALL`, with the owner, the outcome, the connection's ID and, for a call, which of the three tools. `security_events` gets two columns for the last two. Never the domain, the input, the answer, a token or a code. The first three show under Recent activity. Calls don't, so that many calls can't push a reveal off the list.
+- **Events:** `AGENT_APPROVE`, `AGENT_CONNECT` (the exchange), `AGENT_END` (by the owner, the agent or Keynest itself) and `AGENT_CALL`, with the owner, the outcome, the connection's ID and, for a call, which of the three tools. `security_events` gets two columns for the last two. Never the domain, the input, the answer, a token or a code.
+  - The first three show under Recent activity. A code used twice shows as a refused `AGENT_CONNECT`.
+  - **Calls:** only the first call of each tool in each hour is recorded, so a busy agent can't fill the table. Calls don't show under Recent activity, so they can't push a reveal off it.
+  - A refused exchange or an unknown token names no owner. A right exchange does, although its route is public: the approval says whose it is.
+  - Deleting an account clears the connection's ID with the account's.
 - **Events can be dropped under load,** as all are today (ADR-0027 §7), because they never hold up a request. That is acceptable here, since the row above is written with the approval itself and calls read only public data. Step 5 can't rely on it: ADR-0020 requires a record that is certain before anything private is used.
 
 ### 8. Turning it on
 
-`KEYNEST_AGENT_TOOLS_ENABLED`, `false` by default. It needs browser sessions and `KEYNEST_BROWSER_ORIGIN`; without them Keynest doesn't start and says why. With it off, the new routes answer `404`, the page says the feature is off, and Account shows nothing new.
+`KEYNEST_AGENT_TOOLS_ENABLED`, `false` by default. It needs browser sessions and `KEYNEST_BROWSER_ORIGIN`; without them Keynest doesn't start and says why. With it off, the new routes answer `404` and Account shows nothing new. `/connect` is part of Manager Web, so it still opens; the `404` to its check tells it to say that this Keynest doesn't offer agent connections. Rows of past connections stay until their 90 days end.
 
 **The proxy must pass one more address to the API,** `/.well-known/oauth-authorization-server`, because agents look for it at the root of the site. Today every documented setup passes only `/api/v1`, and Manager Web answers anything else with its own page, which an agent can't read. The other metadata document lives under `/api/v1`, where the `401` points to it. The guide, `vercel_proxy_config.py` and the ingress checker change with the build. On the owner's test site it is one more routing rule.
 
@@ -223,7 +238,7 @@ General advice is not to write one's own OAuth server, and that is right for a g
 | ADR-0020: select a maintained authorization server before implementation | §6: Keynest's own, limited to §3, with an independent review before step 5 uses it |
 | ADR-0020: no user URLs in the first tools | Still none from a user. An agent may ask about a domain it names, answered from the pinned list only (§1) |
 | ADR-0020: choose client profile, resource address, scopes, lifetimes, approval page and proof, records and their retention, first tools and refusals before implementation | Chosen: §5, §3, §3, §3, §4, §7, §1 and §2 |
-| ADR-0027 §2 and §7: one rate limit number per route and network address; fixed event fields | A number per purpose and other keys (§2); two more event columns (§7) |
+| ADR-0027 §2 and §7: one rate limit number per route and network address; fixed event fields | A number per purpose and other keys (§2); two more event columns, and an owner on one public route's event (§7) |
 | The MCP specification: fetch and check an agent's document; short-lived tokens | A list reviewed by a person (§5); a token that lasts 1 to 30 days and can be ended at once (§3) |
 | ADR-0038 step 4: the MCP specification of 2025-11-25 | 2026-07-28, answering 2025-11-25 as well |
 | ADR-0038 step 4: "built-in policy rules and capability status only" | Adds the pinned website rules, if the owner agrees |
@@ -244,7 +259,7 @@ Step 5, a login for one task with the owner's approval, needs its own ADR. This 
 
 It comes after `keynest run` in the plan's order, and nothing in it depends on that work. Turning the switch off undoes it. A release without it ignores the two tables.
 
-**Checked by hand before step 2 merges:** Claude Code connected to the test site, by the owner. The site has to be opened first: it sleeps, takes minutes to wake, and Claude waits 10 seconds. Nobody can test other agents yet, and the guide says which were tried.
+**Checked by hand after step 2, before the guide says it works:** the owner turns the switch on at the test site, connects Claude Code and disconnects it. The test site follows `main`, so it can't be earlier. The site has to be opened first: it sleeps, takes minutes to wake, and Claude waits 10 seconds. Nobody can test other agents yet, and the guide says which were tried.
 
 ## Tests
 
@@ -252,25 +267,25 @@ The security tests live together under one name, run in CI and are described in 
 
 - **Nothing private gets out.** A seeded account holds marked values in every field: passwords, names, addresses, usernames, notes, its own rules, a saved AI key. Every tool, error, header, log line and event, in normal and TRACE logging, is searched for each value, plain, Base64, hex, URL-encoded and reversed. Two owners get byte-identical answers.
 - **Tokens stay in their lane.** Each kind of credential against each route in the catalog: an agent token opens the MCP route and otherwise nothing that an anonymous caller couldn't, and nothing else opens that route. Missing, wrong, expired, disconnected, two at once, in the address, with a cookie.
-- **Approval.** No or `plain` PKCE; wrong secret; code reused, late, or used by another agent; an exchange by another agent ID or with another return address; two exchanges at once on two instances; return address with another host, path, scheme, user name, extra dot or encoded slash; wrong resource or scope; the issuer on success and refusal; the page inside a frame; the return to `/connect` after sign-in, and to nowhere else; repeated parameters; a stolen session without fresh proof; approving twice at once; an approval page opened by an attacker's link.
+- **Approval.** No or `plain` PKCE; wrong secret; code reused, late, or used by another agent; an exchange by another agent ID or with another return address; two exchanges at once on two instances; return address with another host, path, scheme, user name, extra dot or encoded slash; wrong resource or scope; the issuer on success and refusal; the page inside a frame; the return to `/connect` after sign-in, and to nowhere else; repeated parameters; a stolen session without fresh proof; the fifth wrong answer across sessions and instances, with and without two-step sign-in; a passkey challenge made for another step; an 11th approval while others wait; approving twice at once; an approval page opened by an attacker's link.
 - **Endings.** Each way in §4, a changed Keynest address, and a token handed back, including between approval and exchange, and on two API instances.
 - **Input.** Oversized, deeply nested, duplicate keys, unknown fields, headers that disagree with the body, domains with Unicode, spaces, IP addresses and 254 characters, and a password sent as a domain, which appears nowhere.
 - **Hostile words.** Agent names and list entries with markup or instructions are shown as text.
 - **Refusals:** every row of §2's table, and `405` for `GET` and `DELETE` with and without a token.
 - **Limits:** each row of §2's table, and one owner's agents not using up another owner's limit.
-- **Off means off:** no route, no page, no row.
-- **Interoperability:** the conformance suite's server scenarios for both versions, and the official Java client, connecting for real. **[needs verification]** which of the suite's scenarios apply to a server with only tools.
+- **Off means off:** no new route answers, `/connect` asks for nothing, no Account section, no live connection.
+- **Interoperability:** an older agent's whole first conversation, with a version Keynest doesn't know; the conformance suite's server scenarios for both versions, and the official Java client, connecting for real. **[needs verification]** which of the suite's scenarios apply to a server with only tools.
 - **Core unaffected:** the existing suites pass with the switch on and off.
 
 ## What risk is left
 
 - **A program can pretend to be Claude Code** on the owner's computer. Keynest says it can't tell. It would get public rules.
-- **A copy of the approval page.** This step teaches owners to give their password on a page that a program opened. A false agent could open a look-alike and collect the password and a code, which would open the whole account. Only a passkey resists that. The page offers it first, and the guide says to look at the address. The risk exists for any sign-in page, and this feature makes such a page more normal.
+- **A copy of the approval page.** This step teaches owners to give their password on a page that a program opened. A false agent could open a look-alike and collect the password and an authenticator code, which would open the whole account. Having a passkey doesn't help, because the copy just asks for a code. Only the **Passkey required** switch stops it, and even then a recovery code typed into the copy works once (ADR-0034). The page and the guide say to look at the address. The risk exists for any sign-in page, and this feature makes such a page more normal.
 - **An attacker can send an approval link.** With a hosted agent, an owner who approves it could connect the *attacker's* agent account. Here that gives the attacker public data. The page names the website it connects to. Step 5 must close this before a login is at stake.
 - **Whoever copies the agent's file** can ask the same three questions until the end date or Disconnect.
 - **The agent's company** learns that this person uses Keynest, and where.
 - **Our own approval code** may have a flaw that tests and review missed (§6).
-- **A busy or hostile agent** costs database reads, up to the limits.
+- **A busy or hostile agent** costs a few small database reads and writes per call, up to the limits.
 
 **Threat model, when built:** T16 stops saying that the agent runtime is deferred. A new row covers agent connections: a false agent, a stolen token, a tricked approval and secrets in answers. The owner rates it with step 1. T25 gains the look-alike page.
 

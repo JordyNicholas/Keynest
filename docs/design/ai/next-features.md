@@ -11,7 +11,7 @@ It follows the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) and d
 3. How little text leaves the server, and what is the worst a wrong answer can do?
 4. How much of it is already built?
 
-The limits accepted with the plan hold for all of them: no names, addresses, usernames or secrets are taken from the Vault and sent to an AI provider, the person decides, and the companion fills nothing. Text that a person pastes can still hold something private. Each feature below says what is stripped or refused, and the page always shows the exact text before it goes. Each works with any provider the user picks ([ADR-0042](../../architecture/decisions/ADR-0042-any-ai-provider.md)).
+The limits accepted with the plan hold for all of them: no names, addresses, usernames or secrets are taken from the Vault and sent to an AI provider, the person decides, and the companion fills nothing. Text that a person pastes can still hold something private. So the page always shows the exact text before it goes, and today's refusal of text that holds the form's password or username stays wherever there is such a form. Each works with any provider the user picks ([ADR-0042](../../architecture/decisions/ADR-0042-any-ai-provider.md)).
 
 ## The list
 
@@ -32,12 +32,13 @@ The limits accepted with the plan hold for all of them: no names, addresses, use
 - **The stuck moment.** A notice arrives. Which login is it, was the password changed since, and where else is it used?
 - **Without AI:** type the site and the date. Keynest finds the logins there, says whether each password was changed since that date, lists the other logins that share it, and links to the site's change-password page.
 - **With AI:** paste the notice instead. The model fills fixed fields: the sites named, the date, and which kinds of data were exposed. The person checks them, and Keynest does the rest by itself. The model never learns what is in the Vault.
-- **If the answer is wrong,** the person sees it before the search, and the worst result is a password changed for nothing.
+- **If the answer is wrong,** the person can correct it before the search. The worst case is a missed site or a wrong date, which would make an exposed login look fine. So the result repeats the site and date it searched, and says "no login found for this site", never "you're safe".
 - **Fake notices are common.** Keynest uses only its own change-password links, never one from the notice, and says so.
 - **To settle in its ADR,** because each goes beyond what [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) and [ADR-0039](../../architecture/decisions/ADR-0039-policy-help.md) allow today:
   - A second pasted-text field, and a longer one. Today's limit is 2,048 characters, and many notices are longer.
   - What is taken out. A notice can hold a reset link, a temporary password or a code, and usually has the person's name and email address. Keynest would remove links, email addresses, the owner's saved usernames and long numbers on its own server, and refuse text that seems to hold a code or password. That is a best effort, not a guarantee: a name or a postal address can remain. So the page shows the text that is left, and the person sends it or not. Today's rule is stricter: it refuses text that holds the form's password or username.
   - It names a company the person has an account with. That comes from the paste, not from the Vault, as with rule text today.
+  - Showing the site the model named. Today no words from a model are ever shown. A site would appear only as a plain host name that also stands in the pasted text or that the person typed.
   - Its own success test.
 - **Not checked:** whether another password manager does this from a pasted notice. Others warn about known breaches from a shared list, which Keynest has only as an idea (roadmap C9).
 
