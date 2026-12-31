@@ -634,7 +634,7 @@ async function main() {
         'browser.sessionstore.interval.idle': 1000 },
     } : {
       ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' }),
-      headless: true, pipe: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
+      headless: process.env.KEYNEST_FIXTURE_HEADFUL !== '1', pipe: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
       args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking', '--ignore-certificate-errors',
         '--host-resolver-rules=MAP localhost 127.0.0.1'],
     });

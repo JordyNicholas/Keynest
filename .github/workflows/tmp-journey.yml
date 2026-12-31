@@ -1,0 +1,47 @@
+name: Temporary journey probe
+# Temporary: finds why Chrome keeps no field on disk in the browser journey. Removed before review.
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm ci --ignore-scripts --no-audit --prefix apps/manager-web
+          command -v xvfb-run google-chrome firefox; google-chrome --version
+          xvfb-run -a -s "-screen 0 1280x1000x24" node apps/manager-web/scripts/tmp-probe.mjs
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chrome, headful: "1" }
+          - { browser: firefox, headful: "0" }
+    env:
+      COMPOSE_PROJECT_NAME: keynest-tmp-${{ github.run_id }}
+      KEYNEST_FIXTURE_BROWSER_SESSION_ENABLED: "auto"
+      KEYNEST_FIXTURE_BROWSER: ${{ matrix.browser }}
+      KEYNEST_FIXTURE_HEADFUL: ${{ matrix.headful }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: docker compose -f deploy/docker-compose.yml -f scripts/fixtures/compose.browser-session.yml up --build -d
+      - run: |
+          npm ci --ignore-scripts --no-audit --prefix apps/manager-web
+          npm run build --prefix apps/manager-web
+          mkdir -p apps/manager-web/dist/manager-web-browser-cookie
+          cp -r apps/manager-web/dist/manager-web/browser apps/manager-web/dist/manager-web-browser-cookie/browser
+          scripts/fixtures/wait-api-ready.sh
+      - run: |
+          if [ "$KEYNEST_FIXTURE_BROWSER" = firefox ]; then export FIREFOX_BIN="$(command -v firefox)"; fi
+          xvfb-run -a -s "-screen 0 1280x1000x24" node apps/manager-web/scripts/verify-browser-session.mjs --disposable
