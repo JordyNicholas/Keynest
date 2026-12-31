@@ -373,7 +373,7 @@ async function passkeys(a, { email, owned, replacement, key, recoveryCodes, code
  * asks nothing more; and remove it. The fixture's API can't reach any provider (compose.browser-session.yml), so saving
  * reports an unchecked key and using it fails only once the key was read. Returns the step of the code it used.
  */
-async function savedAiKey(a, b, { browser, plainPage, profile, email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies }) {
+async function savedAiKey(a, b, { profile, email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies }) {
   const answered = (page, path) => page.waitForResponse(response => new URL(response.url()).pathname === path
     && response.request().method() === 'POST');
   const rows = () => sql(`SELECT COUNT(*) FROM account_ai_keys WHERE ${owned};`);
@@ -386,34 +386,34 @@ async function savedAiKey(a, b, { browser, plainPage, profile, email, owned, rep
   await b.waitForSelector('form input[name="label"]', { visible: true });
   await fillIn(b, 'form input[name="label"]', typedLabel);
 
-  // The check for the key below means something only if this browser, as launched here, does keep an ordinary field on
-  // disk while its tab is open. The time that takes is then the time the key stays in its field.
-  stage = 'AI_KEY_DISK_CONTROL';
-  const plain = await browser.newPage();
-  await plain.bringToFront();
-  await plain.goto(plainPage, { waitUntil: 'load' });
-  await plain.type('#control', diskControl);
-  const typedAt = Date.now();
-  while (!(await onDisk(profile, diskControl))) {
-    assert.ok(Date.now() - typedAt < 60000, 'the browser keeps an ordinary field on disk');
-    await new Promise(done => setTimeout(done, 500));
-  }
-  const keptAfter = Date.now() - typedAt;
-
-  stage = 'AI_KEY_SAVE';
+  stage = 'AI_KEY_DISK';
   await a.bringToFront();
   await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
   await clickOn(a, '#ai-settings summary');
   await settled(a, '#saved-key-add');
   await clickOn(a, '#saved-key-add');
   await fillIn(a, '#saved-key-value', aiKey);
-  // Twice as long as the ordinary field took, and looking all the while, since a browser can also rewrite its files.
-  for (const started = Date.now(); Date.now() - started < Math.max(6000, 2 * keptAfter);) {
-    assert.ok(!(await onDisk(profile, aiKey)), 'no AI key on disk while it is in its field');
-    await new Promise(done => setTimeout(done, 500));
+  // Not finding the key means something only if the browser wrote this very page to disk after the key was typed. So an
+  // ordinary field, added next to the key's form and filled after it, has to show up there first.
+  await a.evaluate(() => {
+    const form = document.createElement('form'), field = document.createElement('input');
+    field.id = field.name = 'disk-control';
+    form.append(field);
+    document.querySelector('#saved-key-form').after(form);
+  });
+  await fillIn(a, '#disk-control', diskControl);
+  const noKeyOnDisk = async () => assert.ok(!(await onDisk(profile, aiKey)), 'no AI key on disk while it is in its field');
+  for (let look = 1; !(await onDisk(profile, diskControl)); look++) {
+    assert.ok(look <= 60, 'the browser keeps an ordinary field on disk');
+    await noKeyOnDisk();
+    // A browser can miss one change; the next one makes it write the page again.
+    if (look % 10 === 0) await a.type('#disk-control', '.');
+    await new Promise(done => setTimeout(done, 1000));
   }
-  await plain.close();
-  await a.bringToFront();
+  for (let look = 0; look < 6; look++) { await noKeyOnDisk();await new Promise(done => setTimeout(done, 1000)); }
+  await a.evaluate(() => document.querySelector('#disk-control').form.remove());
+
+  stage = 'AI_KEY_SAVE';
   await clickOn(a, '#saved-key-save');
   await a.waitForSelector('#confirm-ai-key-password', { visible: true });
   await dialogSettled(a);
@@ -595,8 +595,6 @@ async function main() {
   /** A different site that tries a classic cross-site form POST. */
   const hostile = createHttpServer((req, res) => {
     res.setHeader('Content-Type', 'text/html');
-    // An ordinary field, whose text a browser does keep on disk to restore the tab: the control for the key's check.
-    if (req.url === '/plain') { res.end('<title>Control</title><form><input id="control" name="control"></form>');return; }
     res.end(`<form id="f" method="post" action="${ORIGIN}/api/v1/browser/logout" enctype="text/plain">`
       + '<input name="{}" value=""></form><script>document.getElementById("f").submit()</script>');
   });
@@ -634,7 +632,7 @@ async function main() {
         'browser.sessionstore.interval.idle': 1000 },
     } : {
       ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' }),
-      headless: process.env.KEYNEST_FIXTURE_HEADFUL !== '1', pipe: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
+      headless: true, pipe: true, dumpio: false, userDataDir: profile, acceptInsecureCerts: true,
       args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking', '--ignore-certificate-errors',
         '--host-resolver-rules=MAP localhost 127.0.0.1'],
     });
@@ -1225,7 +1223,7 @@ async function main() {
     for (const entry of await cookies()) remember(entry.value);
     assert.equal(sql(`SELECT COUNT(*) FROM account_recovery_codes WHERE used_at IS NOT NULL AND ${owned};`), '1',
       'the recovery code is spent');
-    const aiKeyStep = await savedAiKey(a, b, { browser, plainPage: `http://127.0.0.1:${hostile.address().port}/plain`, profile, email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies });
+    const aiKeyStep = await savedAiKey(a, b, { profile, email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies });
     await clickOn(a, '.session-controls button');
     await a.waitForSelector('#home-heading', { visible: true });
 
