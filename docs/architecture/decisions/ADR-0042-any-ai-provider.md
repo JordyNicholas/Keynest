@@ -46,7 +46,7 @@ Saved keys cover OpenAI, but how OpenAI answers the key check is unverified, as 
 
 With more than one provider offered and no saved key, Manager Web selects none in advance. Today it selects the first.
 
-ADR-0038's fixed rules hold unchanged: the person decides, secrets never reach a model, two parsers run before anyone sees a proposal, no item names, addresses or usernames go to a provider, and AI is off by default.
+ADR-0038's fixed rules hold, apart from the size, time and retry limits amended in §8: the person decides, secrets never reach a model, two parsers run before anyone sees a proposal, no item names, addresses or usernames go to a provider, and AI is off by default.
 
 ### 2. Why users don't type addresses
 
@@ -106,7 +106,7 @@ Only environment settings set these, so no page or account can. A wrong setting 
 
 - **`private`** allows `http` or `https`, and only loopback and private addresses: `127/8`, `::1`, `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`.
 - **`public`** needs `https`, a certificate that checks out and `KEY=user`, and allows only global unicast addresses.
-- **Always refused:** link-local addresses, which include the usual cloud metadata one (`169.254.169.254`); the metadata addresses inside allowed ranges, `fd00:ec2::254`, `100.100.100.200` and `168.63.129.16`; multicast, broadcast and unspecified addresses; and the IPv6 ranges that carry an IPv4 address (NAT64, 6to4, Teredo). Java already turns an IPv4-mapped address into IPv4, and it is judged as that.
+- **Always refused:** link-local addresses, which include the usual cloud metadata one (`169.254.169.254`); the metadata addresses inside allowed ranges, at least `fd00:ec2::254` (AWS), `fd20:ce::254` (Google), `100.100.100.200` (Alibaba) and `168.63.129.16` (Azure), checked against each cloud's documentation again when this is built; multicast, broadcast and unspecified addresses; and the IPv6 ranges that carry an IPv4 address (NAT64, 6to4, Teredo). Java already turns an IPv4-mapped address into IPv4, and it is judged as that.
 - **Checked before every request, not once.** Keynest looks the name up, and refuses if any address in the answer is of the wrong kind.
   - **With `http`** it puts the address it just checked in the request's address, so nothing is looked up again. The server then sees that address and not its name in the `Host` header. A server that needs its name there has to use `https`.
   - **With `https`** Java looks the name up a second time, so a DNS answer that changes in between can still cause a connection and a failed handshake with a wrong host. The certificate must match the configured name before the request, the text or the key is sent. A certificate from a private authority works once the operator adds that authority to Java's trust store. Checking is never turned off.
@@ -161,13 +161,13 @@ The owner can't test most of these. So a provider and model pair has one of two 
 
 **Moving to tried.** Anyone with a key can run the existing script, which step 1 teaches to take any offered provider. The bar stays 16 of 20, the first complete run counts, and the result page names the provider and model. The current 20 texts may be used for each provider as long as the shared instructions and fields haven't changed since run 3, because nothing was tuned on them. A change to those needs 20 new texts. A pair that runs and misses the bar loses the rules suggestion and keeps the explanation.
 
-**If the owner wants to try some for free:** Groq has a [free plan](https://console.groq.com/docs/rate-limits), OpenRouter has [free models](https://openrouter.ai/docs/faq) and Mistral has a [free plan without a card](https://help.mistral.ai/en/articles/450104-how-can-i-try-the-api-for-free-with-the-experiment-plan). Any one would try the shared adapter with a real key.
+**If the owner wants to try some for free:** Groq's [free plan](https://console.groq.com/docs/rate-limits) is the simplest way to try the shared adapter with a real key. Mistral has a [free plan without a card](https://help.mistral.ai/en/articles/450104-how-can-i-try-the-api-for-free-with-the-experiment-plan), but may train on what is sent to it. OpenRouter has [free models](https://openrouter.ai/docs/faq), but few may meet the data limits Keynest asks for, so a failure there says little about the adapter.
 
 ### 7. The adapters
 
 **All of them** keep Gemini's rules: the shared transport, no tools, no streaming, no earlier turns, a strict answer reader, and only fixed error codes, never a provider's text. Two rules change for all:
 
-- **Room for models that always think.** The limit stays 512 output tokens where thinking can be turned off. Some models, such as Kimi's K3 series, always think, and thinking counts against the limit. Their entries ask for the least thinking and allow 2,048. As `GeminiProvider` does today, each entry has a small table of model families and their thinking setting. A model the table doesn't know gets no thinking setting and the higher limit, so an operator's existing `KEYNEST_AI_OPENAI_MODEL` keeps working. The time and answer-size limits don't change.
+- **Room for models that always think.** The limit stays 512 output tokens where thinking can be turned off. Some models, such as Kimi's K3 series, always think, and thinking counts against the limit. Their entries ask for the least thinking and allow 2,048. As `GeminiProvider` does today, each entry has a small table of model families and their thinking setting. A model the table doesn't know gets no thinking setting and the higher limit, so an operator's existing `KEYNEST_AI_OPENAI_MODEL` keeps working. The models Gemini's table already knows keep 512, as run 3 used. For listed providers, the time and answer-size limits don't change.
 - **Retry.** An answer with `x-should-retry: false` is never retried. Anthropic's 529, "temporarily overloaded", counts like the 503 that already gets one more attempt.
 
 **OpenAI, repaired.** It sends the lowest reasoning effort the model allows. It accepts `reasoning` items, and messages whose [`phase`](https://javadoc.io/static/com.openai/openai-java/4.42.0/com/openai/models/responses/ResponseOutputMessage.Phase.html) is `commentary`, without reading them. It needs exactly one other message, with `phase` absent or `final_answer`. Any other item is refused. HTTP 429 answers `AI_RATE_LIMITED`. The suggested model is `gpt-6-luna`, the [cheapest current one](https://developers.openai.com/api/docs/models/gpt-6-luna.md), which allows reasoning to be off. OpenAI lists no dated version of it, so it can change without notice.
@@ -179,9 +179,9 @@ The owner can't test most of these. So a provider and model pair has one of two 
 - `POST https://api.anthropic.com/v1/messages`, with the key in `x-api-key` and [`anthropic-version: 2026-10-21`](https://platform.claude.com/docs/en/api/versioning).
 - The fixed instruction goes in `system`, the same single user message as the other adapters, and the schema in `output_config.format`. The schema fits Anthropic's [limits](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules): it has five fields that may be null, and [16 are allowed](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/earlier-models).
 - An answer counts only with `stop_reason: "end_turn"` and exactly one text block. Thinking blocks before it are skipped. A refusal, a cut-off answer or `schema_enforcement_failed`, which only later models give, is `AI_INVALID_OUTPUT`.
-- [Errors](https://platform.claude.com/docs/en/api/errors): 401 and 403 mean a refused key, 429 a limit, anything else unavailable. A billing problem is 402, and a spending limit is 400, so the guide explains both.
+- [Errors](https://platform.claude.com/docs/en/api/errors): 401 and 403 mean a refused key, 429 a limit, anything else unavailable. A billing problem is 402, and a spending limit is 400 or a 429 that keeps coming back, so the guide explains them.
 - The key check is [`GET /v1/models/{model}`](https://platform.claude.com/docs/en/api/models/retrieve): 200 accepts, 401 refuses, anything else saves unchecked.
-- The suggested model is `claude-haiku-5-5`, with [thinking turned off](https://platform.claude.com/docs/en/build-with-claude/thinking/turn-off). Anthropic's [model page](https://platform.claude.com/docs/en/models/overview) lists it for tasks such as extraction, says every model ID is a pinned version, and [its retirement](https://platform.claude.com/docs/en/about-claude/model-deprecations) is not before October 7, 2027.
+- The suggested model is `claude-haiku-5-5`, with [thinking turned off](https://platform.claude.com/docs/en/build-with-claude/thinking/turn-off). Anthropic's [model page](https://platform.claude.com/docs/en/models/overview) lists it for tasks such as extraction, [its ID is a pinned version](https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions), and [its retirement](https://platform.claude.com/docs/en/about-claude/model-deprecations) is not before October 7, 2027.
 
 **What a request costs the user.** At requests this size, `claude-haiku-5-5` and `gpt-6-luna` both cost $0.10 per million input tokens and $0.50 per million output tokens. A rules suggestion is roughly 1,500 tokens in and 200 out by the maintainer's estimate, so about $0.00025. Either account may need prepaid credit first.
 
@@ -219,9 +219,9 @@ Each step is its own PR with a review and the owner's yes.
 
 | Step | What | What changes for security |
 | --- | --- | --- |
-| 1 | OpenAI repaired, the list with its setting, the tried label and data notices, for OpenAI and Gemini | No new destination. The OpenAI answer reader accepts two more kinds of item, unread |
+| 1 | OpenAI repaired, the list with its setting, the tried label and data notices, for OpenAI and Gemini | No new destination. The OpenAI answer reader accepts two more kinds of item, unread. A limit of 2,048 tokens for OpenAI and Gemini models Keynest doesn't know |
 | 2 | Anthropic | One new address. One more retried status |
-| 3 | The shared Chat adapter with Kimi, Mistral, Groq and OpenRouter, and DeepSeek on the Responses adapter | Five new addresses, two of whose companies say they train on text by default. A higher token limit for models that always think |
+| 3 | The shared Chat adapter with Kimi, Mistral, Groq and OpenRouter, and DeepSeek on the Responses adapter | Five new addresses, three of whose companies say they may train on text unless the user opts out. A higher token limit for models that always think |
 | 4 | Custom servers, the Compose file and the test with a real small model | **The largest change:** the first address not fixed in code, the first plain `http` and the first request without a key |
 | 5 | More providers from the list, a small PR each | One new address each |
 
@@ -230,7 +230,7 @@ Guides and the threat model change with each step. Turning a step's setting off 
 ## Open choices for the owner, with the maintainer's suggestions
 
 1. **May Keynest offer providers nobody has tried with a real key?** Suggestion: yes, with the label in §6, and only when the operator names them. The other way is to hold each one back until someone runs the test, which could leave most of the list unavailable for a long time.
-2. **Which providers first?** Suggestion: OpenAI, Anthropic, then Kimi, DeepSeek, Mistral, Groq and OpenRouter together, then your own servers. Kimi and DeepSeek say they may train on what is sent, which the page tells the user before they choose.
+2. **Which providers first?** Suggestion: OpenAI, Anthropic, then Kimi, DeepSeek, Mistral, Groq and OpenRouter together, then your own servers. Kimi, DeepSeek and Mistral say they may train on what is sent unless the user opts out, and Mistral's free plan may too. The page tells the user before they choose.
 3. **Accept the design, built in the steps above?** Suggestion: yes.
 
 ## What risk is left
