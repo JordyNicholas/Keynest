@@ -504,6 +504,63 @@ describe('BrowserSessionService (#413 slice 4)', () => {
   });
 
   /** #413 slice 8c: owner operations on the browser session. */
+  describe('confirming saved AI keys (ADR-0041 §5)', () => {
+    const CONFIRM = '/api/v1/account/ai-keys/confirm';
+    const confirmation = { until: '2026-12-31T22:00:00Z', usesLeft: 50, saveUntil: null };
+
+    it('takes the new CSRF value, keeps the session marker that forms watch, and tells other tabs', async () => {
+      configure();
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf', true);
+      const marker = auth.token();
+      const told: unknown[] = [];const channel = new BroadcastChannel(BROWSER_SESSION_CHANNEL);channel.onmessage = event => told.push(event.data);
+      const result = sessions.confirmAiKeys({ password: PASSWORD, code: '123456' });
+      const request = await next(CONFIRM);
+      control(request, 'session-csrf');
+      expect(request.request.body).toEqual({ password: PASSWORD, code: '123456' });
+      request.flush({ csrf: 'new-csrf', expiresAt: '2027-01-01T00:00:00Z', confirmation });
+      expect(await result).toEqual({ outcome: 'done', confirmation });
+      expect(auth.token()).toBe(marker);expect(auth.emailVerified()).toBe(true);
+      expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('new-csrf');
+      await new Promise(resolve => setTimeout(resolve, 20));channel.close();
+      expect(told).toEqual(['signed-in']);
+    });
+
+    it('changes nothing on a wrong answer', async () => {
+      configure();
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+      const result = sessions.confirmAiKeys({ code: '000000' });
+      (await next(CONFIRM)).flush({ error: 'AI_KEY_CODE_INCORRECT' }, { status: 403, statusText: 'Forbidden' });
+      expect(await result).toEqual({ outcome: 'refused', status: 403, error: 'AI_KEY_CODE_INCORRECT' });
+      expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+    });
+
+    it('checks the session once when the answer is lost, and signs the tab out only if the server did', async () => {
+      configure();
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+      const kept = sessions.confirmAiKeys({ code: '123456' });
+      (await next(CONFIRM)).error(new ProgressEvent('error'));
+      (await next(BOOTSTRAP)).flush({ authenticated: true, email: 'owner@example.invalid', csrf: 'fresh-csrf' });
+      expect(await kept).toEqual({ outcome: 'uncertain' });
+      expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('fresh-csrf');
+
+      const ended = sessions.confirmAiKeys({ code: '123456' });
+      (await next(CONFIRM)).flush({ error: 'AI_KEY_FAILED' }, { status: 503, statusText: 'Service Unavailable' });
+      (await next(BOOTSTRAP)).flush(null, { status: 401, statusText: 'Unauthorized' });
+      expect(await ended).toEqual({ outcome: 'refused', status: 503, error: 'AI_KEY_FAILED' });
+      expect(auth.signedIn()).toBe(false);
+    });
+
+    it('asks for a passkey by the step it is for', async () => {
+      configure();
+      auth.setBrowserSession('owner@example.invalid', 'session-csrf');
+      const check = sessions.passkeyCheck('ai-key-use');
+      const request = await next('/api/v1/browser/passkey-check');
+      expect(request.request.body).toEqual({ purpose: 'ai-key-use' });
+      request.flush({ error: 'browser_passkey_none' }, { status: 409, statusText: 'Conflict' });
+      expect((await check).outcome).toBe('refused');
+    });
+  });
+
   describe('owner operations', () => {
     const LOGOUT_ALL = '/api/v1/browser/logout-all';
     const CHANGE = '/api/v1/browser/password';

@@ -1,12 +1,14 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, DestroyRef, ElementRef, Injector, Signal, computed, effect, inject, input, model, output, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription, finalize } from 'rxjs';
+import { Subscription, defer, finalize } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { MatButtonModule } from '@angular/material/button';
 import { CompanionReading, itemRulesInputError, itemRulesMessage, normalizeItemRules } from './item-rules';
 import { SiteRulesLookup, siteRulesDifferences } from './site-rules';
 import { freeTierNote } from '../ai-providers';
+import { SavedAiKeys, savedKeyFailure } from '../ai-keys/saved-ai-keys';
+import { SavedKeyNoteComponent } from '../ai-keys/saved-key-note.component';
 import { ProviderKeyInputDirective } from '../../ui/provider-key-input.directive';
 import { RulesSuggestion, SUGGEST_TEXT_MAX_LENGTH, SuggestionNotes, suggestTextError, suggestionFailure, suggestionNone, suggestionNotes } from './rules-suggestion';
 
@@ -27,7 +29,7 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
  */
 @Component({
   selector: 'kn-item-rules-editor',
-  imports: [MatButtonModule, NgTemplateOutlet, ProviderKeyInputDirective],
+  imports: [MatButtonModule, NgTemplateOutlet, ProviderKeyInputDirective, SavedKeyNoteComponent],
   templateUrl: './item-rules-editor.component.html',
   styleUrls: ['../page-shared.css', './item-rules-editor.component.css'],
 })
@@ -89,6 +91,11 @@ export class ItemRulesEditorComponent {
   });
 
   readonly suggestion = inject(RulesSuggestion);
+  /** The owner's saved keys, shared with the policy explanation (ADR-0041 §9). */
+  readonly savedKeys = inject(SavedAiKeys);
+  private readonly another = signal(false);
+  /** The saved key a suggestion will use, or null when the owner gives one. */
+  readonly savedKey = computed(() => (this.another() ? null : this.savedKeys.forChosen()));
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
@@ -104,13 +111,13 @@ export class ItemRulesEditorComponent {
   readonly byHandOpen = signal(false);
   /** Rules were on the form before the server said what it offers: the field stays, even if the owner clears it. */
   private readonly hadText = signal(false);
-  readonly ready = computed(() => this.suggestion.loaded() || this.hadText());
+  readonly ready = computed(() => (this.suggestion.loaded() && this.savedKeys.loaded()) || this.hadText());
   private request?: Subscription;
 
   constructor() {
     this.focusOnRefusal();
     // Whether the server offers suggestions is read once per session, when the owner first opens this section.
-    effect(() => { if (this.open()) untracked(() => this.suggestion.check()); });
+    effect(() => { if (this.open()) untracked(() => { this.suggestion.check();this.savedKeys.loadForUse(); }); });
     this.destroyRef.onDestroy(() => this.request?.unsubscribe());
     // The confirmed rules show in the field; a page reading with one field fills it, unconfirmed.
     effect(() => {
@@ -232,22 +239,47 @@ export class ItemRulesEditorComponent {
     this.suggestError.set(null);
   }
 
-  /** ADR-0039 §2: asks for rules from the pasted text; the answer only fills the field. The key is cleared at once. */
-  suggest(keyInput: HTMLInputElement): void {
+  chooseProvider(id: string): void {
+    this.suggestion.choose(id);
+    this.another.set(false);
+    const field = this.aiKey()?.nativeElement;
+    if (field) field.value = '';
+  }
+
+  useAnotherKey(): void {
+    this.another.set(true);
+    this.focusAfterRender(this.aiKey);
+  }
+
+  useSavedKey(): void {
+    this.another.set(false);
+    afterNextRender(() => this.ask()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /**
+   * ADR-0039 §2: asks for rules from the pasted text; the answer only fills the field. A key given for this request is
+   * cleared at once. With a saved key, the first request of a session asks for a code or a passkey, then goes on.
+   */
+  suggest(): void {
     if (this.suggesting() || this.disabled()) return;
-    const key = keyInput.value;
-    keyInput.value = '';
+    const usesSaved = this.savedKey() !== null;
+    const keyInput = this.aiKey()?.nativeElement;
+    const key = usesSaved ? null : keyInput?.value ?? '';
+    if (keyInput) keyInput.value = '';
     const text = this.siteText();
     const refused = suggestTextError(text, this.secrets()());
     if (refused) { this.suggestError.set(refused);return; }
-    if (!/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter the ${this.providerName()} API key without spaces.`);return; }
+    if (key !== null && !/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter the ${this.providerName()} API key without spaces.`);return; }
     const session = this.auth.token();
     this.suggestError.set(null);
-    // The last suggestion's rules belong to the last text; without an answer to this one there is nothing to use.
-    if (this.notes() && !this.confirmed()) this.text.set('');
-    this.notes.set(null);
-    this.suggesting.set(true);
-    this.request = this.suggestion.suggest(text, key)
+    const send = () => defer(() => {
+      // The last suggestion's rules belong to the last text; without an answer to this one there is nothing to use.
+      if (this.notes() && !this.confirmed()) this.text.set('');
+      this.notes.set(null);
+      this.suggesting.set(true);
+      return this.suggestion.suggest(text, key);
+    });
+    this.request = (usesSaved ? this.savedKeys.use(send) : send())
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.suggesting.set(false)))
       .subscribe({
         next: (answer) => {
@@ -265,7 +297,8 @@ export class ItemRulesEditorComponent {
         error: (failure) => {
           if (this.auth.token() !== session) return;
           const code = failure?.error?.error;
-          this.suggestError.set(suggestionFailure(failure?.status ?? 0, code, this.providerName()));
+          this.suggestError.set((usesSaved && savedKeyFailure(code, this.providerName()))
+            || suggestionFailure(failure?.status ?? 0, code, this.providerName()));
           if (code === 'AI_INVALID_OUTPUT') this.byHandOpen.set(true);
         },
       });

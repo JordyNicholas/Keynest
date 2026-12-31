@@ -8,6 +8,7 @@ import { API_BASE_URL } from '../../injectionTokens';
 import { TwoStepSignInComponent } from './two-step-sign-in.component';
 
 const URL = '/api/v1/account/second-factor';
+const AI_KEYS = '/api/v1/account/ai-keys';
 const OFF = { enabled: false, enabledAt: null, recoveryCodesLeft: 0, setupAvailable: true };
 const ON = { enabled: true, enabledAt: '2026-12-16T10:00:00Z', recoveryCodesLeft: 10, setupAvailable: true };
 const CODES = ['AAAA-BBBB-CCCC-DDDD', 'EEEE-FFFF-GGGG-HHHH', 'JJJJ-KKKK-LLLL-MMMM', 'NNNN-PPPP-QQQQ-RRRR', 'SSSS-TTTT-UUUU-VVVV',
@@ -90,7 +91,13 @@ describe('Account two-step sign-in (ADR-0029 §7)', () => {
 
   it('turns it off with a recovery code and reports a wrong code without leaving the step', () => {
     const { fixture, component, host } = open(ON);
-    component.begin('disable');
+    component.begin('disable');fixture.detectChanges();
+    expect(host.querySelector('#two-step-saved-keys')).toBeNull();
+    // ADR-0041 §4: turning it off deletes the saved AI keys, so this step says so first when there are any.
+    http.expectOne(AI_KEYS).flush({ available: true, secondFactor: true, providers: [], keys: [{ providerId: 'gemini',
+      providerName: 'Google Gemini', savedAt: '2026-12-31T10:00:00Z', lastUsedAt: null, refusedAt: null }] });
+    fixture.detectChanges();
+    expect(host.querySelector('#two-step-saved-keys')?.textContent).toContain('deletes the AI provider keys');
     component.password.set('Synthetic account passphrase!42');component.code.set('000000');component.disable();
     http.expectOne(`${URL}/disable`).flush({ code: 'SECOND_FACTOR_CODE_INVALID' }, { status: 403, statusText: 'Forbidden' });
     expect(component.stage()).toBe('disable');expect(component.error()).toContain('not accepted');
@@ -104,6 +111,7 @@ describe('Account two-step sign-in (ADR-0029 §7)', () => {
     request.flush({ enabled: false });
     expect(component.stage()).toBe('status');expect(component.notice()).toContain('off');
     http.expectOne(URL).flush(OFF);
+    http.expectOne(AI_KEYS).flush({ available: true, secondFactor: false, providers: [], keys: [] });
   });
 
   it('says when the server keeps setup closed, and drops secrets when the session changes', () => {

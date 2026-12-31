@@ -1,0 +1,198 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
+import { provideRouter } from '@angular/router';
+import { of } from 'rxjs';
+import { AuthService, BROWSER_CSRF_HEADER } from '../../auth/auth.service';
+import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
+import { SavedAiKeys } from './saved-ai-keys';
+import { SavedAiKeysComponent } from './saved-ai-keys.component';
+
+const URL = '/api/v1/account/ai-keys';
+const SECRET = 'synthetic-provider-key-1';
+const LATER = '2999-01-01T00:00:00Z';
+const KEY = { providerId: 'gemini', providerName: 'Google Gemini', savedAt: '2026-12-31T10:00:00Z', lastUsedAt: null, refusedAt: null };
+const BOTH = [{ id: 'openai', name: 'OpenAI' }, { id: 'gemini', name: 'Google Gemini' }];
+const EMPTY = { available: true, secondFactor: true, providers: BOTH, keys: [] as object[], uses: 0, usesSince: null as string | null, confirmation: null as object | null };
+const PROVEN = { until: LATER, usesLeft: 50, saveUntil: LATER };
+
+describe('Saved AI keys (ADR-0041)', () => {
+  let http: HttpTestingController;
+  let answers: unknown[];
+  let ask: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    sessionStorage.clear();localStorage.clear();
+    answers = [];
+    ask = vi.fn(() => ({ afterClosed: () => of(answers.shift()) }));
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
+      { provide: MatDialog, useValue: { open: ask } }] });
+    http = TestBed.inject(HttpTestingController);
+    TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
+  });
+  afterEach(() => {
+    http.verify();TestBed.inject(AuthService).clearSession();
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain(SECRET);
+  });
+
+  const listed = (body: object) => http.expectOne({ url: URL, method: 'GET' }).flush(body);
+  function open(body: object) {
+    const fixture = TestBed.createComponent(SavedAiKeysComponent);fixture.detectChanges();
+    listed(body);fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const click = (selector: string) => { host.querySelector<HTMLButtonElement>(selector)!.click();fixture.detectChanges(); };
+    const submit = (key: string) => {
+      host.querySelector<HTMLInputElement>('#saved-key-value')!.value = key;
+      host.querySelector('#saved-key-form')!.dispatchEvent(new Event('submit', { cancelable: true }));fixture.detectChanges();
+    };
+    return { fixture, host, click, submit };
+  }
+
+  describe('the section in Account settings', () => {
+    it('points to two-step sign-in while it is off, and says when the server has the feature off', () => {
+      const off = open({ ...EMPTY, secondFactor: false });
+      expect(off.host.querySelector('#saved-keys-two-step a')!.getAttribute('href')).toBe('/account#two-step-sign-in');
+      expect(off.host.querySelector('#saved-key-add')).toBeNull();
+      const disabled = open({ ...EMPTY, available: false, providers: [], keys: [KEY] });
+      expect(disabled.host.querySelector('#saved-keys-off')!.textContent).toContain('You can still remove them');
+      expect(disabled.host.querySelector('.saved-key-replace')).toBeNull();
+      expect(disabled.host.querySelector('.saved-key-remove')).not.toBeNull();
+    });
+
+    it('asks who it is before it sends the key, keeps the key in its field until then, and never shows it again', () => {
+      const { fixture, host, click, submit } = open(EMPTY);
+      click('#saved-key-add');
+      const select = host.querySelector<HTMLSelectElement>('#saved-key-provider')!;
+      select.value = 'gemini';select.dispatchEvent(new Event('change'));fixture.detectChanges();
+      const field = host.querySelector<HTMLInputElement>('#saved-key-value')!;
+      expect(field.type).toBe('text');
+      expect(field.getAttribute('autocomplete')).toBe('one-time-code');
+      expect(field.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write the key to their session files
+      submit('has a space');
+      expect(host.textContent).toContain('without spaces');expect(ask).not.toHaveBeenCalled();
+
+      answers = [undefined];submit(SECRET);
+      expect(ask).toHaveBeenCalledTimes(1);expect(ask.mock.calls[0][1].data).toBe('save');
+      http.expectNone({ url: URL, method: 'POST' });
+      expect(field.value).toBe(SECRET);
+
+      answers = [PROVEN];submit(SECRET);
+      const request = http.expectOne({ url: URL, method: 'POST' });
+      expect(field.value).toBe('');
+      expect(request.request.body).toEqual({ providerId: 'gemini' });
+      expect(request.request.headers.get('X-Keynest-AI-Key')).toBe(SECRET);
+      expect(request.request.headers.get(BROWSER_CSRF_HEADER)).toBe('session-csrf');
+      expect(host.textContent).toContain('Checking the key with Google Gemini');
+      request.flush({ key: KEY, checked: true });
+      listed({ ...EMPTY, keys: [KEY], confirmation: PROVEN });fixture.detectChanges();
+      expect(host.querySelector('#saved-keys-notice')!.textContent).toBe('Google Gemini accepted this key, and Keynest saved it.');
+      expect(host.querySelector('#saved-key-form')).toBeNull();
+      expect(host.innerHTML).not.toContain(SECRET);
+    });
+
+    it('lets a mistyped key be corrected without a new code, and says when a key could not be checked', () => {
+      const { fixture, host, click, submit } = open({ ...EMPTY, keys: [KEY], confirmation: PROVEN });
+      click('.saved-key-replace');
+      expect(host.querySelector('#saved-key-provider')).toBeNull();
+      submit(SECRET);
+      http.expectOne({ url: URL, method: 'POST' }).flush({ error: 'AI_KEY_NOT_ACCEPTED' }, { status: 400, statusText: 'Bad Request' });
+      fixture.detectChanges();
+      expect(host.textContent).toContain('Google Gemini did not accept this key, so Keynest didn’t save it.');
+      submit(SECRET);
+      http.expectOne({ url: URL, method: 'POST' }).flush({ key: KEY, checked: false });
+      listed({ ...EMPTY, keys: [KEY] });fixture.detectChanges();
+      expect(ask).not.toHaveBeenCalled();
+      expect(host.querySelector('#saved-keys-notice')!.textContent).toContain('couldn’t check it with Google Gemini');
+    });
+
+    it('asks again and sends the same key when the server no longer has the proof', () => {
+      const { click, submit } = open({ ...EMPTY, keys: [KEY], confirmation: PROVEN });
+      click('.saved-key-replace');answers = [PROVEN];submit(SECRET);
+      http.expectOne({ url: URL, method: 'POST' }).flush({ error: 'AI_KEY_PROOF_REQUIRED' }, { status: 403, statusText: 'Forbidden' });
+      expect(ask).toHaveBeenCalledTimes(1);
+      const again = http.expectOne({ url: URL, method: 'POST' });
+      expect(again.request.headers.get('X-Keynest-AI-Key')).toBe(SECRET);
+      again.flush({ key: KEY, checked: true });listed(EMPTY);
+    });
+
+    it('checks the list when saving gets no answer', () => {
+      const { fixture, host, click, submit } = open({ ...EMPTY, keys: [KEY], confirmation: PROVEN });
+      click('.saved-key-replace');submit(SECRET);
+      http.expectOne({ url: URL, method: 'POST' }).error(new ProgressEvent('error'));
+      listed({ ...EMPTY, keys: [KEY] });fixture.detectChanges();
+      expect(host.textContent).toContain('Check the list to see whether the key was saved');
+    });
+
+    it('removes a key after one question, says where else to revoke it, and takes a missing one as removed', () => {
+      const { fixture, host, click } = open({ ...EMPTY, keys: [KEY] });
+      click('.saved-key-remove');
+      http.expectNone(`${URL}/gemini/remove`);
+      click('#saved-key-remove-confirm');
+      http.expectOne(`${URL}/gemini/remove`).flush({ error: 'AI_SAVED_KEY_MISSING' }, { status: 404, statusText: 'Not Found' });
+      listed(EMPTY);fixture.detectChanges();
+      expect(host.querySelector('#saved-keys-notice')!.textContent).toContain('also revoke it at Google.');
+      expect(host.querySelector('#saved-keys-list')).toBeNull();
+    });
+
+    it('shows a refusal, the last use and about how many uses, and since when', () => {
+      const { host } = open({ ...EMPTY, uses: 3, usesSince: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+        keys: [{ ...KEY, lastUsedAt: '2026-12-31T11:00:00Z', refusedAt: '2026-12-31T12:00:00Z' }] });
+      expect(host.textContent).toContain('Google Gemini refused this key on');
+      expect(host.textContent).toContain('Last used on');
+      expect(host.textContent).toMatch(/used about 3 times since /);
+    });
+
+    it('drops anything malformed the server might send', () => {
+      const { host } = open({ available: 'yes', secondFactor: 1, providers: 'x', uses: 'many', keys: [{ providerId: '<b>', providerName: 'X', savedAt: '' }, null] });
+      expect(host.querySelector('#saved-keys-list')).toBeNull();
+    });
+  });
+
+  describe('using a saved key', () => {
+    let saved: SavedAiKeys;
+    let sent: number;
+    const FAIL = '/api/v1/ai/policy/explain';
+    const use = () => {
+      const seen: { value?: unknown; error?: { error?: { error?: string } }; done?: boolean } = {};
+      saved.use(() => { sent++;return TestBed.inject(SavedAiKeys)['http'].post(FAIL, {}); })
+        .subscribe({ next: value => { seen.value = value; }, error: error => { seen.error = error; }, complete: () => { seen.done = true; } });
+      return seen;
+    };
+    function start(confirmation: object | null) {
+      sent = 0;saved = TestBed.inject(SavedAiKeys);saved.loadForUse();
+      listed({ ...EMPTY, keys: [KEY], confirmation });
+    }
+
+    it('asks once, then goes on with the same request, and doesn’t ask again', () => {
+      start(null);answers = [PROVEN];
+      const first = use();
+      expect(ask.mock.calls[0][1].data).toBe('use');
+      http.expectOne(FAIL).flush({ ok: true });expect(first.value).toEqual({ ok: true });
+      use();http.expectOne(FAIL).flush({ ok: true });
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends nothing and ends quietly when the owner closes the question', () => {
+      start(null);answers = [undefined];
+      expect(use()).toEqual({ done: true });expect(sent).toBe(0);
+    });
+
+    it('asks when the confirmation ran out here or at the server, and at most twice', () => {
+      start({ until: '2020-01-01T00:00:00Z', usesLeft: 5, saveUntil: null });answers = [PROVEN, PROVEN];
+      const result = use();
+      http.expectOne(FAIL).flush({ error: 'AI_KEY_CONFIRMATION_REQUIRED' }, { status: 403, statusText: 'Forbidden' });
+      http.expectOne(FAIL).flush({ error: 'AI_KEY_CONFIRMATION_REQUIRED' }, { status: 403, statusText: 'Forbidden' });
+      expect(ask).toHaveBeenCalledTimes(2);expect(result.error?.error?.error).toBe('AI_KEY_CONFIRMATION_REQUIRED');
+    });
+
+    it('forgets everything when another session starts', () => {
+      start(PROVEN);
+      expect(saved.keys()).toHaveLength(1);
+      TestBed.inject(AuthService).setBrowserSession('other@example.invalid', 'other-csrf');
+      saved.load();
+      expect(saved.keys()).toEqual([]);expect(saved.loaded()).toBe(false);
+      listed(EMPTY);
+    });
+  });
+});

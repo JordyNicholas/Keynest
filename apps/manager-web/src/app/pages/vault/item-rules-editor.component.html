@@ -73,7 +73,7 @@
             </label>
             @if (suggestion.providers().length > 1) {
               <label>AI provider
-                <select name="aiProvider" [disabled]="disabled() || suggesting()" (change)="suggestion.choose($any($event.target).value); aiKey.value = ''">
+                <select name="aiProvider" [disabled]="disabled() || suggesting()" (change)="chooseProvider($any($event.target).value)">
                   @for (option of suggestion.providers(); track option.id) {
                     <option [value]="option.id" [selected]="option.id === suggestion.provider()?.id">{{ option.name }}</option>
                   }
@@ -81,17 +81,24 @@
               </label>
             }
             <form id="rules-suggest-key" hidden autocomplete="off" (submit)="$event.preventDefault(); $event.stopPropagation()"></form>
-            <label>Your {{ providerName() }} API key
-              <input #aiKey knProviderKey form="rules-suggest-key" name="aiKey" aria-describedby="rules-key-hint" [disabled]="disabled() || suggesting()" />
-            </label>
-            <p id="rules-key-hint" class="hint">{{ providerName() }} turns the text into rules. Keynest uses your key for this
-              one request and doesn’t keep it.</p>
+            @if (savedKey(); as key) {
+              <kn-saved-key-note [key]="key" [disabled]="disabled() || suggesting()" (another)="useAnotherKey()" />
+            } @else {
+              <label>Your {{ providerName() }} API key
+                <input #aiKey knProviderKey form="rules-suggest-key" name="aiKey" aria-describedby="rules-key-hint" [disabled]="disabled() || suggesting()" />
+              </label>
+              @if (savedKeys.forChosen()) {
+                <button type="button" mat-stroked-button id="rules-use-saved-key" [disabled]="disabled() || suggesting()" (click)="useSavedKey()">Use your saved key</button>
+              }
+              <p id="rules-key-hint" class="hint">{{ providerName() }} turns the text into rules. Keynest uses your key for this
+                one request and doesn’t keep it.</p>
+            }
             <div class="what-is-sent">
               <p class="hint">Only the text above goes to {{ providerName() }}, with your key, including anything it says, such
                 as the site’s name. Not this item’s name, address, username or password.</p>
               @if (freeTier(); as note) { <p class="hint">{{ note }}</p> }
             </div>
-            <button #ask type="button" mat-stroked-button [disabled]="disabled() || suggesting()" (click)="suggest(aiKey)">Suggest rules</button>
+            <button #ask type="button" mat-stroked-button [disabled]="disabled() || suggesting()" (click)="suggest()">Suggest rules</button>
             <p role="status">{{ suggesting() ? 'Asking ' + providerName() + '…' : notes() ? 'The rules are ready to check in step 2.' : '' }}</p>
             @if (suggestError(); as message) { <p class="item-rules-error" role="alert">{{ message }}</p> }
           </div>

@@ -24,6 +24,8 @@ const LABELS: Record<string, string> = {
   BROWSER_UNLOCK_RECOVERY_CODE: 'Used a recovery code to reveal more', PASSKEY_ADD: 'Added a passkey',
   PASSKEY_RENAME: 'Renamed a passkey', PASSKEY_REMOVE: 'Removed a passkey', PASSKEY_REQUIRED_ON: 'Turned on Passkey required',
   PASSKEY_REQUIRED_OFF: 'Turned off Passkey required', PASSKEY_COUNTER_REFUSED: 'Refused a passkey that may be a copy',
+  AI_KEY_SAVE: 'Saved an AI provider key', AI_KEY_REMOVE: 'Removed a saved AI provider key',
+  AI_KEY_CONFIRM: 'Entered a code for the saved AI key', AI_KEY_CONFIRM_PASSKEY: 'Used a passkey to confirm the saved AI key',
   ACCOUNT_POLICY_PREVIEW: 'Checked the impact of new password rules',
 };
 

@@ -16,7 +16,7 @@ export function freeTierNote(provider: AiProviderOption | null, ending = '.'): s
 }
 
 /** Keeps only well-formed entries, so nothing odd from the server reaches a label. */
-function providerList(value: unknown): AiProviderOption[] {
+export function providerList(value: unknown): AiProviderOption[] {
   if (!Array.isArray(value)) return [];
   return value.filter((entry): entry is AiProviderOption => typeof entry?.id === 'string'
     && /^[a-z0-9-]{1,32}$/.test(entry.id) && typeof entry?.name === 'string' && entry.name.length > 0
@@ -35,18 +35,25 @@ export class AiProviders {
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private checkedFor: string | null | undefined;
   private readonly chosenId = signal<string | null>(null);
+  private readonly preferredId = signal<string | null>(null);
   readonly loaded = signal(false);
   readonly failed = signal(false);
   readonly providers = signal<AiProviderOption[]>([]);
   readonly rulesSuggest = signal(false);
-  /** The chosen provider, or the first one offered. */
+  /** The chosen provider; before a choice, the one with a saved key, or else the first one offered. */
   readonly chosen = computed(() => {
     const list = this.providers();
-    return list.find((provider) => provider.id === this.chosenId()) ?? list[0] ?? null;
+    const named = (id: string | null) => list.find((provider) => provider.id === id);
+    return named(this.chosenId()) ?? named(this.preferredId()) ?? list[0] ?? null;
   });
 
   choose(id: string): void {
     this.chosenId.set(id);
+  }
+
+  /** The provider to start with while the owner hasn't chosen one: the one they saved a key for (ADR-0041 §9). */
+  prefer(id: string | null): void {
+    this.preferredId.set(id);
   }
 
   /** Reads what this server offers for the current session, once. */

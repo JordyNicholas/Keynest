@@ -69,6 +69,23 @@ describe('AccountPageComponent', () => {
     expect(fixture.nativeElement.querySelector('#ai-settings-heading')).toBeNull();
   });
 
+  it('loads the saved keys only when their section opens (ADR-0041 §9)', () => {
+    TestBed.inject(AuthService).setSession('test-session', 'test@example.com');
+    const fixture = TestBed.createComponent(AccountPageComponent);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/auth/me').flush({ email: 'test@example.com' });
+    fixture.detectChanges();
+    http.expectNone('/api/v1/account/ai-keys');
+    const section = (fixture.nativeElement as HTMLElement).querySelector<HTMLDetailsElement>('#ai-settings details')!;
+    expect(section.querySelector('summary')?.textContent).toBe('Saved keys');
+    section.open = true;
+    section.dispatchEvent(new Event('toggle'));
+    fixture.detectChanges();
+    http.expectOne('/api/v1/account/ai-keys').flush({ available: false, secondFactor: false, providers: [], keys: [] });
+    fixture.detectChanges();
+    expect(section.textContent).toContain('turned off on this Keynest server');
+  });
+
   it('reuses the one-request explanation flow and discards the setup on close', () => {
     TestBed.inject(AuthService).setSession('test-session', 'test@example.com');
     const fixture = TestBed.createComponent(AccountPageComponent);
@@ -76,7 +93,8 @@ describe('AccountPageComponent', () => {
     http.expectOne('/api/v1/auth/me').flush({ email: 'test@example.com' });
     fixture.detectChanges();
     const host: HTMLElement = fixture.nativeElement;
-    const setup = host.querySelector<HTMLDetailsElement>('#ai-settings details')!;
+    const setup = Array.from(host.querySelectorAll<HTMLDetailsElement>('#ai-settings details'))
+      .find((details) => details.querySelector('summary')?.textContent === 'AI setup')!;
 
     const toggle = (open: boolean) => {
       setup.open = open;
