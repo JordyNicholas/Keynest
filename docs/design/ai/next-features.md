@@ -11,19 +11,21 @@ It follows the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) and d
 3. How little text leaves the server, and what is the worst a wrong answer can do?
 4. How much of it is already built?
 
-The limits accepted with the plan hold for all of them: no item names, addresses or usernames from the Vault go to an AI provider, no secret ever does, the person decides, and the companion fills nothing. Each works with any provider the user picks ([ADR-0042](../../architecture/decisions/ADR-0042-any-ai-provider.md)).
+The limits accepted with the plan hold for all of them: no names, addresses, usernames or secrets are taken from the Vault and sent to an AI provider, the person decides, and the companion fills nothing. Text that a person pastes can still hold something private. Each feature below says what is stripped or refused, and the page always shows the exact text before it goes. Each works with any provider the user picks ([ADR-0042](../../architecture/decisions/ADR-0042-any-ai-provider.md)).
 
 ## The list
 
 | | Feature | What it does for you | What leaves the server | Depends on |
 | --- | --- | --- | --- | --- |
-| 1 | **Breach helper** | Paste a "we were breached" notice. Keynest shows which of your logins it affects and what to change | The pasted notice, with email addresses hidden first | The health report and change-password links, both built |
-| 2 | **Fix refused rules** | A site refuses a password. Paste its error and Keynest corrects that site's rules | The error text and the site's current rules | The rules suggestion, built |
+| 1 | **Breach helper** | Paste a "we were breached" notice. Keynest shows which of your logins it affects and what to change | The pasted notice, after links, email addresses, saved usernames and long numbers are taken out | The health report and change-password links, both built |
+| 2 | **Fix refused rules** | A site refuses a password. Paste its error and Keynest corrects the rules it uses there | The error text only | The rules suggestion, built |
 | 3 | **Agent access you approve** | An AI agent asks for one login for one task, you approve it, and the agent never sees the password | Nothing from the Vault to the agent's model | `keynest run`, then [ADR-0044](../../architecture/decisions/ADR-0044-read-only-agent-tools.md), then its own ADR |
 | 4 | **Rules from the page** | The companion picks up the rules a page states in words, so you don't copy them | The sentences you confirm | The companion and the rules suggestion, both built |
 | 5 | **Rules from a written standard** | Paste a company password standard and get account rules to review | The pasted text | The rules suggestion and the impact preview, both built |
 
 **Build first: the breach helper.** It is the only one that helps everyone who gets such an email, most of it works without AI, and nearly every part exists.
+
+**This would change the accepted order.** The plan (D37) goes from AI providers to `keynest run`, then agent tools, then agent access. The suggestion is to add features 1 and 2 beside the provider work, and leave the agent steps in their order. If the owner prefers the plan as it stands, feature 3 comes first.
 
 ### 1. Breach helper
 
@@ -32,12 +34,18 @@ The limits accepted with the plan hold for all of them: no item names, addresses
 - **With AI:** paste the notice instead. The model fills fixed fields: the sites named, the date, and which kinds of data were exposed. The person checks them, and Keynest does the rest by itself. The model never learns what is in the Vault.
 - **If the answer is wrong,** the person sees it before the search, and the worst result is a password changed for nothing.
 - **Fake notices are common.** Keynest uses only its own change-password links, never one from the notice, and says so.
-- **To settle in its ADR:** it adds a second pasted-text field to what [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) allows. A notice usually holds the person's own email address, and often a username, so the text is checked against the saved usernames on Keynest's server and hidden before anything goes to a provider. It also names a company the person has an account with. That comes from the person's paste, not from the Vault, as with rule text today. It needs its own success test.
+- **To settle in its ADR,** because each goes beyond what [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) and [ADR-0039](../../architecture/decisions/ADR-0039-policy-help.md) allow today:
+  - A second pasted-text field, and a longer one. Today's limit is 2,048 characters, and many notices are longer.
+  - What is taken out. A notice can hold a reset link, a temporary password or a code, and usually has the person's name and email address. Keynest would remove links, email addresses, the owner's saved usernames and long numbers on its own server, and refuse text that seems to hold a code or password. That is a best effort, not a guarantee: a name or a postal address can remain. So the page shows the text that is left, and the person sends it or not. Today's rule is stricter: it refuses text that holds the form's password or username.
+  - It names a company the person has an account with. That comes from the paste, not from the Vault, as with rule text today.
+  - Its own success test.
 - **Not checked:** whether another password manager does this from a pasted notice. Others warn about known breaches from a shared list, which Keynest has only as an idea (roadmap C9).
 
 ### 2. Fix refused rules
 
-The site's own error is the best description of a rule its page never mentioned. The model gets the error and the current rules and returns the same fixed fields as today. The same two parsers check them, and the person sees what changed before using it. It is the smallest feature here. It needs new test texts, because the current 20 have no error messages.
+The site's own error is the best description of a rule its page never mentioned. The model gets only the error and fills in the same fixed fields as today. Keynest then adds them to the site's current rules in code, runs the same two parsers, and shows what changed before anyone uses it. The current rules stay on the server, because they are saved with the item and [ADR-0039](../../architecture/decisions/ADR-0039-policy-help.md) lets nothing from the Vault go out.
+
+It works for sites that aren't on the shared list, as the rules suggestion does today: for listed sites the list wins. It is the smallest feature here. It needs its own approval as a new use of pasted text, and new test texts, because the current 20 have no error messages.
 
 ### 3. Agent access you approve
 
