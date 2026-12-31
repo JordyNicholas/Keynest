@@ -55,6 +55,19 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | OpenAI's answers | Reasoning items and `commentary` messages are passed over; no final message, two, an unknown phase, a tool call, a refusal, a cut-off answer or the echoed key is refused (`OpenAiProviderTest`) |
 | Live provider | None for OpenAI. The owner has no key, and the page says that nobody has tried it |
 
+**Step 2** adds one fixed destination, `https://api.anthropic.com/v1/messages`, and `GET …/v1/models/{model}` on the same host to check a key while it is saved. Its evidence:
+
+| Scenario | Evidence |
+| --- | --- |
+| Off until named | Its model setting alone offers nothing (`AiCatalogTest`) |
+| Only the fixed address | The test seam takes no other host, path, query or `https` loopback, and a model name that could change the key check's address makes no request (`AnthropicProviderTest`) |
+| What it receives | The 11 policy facts or the delimited text, the fixed instruction and Keynest's schema, in documented fields only; the key only in `x-api-key`, never in the body or reused (`AnthropicProviderTest`) |
+| What comes back | Every stop reason but `end_turn`, a tool call, two texts, extra fields, an oversized answer or the echoed key is refused; thinking blocks are passed over unread (`AnthropicProviderTest`) |
+| Errors and retry | Each documented status gives a fixed code without the provider's text. A 529 gets one more attempt, and `x-should-retry: false` none, for every provider (`AnthropicProviderTest`, `GeminiProviderTest`) |
+| Nothing logged | The T11 log canary also runs this adapter, with a normal answer and an error that echoes the text and the key (`SecretCanaryLoggingHttpContract`) |
+| Key check | One read-only request without a body, never sent again, with no redirect or proxy (`AiKeyCheckTest`) |
+| Live provider | No answer from a model: the owner has no key, and the page says that nobody has tried it. The key check's request with a made-up key was answered 401 on December 31, 2026 |
+
 ## Context and observed source
 
 At `24727e837d771e247230f41e78ab17128f4ee1ec`, [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) governs authenticated, default-off explanation of one built-in policy. [AiExplanationService](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/AiExplanationService.java), [PolicyFacts](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/PolicyFacts.java) and [OpenAiProvider](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/OpenAiProvider.java) implement a scalar projection, request-scoped credential and fixed HTTPS destination. The [backend contract](../../api/policy-explanations.md) records mock tests and remaining live-provider verification. The Account settings explanation UI exists; it is not an agent gateway or policy-editing capability.
@@ -87,7 +100,7 @@ Fixed hostnames still depend on DNS, TLS, routing and operator infrastructure. T
 
 ### Bounds, failures and retention
 
-Retain ADR-0010's current ceilings and its retry rule: at most one more attempt, only after a 502, 503 or refused connection (ADR-0039 §7). A new adapter/use case must use the same or lower reviewed body/output/time/concurrency/rate bounds until separately approved; do not multiply invocation budgets through parallel fan-out. Admission and authorization happen before acquiring provider resources. Bound reads while receiving, reject unexpected encodings/shape, and cancel local work on timeout/interruption. Client cancellation does not guarantee upstream cancellation or prevent billing; a lost response must not trigger automatic replay.
+Retain ADR-0010's current ceilings and its retry rule: at most one more attempt, only after a 502, 503, 529 or refused connection (ADR-0039 §7, ADR-0042 §7), and never when the answer says `x-should-retry: false`. A new adapter/use case must use the same or lower reviewed body/output/time/concurrency/rate bounds until separately approved; do not multiply invocation budgets through parallel fan-out. Admission and authorization happen before acquiring provider resources. Bound reads while receiving, reject unexpected encodings/shape, and cancel local work on timeout/interruption. Client cancellation does not guarantee upstream cancellation or prevent billing; a lost response must not trigger automatic replay.
 
 Keep stable sanitized errors and fixed action/outcome events. Never retain prompts, completions, credentials, provider request IDs or sensitive data in logs, HTTP wire capture, traces, APM, crash artifacts or support bundles. This includes proxies/collectors outside the application. No automatic conversation history, retrieval or cache. Provider retention/training and pricing terms must be reviewed for the actual account/model when live verification is approved; request flags alone do not establish zero retention or a monetary cap.
 
@@ -98,7 +111,7 @@ Keep stable sanitized errors and fixed action/outcome events. Never retain promp
 | Disabled, anonymous, invalid body/provider/policy/key, over budget | Zero adapter/network calls; core workflows work |
 | Secret-bearing unknown fields, mixed users/keys/providers, concurrent calls | Projection excludes sentinels; credentials never cross requests or destinations |
 | Redirect, injected URL/header/proxy, private/metadata/DNS change | Refused by the reviewed connection/network boundary; no credential sent to another destination |
-| Slow/oversized/encoded/refusal/tool/malformed response | Bounded cancellation/refusal, sanitized error and no retry (a retry follows only a 502, 503 or refused connection) |
+| Slow/oversized/encoded/refusal/tool/malformed response | Bounded cancellation/refusal, sanitized error and no retry (a retry follows only a 502, 503, 529 or refused connection) |
 | Exact/transformed secret reflection, malicious instructions | No privileged effect; reflection handling/redaction limits explicit; output never executable |
 | Failure through browser, API, adapter and collector | No credential/prompt/body in retained diagnostics; inspect synthetic sentinels only |
 | Unavailable provider or interrupted request | Core unaffected; uncertainty/billing limits shown; no automatic replay |

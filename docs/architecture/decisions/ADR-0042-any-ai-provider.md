@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — December 31, 2026 (America/Sao_Paulo; #617, owner decision D42). It is step 2 of the [AI plan](ADR-0038-ai-plan.md), widened at the owner's request. Each build step changes where AI data can go, so each needs the owner's yes before it merges. **Step 1 is built** (OpenAI repaired, the provider list, the tried label and the data notices); steps 2 to 5 are not. It amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md), [ADR-0019](ADR-0019-ai-egress-boundaries.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0039](ADR-0039-policy-help.md), [ADR-0040](ADR-0040-gemini-provider.md) and [ADR-0041](ADR-0041-saved-ai-keys.md) as §8 says, each part once its step is built.
+**Accepted** — December 31, 2026 (America/Sao_Paulo; #617, owner decision D42). It is step 2 of the [AI plan](ADR-0038-ai-plan.md), widened at the owner's request. Each build step changes where AI data can go, so each needs the owner's yes before it merges. **Steps 1 and 2 are built** (OpenAI repaired, the provider list, the tried label and the data notices; then Anthropic); steps 3 to 5 are not. It amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md), [ADR-0019](ADR-0019-ai-egress-boundaries.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0039](ADR-0039-policy-help.md), [ADR-0040](ADR-0040-gemini-provider.md) and [ADR-0041](ADR-0041-saved-ai-keys.md) as §8 says, each part once its step is built.
 
 **What the owner asked for, December 31, 2026:**
 
@@ -134,7 +134,7 @@ These are drafts from each provider's own pages, as read on December 31, 2026. *
 
 | Provider | Trains on it | Keeps it | Where |
 | --- | --- | --- | --- |
-| Anthropic | No, under its [commercial terms](https://www.anthropic.com/legal/commercial-terms) | [Up to 30 days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-commercial-api-data), or 2 years if flagged as misuse | To check |
+| Anthropic | No, under its [commercial terms](https://www.anthropic.com/legal/commercial-terms) | [Up to 30 days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-commercial-api-data), or 2 years if flagged as misuse | [Stored in the US; the model may run anywhere](https://platform.claude.com/docs/en/manage-claude/data-residency) unless the workspace says otherwise |
 | OpenAI | [No, unless you opt in](https://developers.openai.com/api/docs/guides/your-data) | Up to 30 days in abuse logs | To check |
 | Google Gemini | Free tier: yes. Paid tier: no (ADR-0040) | Limited time on the paid tier | To check |
 | Kimi | Its [policy](https://platform.kimi.ai/docs/agreement/userprivacy) says yes, with opt-out by contacting them. It excludes data handled for enterprise customers | No fixed period given | Names no country |
@@ -158,7 +158,7 @@ The owner can't test most of these. So a provider and model pair has one of two 
 **What stands in for a real key:**
 
 1. **Contract tests against documented answers.** For each entry, a mock server answers with the examples from the provider's own pages, with page and date recorded: success, reasoning beside the answer, refusal, cut-off answer, wrong key, quota and overload. It also rejects any request field the provider doesn't document.
-2. **One request with a made-up key.** Run by the maintainer once per provider and recorded, as done for Google in #613. OpenAI's hasn't been sent: the maintainer's computer can't reach OpenAI's API. It shows that the address and certificate are right and how a refused key is answered. It doesn't prove that a good key works, or that the header is the right one. It costs nothing and needs no account.
+2. **One request with a made-up key.** Run by the maintainer once per provider and recorded, as done for Google in #613. OpenAI's hasn't been sent: the maintainer's computer can't reach OpenAI's API. Anthropic's was, once, on December 31, 2026, as the key check: it answered 401 `authentication_error` with `x-should-retry: false`, as documented. It shows that the address and certificate are right and how a refused key is answered. It doesn't prove that a good key works, or that the header is the right one. It costs nothing and needs no account.
 3. **A real model in the project's own checks, for the custom path.** A manually started GitHub job runs a small open model in a container beside Keynest's API. It proves the private address binding, the request and a real model's answer, for free and without the owner. The image and the model file are pinned by digest, and the job has no secrets. The 20 texts run too, but a small model's score is recorded, not required. **[needs verification]:** that a small model answers within 60 seconds on such a machine.
 
 **Moving to tried.** Anyone with a key can run the existing script, which step 1 teaches to take any offered provider. The bar stays 16 of 20, the first complete run counts, and the result page names the provider and model. The current 20 texts may be used for each provider as long as the shared instructions and fields haven't changed since run 3, because nothing was tuned on them. A change to those needs 20 new texts. A pair that runs and misses the bar loses the rules suggestion and keeps the explanation.
@@ -178,7 +178,7 @@ The owner can't test most of these. So a provider and model pair has one of two 
 
 **Anthropic.**
 
-- `POST https://api.anthropic.com/v1/messages`, with the key in `x-api-key` and [`anthropic-version: 2026-10-21`](https://platform.claude.com/docs/en/api/versioning).
+- `POST https://api.anthropic.com/v1/messages`, with the key in `x-api-key` and [`anthropic-version: 2026-10-21`](https://platform.claude.com/docs/en/api/versioning). Read again when built: Anthropic's [overview](https://platform.claude.com/docs/en/api/overview) now calls `x-api-key` a legacy fallback for `Authorization: Bearer`, and accepts both. Keynest keeps `x-api-key`, which every example still uses, until it is withdrawn.
 - The fixed instruction goes in `system`, the same single user message as the other adapters, and the schema in `output_config.format`. The schema fits Anthropic's [limits](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules): it has five fields that may be null, and [16 are allowed](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/earlier-models).
 - An answer counts only with `stop_reason: "end_turn"` and exactly one text block. Thinking blocks before it are skipped. A refusal, a cut-off answer or `schema_enforcement_failed`, which only later models give, is `AI_INVALID_OUTPUT`.
 - [Errors](https://platform.claude.com/docs/en/api/errors): 401 and 403 mean a refused key, 429 a limit, anything else unavailable. A billing problem is 402, and a spending limit is 400 or a 429 that keeps coming back, so the guide explains them.

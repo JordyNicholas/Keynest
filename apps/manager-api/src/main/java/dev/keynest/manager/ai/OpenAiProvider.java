@@ -78,24 +78,11 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
 
   @Override
   public String explain(PolicyFacts facts, ProviderCredential credential) {
-    var schema = Map.of("type", "object", "properties", Map.of("explanation", Map.of("type", "string")), "required",
-      List.of("explanation"), "additionalProperties", false);
-    String input;
-    try {
-      input = AiJson.MAPPER.writeValueAsString(facts);
-    } catch (Exception ignored) {
-      throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
-    }
-    var result = call(EXPLAIN_INSTRUCTIONS, input, "keynest_policy_explanation", schema, credential);
-    if (result.size() != 1 || !result.path("explanation").isTextual())
-      throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
-    String text = result.get("explanation").textValue();
-    if (text.isBlank() || text.length() > 4000 || credential.appearsIn(text))
-      throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
-    return text;
+    return AiExplanation.read(call(EXPLAIN_INSTRUCTIONS, AiExplanation.input(facts), "keynest_policy_explanation",
+      AiExplanation.schema(), credential), credential);
   }
 
-  /** ADR-0010: the fixed instruction for the explanation; the Gemini adapter sends the same one (ADR-0040). */
+  /** ADR-0010: the fixed instruction for the explanation; every adapter sends the same one (ADR-0040). */
   static final String EXPLAIN_INSTRUCTIONS = "Explain only the supplied password-policy scalar rules in plain "
     + "language. maxAgeDays is only a suggested time between password changes, used for reminders: never say that the "
     + "password must or has to be changed. Leave out minCategories when uppercase, lowercase, digit and symbol are all "

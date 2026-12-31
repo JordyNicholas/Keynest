@@ -57,7 +57,7 @@ public record RulesFields(boolean found, Integer minLength, Integer maxLength, U
     "digit", "symbol", "letter_of_either_case_required", "digit_or_symbol_required", "symbols_allowed", "symbols_list",
     "required_symbols_list", "spaces", "max_consecutive");
 
-  /** The strict JSON schema both adapters send: every field required, no others, nullable where it can be absent. */
+  /** The strict JSON schema every adapter sends: every field required, no others, nullable where it can be absent. */
   static Map<String, Object> schema() {
     Map<String, Object> use = Map.of("type", "string", "enum", List.of("required", "allowed", "not_allowed"));
     Map<String, Object> count = Map.of("type", List.of("integer", "null"));
