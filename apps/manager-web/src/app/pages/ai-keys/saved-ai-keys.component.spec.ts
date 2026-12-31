@@ -195,6 +195,20 @@ describe('Saved AI keys (ADR-0041)', () => {
       expect(host.querySelector('#saved-keys-list')).toBeNull();
     });
 
+    it('starts the AI forms with no provider once turning two-step sign-in off deleted the keys, or when none can be used', () => {
+      open({ ...EMPTY, keys: [KEY] });
+      const ai = TestBed.inject(AiProviders);
+      ai.check();http.expectOne('/api/v1/account/password-policy').flush({ aiProviders: BOTH });
+      expect(ai.chosen()?.id).toBe('gemini');
+      TestBed.inject(SavedAiKeys).deleted();
+      expect(ai.chosen()).toBeNull();
+      listed({ ...EMPTY, secondFactor: false, available: false, keys: [KEY, { ...KEY, providerId: 'openai', providerName: 'OpenAI' }] });
+      TestBed.inject(SavedAiKeys).remove('openai').subscribe();
+      http.expectOne(`${URL}/openai/remove`).flush({ removed: true });
+      expect(ai.chosen()).toBeNull(); // the key that is left can't be used while the switch is off
+      listed({ ...EMPTY, available: false, keys: [KEY] });
+    });
+
     it('shows a refusal, the last use and about how many uses, and since when', () => {
       const { host } = open({ ...EMPTY, uses: 3, usesSince: new Date(Date.now() - 2 * 86_400_000).toISOString(),
         keys: [{ ...KEY, lastUsedAt: '2026-12-31T11:00:00Z', refusedAt: '2026-12-31T12:00:00Z' }] });
