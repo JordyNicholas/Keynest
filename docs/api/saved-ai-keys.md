@@ -56,7 +56,7 @@ Takes `{"providerId": "gemini"}` with the key in `X-Keynest-AI-Key`. Keynest mak
 - **`checked: false`:** the provider gave no clear answer, for example a timeout, so the key is saved and its first use will tell. A restricted OpenAI key can end up here, because it may not be allowed to read model details.
 - **`400 AI_KEY_NOT_ACCEPTED`:** the provider refused the key, so it isn't saved.
 
-How Google answers a made-up key was checked on December 31, 2026. Its answer to a good and to a restricted key, and all of OpenAI's answers, are **not yet verified** against the real providers.
+Checked against Google itself on December 31, 2026: it refuses a made-up key, and it accepted a working key when saving, which then served policy explanations. Its answer to a restricted key, and all of OpenAI's answers, are **not yet verified**.
 
 Other refusals: `403 AI_KEY_PROOF_REQUIRED` (no password confirmation in the last 5 minutes), `409 AI_KEY_SECOND_FACTOR_OFF`, `409 AI_KEY_DEMO_KEY` and `409 AI_KEY_CUSTODY_NOT_READY` ([operator page](../operators/saved-ai-keys.md#before-you-turn-it-on)), `429 AI_RATE_LIMITED` or `AI_CAPACITY_LIMITED`, `401 AI_KEY_SESSION_ENDED` when the session or password changed meanwhile, `503 AI_KEY_FAILED`, and the AI routes' key and provider codes.
 
