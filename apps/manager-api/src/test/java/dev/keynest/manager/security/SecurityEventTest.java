@@ -70,10 +70,10 @@ class SecurityEventTest {
       Arrays.stream(AiFailure.Code.values()).map(Enum::name)).collect(Collectors.toSet());
     assertThat(SecurityEvent.AI_RESULTS).isEqualTo(expected);
     String migration;
-    try (InputStream in = getClass().getResourceAsStream("/db/migration/V32__security_event_ai_result.sql")) {
+    try (InputStream in = getClass().getResourceAsStream("/db/migration/V33__saved_ai_keys.sql")) {
       migration = new String(in.readAllBytes(), StandardCharsets.UTF_8);
     }
-    Matcher check = Pattern.compile("IN \\(([^)]*)\\)").matcher(migration);
+    Matcher check = Pattern.compile("result IN \\(([^)]*)\\)").matcher(migration);
     assertThat(check.find()).isTrue();
     assertThat(Arrays.stream(check.group(1).split(",")).map(v -> v.trim().replace("'", "")).collect(Collectors.toSet()))
       .isEqualTo(expected);

@@ -137,6 +137,7 @@ public class AuthService {
       users.findForPolicyUpdate(session.getUserId()).ifPresent(owner -> {
         em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
         sessions.deleteBearerByTokenDigest(digest);
+        sessions.endAiKeyConfirmations(session.getUserId());
       });
     });
   }
@@ -152,6 +153,7 @@ public class AuthService {
     users.findForPolicyUpdate(acting.ownerId()).ifPresent(owner -> {
       em.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
       sessions.deleteBrowserByTokenDigest(acting.digest());
+      sessions.endAiKeyConfirmations(acting.ownerId());
     });
   }
 

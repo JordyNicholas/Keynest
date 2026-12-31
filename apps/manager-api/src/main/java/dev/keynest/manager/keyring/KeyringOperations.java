@@ -147,6 +147,16 @@ final class KeyringOperations {
 
     int retire(String scope, Instant now);
 
+    /**
+     * ADR-0026 §3 with ADR-0041 §3, the compromise procedure: retires every active data key and, in the same transaction,
+     * deletes every saved AI provider key, because moving a key that may have leaked would only make it look safe.
+     */
+    Compromised compromise(Instant now);
+
+    /** What the compromise procedure did to the tables. */
+    record Compromised(int retiredDataKeys, int deletedAiKeys) {
+    }
+
     /** Over {@code user_data_keys} through {@code jdbc}, one transaction for the retirement. */
     static DataKeyRotation of(UserDataKeyStore store, TransactionTemplate transactions) {
       return new DataKeyRotation() {
@@ -159,6 +169,12 @@ final class KeyringOperations {
         public int retire(String scope, Instant now) {
           Integer retired = transactions.execute(status -> store.retireActive(scope, now));
           return retired == null ? 0 : retired;
+        }
+
+        @Override
+        public Compromised compromise(Instant now) {
+          return transactions
+            .execute(status -> new Compromised(store.retireActive(KeyringCodes.ALL, now), store.deleteSavedAiKeys()));
         }
       };
     }
@@ -453,7 +469,11 @@ final class KeyringOperations {
     if (!matches(keyring, KeyringCodes.Action.COMPROMISE, value))
       throw refused("keynest.keyring.compromise");
     Instant now = clock.instant();
-    int retiredDataKeys = dataKeys.retire(KeyringCodes.ALL, now);
+    DataKeyRotation.Compromised tables = dataKeys.compromise(now);
+    // Before the keyring file changes: if that fails, a retry finds no saved key left to count.
+    if (tables.deletedAiKeys() > 0)
+      LOG.warn("Compromise procedure: {} saved AI provider keys deleted. Tell their owners to revoke those keys at the "
+        + "provider; they can save new ones afterwards.", tables.deletedAiKeys());
     KeyringFile replaced = keyring.afterCompromise(random, now);
     replace(keyring, replaced);
     try {
@@ -466,7 +486,7 @@ final class KeyringOperations {
     LOG.warn("Compromise procedure: {} is the new active master key; {} master keys are marked compromised and lose "
       + "their bytes as soon as every data key is re-wrapped under the new key; {} active data keys are retiring, and "
       + "the background reseal moves the stored items to new data keys. Back up the Keynest state directory now, and "
-      + "confirm it with keynest.keyring.backup-confirmed.", replaced.active().id(), marked, retiredDataKeys);
+      + "confirm it with keynest.keyring.backup-confirmed.", replaced.active().id(), marked, tables.retiredDataKeys());
     long retiredWithBytes = replaced.keys().stream()
       .filter(
         key -> key.state() == MasterKeyState.RETIRED && key.hasKeyBytes() && KeyringKeyIds.isMasterKeyId(key.id()))

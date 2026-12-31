@@ -37,6 +37,7 @@ public class SecurityEventFilter extends OncePerRequestFilter {
     .compile(ApiPaths.ACCOUNT_PASSKEYS + "/" + UUID_PATH + "/rename");
   private static final Pattern PASSKEY_REMOVE = Pattern
     .compile(ApiPaths.ACCOUNT_PASSKEYS + "/" + UUID_PATH + "/remove");
+  private static final Pattern AI_KEY_REMOVE = Pattern.compile(ApiPaths.ACCOUNT_AI_KEYS + "/[a-z0-9-]{1,32}/remove");
   /** The owner account ID central authentication resolved for this request; set only by that filter. */
   static final String ACTOR = SecurityEventFilter.class.getName() + ".actor";
   /** Set by the code step when a recovery code finished the sign-in, so the event says so (ADR-0029). */
@@ -186,6 +187,12 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.PASSKEY_REMOVE;
       if (PASSKEY_RENAME.matcher(path).matches())
         return Action.PASSKEY_RENAME;
+      if (ApiPaths.ACCOUNT_AI_KEYS.equals(path))
+        return Action.AI_KEY_SAVE;
+      if (ApiPaths.ACCOUNT_AI_KEYS_CONFIRM.equals(path))
+        return Action.AI_KEY_CONFIRM;
+      if (AI_KEY_REMOVE.matcher(path).matches())
+        return Action.AI_KEY_REMOVE;
       if (ApiPaths.VAULT_ITEMS.equals(path))
         return Action.VAULT_CREATE;
       if (REVEAL.matcher(path).matches())

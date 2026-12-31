@@ -10,6 +10,8 @@ public class AiProperties {
   private String geminiModel = "";
   /** ADR-0039 §2: rules suggested from pasted text; also needs {@link #isEnabled()}. */
   private boolean rulesSuggestEnabled;
+  /** ADR-0041 §6: owners may save their own provider key; also needs {@link #isEnabled()} and browser sessions. */
+  private boolean savedKeysEnabled;
   public boolean isEnabled() {
     return enabled;
   }
@@ -26,6 +28,17 @@ public class AiProperties {
   }
   public void setRulesSuggestEnabled(boolean rulesSuggestEnabled) {
     this.rulesSuggestEnabled = rulesSuggestEnabled;
+  }
+  /** Whether owners may save and use a saved provider key: both switches are on (ADR-0041 §6). */
+  public boolean savedKeysOffered() {
+    return enabled && savedKeysEnabled;
+  }
+
+  public boolean isSavedKeysEnabled() {
+    return savedKeysEnabled;
+  }
+  public void setSavedKeysEnabled(boolean savedKeysEnabled) {
+    this.savedKeysEnabled = savedKeysEnabled;
   }
   public String getOpenaiModel() {
     return openaiModel;

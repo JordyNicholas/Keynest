@@ -96,6 +96,11 @@ abstract class SecretCanaryLoggingHttpContract {
             false, dev.keynest.manager.ai.RulesFields.Symbols.ANY, null, null,
             dev.keynest.manager.ai.RulesFields.Spaces.NOT_MENTIONED, null);
         }
+
+        @Override
+        public KeyCheck check(dev.keynest.manager.ai.ProviderCredential credential) {
+          return KeyCheck.ACCEPTED;
+        }
       };
     }
 

@@ -40,6 +40,11 @@ public interface AuthSessionRepository extends JpaRepository<AuthSession, UUID> 
   @Query(value = "DELETE FROM second_factor_challenges WHERE owner_id = :owner", nativeQuery = true)
   int deleteSecondFactorChallenges(@Param("owner") UUID owner);
 
+  /** Signing out ends the saved-key confirmations of all the owner's browser sessions (ADR-0041 §5). */
+  @Modifying
+  @Query(value = "DELETE FROM browser_session_ai_confirmations WHERE owner_id = :owner", nativeQuery = true)
+  int endAiKeyConfirmations(@Param("owner") UUID owner);
+
   @Query("select s.id from AuthSession s where s.expiresAt <= :cutoff order by s.expiresAt, s.id")
   List<UUID> findExpiredIds(@Param("cutoff") Instant cutoff, Pageable page);
 

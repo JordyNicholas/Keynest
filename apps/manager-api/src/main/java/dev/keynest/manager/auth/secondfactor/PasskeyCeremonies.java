@@ -147,6 +147,11 @@ final class PasskeyCeremonies {
       used.uvInitialized() || use.userVerified(), clock.instant());
   }
 
+  /** Ends every open challenge of a browser session that is being replaced (ADR-0041 §5). */
+  void endSession(UUID owner, String sessionDigest) {
+    store.deleteCeremonies(owner, sessionBinding(sessionDigest));
+  }
+
   /** Finds, checks and deletes the owner's challenge; true only when it was live and for this step and binding. */
   private boolean spend(UUID owner, PasskeyStore.Purpose purpose, byte[] boundTo, String passwordHash,
     byte[] challenge) {

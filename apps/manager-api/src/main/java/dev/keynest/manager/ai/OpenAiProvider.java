@@ -142,6 +142,23 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
       answer -> read(answer, credential));
   }
 
+  /** A restricted key may generate text but not read model details, so a 403 doesn't settle it (ADR-0041 §4). */
+  @Override
+  public KeyCheck check(ProviderCredential credential) {
+    if (!configured())
+      return KeyCheck.UNKNOWN;
+    try {
+      return transport.get(AiTransport.sibling(endpoint, "/v1/models/" + model),
+        Map.of("Authorization", "Bearer " + credential.transportValue()), answer -> switch (answer.status()) {
+          case 200 -> KeyCheck.ACCEPTED;
+          case 401 -> KeyCheck.REFUSED;
+          default -> KeyCheck.UNKNOWN;
+        });
+    } catch (AiFailure unsettled) {
+      return KeyCheck.UNKNOWN;
+    }
+  }
+
   private static com.fasterxml.jackson.databind.JsonNode read(AiTransport.Answer answer,
     ProviderCredential credential) {
     if (answer.status() == 401 || answer.status() == 403)

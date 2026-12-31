@@ -97,7 +97,7 @@ class PostgresRestoreIntegrationTest {
       try (ConfigurableApplicationContext restored = startManager(RESTORED_DB, keyHex)) {
         JdbcTemplate jdbc = restored.getBean(JdbcTemplate.class);
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class)).isEqualTo(RESTORED_DB);
-        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("32");
+        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("33");
         restored.getBean(Flyway.class).validate();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isEqualTo(1L);
@@ -148,6 +148,16 @@ class PostgresRestoreIntegrationTest {
           challenge.setBytes(3, new byte[32]);
           assertThat(challenge.executeUpdate()).isOne();
         }
+        // A saved AI key its owner may have removed since the backup must not come back (ADR-0041 §7).
+        try (var saved = db.prepareStatement("""
+          INSERT INTO account_ai_keys (owner_id, provider_id, key_id, sealed_key, row_version,
+            second_factor_confirmed_at, saved_at) VALUES (?, 'gemini', ?, ?, 1, now(), now())
+          """)) {
+          saved.setObject(1, session.userId());
+          saved.setObject(2, UUID.randomUUID());
+          saved.setBytes(3, new byte[64]);
+          assertThat(saved.executeUpdate()).isOne();
+        }
       }
       String recovery;
       try (var input = getClass().getResourceAsStream("/recovery/invalidate-restored-authority.sql")) {
@@ -163,6 +173,7 @@ class PostgresRestoreIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM verification_delivery_jobs", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM second_factor_challenges", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_ai_keys", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_bootstraps", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_sessions", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_clients", Long.class)).isEqualTo(1L);

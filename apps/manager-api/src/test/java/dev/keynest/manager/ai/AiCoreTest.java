@@ -63,6 +63,11 @@ class AiCoreTest {
         return fields;
       return rules == null ? RulesFieldsFor.none() : RulesFieldsFor.rules(rules);
     }
+
+    @Override
+    public KeyCheck check(ProviderCredential credential) {
+      return KeyCheck.ACCEPTED;
+    }
   }
 
   @Test
@@ -86,15 +91,17 @@ class AiCoreTest {
     var fake = new Fake();
     var properties = new AiProperties();
     var service = new AiExplanationService(properties, List.of(fake), PasswordPolicy.defaultPolicy(),
-      new AiAdmission());
+      new AiProviderCalls(new AiAdmission(), null, null));
     UUID user = UUID.randomUUID();
-    assertThatThrownBy(() -> service.explain(user, "test", PasswordPolicy.DEFAULT_POLICY_ID, KEY))
+    assertThatThrownBy(() -> service.explain(user, "test", PasswordPolicy.DEFAULT_POLICY_ID, AiKeySource.once(KEY)))
       .hasMessage("AI_DISABLED");
     properties.setEnabled(true);
-    assertThatThrownBy(() -> service.explain(user, "unknown", PasswordPolicy.DEFAULT_POLICY_ID, KEY))
+    assertThatThrownBy(() -> service.explain(user, "unknown", PasswordPolicy.DEFAULT_POLICY_ID, AiKeySource.once(KEY)))
       .hasMessage("AI_PROVIDER_UNSUPPORTED");
-    assertThatThrownBy(() -> service.explain(user, "test", "private-policy", KEY)).hasMessage("AI_POLICY_UNSUPPORTED");
-    assertThatThrownBy(() -> service.explain(user, "test", PasswordPolicy.DEFAULT_POLICY_ID, "bad\nkey"))
+    assertThatThrownBy(() -> service.explain(user, "test", "private-policy", AiKeySource.once(KEY)))
+      .hasMessage("AI_POLICY_UNSUPPORTED");
+    assertThatThrownBy(
+      () -> service.explain(user, "test", PasswordPolicy.DEFAULT_POLICY_ID, AiKeySource.once("bad\nkey")))
       .hasMessage("AI_CREDENTIAL_INVALID");
     assertThat(fake.calls).isZero();
   }
@@ -105,8 +112,8 @@ class AiCoreTest {
     var properties = new AiProperties();
     properties.setEnabled(true);
     var service = new AiExplanationService(properties, List.of(fake), PasswordPolicy.defaultPolicy(),
-      new AiAdmission());
-    var result = service.explain(UUID.randomUUID(), "test", PasswordPolicy.DEFAULT_POLICY_ID, KEY);
+      new AiProviderCalls(new AiAdmission(), null, null));
+    var result = service.explain(UUID.randomUUID(), "test", PasswordPolicy.DEFAULT_POLICY_ID, AiKeySource.once(KEY));
     assertThat(result.explanation()).isEqualTo(fake.output);
     var facts = AiJson.MAPPER.valueToTree(fake.facts);
     assertThat(facts.size()).isEqualTo(11);
@@ -121,14 +128,16 @@ class AiCoreTest {
     var properties = new AiProperties();
     properties.setEnabled(true);
     var service = new AiExplanationService(properties, List.of(fake), PasswordPolicy.defaultPolicy(),
-      new AiAdmission());
+      new AiProviderCalls(new AiAdmission(), null, null));
     for (String invalid : List.of(" ", "x".repeat(4001), "echo " + KEY)) {
       fake.output = invalid;
-      assertThatThrownBy(() -> service.explain(UUID.randomUUID(), "test", PasswordPolicy.DEFAULT_POLICY_ID, KEY))
+      assertThatThrownBy(
+        () -> service.explain(UUID.randomUUID(), "test", PasswordPolicy.DEFAULT_POLICY_ID, AiKeySource.once(KEY)))
         .hasMessage("AI_INVALID_OUTPUT").hasNoCause();
     }
     fake.failure = new IllegalStateException(KEY);
-    assertThatThrownBy(() -> service.explain(UUID.randomUUID(), "test", PasswordPolicy.DEFAULT_POLICY_ID, KEY))
+    assertThatThrownBy(
+      () -> service.explain(UUID.randomUUID(), "test", PasswordPolicy.DEFAULT_POLICY_ID, AiKeySource.once(KEY)))
       .hasMessage("AI_UNAVAILABLE").hasNoCause();
     assertThatThrownBy(fake.lastCredential::transportValue).hasMessage("AI_CREDENTIAL_INVALID");
   }
