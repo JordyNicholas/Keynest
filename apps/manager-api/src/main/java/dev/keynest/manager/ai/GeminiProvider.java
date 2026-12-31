@@ -90,21 +90,9 @@ public final class GeminiProvider implements AiProvider, AutoCloseable {
 
   @Override
   public String explain(PolicyFacts facts, ProviderCredential credential) {
-    var schema = Map.of("type", "object", "properties", Map.of("explanation", Map.of("type", "string")), "required",
-      List.of("explanation"), "additionalProperties", false);
-    String input;
-    try {
-      input = AiJson.MAPPER.writeValueAsString(facts);
-    } catch (Exception ignored) {
-      throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
-    }
-    var result = call(OpenAiProvider.EXPLAIN_INSTRUCTIONS, input, schema, credential);
-    if (result.size() != 1 || !result.path("explanation").isTextual())
-      throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
-    String text = result.get("explanation").textValue();
-    if (text.isBlank() || text.length() > 4000 || credential.appearsIn(text))
-      throw new AiFailure(AiFailure.Code.AI_INVALID_OUTPUT);
-    return text;
+    return AiExplanation.read(
+      call(OpenAiProvider.EXPLAIN_INSTRUCTIONS, AiExplanation.input(facts), AiExplanation.schema(), credential),
+      credential);
   }
 
   @Override

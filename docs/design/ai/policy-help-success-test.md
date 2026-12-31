@@ -1,6 +1,6 @@
 # Policy help success test (ADR-0039 §4)
 
-**Status: run 3 passed the accuracy bar, narrowly, with 16 of 20 matching (see [Results](#run-3-december-31-2026-passed-narrowly)).** It ran on December 31, 2026, with the design of [ADR-0039 §7](../../architecture/decisions/ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026). Speed against typing wasn't measured, by the owner's choice, so the run shows accuracy only. The suggestion stays off by default, behind its own switch, and typing stays the main way to enter a website's own rules. The test makes live provider calls with Google Gemini ([ADR-0040](../../architecture/decisions/ADR-0040-gemini-provider.md)) or OpenAI, and is the owner's to run with his own key, as [ADR-0010](../../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) require.
+**Status: run 3 passed the accuracy bar, narrowly, with 16 of 20 matching (see [Results](#run-3-december-31-2026-passed-narrowly)).** It ran on December 31, 2026, with the design of [ADR-0039 §7](../../architecture/decisions/ADR-0039-policy-help.md#7-the-second-try-d40-december-28-2026). Speed against typing wasn't measured, by the owner's choice, so the run shows accuracy only. The suggestion stays off by default, behind its own switch, and typing stays the main way to enter a website's own rules. The test makes live provider calls with Google Gemini ([ADR-0040](../../architecture/decisions/ADR-0040-gemini-provider.md)), OpenAI or Anthropic, and is the owner's to run with his own key, as [ADR-0010](../../architecture/decisions/ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](../../architecture/decisions/ADR-0019-ai-egress-boundaries.md) require.
 
 ## What it measures
 
@@ -35,7 +35,7 @@ The instructions sent to the provider describe the fields and give examples of t
    python scripts/policy_help_success_test.py --api https://your-site.example/api/v1
    ```
 
-   with your site's address in place of `your-site.example`. It tests Gemini; add `--provider openai`, or another provider's id, for any other your server offers. Use PowerShell or Windows Terminal: in Git Bash the hidden prompts can show what you type.
+   with your site's address in place of `your-site.example`. It tests Gemini; add `--provider openai` or `--provider anthropic`, or another provider's id, for any other your server offers. Use PowerShell or Windows Terminal: in Git Bash the hidden prompts can show what you type.
 2. It asks for your Keynest email, your Keynest password (and a two-step code if that's on) and your AI key. The password and the key aren't shown as you type or paste them, aren't saved anywhere, and go only to your server. The key goes in the same header Manager Web uses.
 3. It runs the 20 texts one every 13 seconds, because Keynest allows five suggestions a minute, so a run takes about five minutes. If the provider's quota is used up, it waits a minute and tries that text once more.
 4. It prints the provider and the model first, for the record, then each text's result and time, the number that match, and writes them to a CSV file in the folder you ran it from. The file holds Keynest's answers and the times, and nothing secret. Send that file, or the printed summary.
@@ -56,7 +56,7 @@ Open the add form, or **Rotate**, for a website item whose site isn't on the sha
 - **Rules Keynest can't use** (`NOT_USABLE`): Keynest read the rules but can't use them for an item. It counts as a miss.
 - **Too many requests or quota used up** (`AI_RATE_LIMITED`): wait a minute and try that text again; a wait doesn't count against the time.
 - **Google Gemini did not accept this key** (`AI_PROVIDER_AUTH_FAILED`): check that the key's restrictions include the Generative Language API.
-- **No answer from the provider** (`AI_UNAVAILABLE` or `AI_TIMEOUT`): Keynest already tried once more if the provider answered 502 or 503 or couldn't be reached. It counts as a miss. If every request fails, Google may have refused the request format or the model name: check the model name first, then record the outcome.
+- **No answer from the provider** (`AI_UNAVAILABLE` or `AI_TIMEOUT`): Keynest already tried once more if the provider answered 502, 503 or 529 or couldn't be reached. It counts as a miss. If every request fails, Google may have refused the request format or the model name: check the model name first, then record the outcome.
 
 The same fixed result is in each request's security event (`result=`), with the provider's HTTP status (`provider_status=`, `0` when no answer came back) and the number of attempts (`attempts=`), never the text or the provider's answer, so an operator can see in the API log why a request failed.
 

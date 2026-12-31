@@ -8,6 +8,8 @@ The owner asked for it while running that test: a Google key used in one AI form
 
 **Owner decision, December 28, 2026 (D41).** The maintainer summarized the design with its main cost, that whoever controls the server could use a key for as long as it is saved, suggested accepting it with the suggestions at the end, and said that nothing is built until the test passes and that each step needs the owner's yes. The owner answered: "Accept the design".
 
+**Amended by [ADR-0042](ADR-0042-any-ai-provider.md) (owner decision D42, December 31, 2026), step 2.** The key check of §4 has one address per listed provider. For Anthropic it is `GET https://api.anthropic.com/v1/models/{model}` with the key in `x-api-key`: 200 accepts the key, 401 refuses it, and anything else saves it unchecked.
+
 ## Context
 
 - **Today a key is used once.** Both AI forms send it in `X-Keynest-AI-Key` for one request and clear it. The server holds it in `ProviderCredential` for that request. Nothing is saved, so the owner pastes it every time, through the clipboard.

@@ -109,6 +109,12 @@ abstract class SecretCanaryLoggingHttpContract {
     dev.keynest.manager.ai.GeminiLoopbackProvider canaryGeminiProvider() throws java.io.IOException {
       return new dev.keynest.manager.ai.GeminiLoopbackProvider();
     }
+
+    /** ADR-0042 §6: the real Anthropic adapter, against a loopback Anthropic. */
+    @org.springframework.context.annotation.Bean
+    dev.keynest.manager.ai.AnthropicLoopbackProvider canaryAnthropicProvider() throws java.io.IOException {
+      return new dev.keynest.manager.ai.AnthropicLoopbackProvider();
+    }
   }
 
   @Test
@@ -190,6 +196,22 @@ abstract class SecretCanaryLoggingHttpContract {
       "X-Keynest-AI-Key", "synthetic-canary-provider-key");
     assertThat(refusedGemini.statusCode()).as("refused Gemini answer").isEqualTo(502);
     errorBodies.add(refusedGemini.body());
+    // ADR-0042: and through the real Anthropic adapter. These are this account's fourth and fifth AI requests, the most
+    // one account may make in a minute.
+    var viaAnthropic = send(
+      "POST", ApiPaths.AI_RULES_SUGGEST, bearer, JSON.createObjectNode()
+        .put("providerId", dev.keynest.manager.ai.AnthropicLoopbackProvider.ID).put("text", pasted).toString(),
+      "X-Keynest-AI-Key", "synthetic-canary-provider-key");
+    assertThat(viaAnthropic.statusCode()).as("rules suggestion through Anthropic").isEqualTo(200);
+    String anthropicRules = JSON.readTree(viaAnthropic.body()).path("rules").asText();
+    assertThat(anthropicRules).contains("minlength: 25");
+    var refusedAnthropic = send("POST", ApiPaths.AI_RULES_SUGGEST, bearer,
+      JSON.createObjectNode().put("providerId", dev.keynest.manager.ai.AnthropicLoopbackProvider.ID)
+        .put("text", pasted + " " + dev.keynest.manager.ai.AnthropicLoopbackProvider.FAIL).toString(),
+      "X-Keynest-AI-Key", "synthetic-canary-provider-key");
+    assertThat(refusedAnthropic.statusCode()).as("refused Anthropic answer").isEqualTo(502);
+    assertThat(refusedAnthropic.body()).contains("AI_UNAVAILABLE");
+    errorBodies.add(refusedAnthropic.body());
     assertThat(send("POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW, bearer, "{\"mode\":\"default\"}").statusCode())
       .as("impact preview").isEqualTo(200);
 
@@ -213,6 +235,7 @@ abstract class SecretCanaryLoggingHttpContract {
     canaries.put("pasted rule text", pasted);
     canaries.put("suggested rules", rules);
     canaries.put("rules suggested through Gemini", geminiRules);
+    canaries.put("rules suggested through Anthropic", anthropicRules);
     canaries.put("AI key", "synthetic-canary-provider-key");
     for (int i = 0; i < recoveryCodes.size(); i++)
       canaries.put("recovery code " + (i + 1), recoveryCodes.get(i));
