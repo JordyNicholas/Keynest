@@ -84,7 +84,7 @@ Passkeys are checked in Chrome and Firefox; Edge uses the same engine as Chrome.
 
 If your server's operator has turned it on, you can save your own key for each AI provider it offers, such as OpenAI or Google Gemini, instead of pasting it each time. You need [two-step sign-in](#two-step-sign-in) on. A server that your operator added may need no key at all.
 
-**Save a key** in **Account settings → AI settings → Saved keys**: choose **Save a key**, pick the provider if there is more than one, paste the key and choose **Save the key**. Keynest asks for your password and a code from your authenticator app, or your password and a passkey. It then checks the key with the provider and saves it encrypted. It never shows the key again. If the check gets no clear answer, Keynest saves the key anyway and says so.
+**Save a key** in **Account settings → AI settings → Saved keys**: choose **Save a key**, pick the provider if there is more than one, paste the key and choose **Save the key**. Keynest asks for your password and a code from your authenticator app, or your password and a passkey. It then checks the key with the provider, where the provider has a way to, and saves it encrypted. It never shows the key again. If the check gets no clear answer, Keynest saves the key anyway and says so.
 
 **Use it.** The policy explanation and **Suggest rules** then say which saved key they use. The first time after you sign in, Keynest asks for a code or a passkey, then goes on with your request. It asks again after 12 hours or 50 requests. Choose **Use another key once** to paste a different key for one request.
 

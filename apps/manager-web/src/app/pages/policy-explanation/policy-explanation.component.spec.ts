@@ -114,8 +114,9 @@ describe('PolicyExplanationComponent', () => {
 
   it('takes a missing or odd needsKey as yes and an unknown network as none', () => {
     const listed = providerList([{ id: 'a', name: 'A' }, { id: 'b', name: 'B', needsKey: 'no', ownServer: 'office' },
-      { id: 'c', name: 'C', needsKey: false, ownServer: 'public' }]);
+      { id: 'c', name: 'C', needsKey: false, checksKey: false, ownServer: 'public' }]);
     expect(listed.map(({ needsKey }) => needsKey)).toEqual([true, true, false]);
+    expect(listed.map(({ checksKey }) => checksKey)).toEqual([true, true, false]);
     expect(listed.map(({ ownServer }) => ownServer)).toEqual([null, null, 'public']);
   });
 

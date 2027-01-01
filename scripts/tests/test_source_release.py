@@ -10,6 +10,7 @@ import tempfile
 import unittest
 import urllib.error
 import zipfile
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import dependency_inventory as inventory
@@ -20,14 +21,18 @@ import publish_source_release as publisher
 class FakeGitHub:
   repo = 'owner/Keynest'
 
-  def __init__(self, sha, files, companion):
-    self.sha, self.files, self.companion = sha, files, companion
+  def __init__(self, sha, files, companion, cli):
+    self.sha, self.files, self.companion, self.cli = sha, files, companion, cli
     self.companion_artifacts = None
     self.calls, self.tag, self.release = [], None, None
     self.ci_state = 'success'
     self.collision, self.bad_upload, self.lost_ack = False, False, False
 
-  def artifact(self, artifact, names=release.ASSETS):
+  def artifact(self, artifact, names=release.ASSETS, limit=release.ARTIFACT_LIMIT):
+    if artifact['name'].startswith(release.CLI_ARTIFACT):
+      assert limit == release.CLI_LIMIT
+      return {name: self.cli[name] for name in names}
+    assert limit == release.ARTIFACT_LIMIT
     if artifact['name'] == release.COMPANION_ARTIFACT:
       assert tuple(names) == tuple(self.companion)
       return self.companion.copy()
@@ -47,8 +52,8 @@ class FakeGitHub:
     if path.startswith('actions/runs/10/artifacts?'):
       if self.companion_artifacts is not None:
         return {'artifacts': self.companion_artifacts}
-      return {'artifacts': [{'id': 31, 'name': release.COMPANION_ARTIFACT,
-        'workflow_run': {'id': 10, 'head_sha': self.sha}}]}
+      return {'artifacts': [{'id': 31 + index, 'name': name, 'workflow_run': {'id': 10, 'head_sha': self.sha}}
+                            for index, name in enumerate((release.COMPANION_ARTIFACT, *release.cli_artifacts('0.1.1')))]}
     if path.startswith('actions/runs/') and '/artifacts?' in path:
       return {'artifacts': [{'id': 30, 'name': 'dependency-security-' + self.sha,
         'workflow_run': {'id': 20, 'head_sha': self.sha}}]}
@@ -108,7 +113,7 @@ class SourceReleaseTest(unittest.TestCase):
       'apps/browser-companion/static/manifest.json': json.dumps(self.companion_manifest()),
       **{'apps/browser-companion/static/' + name: '// ' + name for name in release.COMPANION_STATIC if name != 'manifest.json'},
       'deploy/Dockerfile.api': 'COPY --from=build /src/apps/manager-api/target/manager-api-0.1.1.jar app.jar',
-      'CHANGELOG.md': '## 0.1.1 — 2026-11-24\n', 'docs/releases/0.1.1.md': '# Keynest 0.1.1\n',
+      'LICENSE': 'licence', 'CHANGELOG.md': '## 0.1.1 — 2026-11-24\n', 'docs/releases/0.1.1.md': '# Keynest 0.1.1\n',
       'scripts/dependency_inventory.py': '\n'.join(name + ' = ' + repr(getattr(inventory, name))
         for name in ('MAVEN_PLUGIN', 'NPM_VERSION', 'OSV_VERSION', 'OSV_SHA256'))}
     for path, name in self.MODULES.items():
@@ -143,7 +148,7 @@ class SourceReleaseTest(unittest.TestCase):
       'packages': [{'package': {'purl': p}} for p in coordinates]} for name, coordinates in
       [('java.cdx.json', java), ('web.cdx.json', web)]]}).encode()
     self.companion = self.companion_files()
-    self.api = FakeGitHub(self.sha, self.files, self.companion)
+    self.api = FakeGitHub(self.sha, self.files, self.companion, self.cli_files())
     self.environment = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
       'GITHUB_SHA': self.sha, 'GITHUB_ACTOR': 'owner', 'GITHUB_TRIGGERING_ACTOR': 'owner',
       'GITHUB_REPOSITORY': self.api.repo, 'PUBLISH_REQUESTED': 'true'}
@@ -167,6 +172,43 @@ class SourceReleaseTest(unittest.TestCase):
     name = release.companion_zip('0.1.1')
     return {name: data, name + '.sha256': (release.digest(data) + '  ' + name + '\n').encode()}
 
+  @staticmethod
+  def cli_zip_bytes(system='linux-x64', version='0.1.1', changes=None, modes=None):
+    """A release zip in miniature; changes replaces a file's content, or leaves it out with None."""
+    windows = system.startswith('windows')
+    program, java = ('keynest.exe', 'runtime/bin/java.exe') if windows else ('keynest', 'runtime/bin/java')
+    contents = {program: 'program', java: 'java', 'LICENSE': 'licence', 'README.txt': 'readme',
+                'runtime/legal/java.base/LICENSE': 'licence',
+                'runtime/release': 'JAVA_VERSION="21.0.9"\nMODULES="' + ' '.join(sorted(release.CLI_MODULES)) + '"\n',
+                **(changes or {})}
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+      for name, content in contents.items():
+        if content is not None:
+          entry = zipfile.ZipInfo(name if name.startswith('/') else f'keynest-{version}-{system}/{name}')
+          entry.create_system = 3
+          entry.compress_type = zipfile.ZIP_DEFLATED
+          entry.external_attr = (modes or {}).get(name, 0o100755 if name in (program, java) and not windows else 0o100644) << 16
+          archive.writestr(entry, content)
+    return buffer.getvalue()
+
+  @staticmethod
+  def cli_jar_bytes(version='0.1.1', extra=(), main='dev.keynest.cli.Main',
+                    classes=('module-info.class', 'dev/keynest/cli/Main.class'), size=0):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as archive:
+      archive.writestr('META-INF/MANIFEST.MF',
+                       f'Manifest-Version: 1.0\nImplementation-Version: {version}\nMain-Class: {main}\n')
+      for name in (*classes, *extra):
+        archive.writestr(name, bytes(size) if size and name in extra else b'class')
+    return buffer.getvalue()
+
+  def cli_files(self, **changed):
+    files = {release.cli_zip('0.1.1', system): self.cli_zip_bytes(system) for system in release.CLI_SYSTEMS}
+    files[release.cli_jar('0.1.1')] = self.cli_jar_bytes()
+    files.update(changed)
+    return {**files, **{name + '.sha256': (release.digest(data) + '  ' + name + '\n').encode() for name, data in files.items()}}
+
   def git(self, *args):
     return subprocess.check_output(['git', *args], cwd=self.root, text=True, stderr=subprocess.DEVNULL)
 
@@ -185,7 +227,14 @@ class SourceReleaseTest(unittest.TestCase):
     self.assertEqual({p.name for p in self.output.iterdir()}, set(release.bundle_files(self.version)))
     sums = (self.output / 'SHA256SUMS.txt').read_text()
     self.assertIn('  keynest-companion-0.1.1.zip\n', sums)
-    self.assertIn('keynest-companion-0.1.1.zip', (self.output / 'release-notes.md').read_text())
+    notes = (self.output / 'release-notes.md').read_text()
+    self.assertIn('keynest-companion-0.1.1.zip', notes)
+    for name in ('keynest-0.1.1-windows-x64.zip', 'keynest-0.1.1-macos-arm64.zip', 'keynest-0.1.1-linux-x64.zip',
+                 'keynest-0.1.1-linux-arm64.zip', 'keynest-0.1.1.jar'):
+      self.assertIn('  ' + name + '\n', sums)
+    self.assertIn('all 12 required jobs', notes)
+    self.assertIn('keynest-0.1.1-<system>.zip', notes)
+    self.assertIn('Classpath Exception', notes)
     result = self.publish()
     self.assertEqual(result['sourceCommit'], self.sha)
     self.assertFalse(self.api.release['draft'])
@@ -458,6 +507,87 @@ class SourceReleaseTest(unittest.TestCase):
     with self.assertRaisesRegex(ValueError, '^companion permissions disagree$'):
       release.validate_companion(self.root, self.version, self.companion_zip_bytes(manifest))
 
+  def test_command_line_files_must_be_complete_and_hold_only_what_keynest_needs(self):
+    unexpected, unsafe, incomplete = ('unexpected command line zip files', 'unsafe command line zip files',
+                                      'incomplete command line zip')
+    runtime = 'JAVA_VERSION="21.0.9"\nMODULES="{}"\n'
+    zips = {
+      'other version': ({'version': '0.1.0'}, unexpected),
+      'outside its folder': ({'changes': {'/etc/profile': 'x'}}, unexpected),
+      'climbs out': ({'changes': {'../profile': 'x'}}, unexpected),
+      'a link': ({'modes': {'README.txt': 0o120777}}, unsafe),
+      'names that differ in case': ({'changes': {'readme.TXT': 'x'}}, unexpected),
+      'backslash': ({'changes': {'a\\b': 'x'}}, unexpected),
+      'too many files': ({'changes': {f'runtime/{number}': '' for number in range(1000)}}, unexpected),
+      'runs as its owner': ({'modes': {'keynest': 0o104755}}, unsafe),
+      'too large unpacked': ({'changes': {'runtime/zeros': bytes(release.CLI_UNPACKED_LIMIT)}}, unsafe),
+      'no readme': ({'changes': {'README.txt': None}}, incomplete),
+      'Java may not be run': ({'modes': {'runtime/bin/java': 0o100644}}, 'command line zip lost its run permissions'),
+      'no program': ({'changes': {'keynest': None}}, incomplete),
+      'no Java': ({'changes': {'runtime/bin/java': None}}, incomplete),
+      'no licences': ({'changes': {'runtime/legal/java.base/LICENSE': None}}, incomplete),
+      'may not be run': ({'modes': {'keynest': 0o100644}}, 'command line zip lost its run permissions'),
+      'other licence': ({'changes': {'LICENSE': 'other'}}, 'command line licence differs from the source'),
+      'extra module': ({'changes': {'runtime/release': runtime.format(' '.join([*release.CLI_MODULES, 'java.desktop']))}},
+                       'unexpected command line runtime'),
+      'other Java': ({'changes': {'runtime/release': runtime.replace('21', '25').format(' '.join(release.CLI_MODULES))}},
+                     'unexpected command line runtime'),
+    }
+    for label, (options, message) in zips.items():
+      with self.subTest(label):
+        self.api.cli = self.cli_files(**{'keynest-0.1.1-linux-x64.zip': self.cli_zip_bytes(**options)})
+        with self.assertRaisesRegex(ValueError, '^' + message + '$'):
+          self.prepare()
+        self.assertFalse(self.output.exists())
+    for label, options, message in (('version', {'version': '0.1.0'}, 'command line JAR version disagrees'),
+                                    ('extra', {'extra': ('other/Library.class',)}, 'unexpected command line JAR files'),
+                                    ('climbs out', {'extra': ('META-INF/maven/dev.keynest/keynest-cli/../../x',)},
+                                     'unexpected command line JAR files'),
+                                    ('twice', {'extra': ('module-info.class',)}, 'damaged command line JAR'),
+                                    ('too large', {'extra': ('dev/keynest/cli/Big.class',), 'size': release.ARTIFACT_LIMIT},
+                                     'oversized command line JAR'),
+                                    ('other start', {'main': 'other.Main'}, 'command line JAR version disagrees'),
+                                    ('no start', {'classes': ('module-info.class',)}, 'unexpected command line JAR files')):
+      with self.subTest('JAR ' + label):
+        self.api.cli = self.cli_files(**{'keynest-0.1.1.jar': self.cli_jar_bytes(**options)})
+        with self.assertRaisesRegex(ValueError, '^' + message + '$'):
+          self.prepare()
+
+  def test_a_damaged_command_line_file_is_refused(self):
+    for name, data in (('keynest-0.1.1-linux-x64.zip', self.cli_zip_bytes(changes={'keynest': 'x' * 5000})),
+                       ('keynest-0.1.1.jar', self.cli_jar_bytes())):
+      with self.subTest(name):
+        damaged = bytearray(data)
+        # Nothing else reads the class, so only the test of every entry can notice.
+        damaged[data.index(b'Main.classclass') + 11 if name.endswith('.jar') else data.index(b'/keynest', 30) + 12] ^= 0x55
+        self.api.cli = self.cli_files(**{name: bytes(damaged)})
+        with self.assertRaises((ValueError, zipfile.BadZipFile, zlib.error)):
+          self.prepare()
+        self.assertFalse(self.output.exists())
+
+  def test_command_line_checksum_and_other_systems_file_are_refused(self):
+    name = 'keynest-0.1.1-windows-x64.zip'
+    self.api.cli = {**self.cli_files(), name + '.sha256': ('0' * 64 + '  ' + name + '\n').encode()}
+    with self.assertRaisesRegex(ValueError, '^command line checksum disagrees$'):
+      self.prepare()
+    self.api.cli = self.cli_files(**{name: self.cli_zip_bytes('linux-x64')})
+    with self.assertRaisesRegex(ValueError, '^unexpected command line zip files$'):
+      self.prepare()
+
+  def test_another_build_of_the_command_line_in_the_bundle_is_not_uploaded(self):
+    self.prepare()
+    name = 'keynest-0.1.1-linux-x64.zip'
+    (self.output / name).write_bytes(self.cli_zip_bytes(changes={'keynest': 'another build'}))
+    files = {item.name: item.read_bytes() for item in self.output.iterdir()}
+    files['SHA256SUMS.txt'] = release.checksums(files, self.version)
+    (self.output / 'SHA256SUMS.txt').write_bytes(files['SHA256SUMS.txt'])
+    record = json.loads(files['release.json'])
+    record['files'] = {key: release.digest(files[key]) for key in record['files']}
+    (self.output / 'release.json').write_text(json.dumps(record, indent=2) + '\n')
+    with self.assertRaisesRegex(ValueError, '^command line files differ from the verified CI artifacts$'):
+      self.publish()
+    self.assertEqual(self.writes(), [])
+
   def test_companion_artifact_download_takes_exactly_the_zip_and_its_checksum(self):
     name = release.companion_zip('0.1.1')
     for entries, ok in ((self.companion, True), ({**self.companion, 'extra.txt': b'x'}, False)):
@@ -492,6 +622,8 @@ class SourceReleaseTest(unittest.TestCase):
     api.opener = Opener()
     api.request('POST', 'releases/1/assets?name=keynest-companion-0.1.1.zip', b'PK', upload=True)
     api.request('POST', 'releases/1/assets?name=SHA256SUMS.txt', b'x', upload=True)
+    api.request('POST', 'releases/1/assets?name=keynest-0.1.1.jar', b'PK', upload=True)
+    self.assertEqual(seen[2].get_header('Content-type'), 'application/java-archive')
     self.assertEqual(seen[0].get_header('Content-type'), 'application/zip')
     self.assertEqual(seen[1].get_header('Content-type'), 'text/plain')
     self.assertTrue(seen[0].full_url.startswith('https://uploads.github.com/'))
@@ -510,6 +642,13 @@ class SourceReleaseTest(unittest.TestCase):
     ci = (repo / '.github/workflows/ci.yml').read_text()
     self.assertIn('name: Browser companion\n', ci)
     self.assertIn('name: ' + release.COMPANION_ARTIFACT + '\n', ci)
+    self.assertIn('name: Command line (${{ matrix.system }})\n', ci)
+    # Windows checks it out too, and its zip has to hold the same bytes.
+    self.assertIn('\nLICENSE text eol=lf\n', (repo / '.gitattributes').read_text())
+    self.assertIn('name: ' + release.CLI_ARTIFACT + '${{ matrix.system }}\n', ci)
+    self.assertEqual(sorted(re.findall(r'- \{system: ([a-z0-9-]+),', ci)), sorted(release.CLI_SYSTEMS))
+    self.assertEqual({job for job in release.REQUIRED_JOBS if job.startswith('Command line')},
+                     {f'Command line ({system})' for system in release.CLI_SYSTEMS})
 
 if __name__ == '__main__':
   unittest.main()

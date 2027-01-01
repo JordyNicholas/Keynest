@@ -58,8 +58,8 @@ export class SavedAiKeysComponent {
     .filter((provider) => provider.needsKey && !this.saved.keys().some((key) => key.providerId === provider.id)));
   readonly replacing = computed(() => this.saved.keys().some((key) => key.providerId === this.saving()));
   readonly savingName = computed(() => this.name(this.saving()));
-  /** Keynest can't ask a server the operator added whether it takes a key (ADR-0042 §4). */
-  readonly unchecked = computed(() => !!this.saved.providers().find(({ id }) => id === this.saving())?.ownServer);
+  /** Keynest can't ask about a key at a server the operator added, or where the provider documents no way to (ADR-0042 §7). */
+  readonly unchecked = computed(() => this.saved.providers().find(({ id }) => id === this.saving())?.checksKey === false);
   readonly canSave = computed(() => this.saved.available() && this.saved.secondFactor());
 
   constructor() {
@@ -116,6 +116,7 @@ export class SavedAiKeysComponent {
     const providerId = this.saving();
     if (this.busy() || !providerId) return;
     const name = this.savingName();
+    const unchecked = this.unchecked();
     this.error.set('');
     this.notice.set('');
     if (this.saved.asking()) {
@@ -140,7 +141,7 @@ export class SavedAiKeysComponent {
         if (this.auth.token() !== session) return;
         this.reset();
         this.notice.set(checked ? `${name} accepted this key, and Keynest saved it.`
-          : `Keynest saved this key but couldn’t check it with ${name}. You’ll know when you first use it.`);
+          : `Keynest saved this key ${unchecked ? `for ${name} without checking it` : `but couldn’t check it with ${name}`}. You’ll know when you first use it.`);
         this.focus(this.top);
       },
       error: (failure) => {

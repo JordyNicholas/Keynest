@@ -32,6 +32,11 @@ public interface AiProvider {
     return true;
   }
 
+  /** Whether {@link #check} asks anything; false where no address is known that only reads and needs the key. */
+  default boolean checksKey() {
+    return true;
+  }
+
   /** {@code private} or {@code public} for a server the operator added, or null for a reviewed provider. */
   default String ownServer() {
     return null;
@@ -60,7 +65,7 @@ public interface AiProvider {
 
   /**
    * One read-only request for the configured model's details, never sent again: only the key and the model name go out,
-   * and no text is generated. Never throws for what the provider answers.
+   * and no text is generated. Without {@link #checksKey} it sends nothing and answers {@code UNKNOWN}. Never throws for what the provider answers.
    */
   KeyCheck check(ProviderCredential credential);
 }

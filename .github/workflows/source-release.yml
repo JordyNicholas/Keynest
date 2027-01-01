@@ -14,6 +14,9 @@ on:
       - '.github/workflows/ci.yml'
       - 'apps/browser-companion/scripts/package.mjs'
       - 'apps/browser-companion/static/**'
+      - 'apps/cli/**'
+      - 'scripts/build_cli.py'
+      - 'scripts/verify_cli_release.py'
   workflow_dispatch:
     inputs:
       version:
@@ -89,6 +92,9 @@ jobs:
             ${{ runner.temp }}/source-release-bundle/manifest.json
             ${{ runner.temp }}/source-release-bundle/osv.json
             ${{ runner.temp }}/source-release-bundle/keynest-companion-*.zip
+            ${{ runner.temp }}/source-release-bundle/keynest-*-x64.zip
+            ${{ runner.temp }}/source-release-bundle/keynest-*-arm64.zip
+            ${{ runner.temp }}/source-release-bundle/keynest-*.jar
             ${{ runner.temp }}/source-release-bundle/SHA256SUMS.txt
             ${{ runner.temp }}/source-release-bundle/release-notes.md
             ${{ runner.temp }}/source-release-bundle/release.json
@@ -128,6 +134,9 @@ jobs:
             ${{ runner.temp }}/source-release-bundle/manifest.json
             ${{ runner.temp }}/source-release-bundle/osv.json
             ${{ runner.temp }}/source-release-bundle/keynest-companion-*.zip
+            ${{ runner.temp }}/source-release-bundle/keynest-*-x64.zip
+            ${{ runner.temp }}/source-release-bundle/keynest-*-arm64.zip
+            ${{ runner.temp }}/source-release-bundle/keynest-*.jar
             ${{ runner.temp }}/source-release-bundle/SHA256SUMS.txt
       - name: Revalidate evidence, create a new tag and publish verified metadata assets
         env:

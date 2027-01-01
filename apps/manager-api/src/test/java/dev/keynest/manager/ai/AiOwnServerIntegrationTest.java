@@ -109,6 +109,7 @@ class AiOwnServerIntegrationTest {
     mvc.perform(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", bearer)).andExpect(status().isOk())
       .andExpect(jsonPath("$.aiProviders[*].name", contains("Google Gemini", "Home computer", "Rented server")))
       .andExpect(jsonPath("$.aiProviders[*].needsKey", contains(true, false, true)))
+      .andExpect(jsonPath("$.aiProviders[*].checksKey", contains(true, false, false)))
       .andExpect(jsonPath("$.aiProviders[0].ownServer").doesNotExist())
       .andExpect(jsonPath("$.aiProviders[1].ownServer").value("private"))
       .andExpect(jsonPath("$.aiProviders[2].ownServer").value("public"))
