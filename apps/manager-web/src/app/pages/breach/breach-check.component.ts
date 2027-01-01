@@ -133,7 +133,7 @@ export class BreachCheckPageComponent implements OnDestroy {
     this.cleaning.set(true);
     this.noticeRequest = this.http.post<CleanedNotice>(`${this.api}/ai/breach/clean`, { text }, { headers: this.auth.authHeaders() })
       .pipe(finalize(() => this.cleaning.set(false))).subscribe({
-        next: (notice) => { if (this.auth.token() === session) { this.showCleaned(notice);this.focus(this.sending); } },
+        next: (notice) => { if (this.auth.token() === session) { this.showCleaned(notice);this.focusSending(); } },
         error: (failure) => this.noticeFailed(failure, session),
       });
   }
@@ -176,7 +176,7 @@ export class BreachCheckPageComponent implements OnDestroy {
     if (!answer.sent && answer.cleaned) {
       this.showCleaned(answer.cleaned);
       this.noticeError.set('Nothing was sent. Keynest took out more of the text, so read it again, then press Read the email.');
-      this.focus(this.sending);
+      this.focusSending();
       return;
     }
     if (!answer.found) { this.reading.set(null);this.noticeError.set(nothingRead(answer.reason, name));return; }
@@ -262,6 +262,16 @@ export class BreachCheckPageComponent implements OnDestroy {
 
   private focus(target: Signal<ElementRef<HTMLElement> | undefined>): void {
     afterNextRender(() => target()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** Opens at the first line: a browser puts the cursor of a filled box at its end, which would hide the start of what is sent. */
+  private focusSending(): void {
+    afterNextRender(() => {
+      const box = this.sending()?.nativeElement;
+      box?.setSelectionRange(0, 0);
+      box?.focus();
+      if (box) box.scrollTop = 0;
+    }, { injector: this.injector });
   }
 
   private fill(sites: string, companies: string, lastDay: string): void {

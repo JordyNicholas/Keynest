@@ -40,11 +40,16 @@ textarea {
   resize: vertical;
 }
 
+/* All of what is sent is in view where the browser can grow the box; elsewhere it has ten rows and scrolls. */
+#breach-send { field-sizing: content; min-block-size: 14rem; max-block-size: 70vh; }
+
 select, input { min-block-size: 2.75rem; }
 
 .step p.hint { font-size: 0.875rem; }
 
 .step p.caution { color: var(--kn-color-ink); }
+
+.step .vault-list + .caution { margin-block-start: 1rem; }
 
 .step p.error { color: var(--kn-color-danger); }
 

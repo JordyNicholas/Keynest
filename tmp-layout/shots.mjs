@@ -75,6 +75,7 @@ for (const theme of ['dark', 'light']) for (const [size, width] of [['wide', 110
   await page.click('#breach-clean');
   await page.waitForSelector('#breach-send');
   await page.select('select[name=aiProvider]', 'mistral');
+  console.log('BOX', theme, size, await page.$eval('#breach-send', (e) => JSON.stringify([e.selectionStart, e.scrollTop, e.clientHeight, e.scrollHeight])));
   await shot('2-preview');
   await page.type('input[name=aiKey]', 'synthetic-key');
   const box = await page.$eval('#breach-send', (e) => e.value);
