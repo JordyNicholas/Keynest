@@ -1,0 +1,66 @@
+package dev.keynest.manager.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.keynest.manager.security.SecurityEventStore;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.TestPropertySource;
+
+/**
+ * ADR-0044 §6 with ADR-0033 §5: every agent case again with the body-logging loggers at TRACE. No one-time code, token,
+ * secret of an exchange, password or refused input may reach a log line or a stored security event.
+ */
+@ExtendWith(OutputCaptureExtension.class)
+@DirtiesContext
+@TestPropertySource(properties = {
+  "spring.datasource.url=jdbc:h2:mem:agent-tools-logging;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+  "logging.level.dev.keynest=TRACE", "logging.level.org.springframework.security=TRACE",
+  "logging.level.org.springframework.web=TRACE", "logging.level.org.springframework.http=TRACE",
+  "logging.level.org.springframework.web.servlet.mvc.method.annotation=TRACE",
+  "logging.level.org.springframework.web.method=TRACE", "logging.level.org.springframework.jdbc=TRACE",
+  "keynest.logging.allow-debug=true"})
+class AgentToolsLoggingTest extends AgentToolsHttpContract {
+  private static final List<String> RAISED = List.of("dev.keynest", "org.springframework.security",
+    "org.springframework.web", "org.springframework.http", "org.springframework.web.servlet.mvc.method.annotation",
+    "org.springframework.web.method", "org.springframework.jdbc");
+
+  @Autowired
+  SecurityEventStore events;
+
+  @AfterEach
+  void nothingSecretReachedTheLogOrAnEvent(CapturedOutput output) {
+    events.flush();
+    String stored = jdbc.queryForList("SELECT * FROM security_events").toString();
+    String logs = output.getAll();
+    assertThat(logs.contains("TRACE")).as("TRACE logging ran").isTrue();
+    List<String> secrets = new ArrayList<>(ISSUED);
+    secrets.addAll(List.of(VERIFIER, STATE, PASSWORD, CANARY, IN_VAULT, IN_VAULT_PASSWORD));
+    for (String secret : secrets.stream().flatMap(secret -> Arrays.stream(disguises(secret))).distinct().toList()) {
+      // Never print the text that holds a leaked value: say only where it was.
+      assertThat(logs.lines().filter(line -> line.contains(secret))
+        .map(line -> line.substring(0, Math.min(line.indexOf(secret), 160))).findFirst()).as("a secret in a log line")
+        .isEmpty();
+      assertThat(stored.contains(secret)).as("a secret in a security event").isFalse();
+    }
+  }
+
+  @AfterAll
+  static void restoreTheSharedLogLevels() {
+    var logging = LoggingSystem.get(AgentToolsLoggingTest.class.getClassLoader());
+    for (String name : RAISED)
+      logging.setLogLevel(name, null);
+    logging.setLogLevel("org.springframework.web.servlet.mvc.method.annotation", LogLevel.INFO);
+    logging.setLogLevel("org.springframework.web.method", LogLevel.INFO);
+  }
+}

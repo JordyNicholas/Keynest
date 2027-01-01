@@ -55,4 +55,13 @@ BEGIN
   END IF;
 END;
 $run_tokens$;
+-- V35 connected AI agents (ADR-0044 §4) are optional for older databases. A restore could bring back a connection its
+-- owner has ended since, so every connection goes. Agents that owners added by hand stay: alone they allow nothing.
+DO $agent_connections$
+BEGIN
+  IF to_regclass('agent_connections') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM agent_connections';
+  END IF;
+END;
+$agent_connections$;
 COMMIT;

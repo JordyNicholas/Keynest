@@ -6,11 +6,16 @@ import { API_BASE_URL } from '../injectionTokens';
 /** What a provider does with the text, in Keynest's words from the provider's own pages (ADR-0042 §5). */
 export type AiProviderNotice = { company: string; training: string; keeps: string; place: string; terms: string; checkedOn: string };
 
+/** Where a server the operator added runs, as the operator set it (ADR-0042 §4). */
+export type OwnServerNetwork = 'private' | 'public';
+
 /**
  * An AI provider this Keynest server offers, as GET /account/password-policy names it (ADR-0040 §2), with its model,
  * whether that pair passed the success test with a real key, and its data notice (ADR-0042 §5 and §6).
+ * A server the operator added has a network instead of a notice, and may need no key.
  */
-export type AiProviderOption = { id: string; name: string; model: string; tried: boolean; notice: AiProviderNotice | null };
+export type AiProviderOption = { id: string; name: string; model: string; tried: boolean; needsKey: boolean;
+  ownServer: OwnServerNetwork | null; notice: AiProviderNotice | null };
 
 const sentence = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 300;
 
@@ -28,7 +33,10 @@ export function providerList(value: unknown): AiProviderOption[] {
   return value.filter((entry): entry is AiProviderOption => typeof entry?.id === 'string'
     && /^[a-z0-9-]{1,32}$/.test(entry.id) && typeof entry?.name === 'string' && entry.name.length > 0
     && entry.name.length <= 40).map((entry) => ({ id: entry.id, name: entry.name,
-      model: typeof entry.model === 'string' ? entry.model : '', tried: entry.tried === true, notice: noticeOf(entry.notice) }));
+      model: typeof entry.model === 'string' ? entry.model : '', tried: entry.tried === true,
+      // Only an explicit no: an older server doesn't say, and all of its providers need a key.
+      needsKey: (entry as { needsKey?: unknown }).needsKey !== false,
+      ownServer: entry.ownServer === 'private' || entry.ownServer === 'public' ? entry.ownServer : null, notice: noticeOf(entry.notice) }));
 }
 
 /**

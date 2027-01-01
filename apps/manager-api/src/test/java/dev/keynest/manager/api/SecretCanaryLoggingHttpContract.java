@@ -60,6 +60,8 @@ abstract class SecretCanaryLoggingHttpContract {
   @Autowired
   SecurityEventStore securityEvents;
   @Autowired
+  dev.keynest.manager.ai.AdapterLoopbackProvider canaryOwnServerProvider;
+  @Autowired
   org.springframework.context.ApplicationContext context;
 
   /** ADR-0039 §5: a provider that answers rules, so the pasted text and the suggested rules join the canaries. */
@@ -134,6 +136,11 @@ abstract class SecretCanaryLoggingHttpContract {
     @org.springframework.context.annotation.Bean
     dev.keynest.manager.ai.AdapterLoopbackProvider canaryChatProvider() throws java.io.IOException {
       return dev.keynest.manager.ai.AdapterLoopbackProvider.chat();
+    }
+
+    @org.springframework.context.annotation.Bean
+    dev.keynest.manager.ai.AdapterLoopbackProvider canaryOwnServerProvider() throws java.io.IOException {
+      return dev.keynest.manager.ai.AdapterLoopbackProvider.ownServerCanary();
     }
   }
 
@@ -236,14 +243,17 @@ abstract class SecretCanaryLoggingHttpContract {
     String second = canary("Second");
     String secondBearer = accounts.register("canary-" + UUID.randomUUID() + "@example.invalid", second).token();
     var sharedRules = new ArrayList<String>();
-    for (String provider : List.of("canary-responses", "canary-chat")) {
-      var good = send("POST", ApiPaths.AI_RULES_SUGGEST, secondBearer,
+    String third = canary("Third");
+    String thirdBearer = accounts.register("canary-" + UUID.randomUUID() + "@example.invalid", third).token();
+    for (String provider : List.of("canary-responses", "canary-chat", "canary-own")) {
+      String sharedBearer = "canary-own".equals(provider) ? thirdBearer : secondBearer;
+      var good = send("POST", ApiPaths.AI_RULES_SUGGEST, sharedBearer,
         JSON.createObjectNode().put("providerId", provider).put("text", pasted).toString(), "X-Keynest-AI-Key",
         "synthetic-canary-provider-key");
       assertThat(good.statusCode()).as("rules suggestion through " + provider).isEqualTo(200);
       sharedRules.add(JSON.readTree(good.body()).path("rules").asText());
       assertThat(sharedRules.getLast()).contains("minlength: 26");
-      var refused = send("POST", ApiPaths.AI_RULES_SUGGEST, secondBearer,
+      var refused = send("POST", ApiPaths.AI_RULES_SUGGEST, sharedBearer,
         JSON.createObjectNode().put("providerId", provider)
           .put("text", pasted + " " + dev.keynest.manager.ai.AdapterLoopbackProvider.FAIL).toString(),
         "X-Keynest-AI-Key", "synthetic-canary-provider-key");
@@ -337,6 +347,10 @@ abstract class SecretCanaryLoggingHttpContract {
     canaries.put("rules suggested through a shared adapter", sharedRules.getFirst());
     canaries.put("second account password", second);
     canaries.put("second bearer", secondBearer);
+    canaries.put("third account password", third);
+    canaries.put("third bearer", thirdBearer);
+    canaries.put("own server's name", dev.keynest.manager.ai.AdapterLoopbackProvider.OWN_HOST);
+    canaries.put("own server's address", canaryOwnServerProvider.address());
     canaries.put("AI key", "synthetic-canary-provider-key");
     for (int i = 0; i < recoveryCodes.size(); i++)
       canaries.put("recovery code " + (i + 1), recoveryCodes.get(i));

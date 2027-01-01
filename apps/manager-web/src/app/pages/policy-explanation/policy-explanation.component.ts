@@ -88,6 +88,8 @@ export class PolicyExplanationComponent {
     let answer: Observable<{ explanation: string }>;
     if (savedKey) {
       answer = this.saved.use(() => this.send({ providerId: provider.id, policyId: this.policyId, savedKey: true }));
+    } else if (!provider.needsKey) {
+      answer = this.send({ providerId: provider.id, policyId: this.policyId });
     } else {
       const keyInput = this.keyInput()?.nativeElement;
       if (!keyInput?.reportValidity()) return;

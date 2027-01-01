@@ -15,6 +15,14 @@ function company(key: { providerId: string; providerName: string }): string {
   return Object.hasOwn(COMPANIES, key.providerId) ? COMPANIES[key.providerId] : key.providerName;
 }
 
+/**
+ * A key for a server the operator changed or took away: the server knows only its ID, so it sends that as the name
+ * (ADR-0042 §4). The key can't be used for the changed address, only removed.
+ */
+function gone(key: { providerId: string; providerName: string }): boolean {
+  return key.providerId.startsWith('custom-') && key.providerName === key.providerId;
+}
+
 /** Account → AI settings → Saved keys (ADR-0041 §9): the owner's saved provider keys, saving, replacing and removing. */
 @Component({
   selector: 'kn-saved-ai-keys',
@@ -44,11 +52,14 @@ export class SavedAiKeysComponent {
   readonly removing = signal<string | null>(null);
   readonly date = keyDate;
   readonly company = company;
+  readonly gone = gone;
   /** Providers without a saved key: **Save a key** offers these, **Replace** the others. */
   readonly unsaved = computed(() => this.saved.providers()
-    .filter((provider) => !this.saved.keys().some((key) => key.providerId === provider.id)));
+    .filter((provider) => provider.needsKey && !this.saved.keys().some((key) => key.providerId === provider.id)));
   readonly replacing = computed(() => this.saved.keys().some((key) => key.providerId === this.saving()));
   readonly savingName = computed(() => this.name(this.saving()));
+  /** Keynest can't ask a server the operator added whether it takes a key (ADR-0042 §4). */
+  readonly unchecked = computed(() => !!this.saved.providers().find(({ id }) => id === this.saving())?.ownServer);
   readonly canSave = computed(() => this.saved.available() && this.saved.secondFactor());
 
   constructor() {
@@ -154,12 +165,12 @@ export class SavedAiKeysComponent {
       next: () => {
         if (this.auth.token() !== session) return;
         this.reset();
-        this.notice.set(`Your saved ${key.providerName} key is removed. Older backups of this server can still hold it, encrypted. To make this key useless everywhere, also revoke it at ${company(key)}.`);
+        this.notice.set(`${gone(key) ? 'The saved key for a server that is no longer offered' : `Your saved ${key.providerName} key`} is removed. Older backups of this server can still hold it, encrypted. To make this key useless everywhere, also revoke it ${gone(key) ? 'on that server' : `at ${company(key)}`}.`);
         this.focus(this.top);
       },
       error: (failure) => {
         if (this.auth.token() !== session) return;
-        this.error.set(this.message(failure, key.providerName, 'remove'));
+        this.error.set(this.message(failure, gone(key) ? 'this server' : key.providerName, 'remove'));
         this.focus(this.confirmRemove);
       },
     });

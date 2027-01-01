@@ -24,14 +24,15 @@
     <ul class="saved-keys" id="saved-keys-list">
       @for (key of saved.keys(); track key.providerId) {
         <li>
-          <strong>{{ key.providerName }}</strong>
+          <strong>{{ gone(key) ? 'A server that is no longer offered' : key.providerName }}</strong>
           <span class="saved-key-detail">Saved on {{ date(key.savedAt) }}. {{ key.lastUsedAt ? 'Last used on ' + date(key.lastUsedAt) + '.' : 'Not used yet.' }}</span>
-          @if (key.refusedAt) {
+          @if (key.refusedAt && !gone(key)) {
             <span class="saved-key-refused">{{ key.providerName }} refused this key on {{ date(key.refusedAt) }}. Replace it, or check it at {{ company(key) }}.</span>
           }
           @if (removing() === key.providerId) {
             <div role="group" aria-labelledby="saved-key-remove-question">
-              <p id="saved-key-remove-question">Remove your saved {{ key.providerName }} key? You’ll paste a key the next time you use {{ key.providerName }}.</p>
+              <p id="saved-key-remove-question">{{ gone(key) ? 'Remove the saved key for a server that is no longer offered? Keynest can’t use this key any more.'
+                : 'Remove your saved ' + key.providerName + ' key? You’ll paste a key the next time you use ' + key.providerName + '.' }}</p>
               <div class="row">
                 <button #confirmRemove mat-flat-button type="button" id="saved-key-remove-confirm" [disabled]="busy()" (click)="remove()">Remove the key</button>
                 <button mat-stroked-button type="button" [disabled]="busy()" (click)="cancel()">Keep it</button>
@@ -42,7 +43,7 @@
               @if (canReplace(key)) {
                 <button mat-stroked-button type="button" class="saved-key-replace" [disabled]="busy()" [attr.aria-label]="'Replace the ' + key.providerName + ' key'" (click)="begin(key.providerId)">Replace</button>
               }
-              <button mat-stroked-button type="button" class="saved-key-remove" [disabled]="busy()" [attr.aria-label]="'Remove the ' + key.providerName + ' key'" (click)="askRemove(key.providerId)">Remove</button>
+              <button mat-stroked-button type="button" class="saved-key-remove" [disabled]="busy()" [attr.aria-label]="gone(key) ? 'Remove the key for a server that is no longer offered' : 'Remove the ' + key.providerName + ' key'" (click)="askRemove(key.providerId)">Remove</button>
             </span>
           }
         </li>
@@ -64,7 +65,8 @@
         @if (saving()) {
           <label for="saved-key-value">{{ replacing() ? 'New ' : '' }}{{ savingName() }} API key</label>
           <input #newKey knProviderKey id="saved-key-value" name="savedKeyValue" aria-describedby="saved-key-check" [disabled]="busy()" />
-          <p id="saved-key-check" class="saved-key-detail">Keynest checks the key with {{ savingName() }} first. That sends the key and nothing else.</p>
+          <p id="saved-key-check" class="saved-key-detail">{{ unchecked() ? 'Keynest can’t check a key for this server before saving it. You’ll know when you first use it.'
+            : 'Keynest checks the key with ' + savingName() + ' first. That sends the key and nothing else.' }}</p>
         }
         <div class="row">
           @if (saving()) {
@@ -72,7 +74,7 @@
           }
           <button mat-stroked-button type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
         </div>
-        @if (busy()) { <p role="status">Checking the key with {{ savingName() }}…</p> }
+        @if (busy()) { <p role="status">{{ unchecked() ? 'Saving the key…' : 'Checking the key with ' + savingName() + '…' }}</p> }
       </form>
     } @else if (unsaved().length) {
       <button mat-stroked-button type="button" id="saved-key-add" [disabled]="busy()" (click)="add()">Save a key</button>

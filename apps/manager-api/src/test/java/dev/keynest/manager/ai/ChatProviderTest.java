@@ -273,7 +273,8 @@ class ChatProviderTest {
   @ParameterizedTest
   @MethodSource("entries")
   void aWrongModelMakesNoRequestAndOnlyTheReviewedAddressIsTaken(ChatProvider.Entry entry) {
-    for (String model : List.of("", "bad model", "/model", "model\n", "openai/gpt-oss-20b:online")) {
+    for (String model : List.of("", "bad model", "/model", "model\n", "openai/gpt-oss-20b:online",
+      "openai/gpt-oss-20b:Online:free")) {
       try (var provider = provider(entry, model, Duration.ofSeconds(2));
         var credential = new ProviderCredential(AiCoreTest.KEY)) {
         assertThat(provider.configured()).isFalse();

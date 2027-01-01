@@ -78,7 +78,7 @@ final class ChatProvider implements AiProvider, AutoCloseable {
   @Override
   public boolean configured() {
     // OpenRouter's ":online" searches the web with the text, outside the limits asked for (no tools, ADR-0042 §7).
-    return AiTransport.validBodyModel(model) && !model.toLowerCase(java.util.Locale.ROOT).endsWith(":online");
+    return AiTransport.validBodyModel(model) && !(model + ":").toLowerCase(java.util.Locale.ROOT).contains(":online:");
   }
 
   @Override
@@ -104,10 +104,8 @@ final class ChatProvider implements AiProvider, AutoCloseable {
 
   @Override
   public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
-    String input = "<<<KEYNEST_DATA\n" + ruleText + "\nKEYNEST_DATA>>>";
-    return RulesFields.read(
-      call(OpenAiProvider.RULES_INSTRUCTIONS, input, "keynest_password_rules", RulesFields.schema(), credential),
-      credential);
+    return RulesFields.read(call(OpenAiProvider.RULES_INSTRUCTIONS, quoted(ruleText), "keynest_password_rules",
+      RulesFields.schema(), credential), credential);
   }
 
   @Override
@@ -121,18 +119,12 @@ final class ChatProvider implements AiProvider, AutoCloseable {
     if (!configured())
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     var thinking = entry.models().get(model);
-    var body = new LinkedHashMap<String, Object>();
-    body.put("model", model);
-    body.put("stream", false);
+    var body = body(model, instructions, input, schemaName, schema);
     body.put(entry.tokenField(),
       thinking == null || thinking.always() ? AiTransport.OUTPUT_TOKENS_WITH_THINKING : AiTransport.OUTPUT_TOKENS);
     if (thinking != null)
       body.putAll(thinking.fields());
     body.putAll(entry.always());
-    body.put("messages",
-      List.of(Map.of("role", "system", "content", instructions), Map.of("role", "user", "content", input)));
-    body.put("response_format",
-      Map.of("type", "json_schema", "json_schema", Map.of("name", schemaName, "strict", true, "schema", schema)));
     byte[] request;
     try {
       request = AiJson.MAPPER.writeValueAsBytes(body);
@@ -142,7 +134,25 @@ final class ChatProvider implements AiProvider, AutoCloseable {
     return transport.post(endpoint, authorization(credential), request, answer -> read(answer, credential));
   }
 
-  private static Map<String, String> authorization(ProviderCredential credential) {
+  /** The owner's pasted text as marked data; the caller refuses text that holds the mark. */
+  static String quoted(String ruleText) {
+    return "<<<KEYNEST_DATA\n" + ruleText + "\nKEYNEST_DATA>>>";
+  }
+
+  /** The fields every server of this shape gets: one question, a schema for the answer and no streaming. */
+  static Map<String, Object> body(String model, String instructions, String input, String schemaName,
+    Map<String, Object> schema) {
+    var body = new LinkedHashMap<String, Object>();
+    body.put("model", model);
+    body.put("stream", false);
+    body.put("messages",
+      List.of(Map.of("role", "system", "content", instructions), Map.of("role", "user", "content", input)));
+    body.put("response_format",
+      Map.of("type", "json_schema", "json_schema", Map.of("name", schemaName, "strict", true, "schema", schema)));
+    return body;
+  }
+
+  static Map<String, String> authorization(ProviderCredential credential) {
     return Map.of("Authorization", "Bearer " + credential.transportValue());
   }
 
@@ -162,7 +172,7 @@ final class ChatProvider implements AiProvider, AutoCloseable {
    * Only one finished choice counts: {@code finish_reason} {@code stop}, role {@code assistant}, text content, no tool
    * call and no refusal.
    */
-  private static JsonNode read(AiTransport.Answer answer, ProviderCredential credential) {
+  static JsonNode read(AiTransport.Answer answer, ProviderCredential credential) {
     if (answer.status() == 401 || answer.status() == 403)
       throw new AiFailure(AiFailure.Code.AI_PROVIDER_AUTH_FAILED);
     if (answer.status() == 429)

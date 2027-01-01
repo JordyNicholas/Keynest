@@ -89,7 +89,7 @@ flowchart TB
   end
 
   subgraph store [Persistence]
-    PG["PostgreSQL 16<br/>Flyway V1–V34"]
+    PG["PostgreSQL 16<br/>Flyway V1–V35"]
     STATE["State directory<br/>keyring + rollback anchor"]
   end
 
@@ -141,9 +141,9 @@ flowchart TB
   ([ADR-0045](docs/architecture/decisions/ADR-0045-breach-helper.md)) finds the
   logins a breach affects without AI; an AI provider can read the company's
   email behind `KEYNEST_AI_BREACH_HELPER_ENABLED` (default `false`), not yet
-  tested with a real one. `keynest run` and MCP tools are
-  accepted plans ([ADR-0038](docs/architecture/decisions/ADR-0038-ai-plan.md)),
-  not shipped code.
+  tested with a real one. Of `keynest run` and the read-only MCP tools
+  ([ADR-0038](docs/architecture/decisions/ADR-0038-ai-plan.md)), only the APIs
+  are built, both off by default.
 
 Accepted decisions: [architecture index](docs/architecture/README.md).
 Threat register: [threat model](docs/security/threat-model.md).
@@ -359,6 +359,7 @@ commit secrets.
 | `KEYNEST_PUBLIC_TOOLS` | `on` | Who may call generate/validate/hash (`on`, `signed-in`, `off`) |
 | `KEYNEST_BROWSER_SESSION_ENABLED` | `auto` | Cookie sessions when `KEYNEST_BROWSER_ORIGIN` is set |
 | `KEYNEST_CORS_ALLOWED_ORIGINS` | `http://localhost:4200` | Exact browser origins, no trailing slash |
+| `KEYNEST_AGENT_TOOLS_ENABLED` | `false` | AI agents an owner connects may read public password rules, never the Vault; needs browser sessions ([design](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md)). The page to approve an agent isn't built yet |
 | `KEYNEST_AI_ENABLED` | `false` | Optional BYOK policy explanation |
 | `KEYNEST_AI_RULES_SUGGEST_ENABLED` | `false` | Rules suggested from pasted text; also needs `KEYNEST_AI_ENABLED` |
 | `KEYNEST_AI_BREACH_HELPER_ENABLED` | `false` | Let an AI provider read a pasted breach email, with private details taken out; also needs `KEYNEST_AI_ENABLED` ([guide](docs/api/breach-helper.md)) |
@@ -368,6 +369,7 @@ commit secrets.
 | `KEYNEST_AI_OPENAI_MODEL` | none | Another OpenAI model than the reviewed one; also turns OpenAI on |
 | `KEYNEST_AI_GEMINI_MODEL` | none | Another pinned Google Gemini model than the reviewed one; also turns Gemini on |
 | `KEYNEST_AI_ANTHROPIC_MODEL` | none | Another Anthropic model than the reviewed one; `KEYNEST_AI_PROVIDERS` must still name `anthropic` |
+| `KEYNEST_AI_CUSTOM_0_NAME`, `…_URL`, `…_MODEL`, `…_NETWORK`, `…_KEY` (and `_1_` to `_4_`) | none | Up to five AI servers of your own ([guide](docs/operators/ai-own-server.md)) |
 | `KEYNEST_AI_MISTRAL_MODEL`, `KEYNEST_AI_GROQ_MODEL`, `KEYNEST_AI_OPENROUTER_MODEL`, `KEYNEST_AI_KIMI_MODEL`, `KEYNEST_AI_DEEPSEEK_MODEL` | none | The same for these providers |
 | `KEYNEST_API_BASE_URL` | `/api/v1` in production Web builds | Web → API destination; local `ng serve` uses `http://localhost:8080/api/v1` |
 
@@ -477,7 +479,8 @@ Known limits:
 - New signup on `main` needs complete SMTP settings (or the `dev` log
   transport on loopback).
 - Optional AI explanation is operator-gated; live-provider verification is
-  pending. Agent Gateway / MCP / `keynest run` are not implemented.
+  pending. `keynest run` and the read-only agent tools have only their APIs so
+  far, off by default; the Agent Gateway is not implemented.
 - OIDC/SSO, team sharing, password recovery, and external KMS are not in this
   cut.
 

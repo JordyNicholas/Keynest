@@ -91,7 +91,7 @@ Items at the website itself come first. **Might be the same company** lists the 
 
 **Let AI read the email.** This part shows only if whoever runs your Keynest server turned it on. Paste the email's text and choose **Take out private details**. Keynest removes links, email addresses, your saved usernames, long numbers, codes and the name in the greeting, and shows you what is left. Read it, and delete anything else you don't want to send: names, postal addresses and unusual codes can still be there.
 
-**Read the email** then sends exactly the text in the box to the AI provider you chose, with your key. The provider can see that you have an account with that company. Nothing from your Vault goes with it. The answer only fills in the company and the date. Compare them with the email, then search.
+**Read the email** then sends exactly the text in the box to the AI provider you chose, with your key if it needs one. The provider can see that you have an account with that company. Nothing from your Vault goes with it. The answer only fills in the company and the date. Compare them with the email, then search.
 
 Nothing you paste, and no result, is saved. Leaving the page clears it. See the [breach helper API](../api/breach-helper.md).
 

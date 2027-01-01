@@ -201,6 +201,23 @@ describe('Breach check page (ADR-0045)', () => {
       expect(http.expectOne(READ).request.body.text).toBe(shown);
     });
 
+    it('sends the text without a key to a server that needs none, and says where it runs (ADR-0042 §4)', () => {
+      const own = { id: 'custom-0123456789abcdef012345678', name: 'Home computer', model: 'm', needsKey: false, ownServer: 'private' };
+      offered(own);
+      paste('Acme Travel was breached.');
+      expect(host.querySelector('input[name=aiKey]')).toBeNull();
+      expect(text()).toContain('set up this server, on a private network.');
+      expect(text()).toContain('with a real server yet');
+      expect(text()).toContain('Only the text in the box goes to Home computer. It can tell');
+      press('#breach-read');
+      const request = http.expectOne(READ);
+      expect(request.request.headers.has('X-Keynest-AI-Key')).toBe(false);
+      expect(request.request.body).toEqual({ providerId: own.id, text: cleanedNotice.text });
+      request.flush(found);
+      fixture.detectChanges();
+      expect(text()).toContain('Home computer filled these in from the email.');
+    });
+
     it('says why nothing was filled in and puts failures in plain words', () => {
       offered(openai);
       paste('Acme Travel was breached.');

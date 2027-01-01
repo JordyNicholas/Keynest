@@ -266,6 +266,15 @@ def demo_settings(body):
   require(health['developmentTools'] is False, 'DEVELOPMENT_TOOLS')
 
 
+def agent_document(body, name, expected):
+  """ADR-0044 §8: the proxy passes both documents that AI agents read, and they name this address."""
+  try:
+    document = json.loads(body.decode('utf-8'))
+  except (UnicodeDecodeError, ValueError):
+    raise CheckFailure('AGENT_DOCUMENT') from None
+  require(isinstance(document, dict) and document.get(name) == expected, 'AGENT_ADDRESS')
+
+
 def address(url):
   parsed = urlsplit(url)
   return parsed.hostname.lower(), parsed.port or 443
@@ -303,8 +312,8 @@ def run_checks(args):
     require(body == expected_document, 'DOCUMENT_ARTIFACT')
     document_policy(body, policy['document'])
 
-  def api_response(path, expected, inspect=None):
-    status, headers, body = fetch(opener, api + path, args.timeout, html=inspect is not None, limit=MAX_JSON)
+  def api_response(path, expected, inspect=None, base=api):
+    status, headers, body = fetch(opener, base + path, args.timeout, html=inspect is not None, limit=MAX_JSON)
     require(status == expected, 'STATUS')
     baseline(headers)
     require(single(headers, 'Content-Security-Policy') == API_CSP, 'RESPONSE_POLICY')
@@ -319,6 +328,12 @@ def run_checks(args):
   check('API_HEALTH', lambda: api_response('/tools/health', 200))
   check('API_UNAUTHENTICATED', lambda: api_response('/vault/items', 401))
   check('API_DEMO_SETTINGS', lambda: api_response('/tools/health', 200, demo_settings))
+  if args.agent_tools:
+    origin = web.rstrip('/')
+    check('AGENT_ISSUER', lambda: api_response('/.well-known/oauth-authorization-server', 200,
+      lambda body: agent_document(body, 'issuer', origin), base=origin))
+    check('AGENT_RESOURCE', lambda: api_response('/mcp/metadata', 200,
+      lambda body: agent_document(body, 'resource', origin + '/api/v1/mcp')))
   if web_http:
     check('WEB_HTTP_REDIRECT', lambda: redirect(opener, web_http, web, args.timeout))
   if api_http:
@@ -350,6 +365,8 @@ def main(argv=None):
   parser.add_argument('--ca-file', help='Explicit private CA trust file; hostname checks remain enabled')
   parser.add_argument('--web-http-url', help='Optional exact HTTP root URL; redirect is checked without following it')
   parser.add_argument('--api-http-url', help='Optional exact HTTP /api/v1/tools/health URL')
+  parser.add_argument('--agent-tools', action='store_true',
+    help='Also check the two documents that AI agents read; needs KEYNEST_AGENT_TOOLS_ENABLED on')
   parser.add_argument('--timeout', type=float, default=5)
   parser.add_argument('--require-post-quantum', action='store_true',
     help='Fail unless each address negotiates a hybrid post-quantum key exchange (needs OpenSSL 3.5 or later)')

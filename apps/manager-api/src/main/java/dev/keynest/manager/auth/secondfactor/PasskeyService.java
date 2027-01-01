@@ -64,8 +64,8 @@ public class PasskeyService {
 
   /**
    * Request options for one later step from this session: unlock, adding a passkey, the switch, new recovery codes,
-   * turning two-step sign-in off, saving or using an AI provider key (ADR-0041 §5), or making a run token (ADR-0043 §5).
-   * The challenge works only for that step, this session and the current password.
+   * turning two-step sign-in off, saving or using an AI provider key (ADR-0041 §5), making a run token (ADR-0043 §5), or
+   * approving an AI agent (ADR-0044 §4). The challenge works only for that step, this session and the current password.
    */
   public Map<String, Object> check(UUID owner, String sessionDigest, String purpose, Runnable authorizationCheck) {
     requireAvailable();
@@ -202,6 +202,7 @@ public class PasskeyService {
       case "ai-key-save" -> PasskeyStore.Purpose.AI_KEY_SAVE;
       case "ai-key-use" -> PasskeyStore.Purpose.AI_KEY_USE;
       case "run-token" -> PasskeyStore.Purpose.RUN_TOKEN;
+      case "agent-approve" -> PasskeyStore.Purpose.AGENT_APPROVE;
       default -> throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
     };
   }

@@ -147,7 +147,8 @@ export class BreachCheckPageComponent implements OnDestroy {
     const box = this.sending()?.nativeElement;
     if (!box || this.busy()) return;
     const usesSaved = this.savedKey() !== null;
-    const key = usesSaved ? null : this.aiKey()?.nativeElement.value ?? '';
+    // None for a server the operator set to need none (ADR-0042 §4).
+    const key = usesSaved ? null : this.ai.chosen()?.needsKey === false ? undefined : this.aiKey()?.nativeElement.value ?? '';
     this.clearKey();
     const provider = this.ai.chosen()?.id;
     const name = this.providerName();
@@ -157,14 +158,14 @@ export class BreachCheckPageComponent implements OnDestroy {
     if (!text) { this.noticeError.set('There is no text left to send.');return; }
     if (this.tooLong()) return;
     if (!provider) { this.noticeError.set('Choose an AI provider first.');return; }
-    if (key !== null && !/^[\x21-\x7e]{1,4096}$/.test(key)) { this.noticeError.set(`Enter the ${name} API key without spaces.`);return; }
+    if (typeof key === 'string' && !/^[\x21-\x7e]{1,4096}$/.test(key)) { this.noticeError.set(`Enter the ${name} API key without spaces.`);return; }
     const session = this.auth.token();
     const send = () => defer(() => {
       this.asking.set(true);
       const headers = this.auth.authHeaders();
       const body = { providerId: provider, text };
       return this.http.post<NoticeReading>(`${this.api}/ai/breach/read`, key === null ? { ...body, savedKey: true } : body,
-        { headers: key === null ? headers : headers.set('X-Keynest-AI-Key', key) });
+        { headers: key == null ? headers : headers.set('X-Keynest-AI-Key', key) });
     });
     this.noticeRequest = (usesSaved ? this.savedKeys.use(send) : send()).pipe(finalize(() => this.asking.set(false))).subscribe({
       next: (answer) => { if (this.auth.token() === session) this.show(answer, name); },

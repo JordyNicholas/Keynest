@@ -38,10 +38,10 @@
       }
       @if (ai.chosen(); as provider) {
         <kn-ai-provider-notice [provider]="provider" />
-        <p class="not-tested">Nobody has tested reading breach emails with a real key yet, so check what it fills in.</p>
+        <p class="not-tested">Nobody has tested reading breach emails with a real {{ provider.needsKey ? 'key' : 'server' }} yet, so check what it fills in.</p>
         @if (savedKey(); as key) {
           <kn-saved-key-note [key]="key" [disabled]="busy()" (another)="useAnotherKey()" />
-        } @else {
+        } @else if (provider.needsKey) {
           <form class="key-form" autocomplete="off" (submit)="$event.preventDefault()">
             <label>Your {{ providerName() }} API key
               <input #aiKey knProviderKey name="aiKey" aria-describedby="breach-key-hint" [disabled]="busy()" />
@@ -52,7 +52,7 @@
           }
           <p id="breach-key-hint" class="hint">Keynest uses your key for this one request and doesn’t keep it.</p>
         }
-        <p class="what-is-sent">Only the text in the box goes to {{ providerName() }}, with your key. It can tell {{ providerName() }} that you have
+        <p class="what-is-sent">Only the text in the box goes to {{ providerName() }}{{ provider.needsKey ? ', with your key' : '' }}. It can tell {{ providerName() }} that you have
           an account with this company. Nothing from your Vault goes with it.</p>
       }
       <div class="row">

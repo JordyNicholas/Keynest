@@ -106,6 +106,22 @@ public final class ApiPaths {
   /** ADR-0043 §4: the one route a run token works on. */
   public static final String RUN_SECRETS = API_V1 + "/run/secrets";
 
+  /** ADR-0044: read-only tools for connected AI agents, their two metadata documents, and the token exchange. */
+  public static final String MCP = API_V1 + "/mcp";
+  public static final String MCP_METADATA = MCP + "/metadata";
+  /** Agents look for this one at the root of the site (RFC 8414), so the proxy must pass it to the API too. */
+  public static final String AGENT_ISSUER_METADATA = "/.well-known/oauth-authorization-server";
+  public static final String AGENTS = API_V1 + "/agents";
+  public static final String AGENTS_TOKEN = AGENTS + "/token";
+  public static final String AGENTS_REVOKE = AGENTS + "/revoke";
+  /** The owner's connected agents; everything but listing and disconnecting on browser sessions only. */
+  public static final String ACCOUNT_AGENTS = API_V1 + "/account/agents";
+  public static final String ACCOUNT_AGENTS_CHECK = ACCOUNT_AGENTS + "/check";
+  public static final String ACCOUNT_AGENTS_APPROVE = ACCOUNT_AGENTS + "/approve";
+  public static final String ACCOUNT_AGENT_DISCONNECT = ACCOUNT_AGENTS + "/{id}/disconnect";
+  public static final String ACCOUNT_AGENTS_ADDED = ACCOUNT_AGENTS + "/added";
+  public static final String ACCOUNT_AGENT_ADDED_REMOVE = ACCOUNT_AGENTS_ADDED + "/{id}/remove";
+
   /**
    * POST surfaces throttled for brute-force / oracle abuse (#17).
    * Keep in sync with controller mappings that use these constants.
@@ -120,7 +136,9 @@ public final class ApiPaths {
     ACCOUNT_SECOND_FACTOR_DISABLE, ACCOUNT_PASSWORD_POLICY_CONVERT, BROWSER_PASSKEY_CHECK, ACCOUNT_PASSKEYS,
     ACCOUNT_PASSKEYS_OPTIONS, ACCOUNT_PASSKEYS_REQUIRED, ACCOUNT_PASSKEY_RENAME, ACCOUNT_PASSKEY_REMOVE,
     ACCOUNT_PASSWORD_POLICY_PREVIEW, AI_RULES_SUGGEST, ACCOUNT_AI_KEYS, ACCOUNT_AI_KEYS_CONFIRM, ACCOUNT_AI_KEY_REMOVE,
-    VAULT_BREACH_CHECK, AI_BREACH_CLEAN, AI_BREACH_READ, ACCOUNT_RUN_TOKENS, RUN_SECRETS);
+    VAULT_BREACH_CHECK, AI_BREACH_CLEAN, AI_BREACH_READ, ACCOUNT_RUN_TOKENS, RUN_SECRETS, AGENTS_TOKEN, AGENTS_REVOKE,
+    ACCOUNT_AGENTS_CHECK, ACCOUNT_AGENTS_APPROVE, ACCOUNT_AGENT_DISCONNECT, ACCOUNT_AGENTS_ADDED,
+    ACCOUNT_AGENT_ADDED_REMOVE);
 
   private ApiPaths() {
   }

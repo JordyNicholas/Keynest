@@ -18,6 +18,7 @@ import java.util.function.Function;
  */
 public final class AdapterLoopbackProvider implements AiProvider, AutoCloseable {
   public static final String RULES = "minlength: 26; maxlength: 94; required: digit; allowed: lower, digit;";
+  public static final String OWN_HOST = "canary-own-host.internal";
   public static final String FAIL = "FAIL_UPSTREAM";
   private final String id;
   private final HttpServer server;
@@ -41,6 +42,24 @@ public final class AdapterLoopbackProvider implements AiProvider, AutoCloseable 
       address -> new ChatProvider(HostedProviders.OPENROUTER, address, Duration.ofSeconds(5), "canary-model"));
   }
 
+  /** A server the operator added (ADR-0042 §4), reached under {@link #OWN_HOST}, which no log may name. */
+  public static AdapterLoopbackProvider ownServerCanary() throws IOException {
+    return new AdapterLoopbackProvider("canary-own", "/v1/chat/completions", Map.of("choices", List.of(
+      Map.of("finish_reason", "stop", "message", Map.of("role", "assistant", "content", RulesFieldsFor.json(RULES))))),
+      address -> {
+        try {
+          var server = OwnServer.read(4, OwnServerTest.settings("Canary",
+            "https://" + OWN_HOST + ":" + address.getPort() + "/v1", "canary-model", "private", "user"));
+          // Plain http with a key is allowed only to this machine's own name, so the test changes the scheme here.
+          return new OwnServerProvider(9, new OwnServer(server.id(), server.identity(), server.name(),
+            URI.create("http://" + OWN_HOST + ":" + address.getPort() + "/v1"), server.model(), server.network(), true),
+            Duration.ofSeconds(5), host -> new java.net.InetAddress[]{ServerNetwork.literal("127.0.0.1")});
+        } catch (OwnServer.Wrong wrong) {
+          throw new IllegalStateException(wrong);
+        }
+      });
+  }
+
   private AdapterLoopbackProvider(String id, String path, Map<String, Object> good, Function<URI, AiProvider> adapter)
     throws IOException {
     this.id = id;
@@ -59,6 +78,11 @@ public final class AdapterLoopbackProvider implements AiProvider, AutoCloseable 
     });
     server.start();
     delegate = adapter.apply(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + path));
+  }
+
+  /** Where requests go as numbers, which is what an own server's request names over plain http. */
+  public String address() {
+    return "127.0.0.1:" + server.getAddress().getPort();
   }
 
   @Override

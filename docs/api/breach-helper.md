@@ -3,7 +3,7 @@
 The Manager API and Manager Web implement [ADR-0045](../architecture/decisions/ADR-0045-breach-helper.md). There are two parts:
 
 - **Finding the affected items** uses no AI and is always available to a signed-in owner.
-- **Reading a breach email** takes private details out of a pasted email and sends the rest to an AI provider with the owner's own key. It is off unless the operator turns on two switches. Its answer only fills in the search.
+- **Reading a breach email** takes private details out of a pasted email and sends the rest to an AI provider with the owner's own key. A [server the operator added](../operators/ai-own-server.md) may need no key, and then the request carries none. It is off unless the operator turns on two switches. Its answer only fills in the search.
 
 In Manager Web both are on **Check a breach** (`/breach`), linked from the **Password health** card. The [Vault guide](../manager/vault.md#check-a-breach) explains it for owners.
 

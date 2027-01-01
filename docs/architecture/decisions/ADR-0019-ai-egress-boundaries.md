@@ -81,12 +81,26 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Nothing logged | The T11 log canary runs both shared adapters, with a normal answer and an error that echoes the text and the key (`SecretCanaryLoggingHttpContract`) |
 | Live provider | None. The owner has no keys, the maintainer's computer can't reach these addresses, so no made-up key was sent, and the page says that nobody has tried them |
 
+**Step 4** adds the first destinations that aren't fixed in code: up to five servers that the operator, and nobody else, sets. This is the separate design that this ADR asks for. Its evidence:
+
+| Scenario | Evidence |
+| --- | --- |
+| Off until set, and only by the operator | None by default. A wrong, missing or repeated setting means that server isn't offered, and the log names the setting without its value (`OwnServerTest`). The page never gets an address (`AiOwnServerIntegrationTest`) |
+| Only the right kind of address | Each allowed and refused range, IPv4 and IPv6, with cloud metadata, mapped, NAT64, 6to4 and Teredo addresses (`ServerNetworkTest`); a name with one good and one bad address, and a public name that points inside, get no request (`OwnServerProviderTest`) |
+| Checked at each request | The name is looked up again before every request and before the second attempt; with `http` the request goes to the checked address (`OwnServerProviderTest`) |
+| The right server | With `https`, a certificate that isn't trusted or doesn't match the name gets nothing, not even the key (`OwnServerProviderTest`) |
+| The key | Never over plain `http` except to this computer, also when `localhost` points elsewhere; a request with a key to a server that needs none is refused before any call (`OwnServerTest`, `OwnServerProviderTest`, `AiOwnServerIntegrationTest`) |
+| What comes back | JSON in a code block, prose, missing or extra fields, an oversized answer and the echoed key are refused; nothing is repaired; a redirect isn't followed (`OwnServerProviderTest`) |
+| Slow servers | 60 seconds at most, one request at a time for all of them, and the other providers keep their place (`OwnServerProviderTest`, `AiCoreTest`) |
+| Nothing logged | The T11 log canary runs this adapter too, and looks for the server's name as well (`SecretCanaryLoggingHttpContract`) |
+| A real model | A GitHub job runs the Compose setup with `qwen2.5:1.5b` (`own-model.yml`) |
+
 **Amended by [ADR-0045](ADR-0045-breach-helper.md) (owner decision D45, December 31, 2026).** The scalar-projection rule gains a second free-text field, a breach email the owner pasted with private details taken out, and the answer may hold names that stand in that text. No new destination. Its evidence:
 
 | Scenario | Evidence |
 | --- | --- |
 | Disabled (either switch off), anonymous, invalid body or key, over budget | `AiBreachNoticeIntegrationTest`, `AiRulesSuggestionDisabledIntegrationTest`, and `AiCoreTest` for the shared admission: a fixed error with zero provider calls |
-| Input | Links, email addresses, saved usernames, long numbers, codes and greeting names are gone from twelve made-up emails and from hard inputs, and cleaning again changes nothing (`BreachNoticeCleanerTest`); a text that isn't clean reaches no provider (`AiBreachNoticeIntegrationTest`); each adapter sends exactly the text in a delimited data block (`OpenAiProviderTest`, `GeminiProviderTest`, `AnthropicProviderTest`, `ChatProviderTest`) |
+| Input | Links, email addresses, saved usernames, long numbers, codes and greeting names are gone from twelve made-up emails and from hard inputs, and cleaning again changes nothing (`BreachNoticeCleanerTest`); a text that isn't clean reaches no provider (`AiBreachNoticeIntegrationTest`); each adapter sends exactly the text in a delimited data block (`OpenAiProviderTest`, `GeminiProviderTest`, `AnthropicProviderTest`, `ChatProviderTest`), a server of the operator's own included (`AiOwnServerIntegrationTest`) |
 | Output | Strict fixed fields; a wrong type, value or field, a name over 100 characters or the key is refused (`BreachFieldsTest`); a name, site or year that doesn't stand in the sent text is dropped (`AiBreachNoticeIntegrationTest`) |
 | What the owner sees | The exact text before it goes, in a box that is what is sent, and the search only on the owner's press (`breach-check.component.spec.ts`) |
 | Logs | The T11 canary covers a pasted email, a searched company and a refused answer at TRACE (`SecretCanaryLoggingHttpContract`) |

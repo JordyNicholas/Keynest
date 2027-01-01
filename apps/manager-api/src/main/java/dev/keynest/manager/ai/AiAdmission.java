@@ -14,6 +14,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class AiAdmission {
   private final Clock clock;
   private final Semaphore concurrent = new Semaphore(2);
+  /** The operator's own servers together get one of the two places, because they can be slow (ADR-0042 §4). */
+  private final Semaphore ownServers = new Semaphore(1);
   private final Map<UUID, Integer> users = new HashMap<>();
   private long window = Long.MIN_VALUE;
   private int count;
@@ -25,7 +27,11 @@ public class AiAdmission {
     this.clock = clock;
   }
 
-  public synchronized Lease acquire(UUID user) {
+  public Lease acquire(UUID user) {
+    return acquire(user, false);
+  }
+
+  public synchronized Lease acquire(UUID user, boolean ownServer) {
     long current = clock.millis() / 60_000;
     if (current != window) {
       window = current;
@@ -34,21 +40,31 @@ public class AiAdmission {
     }
     if (count >= 20 || users.getOrDefault(user, 0) >= 5)
       throw new AiFailure(AiFailure.Code.AI_RATE_LIMITED);
-    if (!concurrent.tryAcquire())
+    if (ownServer && !ownServers.tryAcquire())
       throw new AiFailure(AiFailure.Code.AI_CAPACITY_LIMITED);
+    if (!concurrent.tryAcquire()) {
+      if (ownServer)
+        ownServers.release();
+      throw new AiFailure(AiFailure.Code.AI_CAPACITY_LIMITED);
+    }
     count++;
     users.merge(user, 1, Integer::sum);
-    return new Lease();
+    return new Lease(ownServer);
   }
 
   public final class Lease implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean();
-    private Lease() {
+    private final boolean ownServer;
+    private Lease(boolean ownServer) {
+      this.ownServer = ownServer;
     }
     @Override
     public void close() {
-      if (closed.compareAndSet(false, true))
-        concurrent.release();
+      if (!closed.compareAndSet(false, true))
+        return;
+      concurrent.release();
+      if (ownServer)
+        ownServers.release();
     }
   }
 }

@@ -53,6 +53,8 @@ public class SecurityEventLogger {
     AI_KEY_SAVE, AI_KEY_REMOVE, AI_KEY_CONFIRM, AI_KEY_CONFIRM_PASSKEY, AI_KEY_USE,
     /** ADR-0043 §6: an owner's run token; never the token, its name, a variable, an item or a secret. */
     RUN_TOKEN_CREATE, RUN_TOKEN_REVOKE, RUN_TOKEN_USE,
+    /** ADR-0044 §7: an AI agent approved, connected, ended and calling; never its input, answer, code or token. */
+    AGENT_APPROVE, AGENT_CONNECT, AGENT_END, AGENT_CALL,
     /** A scheduled master key rotation (ADR-0026 §3): not an HTTP request, so its status is 0. */
     KEYRING_ROTATION_SCHEDULED,
     /** A vault row differs from its owner's rollback anchor (ADR-0025): not an HTTP request, so its status is 0. */
@@ -106,9 +108,7 @@ public class SecurityEventLogger {
       || action == Action.AI_BREACH_READ;
     String result = ai && aiResult != null && SecurityEvent.AI_RESULTS.contains(aiResult) ? aiResult : null;
     Map<String, Long> call = ai ? SecurityEvent.aiCall(aiCall) : Map.of();
-    Outcome outcome = status >= 500
-      ? Outcome.ERROR
-      : status >= 400 ? Outcome.REJECTED : status >= 200 && status < 300 ? Outcome.SUCCESS : Outcome.OTHER;
+    Outcome outcome = outcome(status);
     UUID eventId = UUID.randomUUID();
     Instant occurredAt = now();
     if (result == null && call.isEmpty())
@@ -122,8 +122,8 @@ public class SecurityEventLogger {
       LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}{}",
         eventId, occurredAt, action, outcome, status, extra);
     }
-    store(
-      () -> new SecurityEvent(eventId, occurredAt, action, outcome, status, accountId, null, null, call, result, null));
+    store(() -> new SecurityEvent(eventId, occurredAt, action, outcome, status, accountId, null, null, call, result,
+      null, null, null));
   }
 
   /**
@@ -147,6 +147,45 @@ public class SecurityEventLogger {
             event.eventId(), event.occurredAt(), action, event.outcome(), event.httpStatus(), runTokenId);
       }
     });
+  }
+
+  /**
+   * An agent route's outcome (ADR-0044 §7). The owner, the connection and the tool go to the row; the log line names
+   * only the tool.
+   */
+  public void recordAgent(Action action, int status, UUID accountId, UUID connection, String tool) {
+    UUID eventId = UUID.randomUUID();
+    Instant occurredAt = now();
+    Outcome outcome = outcome(status);
+    if (tool == null)
+      LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}",
+        eventId, occurredAt, action, outcome, status);
+    else
+      LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={} tool={}",
+        eventId, occurredAt, action, outcome, status, SecurityEvent.AGENT_TOOLS.contains(tool) ? tool : "unknown");
+    store(() -> SecurityEvent.agent(eventId, occurredAt, action, outcome, status, accountId, connection, tool));
+  }
+
+  /** A call refused before any connection was known: a log line and no row, so strangers can't fill the table. */
+  public void logAgentCall(int status) {
+    LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}",
+      UUID.randomUUID(), now(), Action.AGENT_CALL, outcome(status), status);
+  }
+
+  /** A connection that Keynest itself ended (ADR-0044 §4): no HTTP request, so its status is 0. */
+  public void recordAgentEnd(UUID accountId, UUID connection) {
+    UUID eventId = UUID.randomUUID();
+    Instant occurredAt = now();
+    LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status=0", eventId,
+      occurredAt, Action.AGENT_END, Outcome.SUCCESS);
+    store(() -> SecurityEvent.agent(eventId, occurredAt, Action.AGENT_END, Outcome.SUCCESS, 0, accountId, connection,
+      null));
+  }
+
+  private static Outcome outcome(int status) {
+    return status >= 500
+      ? Outcome.ERROR
+      : status >= 400 ? Outcome.REJECTED : status >= 200 && status < 300 ? Outcome.SUCCESS : Outcome.OTHER;
   }
 
   /**
