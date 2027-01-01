@@ -93,7 +93,7 @@ export class VerifyEmailComponent {
           this.discard(owner ? 'Your email is verified. Return to Account settings.'
             : this.auth.browserCookie && this.session
               // Every tab shares the browser session, and the API refuses a sign-in over it.
-              ? 'The new account is activated. This browser is still signed in to another account: sign out first, then sign in with the password you chose.'
+              ? 'The new account is activated. If this browser is still signed in to another account, sign out first. Then sign in with the password you chose.'
             : 'Your account is activated. Sign in normally with the password you chose.');
         },
         error: ({ status, error }) => {
