@@ -40,6 +40,20 @@ public interface AuthSessionRepository extends JpaRepository<AuthSession, UUID> 
   @Query(value = "DELETE FROM second_factor_challenges WHERE owner_id = :owner", nativeQuery = true)
   int deleteSecondFactorChallenges(@Param("owner") UUID owner);
 
+  /**
+   * Ends the owner's connected AI agents (ADR-0044 §4) and erases their digests, alongside {@link #deleteForOwner}
+   * whenever a password change or sign-out everywhere ends the owner's sessions. The clean-up job records the endings.
+   */
+  @Modifying
+  @Query(value = "UPDATE agent_connections SET ended_at = :now, end_reason = 'OWNER_SIGNED_OUT', code_digest = NULL, "
+    + "code_challenge = NULL, token_digest = NULL WHERE owner_id = :owner AND ended_at IS NULL", nativeQuery = true)
+  int endAgentConnections(@Param("owner") UUID owner, @Param("now") Instant now);
+
+  /** A completed browser sign-in opens approving an AI agent again after wrong answers (ADR-0044 §4). */
+  @Modifying
+  @Query(value = "UPDATE users SET agent_wrong_answers = 0 WHERE id = :owner AND agent_wrong_answers > 0", nativeQuery = true)
+  int reopenAgentApproval(@Param("owner") UUID owner);
+
   /** Signing out ends the saved-key confirmations of all the owner's browser sessions (ADR-0041 §5). */
   @Modifying
   @Query(value = "DELETE FROM browser_session_ai_confirmations WHERE owner_id = :owner", nativeQuery = true)

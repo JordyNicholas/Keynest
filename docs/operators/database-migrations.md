@@ -122,11 +122,11 @@ Restoring an older database can revive consumed verification/bootstrap state and
 PGSERVICE=keynest-recovery psql --set=ON_ERROR_STOP=1 --file=apps/manager-api/src/main/resources/recovery/invalidate-restored-authority.sql
 ```
 
-`keynest-recovery` is a locally configured service name, not a repository credential or a command to run against an arbitrary database. Verify its destination and run from the repository root (or use the reviewed SQL from the matching source release). This explicit transaction deletes **all** pending verification generations/jobs, **all** restored sessions, on V11+ **all** bootstrap/CSRF bindings, on V33+ **all** saved AI provider keys and, on V34+, **all** run tokens, because the backup may hold a key or token that its owner has removed since. Every device must sign in again, and owners save their AI keys and make their run tokens again. It preserves users/password hashes/verification history, Vault data/keys and retained rolling verification and browser-admission quota events/client keys. It performs no schema change or account creation and is not loaded automatically on startup or migration.
+`keynest-recovery` is a locally configured service name, not a repository credential or a command to run against an arbitrary database. Verify its destination and run from the repository root (or use the reviewed SQL from the matching source release). This explicit transaction deletes **all** pending verification generations/jobs, **all** restored sessions, on V11+ **all** bootstrap/CSRF bindings, on V33+ **all** saved AI provider keys, on V34+ **all** run tokens and, on V35+, **all** AI agent connections, because the backup may hold a key, token or connection that its owner has removed since. Every device must sign in again, and owners save their AI keys, make their run tokens and approve their agents again. It preserves users/password hashes/verification history, Vault data/keys and retained rolling verification and browser-admission quota events/client keys. It performs no schema change or account creation and is not loaded automatically on startup or migration.
 
 The script supports V9/V10 databases without any browser-CSRF tables. If any V11 state table exists, all five must exist; a partial schema refuses recovery atomically before authority is deleted. It takes exclusive locks with a five-second lock timeout and thirty-second statement timeout. Any error must abort through `ON_ERROR_STOP`; keep writers/traffic stopped, retain the failed restore separately, investigate and repeat the reviewed recovery procedure. Never bypass failed invalidation or hand-edit verification timestamps. An operator recovery is not an opportunity to reset a user's password or replace the installation key.
 
-After successful commit, verify zero rows in `verification_challenges`, `verification_delivery_jobs` and `auth_sessions`, on V11+ in `browser_csrf_bootstraps` and `browser_csrf_sessions`, on V33+ in `account_ai_keys` and on V34+ in `run_tokens`, then start the matching API/Web. Use counts only, without exporting credentials, nonce values or proofs. Confirm old bearer/link refusal, fresh ordinary password sign-in and readable retained Vault data before reopening the fleet. No mail probe or public signup is enabled by this script. An actual deployment requires its own stopped-writer/key-retention rehearsal; the CI evidence below is confined to a disposable PostgreSQL database.
+After successful commit, verify zero rows in `verification_challenges`, `verification_delivery_jobs` and `auth_sessions`, on V11+ in `browser_csrf_bootstraps` and `browser_csrf_sessions`, on V33+ in `account_ai_keys`, on V34+ in `run_tokens` and on V35+ in `agent_connections`, then start the matching API/Web. Use counts only, without exporting credentials, nonce values or proofs. Confirm old bearer/link refusal, fresh ordinary password sign-in and readable retained Vault data before reopening the fleet. No mail probe or public signup is enabled by this script. An actual deployment requires its own stopped-writer/key-retention rehearsal; the CI evidence below is confined to a disposable PostgreSQL database.
 
 On H2, which the script does not support, delete the saved AI provider keys of a restored V33+ database, and the run tokens of a V34+ one, with these statements, with Manager stopped:
 
@@ -135,9 +135,19 @@ DELETE FROM account_ai_keys;
 DELETE FROM run_tokens;
 ```
 
+On a restored V35+ database, also end every AI agent's connection, which a backup brings back with its token still valid:
+
+```sql
+DELETE FROM agent_connections;
+```
+
+### Going back to a release before V35
+
+An earlier release starts on a V35 database and has no agent routes, so no agent's token works there. But it doesn't end connections on a password change either. Before you go back, start the newer release once with `KEYNEST_AGENT_TOOLS_ENABLED=false`, which ends them all. If you forgot, start the newer release once with the switch off before you turn it on again.
+
 ### Going back to a release before V34
 
-Stop **every** instance and delete all run tokens first, even if the switch is off now:
+Do the step for V35 above first. Then stop **every** instance and delete all run tokens, even if the switch is off now:
 
 ```sql
 DELETE FROM run_tokens;

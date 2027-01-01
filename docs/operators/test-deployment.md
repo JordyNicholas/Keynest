@@ -158,8 +158,8 @@ This is the deploy you test. Later steps call it **redeploy the Web**.
    On macOS or Linux, use `python3`.
 
    The last command must print `rewrote …vercel.json (proxying /api/v1 to the given origin)` and a line ending in `.vercelignore (no negations)`. It changes only those two files in the exported folder. In `vercel.json`:
-   - it adds a rewrite of `/api/v1/*` to Render, ahead of the single-page fallback;
-   - it applies the Web security headers to every path except `/api/v1`, so API responses keep the API's own, stricter headers;
+   - it adds a rewrite of `/api/v1/*` and of `/.well-known/oauth-authorization-server` to Render, ahead of the single-page fallback. AI agents look for the second one at the root of the site; it answers `404` while [agent tools](../architecture/decisions/ADR-0044-read-only-agent-tools.md) are off;
+   - it applies the Web security headers to every other path, so API responses keep the API's own, stricter headers;
    - it adds headers that stop Vercel's CDN from caching any API response, and tell browsers not to store API responses where the API doesn't say so itself.
 
    Your Render hostname exists only in that folder and in the Vercel project, never in the repository.
@@ -260,6 +260,8 @@ It works for a project that already deploys `main` from Git, and for the command
    - **Path:** choose **Regex**, enter `^/api/v1/(.*)$`, and turn **Case Sensitive** on;
    - **Rewrite** to `API_ORIGIN/api/v1/$1`;
    - **Set response headers:** `x-vercel-enable-rewrite-caching` = `0`, `Vercel-CDN-Cache-Control` = `no-store` and `Cache-Control` = `no-store`.
+
+   Only for [agent tools](../architecture/decisions/ADR-0044-read-only-agent-tools.md), add a second rule in the same way, with the path `^/\.well-known/oauth-authorization-server$` and a rewrite to `API_ORIGIN/.well-known/oauth-authorization-server`. Without it, AI agents can't find out how to connect.
 
    Save it, but don't publish yet. If you add the rule through Vercel's API or a connector instead of the dashboard, use this regex form too. Tried there, the `/api/v1/:path*` form didn't fill in the path, and even `/api/v1/tools/health` answered `401`.
 2. **Test the staged rule.** Vercel serves it at its own preview address, which only you can open while signed in to Vercel. There, `/api/v1/tools/health` must answer `"status":"ok"` as JSON.

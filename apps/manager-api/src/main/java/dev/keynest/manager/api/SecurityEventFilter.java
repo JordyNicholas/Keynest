@@ -1,5 +1,6 @@
 package dev.keynest.manager.api;
 
+import dev.keynest.manager.agent.AgentCaller;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.security.SecurityEventLogger;
 import dev.keynest.manager.security.SecurityEventLogger.Action;
@@ -9,8 +10,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.server.PathContainer;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.ServletRequestPathUtils;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 import java.io.IOException;
 import java.util.Map;
@@ -57,6 +62,15 @@ public class SecurityEventFilter extends OncePerRequestFilter {
    * second time. Any other outcome of the request still is.
    */
   static final String STORED = SecurityEventFilter.class.getName() + ".stored";
+  /**
+   * Matched as routing matches, on the decoded path, so no spelling of an address skips the event.
+   */
+  private static final Map<PathPattern, Action> AGENT_ROUTES = Map.of(route(ApiPaths.MCP), Action.AGENT_CALL,
+    route(ApiPaths.AGENTS_TOKEN), Action.AGENT_CONNECT, route(ApiPaths.ACCOUNT_AGENTS_APPROVE), Action.AGENT_APPROVE,
+    route(ApiPaths.AGENTS_REVOKE), Action.AGENT_END, route(ApiPaths.ACCOUNT_AGENT_DISCONNECT), Action.AGENT_END);
+  /** ADR-0044 §7: the connection an agent route found, and the tool of a call that is to be recorded. */
+  static final String AGENT = SecurityEventFilter.class.getName() + ".agent";
+  static final String AGENT_TOOL = SecurityEventFilter.class.getName() + ".agentTool";
   private final SecurityEventLogger events;
 
   public SecurityEventFilter(SecurityEventLogger events) {
@@ -71,7 +85,10 @@ public class SecurityEventFilter extends OncePerRequestFilter {
     request.removeAttribute(RECOVERY_CODE_USED);
     request.removeAttribute(ACTION);
     request.removeAttribute(STORED);
-    Action action = action(request.getMethod(), request.getRequestURI());
+    request.removeAttribute(AGENT);
+    request.removeAttribute(AGENT_TOOL);
+    Action agentAction = agentAction(request);
+    Action action = agentAction != null ? agentAction : action(request.getMethod(), request.getRequestURI());
     if (action == null) {
       chain.doFilter(request, response);
       return;
@@ -95,7 +112,9 @@ public class SecurityEventFilter extends OncePerRequestFilter {
           Map<?, ?> aiCall = request.getAttribute(SecurityEventLogger.AI_CALL) instanceof Map<?, ?> call ? call : null;
           int status = completed ? response.getStatus() : 500;
           boolean stored = Boolean.TRUE.equals(request.getAttribute(STORED)) && status >= 200 && status < 300;
-          if (aiResult == null && aiCall == null && !stored)
+          if (agentAction != null)
+            agentEvent(request, action, status, actor);
+          else if (aiResult == null && aiCall == null && !stored)
             events.record(action, status, actor);
           else if (aiCall == null && !stored)
             events.record(action, status, actor, aiResult);
@@ -108,11 +127,44 @@ public class SecurityEventFilter extends OncePerRequestFilter {
           request.removeAttribute(RECOVERY_CODE_USED);
           request.removeAttribute(ACTION);
           request.removeAttribute(STORED);
+          request.removeAttribute(AGENT);
+          request.removeAttribute(AGENT_TOOL);
           request.removeAttribute(SecurityEventLogger.AI_RESULT);
           request.removeAttribute(SecurityEventLogger.AI_CALL);
         }
       }
     }
+  }
+
+  /**
+   * ADR-0044 §7. A call is recorded only when its handler says so, once an hour for each connection and tool; one that was
+   * refused before its connection was known goes to the log alone. With agent tools off (404) nothing is an event, and
+   * neither is an ending that ended nothing.
+   */
+  private void agentEvent(HttpServletRequest request, Action action, int status, UUID actor) {
+    AgentCaller agent = request.getAttribute(AGENT) instanceof AgentCaller caller ? caller : null;
+    if (agent == null && (status == 404 || action == Action.AGENT_END && status < 300))
+      return;
+    if (action != Action.AGENT_CALL) {
+      events.recordAgent(action, status, agent == null ? actor : agent.ownerId(),
+        agent == null ? null : agent.connectionId(), null);
+    } else if (agent == null) {
+      events.logAgentCall(status);
+    } else if (request.getAttribute(AGENT_TOOL) instanceof String tool) {
+      events.recordAgent(action, status, agent.ownerId(), agent.connectionId(), tool);
+    }
+  }
+
+  private static PathPattern route(String pattern) {
+    return PathPatternParser.defaultInstance.parse(pattern);
+  }
+
+  private static Action agentAction(HttpServletRequest request) {
+    if (!"POST".equals(request.getMethod()))
+      return null;
+    PathContainer path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication();
+    return AGENT_ROUTES.entrySet().stream().filter(entry -> entry.getKey().matches(path)).map(Map.Entry::getValue)
+      .findFirst().orElse(null);
   }
 
   private static Action action(String method, String path) {

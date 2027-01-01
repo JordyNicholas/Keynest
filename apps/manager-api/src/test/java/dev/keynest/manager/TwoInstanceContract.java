@@ -12,6 +12,12 @@ import dev.keynest.manager.vault.VaultService;
 import dev.keynest.manager.vault.export.EncryptedVaultBackup;
 import java.io.IOException;
 import java.net.URI;
+import java.util.concurrent.ThreadLocalRandom;
+import java.time.ZoneOffset;
+import java.time.OffsetDateTime;
+import java.security.MessageDigest;
+import java.nio.charset.StandardCharsets;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -151,6 +157,56 @@ abstract class TwoInstanceContract {
     // A finished run releases the lease, so the next run may land on the other instance.
     assertThat(second.getBean(JobLeases.class).runExclusive(job, interval, runs::incrementAndGet)).isTrue();
     assertThat(runs).hasValue(2);
+  }
+
+  /** ADR-0044 §3 and §4: a one-time code is claimed once, and an ending works at once, wherever the request lands. */
+  @Test
+  void anAgentsCodeWorksOnOneInstanceOnlyAndItsEndingOnBoth() throws Exception {
+    JdbcTemplate jdbc = first.getBean(JdbcTemplate.class);
+    UUID owner = UUID.randomUUID();
+    var now = OffsetDateTime.now(ZoneOffset.UTC);
+    jdbc.update("INSERT INTO users (id,email,password_hash,created_at,legacy_access_granted) VALUES (?,?,'x',?,TRUE)",
+      owner, owner + "@example.invalid", now);
+    String verifier = "synthetic-verifier-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    String agent = "https://claude.ai/oauth/claude-code-client-metadata";
+    String resource = "https://keynest.example/api/v1/mcp";
+    for (int round = 0; round < 5; round++) {
+      String code = (UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", "").substring(0, 43);
+      jdbc.update("INSERT INTO agent_connections (id, owner_id, client_id, name, scope, resource, return_address, "
+        + "approved_at, expires_at, code_expires_at, code_digest, code_challenge) VALUES (?,?,?,'n','s',?,'a',?,?,?,?,?)",
+        UUID.randomUUID(), owner, agent, resource, now, now.plusDays(1), now.plusMinutes(1), sha256(code),
+        Base64.getUrlEncoder().withoutPadding().encodeToString(sha256(verifier)));
+      String form = "grant_type=authorization_code&code=" + code + "&code_verifier=" + verifier + "&client_id="
+        + URLEncoder.encode(agent, StandardCharsets.UTF_8) + "&resource="
+        + URLEncoder.encode(resource, StandardCharsets.UTF_8);
+      var one = CompletableFuture.supplyAsync(() -> exchange(first, form));
+      var other = CompletableFuture.supplyAsync(() -> exchange(second, form));
+      var answers = List.of(one.get(30, TimeUnit.SECONDS), other.get(30, TimeUnit.SECONDS));
+      assertThat(answers).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(200, 400);
+      // The second use showed that the code and its secret were both copied, so the token that was given is dead.
+      String token = JSON
+        .readTree(answers.stream().filter(answer -> answer.statusCode() == 200).findFirst().orElseThrow().body())
+        .path("access_token").textValue();
+      String ping = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}";
+      assertThat(post(first, ApiPaths.MCP, ping, "Bearer " + token, "203.0.113.52").statusCode()).isEqualTo(401);
+      assertThat(post(second, ApiPaths.MCP, ping, "Bearer " + token, "203.0.113.52").statusCode()).isEqualTo(401);
+    }
+  }
+
+  private HttpResponse<String> exchange(ConfigurableApplicationContext instance, String form) {
+    try {
+      String port = instance.getEnvironment().getProperty("local.server.port");
+      return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + ApiPaths.AGENTS_TOKEN))
+        .timeout(Duration.ofSeconds(30)).header("Content-Type", "application/x-www-form-urlencoded")
+        .header("X-Forwarded-For", "203.0.113." + ThreadLocalRandom.current().nextInt(100, 250))
+        .POST(HttpRequest.BodyPublishers.ofString(form)).build(), HttpResponse.BodyHandlers.ofString());
+    } catch (Exception failure) {
+      throw new IllegalStateException(failure);
+    }
+  }
+
+  private static byte[] sha256(String text) throws Exception {
+    return MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.US_ASCII));
   }
 
   @Test
@@ -297,7 +353,8 @@ abstract class TwoInstanceContract {
 
   private static List<String> keyringOff(String key) {
     return List.of("--keynest.keyring.enabled=false", "--keynest.vault.key-hex=" + key,
-      "--keynest.vault.key-id=two-instances");
+      "--keynest.vault.key-id=two-instances", "--keynest.browser-session.enabled=true",
+      "--keynest.browser-session.origin=https://keynest.example", "--keynest.agent-tools.enabled=true");
   }
 
   private static List<String> keyringOn(Path state) {

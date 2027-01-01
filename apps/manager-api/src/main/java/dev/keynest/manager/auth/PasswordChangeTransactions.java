@@ -40,6 +40,7 @@ public class PasswordChangeTransactions {
     sessions.deleteSecondFactorChallenges(owner);
     // ADR-0043 §5: what signs the owner out elsewhere also ends their run tokens.
     runTokens.endAll(owner);
+    sessions.endAgentConnections(owner, Instant.now());
     var replacement = AuthSessionIssuer.issue(current, sessions);
     em.flush();
     return replacement;
