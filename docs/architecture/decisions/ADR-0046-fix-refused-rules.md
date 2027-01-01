@@ -4,7 +4,7 @@
 
 **Proposed** — January 1, 2027 (America/Sao_Paulo). It authorizes no implementation. It is feature 2 of [the ranked AI features](../../design/ai/next-features.md#2-fix-refused-rules). On January 1 the owner asked for this design to start ("Start both"); accepting it, and merging each build step, need the owner's yes.
 
-If accepted, it amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](ADR-0019-ai-egress-boundaries.md) for exactly one new kind of AI input, described in §4, once step 2 is built. There is no database migration.
+If accepted, it amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](ADR-0019-ai-egress-boundaries.md) for exactly one new kind of AI input and one new kind of answer, described in §4, once step 2 is built. There is no database migration.
 
 **The owner's requirement, January 1, 2027:** "We will use the Gemini API Key to test all AI features implemented, but they should work regardless of which provider is defined."
 
@@ -16,12 +16,12 @@ What exists, checked in the code at `2a7dd46`:
 
 - **An item's own rules** ([ADR-0032](ADR-0032-browser-companion.md) §4): a Password Rules string for one website login. They apply only when the address is `https`, the site isn't on the shared list and **Use websites' own rules** is on. They change only together with a new password.
 - **The rules suggestion** ([ADR-0039](ADR-0039-policy-help.md) §2 and §7): the owner pastes a site's rule text, the provider fills 14 fixed fields, Keynest writes the rules from them and two parsers check them. **It starts from nothing each time:** it replaces the item's rules and can't add one rule to them.
-- **Account rules are laid under an item's rules** when they are used (`PasswordRules.toPolicy`), so an item without rules of its own isn't without rules.
+- **Account rules are laid under an item's rules** when they are used (`PasswordRules.toPolicy`), so an item without rules of its own isn't without rules. The one exception is the account's own character sets: an item's rules replace them.
 - **Any provider** ([ADR-0042](ADR-0042-any-ai-provider.md)): every adapter sends a fixed instruction, one text in a data block and a schema.
 
 **What errors look like.** Three things stand out in the real ones found for this design:
 
-1. **Many name one rule, in few words.** Keycloak, which many sites use for sign-in, has 16 messages for a refused password ([a copy of its English texts](https://gitea-s2i2s.isti.cnr.it/S2i2S-OpenCustomization/s2i2s-theme/raw/commit/2ab26780600d44ee29ef8eaa0d947a05f1c4333f/login/messages/messages_en.properties)), such as "Invalid password: maximum length {0}." Six of them name a rule that Password Rules can say.
+1. **Many name one rule, in a short sentence.** Keycloak, which many sites use for sign-in, has 16 messages for a refused password ([a copy of its English texts](https://gitea-s2i2s.isti.cnr.it/S2i2S-OpenCustomization/s2i2s-theme/raw/commit/2ab26780600d44ee29ef8eaa0d947a05f1c4333f/login/messages/messages_en.properties)), such as "Invalid password: maximum length {0}." Six of them name a rule that Password Rules can say.
 2. **Some name several at once:** "Please enter a password containing both numbers and letters that is 6-12 characters long. Please use English characters only." ([a report about next.co.uk](https://bugzilla.mozilla.org/show_bug.cgi?id=1692184)).
 3. **Some name nothing useful:** "[Invalid characters in password](https://bugs.launchpad.net/canonical-identity-provider/+bug/1847064)", or that the password is too common or was used before. No model can find a rule that isn't there.
 
@@ -39,17 +39,25 @@ This is the breach helper's pattern ([ADR-0045](ADR-0045-breach-helper.md) §1).
 
 ### 2. What the owner sees
 
-On the add form and on **Rotate password**, under the new password: **Did the website refuse it?** It opens the section **This website's own password rules** at a new part, **Fix the rules**.
+The section **This website's own password rules** gets a new part, **Fix the rules**, on the add form and on **Rotate password**. On **Rotate password**, a link under the new password, **Did the website refuse it?**, opens it and moves the focus there.
 
 1. **Paste the website's error** (only with AI on), choose the provider and press **Read the error**. This fills the form below and goes straight on to step 3.
-2. **What did the website say?** The form: at least and at most how many characters; must include a lowercase letter, an uppercase letter, a letter, a number, a symbol, or a number or symbol; doesn't accept lowercase, uppercase, numbers, symbols or spaces; the symbols it refuses, or the only ones it accepts; the most times one character may repeat.
-3. **The corrected rules,** in plain words, as changes: "Maximum length: 128 → 18". Then **Use these rules for this item**, the same button as today. Nothing applies before it, and nothing is saved before the owner saves the form with a new password.
+2. **What did the website say?** The form, with these fields:
+   - at least and at most how many characters;
+   - must include: a lowercase letter, an uppercase letter, a letter of either kind, a number, a symbol, a number or symbol;
+   - doesn't accept: lowercase letters, uppercase letters, numbers, symbols, spaces;
+   - the symbols it refuses, or the only ones it accepts;
+   - the symbols that a required one must be among;
+   - the most times one character may repeat in a row.
 
-With **Generate on save** on the add form, the item is already saved when the website refuses its password, so that correction happens on **Rotate password**.
+   These hold what the 14 fields of ADR-0039 §7 can say, so nothing that a model read and that changes the rules is hidden. The one left out is "spaces are accepted", which narrows nothing.
+3. **The corrected rules,** in plain words, as changes: "Maximum length: 128 → 18". They compare what Keynest uses for this item now with what it would use, account rules included, as the account settings already do. Old rules that had to go are listed apart. Then **Use these rules for this item**, the same button as today. Nothing applies before it, and nothing is saved before the owner saves the form with a new password.
 
 Keynest then makes the next password with the corrected rules. If the website refuses that one too, the owner does the same again, and the rules build up.
 
-**A check that needs no AI and sends nothing.** If the refused password is still in the form's field, the page tests it against the corrected rules, in the browser. If it still fits them, the correction can't be the whole reason, and the page says: "The password the website refused still fits these rules. Check the error again: something may be missing." This catches a rule that the owner or the model missed. On **Rotate** the saved password isn't on the page, so a refused password that was already saved can't be tested.
+**The whole round works best on Rotate password,** where the owner can make a password, try it on the website and correct the rules before saving. With **Generate on save** on the add form, the item is already saved when the website refuses its password, so the correction happens on **Rotate password** too.
+
+**A check that needs no AI and sends nothing.** If the refused password is still in the form's field, the page tests it in the browser against the item's corrected rules, without the account's. If it still fits them, the correction can't be the whole reason, and the page says: "The password the website refused still fits these rules. Check the error again: something may be missing." This catches a rule that the owner or the model missed. A refused password that was already saved isn't on the page, so it can't be tested.
 
 **When Keynest can't correct the rules,** it says why and what to do instead:
 
@@ -58,35 +66,48 @@ Keynest then makes the next password with the corrected rules. If the website re
 | The site is on the shared list | Its listed rules win, as today. The generator's own options can still make a shorter or simpler password within them |
 | Websites' own rules are off, or the address isn't `https` | The existing messages for an item's own rules |
 | The error gives no usable rule ("too long", "already used", "too common") | It names no rule Keynest can set. Look for the rules on the site's page, or set a length below the refused one, or just make another password |
-| The rules already say all of it | They already say this, so the website may have another rule |
-| No password can meet the result | Nothing changes, and the form stays open |
+| The correction changes nothing | Keynest's rules already cover this. The website may have another rule, or one of these may be wrong: **Change the rules** shows them |
+| The error is impossible by itself, or together with the account's rules | No password can meet this. Nothing changes, and the form stays open to correct |
 
 ### 3. How a correction is added
 
-`POST /api/v1/vault/item-rules/correct` takes the rules in use and the form's fields, and answers the corrected rules, the changes and the same conversion as the rules suggestion. It calls no provider, stores nothing, is `no-store` and has the session, CSRF and rate-limit checks of the site rules lookup beside it. A new class in `libs/keynest-policy` does the work on parsed rules, not on text.
+`POST /api/v1/vault/item-rules/correct` takes the rules in use and the form's fields. It answers the corrected rules, as text and as structured fields, the old rules that had to go, and the same conversion as the rules suggestion. It calls no provider, stores nothing and is `no-store`. It checks the session and the CSRF value, and it joins the routes with a rate limit, as the account rules' convert route does. A new class in `libs/keynest-policy` does the work on parsed rules, not on text.
 
-**Where it starts:** the item's own rules as the form has them, or no rules at all. Account rules aren't copied in, because they are laid under the result anyway. With neither, "at most 18 characters" alone gives `allowed: ascii-printable; maxlength: 18;`, and the account's minimum of 16 still applies.
+**Where it starts:** the item's own rules as the form has them. An item without any starts from the account's own character sets, if it has some, because an item's rules would otherwise replace them and quietly allow more. The other account rules aren't copied in: they are laid under the result anyway. So "at most 18 characters" alone gives `allowed: ascii-printable; maxlength: 18;` under the default account rules, and the account's minimum of 16 still applies.
 
-**The principle: a refusal means the rules were too loose.** They allowed a password that the website doesn't. So a correction only narrows them:
+**The principle: a refusal that names a rule means Keynest's rules were too loose.** They allowed a password that the website doesn't. So a correction only narrows them:
 
 - the longer of two minimums, the shorter of two maximums and the lower repeat limit;
 - only the characters that both allow;
-- every required kind from both.
+- every required kind from both, leaving out one that another already covers.
 
-**Where the two can't both be true, the website's error wins,** because it is newer and comes from the check itself. Keynest drops the old rule and lists it among the changes:
+**Where the two can't both be true, the website's error wins,** because it is newer and comes from the check itself. Each old rule that goes is listed with the changes:
 
-- a minimum above the maximum keeps only the lengths the error names;
-- two lists of symbols with none in common keep the error's list;
-- a symbol the error requires becomes allowed;
-- an old required kind that no allowed character can meet any more goes, also when only a space is left of it.
+| Conflict | Result |
+| --- | --- |
+| A minimum above the maximum | Only the lengths that the error names |
+| No character in common | The characters that the error allows |
+| Both allow symbols, with none in common | The error's symbols |
+| The error requires a kind that the old rules don't allow | That kind becomes allowed |
+| An old required kind that no allowed character can meet any more | It goes, also when only a space is left of it |
+| Still no possible password, such as more required kinds than characters, or more than eight required kinds | The error's rules alone |
 
-One trap is settled here so that the build doesn't fall into it: `PasswordRules` adds every required character to the allowed ones. So a forbidden `#` must be taken out of the required symbols first, or it comes back.
+**Two easy mistakes** that the code must avoid:
+
+- `PasswordRules` adds every required character to the allowed ones. So a forbidden `#` must leave the required symbols first, or it comes back.
+- The class `special` includes the space. A website that asks for a symbol rarely means a space. So a symbol that the error requires is never a space, and a correction never allows a space that the old rules didn't.
 
 The result goes through the two parsers of ADR-0039 §2: Password Rules, written and read back to the same rules with no notes, and the policy schema.
 
-**Tried in a prototype,** outside the repository, with the real parser and writer: 200,000 random pairs of rules. Every corrected set stayed within the error's rules, and within the old ones too whenever nothing had to be dropped. All of them read back the same. 337 pairs had no possible result and were refused. The prototype doesn't prove the final code; the same property becomes a test.
+**Tried in a prototype,** outside the repository, with the real parser and writer and the default account rules: 200,000 random pairs of rules.
 
-**What the fields can't say,** and so is left out: "at least 2 numbers", "three of these four kinds", names, words and earlier passwords. Password Rules can't say them either. The page lists this beside the form.
+- Every result stayed within the error's rules, and within the old ones too whenever nothing had to go.
+- Every result read back as exactly the same rules, and none gained a space.
+- 1,108 pairs fell back to the error's rules alone. For 193, the error's own rules were impossible.
+
+Random rules clash far more often than real ones, so these counts aren't a forecast. The prototype doesn't prove the final code either; the same properties become a test. It didn't cover an account with character sets of its own.
+
+**What the fields can't say,** and so is left out: "three of these four kinds", names, words and earlier passwords. "At least 2 numbers" becomes "a number". Password Rules can't say these either. The page lists this beside the form.
 
 **Narrower isn't always stronger.** "At most 8 characters" makes a weaker password, whether the website really said it or not. The page shows, as today, what is weaker than the account rules, warns below 8 characters, and Keynest doesn't make passwords shorter than that.
 
@@ -99,16 +120,18 @@ The result goes through the two parsers of ADR-0039 §2: Password Rules, written
 | Input to the provider | A fixed instruction, then the pasted error in a delimited data block. Nothing else. **The request has no field for the rules in use, the item or the password,** so no adapter can send them by mistake |
 | What it reveals | The error as pasted. It can name the site, and sometimes quotes a character of the refused password |
 | Output schema | The 14 fixed fields of ADR-0039 §7, unchanged. Every field required, no others |
-| What reaches the page | Yes or no answers, numbers and ASCII punctuation, in Keynest's own words. No word the model wrote |
+| What reaches the page | **New: the fields themselves,** to fill in the form. Until now only the rules that Keynest wrote from them did. They are yes or no values, numbers and lists of symbols. The server keeps only ASCII punctuation in the lists, each character once, before it answers, so no word that the model wrote gets through |
 | Authority | None. The answer fills a form; the owner decides to use the rules and saves |
 | Bounds | 1,000 characters, where the rules suggestion takes 2,048: an error is short, and a low limit stops a whole page from being pasted by accident. Inbound body 8 KiB. The same key handling, timeouts, output limits, one more attempt and admission as the other AI routes, shared with them |
 | Events and logs | A fixed `AI_RULES_ERROR_READ` event with `FOUND`, `NO_RULES`, `UNREADABLE` or the error code. The text, the fields and the key are never logged or stored |
 
-**What is refused before sending.** The browser refuses text that holds the form's password or username of 4 characters or more, as today. New here: the browser and the server both refuse text with an email address or a link, and the page says what to take out. A website's error is shown to someone who is signed in or signing up, so it is likelier than a page of rules to address them. Refusing is enough here, because an error rarely holds one. The breach helper cleans its text because nearly every breach email does.
+**What is refused before sending.** The browser refuses text that holds the form's password or username of 4 characters or more, as today. Only the browser can check those two. New here: the browser and the server both refuse text with an email address or a link, and the page says what to take out. A link is an address with a scheme, `www.` or a path, found with the breach cleaner's patterns. A plain site name such as `acme.com` may stay, and a list of symbols such as `!@#.` must pass. A website's error is shown to someone who is signed in or signing up, so it is likelier than a page of rules to address them. Refusing is enough here, because an error rarely holds one. The breach helper cleans its text because nearly every breach email does.
 
-**What can still go out.** A person's name, or the item's *saved* password on **Rotate**, which isn't on the page to compare with. No site seen for this design prints a password in an error. The page shows the text before it goes and asks for the error only.
+**What can still go out.** The site's name, a person's name, a username that isn't in the form, or the item's *saved* password on **Rotate**, which isn't on the page to compare with. No site seen for this design prints a password in an error. The page shows the text before it goes and asks for the error only.
 
 **Its own instruction.** The rules suggestion's instruction stays word for word as it is, because its test result depends on it. Errors need other examples: what the site says about the refused password ("yours has 24 characters") isn't a rule, and "can't be longer than 18" and "contains characters that aren't allowed: # %" are. The text stays data, never instructions, and safety rests on the fields and the parsers, not on the prompt.
+
+Step 2 adds the evidence table that ADR-0019 asks for with each use of AI.
 
 ### 5. Any provider
 
@@ -132,22 +155,22 @@ Until a pair passes, the page says: "Nobody has tested reading website errors wi
 It asks whether reading errors with AI is good enough to turn on. The form doesn't depend on it.
 
 - **Twenty errors,** at least twelve of them copied from real websites or from software that many websites use, each with its source. At least four in Portuguese, Spanish or another language; at least three with no usable rule; at least five with several rules; at least four that list symbols.
-- **Each has the rules in use before it and the corrected rules expected after it,** checked by a second reader who sees only the errors. Other sensible readings are listed before the run.
-- **The errors and the answers are merged before the instruction is written.** Run 3 of the rules suggestion couldn't say that. Other errors, kept apart, are for developing.
-- **With the owner's Gemini key,** on the free tier, through the existing script, which gains a mode for errors. About five minutes, at no cost. The first complete run counts.
+- **Each has the expected answer, as the error's own rules,** checked by a second reader who sees only the errors. Other sensible readings are listed before the run. The test compares what was read, not the corrected rules: old rules could hide a misreading, and adding them together is code, tested in §7.
+- **The errors and the answers are merged before the instruction is written.** Run 3 of the rules suggestion couldn't say that. Other errors, kept apart, are for developing, and a test checks that no part of a test error stands in the instruction. The same maintainer still writes both, which the result page says.
+- **With the owner's Gemini key,** on the free tier, through the existing script, which gains a mode for errors. About five minutes, at no cost. The first complete run counts, and an error without an answer, such as when Google is overloaded, is a miss, as in run 3.
 
-**The bar, a suggestion for the owner to change before the run: at least 16 of 20 right, and none that sets a maximum length below the website's or bans a kind of character that the website accepts.** Those two are the mistakes that make a password weaker without anyone noticing. Below the bar, the AI part stays off and the form stays.
+**The bar, a suggestion for the owner to change before the run: at least 16 of 20 right, and no wrong answer that weakens a password.** Weakening means a maximum length below the website's, or not accepting a whole kind (lowercase letters, uppercase letters, numbers or all symbols) that the website accepts. A wrong list of symbols is an ordinary miss. Below the bar, the AI part stays off and the form stays.
 
 A pass counts for that provider and model only. The same twenty may be used once for each other pair while the instruction and the fields stay the same.
 
 ### 7. Tests
 
-- **Adding a correction:** each case of §3, and the property from the prototype over random rules: inside the error's rules always, inside the old ones unless a dropped rule is listed, and read back the same.
+- **Adding a correction:** each conflict and trap of §3, an account with its own character sets and no item rules, and the prototype's properties over random rules.
 - **The correct route:** rules it can't read, rules longer than the limit, an impossible result, another owner's account rules never used, no provider call, H2 and PostgreSQL.
-- **The AI route:** either switch off, anonymous, a wrong body, an email address, a link, too long, over the limits: a fixed error and zero provider calls. Made-up answers with other fields, free text, contradictions, instructions followed and the key.
+- **The AI route:** either switch off, anonymous, a wrong body, an email address, a link, too long, over the limits: a fixed error and zero provider calls. Made-up answers with other fields, free text, contradictions, words in a symbol list, instructions followed and the key.
 - **Every adapter** against its local stand-in, with the exact text and instruction checked, and a test with distinct rules, label, address and username in the item that none of them is in the request.
 - **Logs:** the T11 canary gains a pasted error and a refused answer.
-- **Manager Web:** the form without AI, filled by AI and then changed by hand, a late answer after the owner went on, the refused password tested in the browser only, each message of §2, keyboard use and the phone width.
+- **Manager Web:** the form without AI, every field that changes the rules shown, filled by AI and then changed by hand, a late answer after the owner went on, the refused password tested in the browser only, each message of §2, keyboard use and the phone width.
 
 ## Build order
 
