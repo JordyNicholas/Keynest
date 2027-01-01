@@ -123,6 +123,21 @@ class AiBreachNoticeIntegrationTest {
     assertThat(fake.breachCalls).isZero();
   }
 
+  /** From the paste to the provider: what the owner is shown is, letter for letter, what goes out. */
+  @Test
+  void theTextTheOwnerIsShownIsExactlyTheTextThatIsSent() throws Exception {
+    save("kestrel_79");
+    String pasted = "Dear Marina,\r\n\r\n  Fernhollow was breached  on March 19, 2026.\r\nYour account kestrel_79 ("
+      + email + ", +1 415 555 0134) was affected.\r\nChange it: https://fernhollow.example/reset?token=8f3ac91be2";
+    String shown = body(clean(pasted)).path("text").asText();
+    assertThat(shown).isEqualTo("Dear [name],\n\nFernhollow was breached on March 19, 2026.\n"
+      + "Your account [username] ([email], [number]) was affected.\nChange it: [link]");
+    assertThat(fake.breachCalls).isZero();
+    assertThat(body(read(shown)).path("sent").asBoolean()).isTrue();
+    assertThat(fake.breachCalls).isEqualTo(1);
+    assertThat(fake.breachText).isEqualTo(shown);
+  }
+
   /** Another owner's usernames are neither taken out nor hinted at. */
   @Test
   void onlyTheOwnersOwnUsernamesAreLookedFor() throws Exception {
