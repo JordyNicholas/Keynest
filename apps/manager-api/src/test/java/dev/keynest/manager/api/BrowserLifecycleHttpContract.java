@@ -1670,6 +1670,13 @@ abstract class BrowserLifecycleHttpContract {
         .isEqualTo(403);
     assertThat(read(() -> json(post(ApiPaths.AI_RULES_SUGGEST), "{\"providerId\":\"x\",\"text\":\"y\"}"), session, null)
       .getStatus()).as("suggest without CSRF").isEqualTo(403);
+    // ADR-0045: the three breach routes too.
+    for (var route : java.util.Map.of(ApiPaths.AI_BREACH_CLEAN, "{\"text\":\"y\"}", ApiPaths.AI_BREACH_READ,
+      "{\"providerId\":\"x\",\"text\":\"y\"}", ApiPaths.VAULT_BREACH_CHECK, "{\"companies\":[\"y\"]}").entrySet())
+      assertThat(read(() -> json(post(route.getKey()), route.getValue()), session, null).getStatus())
+        .as(route.getKey() + " without CSRF").isEqualTo(403);
+    assertThat(read(() -> json(post(ApiPaths.VAULT_BREACH_CHECK), "{\"companies\":[\"y\"]}"), session, session.csrf())
+      .getStatus()).as("breach check with CSRF").isEqualTo(200);
     for (int i = 0; i < 3; i++)
       assertThat(read(() -> json(post(preview), "{}"), session, session.csrf()).getStatus()).as("refused draft")
         .isEqualTo(400);

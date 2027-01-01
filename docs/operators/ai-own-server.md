@@ -1,6 +1,6 @@
 # A model of your own
 
-Keynest can send its two optional AI requests, the [policy explanation](../api/policy-explanations.md) and the [rules suggestion](../api/policy-help.md#rules-suggestion), to a model you run yourself, at home or on a server you rent ([ADR-0042](../architecture/decisions/ADR-0042-any-ai-provider.md) §4). You can add up to five servers. Users then choose one like any other provider.
+Keynest can send its three optional AI requests, the [policy explanation](../api/policy-explanations.md), the [rules suggestion](../api/policy-help.md#rules-suggestion) and the [reading of a breach email](../api/breach-helper.md), to a model you run yourself, at home or on a server you rent ([ADR-0042](../architecture/decisions/ADR-0042-any-ai-provider.md) §4). You can add up to five servers. Users then choose one like any other provider.
 
 **Only you can add one.** The addresses come from environment settings. No page, account or request can set or change one.
 
@@ -25,7 +25,7 @@ The first command downloads the model, once. After that the model's server runs 
 | `KEYNEST_OLLAMA_MEMORY` | `6g` | The most memory the model's container may use |
 | `KEYNEST_OLLAMA_KEEP_ALIVE` | `30m` | How long the model stays loaded after a request |
 
-The local Compose file is a demo with public passwords ([local setup](local-setup.md)). For a real installation, use the same second file with your own.
+This way doesn't offer reading breach emails, because nobody has tried that with a model yet. The local Compose file is a demo with public passwords ([local setup](local-setup.md)). For a real installation, use the same second file with your own.
 
 **Choosing a model.** The default is small so that it runs on an ordinary computer, and its policy explanation passed Keynest's checks each time it was asked. It is not good enough to suggest rules from a website's text, so the quick way leaves that off. In the [success test](../design/ai/policy-help-success-test.md) of 20 texts, run on GitHub's computers on January 1, 2027, Keynest and the models worked together, but the models misread most texts: `qwen2.5:1.5b` got 2 and then 3 right, and `qwen2.5:7b`, run with 8 GB for its container, got 4. Google Gemini got 16. A much larger model may do better, and nobody has tried one yet. Every suggestion still goes through Keynest's own checks and waits for the user to apply it. Pick one that doesn't think before it answers: thinking uses up the 2,048 tokens and the minute that Keynest allows. Read the model's license before you use it.
 
@@ -39,7 +39,7 @@ The local Compose file is a demo with public passwords ([local setup](local-setu
 | `NETWORK` | `private` for this computer or a private network, or `public`. There is no default |
 | `KEY` | `none`, or `user` when each user brings a key |
 
-`KEYNEST_AI_ENABLED=true` is needed too, and `KEYNEST_AI_RULES_SUGGEST_ENABLED=true` for the rules suggestion. These servers don't go in `KEYNEST_AI_PROVIDERS`. For example:
+`KEYNEST_AI_ENABLED=true` is needed too, `KEYNEST_AI_RULES_SUGGEST_ENABLED=true` for the rules suggestion, and `KEYNEST_AI_BREACH_HELPER_ENABLED=true` for breach emails, which nobody has tried with a model yet. These servers don't go in `KEYNEST_AI_PROVIDERS`. For example:
 
 ```bash
 KEYNEST_AI_ENABLED=true

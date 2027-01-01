@@ -33,13 +33,15 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /** ADR-0042 §4: the operator's own servers from the settings an operator writes to the answer a user gets. */
 @SpringBootTest(properties = {"keynest.ai.enabled=true", "keynest.ai.rules-suggest-enabled=true",
-  "KEYNEST_AI_PROVIDERS=gemini", "KEYNEST_AI_CUSTOM_1_NAME=Wrong", "KEYNEST_AI_CUSTOM_1_URL=http://169.254.169.254/v1",
-  "KEYNEST_AI_CUSTOM_1_MODEL=m", "KEYNEST_AI_CUSTOM_1_NETWORK=private", "KEYNEST_AI_CUSTOM_1_KEY=none",
-  "KEYNEST_AI_CUSTOM_3_NAME=Rented server", "KEYNEST_AI_CUSTOM_3_URL=https://models.invalid/v1",
-  "KEYNEST_AI_CUSTOM_3_MODEL=big-model", "KEYNEST_AI_CUSTOM_3_NETWORK=public", "KEYNEST_AI_CUSTOM_3_KEY=user"})
+  "keynest.ai.breach-helper-enabled=true", "KEYNEST_AI_PROVIDERS=gemini", "KEYNEST_AI_CUSTOM_1_NAME=Wrong",
+  "KEYNEST_AI_CUSTOM_1_URL=http://169.254.169.254/v1", "KEYNEST_AI_CUSTOM_1_MODEL=m",
+  "KEYNEST_AI_CUSTOM_1_NETWORK=private", "KEYNEST_AI_CUSTOM_1_KEY=none", "KEYNEST_AI_CUSTOM_3_NAME=Rented server",
+  "KEYNEST_AI_CUSTOM_3_URL=https://models.invalid/v1", "KEYNEST_AI_CUSTOM_3_MODEL=big-model",
+  "KEYNEST_AI_CUSTOM_3_NETWORK=public", "KEYNEST_AI_CUSTOM_3_KEY=user"})
 @AutoConfigureMockMvc
 class AiOwnServerIntegrationTest {
   private static final AtomicInteger CALLS = new AtomicInteger();
+  private static final java.util.concurrent.atomic.AtomicReference<String> LAST = new java.util.concurrent.atomic.AtomicReference<>();
   private static final HttpServer SERVER = server();
 
   @Autowired
@@ -51,11 +53,15 @@ class AiOwnServerIntegrationTest {
   private static HttpServer server() {
     try {
       var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-      byte[] answer = AiJson.MAPPER.writeValueAsBytes(Map.of("choices", List.of(Map.of("finish_reason", "stop",
-        "message", Map.of("role", "assistant", "content", RulesFieldsFor.json("minlength: 10; required: digit;"))))));
       server.createContext("/v1/chat/completions", exchange -> {
         CALLS.incrementAndGet();
-        exchange.getRequestBody().readAllBytes();
+        String request = new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        LAST.set(request);
+        String content = request.contains("keynest_breach_notice")
+          ? BreachFieldsTest.valid().toString()
+          : RulesFieldsFor.json("minlength: 10; required: digit;");
+        byte[] answer = AiJson.MAPPER.writeValueAsBytes(Map.of("choices",
+          List.of(Map.of("finish_reason", "stop", "message", Map.of("role", "assistant", "content", content)))));
         exchange.sendResponseHeaders(200, answer.length);
         exchange.getResponseBody().write(answer);
         exchange.close();
@@ -129,5 +135,31 @@ class AiOwnServerIntegrationTest {
     mvc.perform(post(ApiPaths.AI_RULES_SUGGEST).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
       .content(body.replace("}", ",\"savedKey\":true}"))).andExpect(status().isBadRequest());
     assertThat(CALLS).hasValue(1);
+  }
+
+  /** ADR-0045 §4 with a server that needs no key: the same text check, and a request that carries a key is refused. */
+  @Test
+  void readsABreachNoticeWithoutAKeyOnlyWhenTheTextIsClean() throws Exception {
+    String text = "Fernhollow was breached in March 2026.";
+    String body = AiJson.MAPPER.writeValueAsString(Map.of("providerId", homeId(), "text", text));
+    mvc
+      .perform(post(ApiPaths.AI_BREACH_READ).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+        .content(body.replace("2026.", "2026. See https://fernhollow.example/reset")))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.sent").value(false));
+    mvc
+      .perform(post(ApiPaths.AI_BREACH_READ).header("Authorization", bearer).header("X-Keynest-AI-Key", "synthetic-key")
+        .contentType(MediaType.APPLICATION_JSON).content(body))
+      .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("AI_INVALID_REQUEST"));
+    mvc.perform(post(ApiPaths.AI_BREACH_READ).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+      .content(body.replace("}", ",\"savedKey\":true}"))).andExpect(status().isBadRequest());
+    assertThat(CALLS).hasValue(0);
+    mvc
+      .perform(post(ApiPaths.AI_BREACH_READ).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+        .content(body))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.sent").value(true))
+      .andExpect(jsonPath("$.companies[0]").value("Fernhollow"));
+    assertThat(CALLS).hasValue(1);
+    assertThat(AiJson.MAPPER.readTree(LAST.get()).at("/messages/1/content").textValue())
+      .isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
   }
 }

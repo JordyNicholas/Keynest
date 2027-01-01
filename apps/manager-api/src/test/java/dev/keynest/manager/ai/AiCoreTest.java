@@ -64,6 +64,19 @@ class AiCoreTest {
       return rules == null ? RulesFieldsFor.none() : RulesFieldsFor.rules(rules);
     }
 
+    int breachCalls;
+    String breachText;
+    BreachFields breach;
+    @Override
+    public BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
+      breachCalls++;
+      breachText = cleaned;
+      lastCredential = credential;
+      if (failure != null)
+        throw failure;
+      return breach;
+    }
+
     @Override
     public KeyCheck check(ProviderCredential credential) {
       return KeyCheck.ACCEPTED;

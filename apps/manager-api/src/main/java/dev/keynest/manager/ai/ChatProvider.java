@@ -108,6 +108,12 @@ final class ChatProvider implements AiProvider, AutoCloseable {
       RulesFields.schema(), credential), credential);
   }
 
+  @Override
+  public BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
+    return BreachFields.read(call(BreachFields.INSTRUCTIONS, BreachFields.input(cleaned), "keynest_breach_notice",
+      BreachFields.schema(), credential), credential);
+  }
+
   private JsonNode call(String instructions, String input, String schemaName, Map<String, Object> schema,
     ProviderCredential credential) {
     if (!configured())

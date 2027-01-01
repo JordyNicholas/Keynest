@@ -144,6 +144,25 @@ class ChatProviderTest {
     }
   }
 
+  /** ADR-0045 §4: the cleaned notice goes as the delimited block, with its own instruction and schema. */
+  @ParameterizedTest
+  @MethodSource("entries")
+  void readBreachNoticeSendsOnlyTheDelimitedTextAndReadsTheFields(ChatProvider.Entry entry) throws Exception {
+    String text = "Fernhollow was breached in March 2026.";
+    handler = exchange -> respond(exchange, 200, answer("stop", message(BreachFieldsTest.valid().toString())));
+    try (var provider = provider(entry); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThat(provider.readBreachNotice(text, credential))
+        .isEqualTo(BreachFieldsTest.read(BreachFieldsTest.valid()));
+      var body = AiJson.MAPPER.readTree(requestBody.get());
+      assertThat(body.at("/messages/0/content").textValue()).isEqualTo(BreachFields.INSTRUCTIONS);
+      assertThat(body.at("/messages/1/content").textValue())
+        .isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
+      assertThat(AiJson.MAPPER.convertValue(body.at("/response_format/json_schema/schema"), Map.class))
+        .isEqualTo(AiJson.MAPPER.convertValue(BreachFields.schema(), Map.class));
+      assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY);
+    }
+  }
+
   /** ADR-0042 §7: a known model thinks as little as its page allows; any other gets no setting and more room. */
   @ParameterizedTest
   @MethodSource("entries")

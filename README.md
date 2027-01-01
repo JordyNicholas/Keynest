@@ -137,7 +137,11 @@ flowchart TB
   **Check impact** count that uses no AI, and rules suggested from a site's
   text behind its own switch, `KEYNEST_AI_RULES_SUGGEST_ENABLED` (default
   `false`), whose success test passed narrowly on accuracy (16 of
-  20). Read-only MCP tools for AI agents
+  20). The breach helper
+  ([ADR-0045](docs/architecture/decisions/ADR-0045-breach-helper.md)) finds the
+  logins a breach affects without AI; an AI provider can read the company's
+  email behind `KEYNEST_AI_BREACH_HELPER_ENABLED` (default `false`), not yet
+  tested with a real one. Read-only MCP tools for AI agents
   ([ADR-0044](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md))
   are off by default and no real agent has tried them yet. Of `keynest run`
   ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)), the API and
@@ -283,6 +287,7 @@ Commands and limits: [standalone consumer](examples/external-consumer/README.md)
 | Sign in | Shared dialog; with two-step on, a code, recovery code, or passkey after the password |
 | Vault | Add, search, reveal, edit, rotate, delete (moves to Recently deleted), expiry |
 | Password health | Overview → **Check my passwords** (`POST /api/v1/vault/health`; nothing stored) |
+| Check a breach | Overview → link on the **Password health** card: which saved logins a breach affects; no AI needed |
 | Backup | Export selected items (up to 500) as a passphrase-protected `.keynest` file; restore through review |
 | Account | Password policy (default, length-and-blocklist, or custom), two-step sign-in, passkeys, recent activity |
 
@@ -303,10 +308,12 @@ unless browser cookie sessions are on. Full catalog:
 | `GET` / `POST` | `/api/v1/vault/items` | List or create (`generate: true`, optional `kind`) |
 | `POST` | `/api/v1/vault/items/{id}/reveal` | `Cache-Control: no-store` |
 | `POST` | `/api/v1/vault/health` | On-demand health report |
+| `POST` | `/api/v1/vault/breach-check` | Saved items at a breached company or site; no AI |
 | `GET` | `/api/v1/vault/recently-deleted` | Recover or delete for good from here |
 | `POST` | `/api/v1/vault/exports/download` | Authenticated `.keynest` file |
 | `POST` | `/api/v1/ai/policy/explain` | Optional; needs `KEYNEST_AI_ENABLED` and `X-Keynest-AI-Key` |
 | `POST` | `/api/v1/ai/rules/suggest` | Optional; needs both AI switches and `X-Keynest-AI-Key` |
+| `POST` | `/api/v1/ai/breach/clean`, `/api/v1/ai/breach/read` | Optional; needs `KEYNEST_AI_ENABLED` and `KEYNEST_AI_BREACH_HELPER_ENABLED` |
 | `POST` | `/api/v1/account/password-policy/preview` | Impact counts for draft account rules; saves nothing |
 
 `POST /api/v1/auth/register` is retired on `main` (`410 REGISTRATION_REQUIRES_VERIFICATION`).
@@ -357,6 +364,7 @@ commit secrets.
 | `KEYNEST_AGENT_TOOLS_ENABLED` | `false` | AI agents an owner connects may read public password rules, never the Vault; needs browser sessions ([design](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md)). The owner approves an agent at `/connect` in Manager Web; the guides follow |
 | `KEYNEST_AI_ENABLED` | `false` | Optional BYOK policy explanation |
 | `KEYNEST_AI_RULES_SUGGEST_ENABLED` | `false` | Rules suggested from pasted text; also needs `KEYNEST_AI_ENABLED` |
+| `KEYNEST_AI_BREACH_HELPER_ENABLED` | `false` | Let an AI provider read a pasted breach email, with private details taken out; also needs `KEYNEST_AI_ENABLED` ([guide](docs/api/breach-helper.md)) |
 | `KEYNEST_AI_SAVED_KEYS_ENABLED` | `false` | Owners with two-step sign-in may save their AI key, sealed; also needs `KEYNEST_AI_ENABLED` and browser sessions ([guide](docs/operators/saved-ai-keys.md)) |
 | `KEYNEST_RUN_TOKENS_ENABLED` | `false` | Owners may make run tokens, each of which reads a few chosen Vault secrets for at most 90 days ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)); also needs browser sessions |
 | `KEYNEST_AI_PROVIDERS` | none | Reviewed AI providers to offer, from `openai,anthropic,gemini,mistral,groq,openrouter,kimi,deepseek` ([guide](docs/api/policy-explanations.md#configuration-and-limits)) |

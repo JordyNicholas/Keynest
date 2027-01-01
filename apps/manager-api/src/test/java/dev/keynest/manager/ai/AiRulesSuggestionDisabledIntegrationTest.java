@@ -47,8 +47,15 @@ class AiRulesSuggestionDisabledIntegrationTest {
         .header("X-Keynest-AI-Key", AiCoreTest.KEY).contentType(MediaType.APPLICATION_JSON)
         .content("{\"providerId\":\"test\",\"text\":\"8 characters or more\"}"))
       .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("AI_DISABLED"));
-    assertThat(fake.ruleCalls).isZero();
+    // ADR-0045 §6: the breach helper has its own switch too, for both of its routes.
+    for (String path : java.util.List.of(ApiPaths.AI_BREACH_CLEAN, ApiPaths.AI_BREACH_READ))
+      mvc
+        .perform(post(path).header("Authorization", bearer).header("X-Keynest-AI-Key", AiCoreTest.KEY)
+          .contentType(MediaType.APPLICATION_JSON).content("{\"providerId\":\"test\",\"text\":\"A notice\"}"))
+        .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("AI_DISABLED"));
+    assertThat(fake.ruleCalls + fake.breachCalls).isZero();
     mvc.perform(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", bearer)).andExpect(status().isOk())
-      .andExpect(jsonPath("$.aiRulesSuggest").value(false)).andExpect(jsonPath("$.aiProviders[0].id").value("test"));
+      .andExpect(jsonPath("$.aiRulesSuggest").value(false)).andExpect(jsonPath("$.aiBreachHelper").value(false))
+      .andExpect(jsonPath("$.aiProviders[0].id").value("test"));
   }
 }

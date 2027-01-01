@@ -57,6 +57,8 @@ public final class ApiPaths {
   public static final String VAULT_RECENTLY_DELETED_DELETE = VAULT_RECENTLY_DELETED + "/delete-permanently";
   public static final String VAULT_OVERVIEW = API_V1 + "/vault/overview";
   public static final String VAULT_HEALTH = API_V1 + "/vault/health";
+  /** ADR-0045 §5: the saved items at a site or company that had a breach; the names go in the body. */
+  public static final String VAULT_BREACH_CHECK = API_V1 + "/vault/breach-check";
   /** The rules and change-password link for an item URL (ADR-0030 §7); the URL goes in the body. */
   public static final String VAULT_SITE_RULES = API_V1 + "/vault/site-rules";
   public static final String VAULT_EXPORTS = API_V1 + "/vault/exports";
@@ -68,6 +70,10 @@ public final class ApiPaths {
   public static final String AI_EXPLAIN = API_V1 + "/ai/policy/explain";
   /** ADR-0039 §2: Password Rules suggested from the owner's pasted rule text. */
   public static final String AI_RULES_SUGGEST = API_V1 + "/ai/rules/suggest";
+  /** ADR-0045 §3: takes private details out of a pasted breach notice; calls no provider. */
+  public static final String AI_BREACH_CLEAN = API_V1 + "/ai/breach/clean";
+  /** ADR-0045 §4: reads a cleaned breach notice with the owner's provider. */
+  public static final String AI_BREACH_READ = API_V1 + "/ai/breach/read";
   public static final String ACCOUNT_PASSWORD_POLICY = API_V1 + "/account/password-policy";
   /** Converts between policy files, site rules strings and the account's rules (ADR-0030 §7). */
   public static final String ACCOUNT_PASSWORD_POLICY_CONVERT = ACCOUNT_PASSWORD_POLICY + "/convert";
@@ -130,8 +136,9 @@ public final class ApiPaths {
     ACCOUNT_SECOND_FACTOR_DISABLE, ACCOUNT_PASSWORD_POLICY_CONVERT, BROWSER_PASSKEY_CHECK, ACCOUNT_PASSKEYS,
     ACCOUNT_PASSKEYS_OPTIONS, ACCOUNT_PASSKEYS_REQUIRED, ACCOUNT_PASSKEY_RENAME, ACCOUNT_PASSKEY_REMOVE,
     ACCOUNT_PASSWORD_POLICY_PREVIEW, AI_RULES_SUGGEST, ACCOUNT_AI_KEYS, ACCOUNT_AI_KEYS_CONFIRM, ACCOUNT_AI_KEY_REMOVE,
-    ACCOUNT_RUN_TOKENS, RUN_SECRETS, AGENTS_TOKEN, AGENTS_REVOKE, ACCOUNT_AGENTS_CHECK, ACCOUNT_AGENTS_APPROVE,
-    ACCOUNT_AGENT_DISCONNECT, ACCOUNT_AGENTS_ADDED, ACCOUNT_AGENT_ADDED_REMOVE);
+    VAULT_BREACH_CHECK, AI_BREACH_CLEAN, AI_BREACH_READ, ACCOUNT_RUN_TOKENS, RUN_SECRETS, AGENTS_TOKEN, AGENTS_REVOKE,
+    ACCOUNT_AGENTS_CHECK, ACCOUNT_AGENTS_APPROVE, ACCOUNT_AGENT_DISCONNECT, ACCOUNT_AGENTS_ADDED,
+    ACCOUNT_AGENT_ADDED_REMOVE);
 
   private ApiPaths() {
   }

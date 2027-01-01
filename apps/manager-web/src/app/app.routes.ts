@@ -22,6 +22,7 @@ export const routes: Routes = [
     canActivateChild: [authGuard],
     children: [
       { path: 'overview', loadComponent: () => import('./pages/overview/overview.component').then(page => page.OverviewPageComponent), data: { wide: true } },
+      { path: 'breach', loadComponent: () => import('./pages/breach/breach-check.component').then(page => page.BreachCheckPageComponent) },
       { path: 'tools', loadComponent: () => import('./pages/tools/tools.component').then(page => page.ToolsPageComponent) },
       { path: 'vault/new', loadComponent: () => import('./pages/vault/vault-create.component').then(page => page.VaultCreatePageComponent) },
       { path: 'vault/edit/:itemId', loadComponent: () => import('./pages/vault/vault-update.component').then(page => page.VaultUpdatePageComponent) },

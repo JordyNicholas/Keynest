@@ -352,19 +352,22 @@ public class AccountPasswordPolicyService {
   /** {@code siteRules}: whether Vault items with a listed site use that site's published rules (ADR-0030 §3). */
   /**
    * The owner's rules as settings show them. {@code aiRulesSuggest} says whether Manager Web may offer rules suggested
-   * from pasted text (ADR-0039 §2), and {@code aiProviders} which AI providers it may offer (ADR-0040 §2); both are set
-   * only on the owner's own settings read, and {@code aiProviders} is left out when none is offered.
+   * from pasted text (ADR-0039 §2), {@code aiBreachHelper} the same for a pasted breach notice (ADR-0045 §6), and
+   * {@code aiProviders} which AI providers it may offer (ADR-0040 §2); they are set only on the owner's own settings
+   * read, and {@code aiProviders} is left out when none is offered.
    */
   public record View(String id, String mode, Rules rules, boolean siteRules,
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean aiRulesSuggest,
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean aiBreachHelper,
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) java.util.List<dev.keynest.manager.config.AiOffer.Provider> aiProviders) {
     public View(String id, String mode, Rules rules, boolean siteRules) {
-      this(id, mode, rules, siteRules, null, null);
+      this(id, mode, rules, siteRules, null, null, null);
     }
 
     public View withAi(dev.keynest.manager.config.AiOffer offer) {
       var providers = offer.providers();
-      return new View(id, mode, rules, siteRules, offer.rulesSuggest(), providers.isEmpty() ? null : providers);
+      return new View(id, mode, rules, siteRules, offer.rulesSuggest(), offer.breachHelper(),
+        providers.isEmpty() ? null : providers);
     }
   }
 

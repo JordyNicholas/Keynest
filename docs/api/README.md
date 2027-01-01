@@ -38,6 +38,7 @@ New signup requires a complete valid installation SMTP configuration on the unre
 | POST | `/vault/recently-deleted/delete-permanently` | [Delete up to 500 items in Recently deleted for good](vault-recently-deleted.md#delete-for-good) after an account password check, all or nothing |
 | POST | `/vault/site-rules` | [Site rules and change-password link](vault-site-rules.md) for an item URL, from the pinned site list; no network call, no-store |
 | POST | `/vault/health` | [Vault health report](vault-health.md): passwords that fail the current rules, reused passwords, expiry and age, computed on demand and never stored |
+| POST | `/vault/breach-check` | [Saved items at a breached company or site](breach-helper.md#find-the-affected-items), with what to do about each; no AI, never stored |
 | POST | `/vault/items/{id}/recovery-codes/use` | [Mark one recovery code used](vault-credential-kinds.md#recovery-codes-mark-one-used) against the revealed generation |
 | POST | `/vault/items/{id}/reveal` | Open a sealed password with a `no-store` response. `generation` is the item generation proved by item AAD v2 (ADR-0025 §3), or `null` for a row below item AAD v2. A browser session gets `403 reveal_unlock_required` after 10 reveals in five minutes, until `/browser/unlock` ([ADR-0033](../architecture/decisions/ADR-0033-open-security-risks.md) §2) |
 | GET | `/vault/overview` | [Account summary](vault-browsing.md#overview) from owner-scoped metadata |
@@ -74,6 +75,7 @@ For [`keynest run`](../architecture/decisions/ADR-0043-keynest-run.md). The API 
 | GET, POST | `/account/ai-keys`, `/account/ai-keys/confirm`, `/account/ai-keys/{providerId}/remove` | The owner's [saved AI provider keys](saved-ai-keys.md): list, save, confirm the session, remove. Never returns a key |
 | POST | `/ai/policy/explain` | [Optional authenticated built-in-policy explanation](policy-explanations.md) |
 | POST | `/ai/rules/suggest` | [Optional rules suggested from a site's pasted text](policy-help.md#rules-suggestion), with the owner's key; off unless both AI switches are on |
+| POST | `/ai/breach/clean`, `/ai/breach/read` | [Take private details out of a pasted breach email](breach-helper.md#clean-a-pasted-email), and read what is left with the owner's AI provider; off unless both switches are on |
 
 HTTP verification accepts Argon2id hashes within 64 MiB, three iterations, and one lane. Unsupported hashes return `valid: false`. Use the [Java library](../libraries/README.md) for hashes requiring different work factors. The standalone local API enables the documented seal/open demo. Docker disables it by default. See the [runtime guide](../operators/runtime.md) and [admission controls](../security/controls/availability.md) for hashing capacity, 429/503 behavior, and deployment limits.
 

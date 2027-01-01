@@ -15,8 +15,6 @@ import dev.keynest.policy.PasswordPolicy;
 import dev.keynest.policy.ValidationResult;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -28,8 +26,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,11 +41,9 @@ public class VaultHealthService {
   static final int SOON_DAYS = 14;
   /** Older than this since the password was last set is shown as information only (ADR-0028 §2, D24 question 2). */
   static final int AGE_DAYS = 365;
-  private static final String HMAC = "HmacSHA256";
-  private static final SecureRandom RANDOM = new SecureRandom();
   /** ADR-0031 §6: kinds whose secrets are compared for reuse; authenticator keys and recovery codes are not. */
-  private static final Set<CredentialKind> REUSE_KINDS = EnumSet.of(CredentialKind.LOGIN,
-    CredentialKind.BACKUP_PASSPHRASE, CredentialKind.API_TOKEN);
+  static final Set<CredentialKind> REUSE_KINDS = EnumSet.of(CredentialKind.LOGIN, CredentialKind.BACKUP_PASSPHRASE,
+    CredentialKind.API_TOKEN);
 
   private final VaultItemRepository items;
   private final VaultAnchor anchor;
@@ -102,17 +96,8 @@ public class VaultHealthService {
     List<Unchecked> unchecked = new ArrayList<>();
     Map<ByteBuffer, List<ItemRef>> byTag = new LinkedHashMap<>();
     int checked = 0;
-    byte[] key = new byte[32];
-    RANDOM.nextBytes(key);
-    Mac mac;
-    try {
-      mac = Mac.getInstance(HMAC);
-      mac.init(new SecretKeySpec(key, HMAC));
-    } catch (GeneralSecurityException unavailable) {
-      Arrays.fill(key, (byte) 0);
-      throw new IllegalStateException("health check unavailable");
-    }
-    try {
+    List<ReuseGroup> reused = new ArrayList<>();
+    try (SecretTags tags = new SecretTags()) {
       for (VaultItem item : found) {
         // ADR-0036 §2 and §5: checked against the anchor above and not reported, unless it differs from the anchor.
         if (item.isDeleted() && !mismatched.containsKey(item.getId()))
@@ -143,7 +128,7 @@ public class VaultHealthService {
         }
         CredentialKind kind = CredentialKind.fromWire(item.getKind());
         String link = null;
-        byte[] tag = null;
+        ByteBuffer tag = null;
         try {
           // A fault in the rules check or the tag is a server fault and fails the request.
           String secret = new String(plaintext, StandardCharsets.UTF_8);
@@ -153,13 +138,13 @@ public class VaultHealthService {
             failing.add(new RuleFailure(item.getId(), item.getLabel(), item.getPolicyId(), evaluation.policy().id(),
               evaluation.result().violations(), link));
           if (REUSE_KINDS.contains(kind))
-            tag = mac.doFinal(plaintext);
+            tag = tags.of(plaintext);
         } finally {
           Arrays.fill(plaintext, (byte) 0);
         }
         checked++;
         if (tag != null)
-          byTag.computeIfAbsent(ByteBuffer.wrap(tag), ignored -> new ArrayList<>())
+          byTag.computeIfAbsent(tag, ignored -> new ArrayList<>())
             .add(new ItemRef(item.getId(), item.getLabel(), link));
         if (kind == CredentialKind.RECOVERY_CODES && item.getCodesLeft() != null
           && item.getCodesLeft() <= FEW_CODES_LEFT)
@@ -175,20 +160,13 @@ public class VaultHealthService {
         if (lastChanged != null && lastChanged.isBefore(stale))
           unchanged.add(new DateFinding(item.getId(), item.getLabel(), lastChanged, link));
       }
-    } finally {
-      Arrays.fill(key, (byte) 0);
-      forget(mac);
+      for (List<ItemRef> group : byTag.values())
+        if (group.size() > 1)
+          reused.add(new ReuseGroup(group));
+      byTag.clear();
     }
     for (UUID missing : anchor.missing(owner.getId(), found.stream().map(VaultItem::getId).toList()))
       unchecked.add(new Unchecked(missing, null, UncheckedReason.VAULT_ITEM_UNAVAILABLE));
-
-    List<ReuseGroup> reused = new ArrayList<>();
-    for (List<ItemRef> group : byTag.values())
-      if (group.size() > 1)
-        reused.add(new ReuseGroup(group));
-    for (ByteBuffer tag : byTag.keySet())
-      Arrays.fill(tag.array(), (byte) 0);
-    byTag.clear();
 
     List<UUID> attention = new ArrayList<>();
     failing.forEach(finding -> attention.add(finding.id()));
@@ -303,15 +281,6 @@ public class VaultHealthService {
     return own != null && own.itemRulesApply()
       ? own
       : byUrl.computeIfAbsent(String.valueOf(url), ignored -> itemPolicies.resolve(account, url));
-  }
-
-  /** Re-keys the MAC with zeros, so its internal state no longer holds the request key. */
-  private static void forget(Mac mac) {
-    try {
-      mac.init(new SecretKeySpec(new byte[32], HMAC));
-    } catch (GeneralSecurityException ignored) {
-      // Nothing more to clear; the key array itself is already zeroed.
-    }
   }
 
   /**
