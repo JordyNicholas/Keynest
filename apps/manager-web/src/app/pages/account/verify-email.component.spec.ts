@@ -92,7 +92,7 @@ describe('Explicit verification landing', () => {
   });
 });
 
-/** #413 slice 8b: owner verification with the browser session; account activation links stay unavailable. */
+/** #413 slice 8b: owner verification with the browser session; account activation without any credential. */
 describe('Explicit verification landing in browser-cookie builds', () => {
   beforeEach(() => {
     sessionStorage.clear();TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
@@ -121,9 +121,34 @@ describe('Explicit verification landing in browser-cookie builds', () => {
     const { component, http } = open('EXISTING_OWNER', false);
     expect(component.available()).toBe(false);expect(component.notice()).toContain('in this browser');http.expectNone(() => true);
   });
-  it('drops account activation links', () => {
-    const { component, http } = open('NEW_ACCOUNT', true);
-    expect(component.available()).toBe(false);expect(component.notice()).toContain('Account activation links');http.expectNone(() => true);
+  function activate(signedIn: boolean) {
+    const opened = open('NEW_ACCOUNT', signedIn);
+    opened.http.expectNone(() => true);expect(opened.component.available()).toBe(true);
+    for (const id of ['#verification-password', '#verification-confirmation'])
+      opened.fixture.nativeElement.querySelector(id).value = 'New chosen password!42';
+    opened.component.submit(new Event('submit'));opened.component.submit(new Event('submit'));
+    return { ...opened, request: opened.http.expectOne('/api/v1/auth/registrations/activate') };
+  }
+  it('activates a new account without any credential or session', () => {
+    const { component, token, auth, request } = activate(false);
+    // The API refuses this route when a Keynest browser cookie comes along (400 ambiguous_credentials).
+    expect(request.request.credentials).toBe('omit');expect(request.request.withCredentials).toBe(false);
+    expect(request.request.headers.has('Authorization')).toBe(false);expect(request.request.headers.has(BROWSER_CSRF_HEADER)).toBe(false);
+    expect(Object.keys(request.request.body).sort()).toEqual(['newPassword', 'token']);expect(request.request.body.token === token).toBe(true);
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    expect(auth.signedIn()).toBe(false);expect(component.available()).toBe(false);expect(component.notice()).toContain('Sign in normally');
+  });
+  it('activates a new account beside a signed-in one, leaves that session alone and says to sign out first', () => {
+    const { component, auth, request } = activate(true);const session = auth.token();
+    expect(request.request.headers.has(BROWSER_CSRF_HEADER)).toBe(false);
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    expect(auth.token()).toBe(session);expect(auth.email()).toBe('owner@example.invalid');expect(component.notice()).toContain('sign out first');
+  });
+  it('discards a used or expired activation link', () => {
+    const { component, http, request } = activate(false);
+    request.flush({ code: 'VERIFICATION_LINK_INVALID' }, { status: 400, statusText: 'Bad Request' });
+    expect(component.available()).toBe(false);expect(component.notice()).toContain('Request a new link');
+    component.submit(new Event('submit'));http.expectNone(() => true);
   });
   it('discards an owner proof when another tab switches accounts', () => {
     const { fixture, component, http, auth } = open('EXISTING_OWNER', true);

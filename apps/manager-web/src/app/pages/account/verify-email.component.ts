@@ -3,8 +3,8 @@ import { HttpClient } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { Subscription, timeout } from 'rxjs';
+import { anonymousRequest } from '../../auth/anonymous-request';
 import { AuthService } from '../../auth/auth.service';
-import { BROWSER_SESSION_UNAVAILABLE } from '../../auth/browser-session.service';
 import { onVerificationLink, takeVerificationLink } from '../../auth/verification-fragment';
 import { API_BASE_URL } from '../../injectionTokens';
 import { InlineErrorComponent } from '../inline-error.component';
@@ -49,10 +49,7 @@ export class VerifyEmailComponent {
     const link = takeVerificationLink();
     if (link) {
       this.purpose.set(link.purpose);
-      if (this.auth.browserCookie && link.purpose === 'NEW_ACCOUNT') {
-        // Account activation still needs the /auth routes, which refuse browser cookies (#413); the link is dropped.
-        this.notice.set(`Account activation links: ${BROWSER_SESSION_UNAVAILABLE}`);
-      } else if (link.purpose === 'EXISTING_OWNER' && !this.session && this.auth.browserCookie) {
+      if (link.purpose === 'EXISTING_OWNER' && !this.session && this.auth.browserCookie) {
         // #413 slice 8b: the proof is bound to the browser session that requested it, which every tab shares.
         this.notice.set('Sign in to Keynest in this browser with the session that requested this link, then open the link again. If that session is gone, request a new link from Account settings.');
       } else if (link.purpose === 'EXISTING_OWNER' && !this.session) {
@@ -78,12 +75,15 @@ export class VerifyEmailComponent {
     }
     const attempt = ++this.attempt;this.busy.set(true);
     this.request = this.http.post<void>(`${this.api}${owner ? '/account/email-verification/confirm' : '/auth/registrations/activate'}`,
-      owner ? { token: this.token } : { token: this.token, newPassword }, owner ? { headers: this.auth.authHeaders() } : {})
+      owner ? { token: this.token } : { token: this.token, newPassword }, owner ? { headers: this.auth.authHeaders() } : anonymousRequest(this.auth.browserCookie))
       .pipe(timeout(20000)).subscribe({
         next: () => {
           if (attempt !== this.attempt || this.auth.token() !== this.session) return;
           if (owner && this.auth.browserCookie) this.auth.emailVerified.set(true);
           this.discard(owner ? 'Your email is verified. Return to Account settings.'
+            : this.auth.browserCookie && this.session
+              // Every tab shares the browser session, and the API refuses a sign-in over it.
+              ? 'The new account is activated. This browser is still signed in to another account: sign out first, then sign in with the password you chose.'
             : 'Your account is activated. Sign in normally with the password you chose.');
         },
         error: ({ status, error }) => {

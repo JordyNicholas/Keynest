@@ -14,7 +14,7 @@ import { routes } from '../app.routes';
 import { AuthFormComponent } from './auth-form.component';
 import { AuthService, BROWSER_CSRF_HEADER } from './auth.service';
 import { Passkeys } from './passkey';
-import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from './browser-session.service';
+import { BROWSER_SESSION_UNSUPPORTED, BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from './browser-session.service';
 import { ShellComponent } from '../layout/shell/shell.component';
 import { GeneratePasswordPageComponent } from '../pages/tools/generate-password.component';
 import { HomePageComponent } from '../pages/home/home.component';
@@ -166,14 +166,51 @@ describe('Browser-cookie builds', () => {
       http.expectNone('/api/v1/auth/login');
     });
 
-    it('offers no account creation and refuses signup locally', () => {
+    it('requests a signup link without any credential, and starts no session', () => {
+      const { form: entry, fixture, host } = form();
+      const switcher = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Create an account');
+      switcher?.click();fixture.detectChanges();
+      expect(entry.mode()).toBe('signup');expect(host.querySelector('input[type=password]')).toBeNull();
+      const submit = host.querySelector<HTMLButtonElement>('button[type=submit]');
+      expect(submit?.textContent).toContain('Email verification link');expect(submit?.disabled).toBe(false);
+      entry.email.set('new@example.invalid');entry.submit();entry.submit();
+      const request = TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/registrations/request');
+      // The API refuses these routes when a Keynest browser cookie comes along (400 ambiguous_credentials).
+      expect(request.request.credentials).toBe('omit');expect(request.request.withCredentials).toBe(false);
+      expect(request.request.headers.has('Authorization')).toBe(false);expect(request.request.headers.has(BROWSER_CSRF_HEADER)).toBe(false);
+      expect(Object.keys(request.request.body)).toEqual(['email']);
+      request.flush({ message: 'accepted' }, { status: 202, statusText: 'Accepted' });
+      expect(entry.notice()).toContain('If this address can be used');expect(entry.pending()).toBe(false);
+      expect(signIn).not.toHaveBeenCalled();expect(TestBed.inject(AuthService).signedIn()).toBe(false);
+    });
+
+    it('explains a signup the instance cannot mail, or that was refused, without retrying', () => {
+      const { form: entry } = form('signup');const http = TestBed.inject(HttpTestingController);
+      for (const [status, text] of [[503, 'unavailable on this instance'], [429, 'Too many requests'], [0, 'may have been accepted']] as const) {
+        entry.email.set('new@example.invalid');entry.submit();
+        const request = http.expectOne('/api/v1/auth/registrations/request');
+        if (status) request.flush({}, { status, statusText: 'Refused' });
+        else request.error(new ProgressEvent('error'));
+        expect(entry.error()).toContain(text);expect(entry.pending()).toBe(false);
+      }
+      http.expectNone('/api/v1/auth/registrations/request');
+    });
+
+    it('drops a pending signup when this tab takes up a session from another one', () => {
+      const { form: entry, fixture } = form('signup');
+      entry.email.set('new@example.invalid');entry.submit();
+      const request = TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/registrations/request');
+      TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');fixture.detectChanges();
+      expect(request.cancelled).toBe(true);expect(entry.pending()).toBe(false);expect(entry.notice()).toBe('');
+    });
+
+    it('refuses signup too when this browser could not sign in afterwards', () => {
+      supported = false;
       const { form: entry, host } = form('signup');
-      expect(host.querySelector('#signup-unavailable')?.textContent).toContain(BROWSER_SESSION_UNAVAILABLE);
-      entry.email.set('owner@example.invalid');entry.submit();
-      expect(entry.error()).toBe(BROWSER_SESSION_UNAVAILABLE);
+      expect(host.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(true);
+      entry.email.set('new@example.invalid');entry.submit();
+      expect(entry.error()).toBe(BROWSER_SESSION_UNSUPPORTED);
       TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/registrations/request');
-      const signin = form('signin').host;
-      expect([...signin.querySelectorAll('button')].map(button => button.textContent?.trim())).not.toContain('Create an account');
     });
 
     it('refuses sign-in with guidance when Web Locks are unavailable', () => {
@@ -402,11 +439,10 @@ describe('Browser-cookie builds', () => {
     fixture.destroy();
   });
 
-  it('the home page offers sign-in rather than account creation', () => {
+  it('the home page offers account creation beside sign-in', () => {
     const fixture = TestBed.createComponent(HomePageComponent);fixture.detectChanges();
     const labels = [...(fixture.nativeElement as HTMLElement).querySelectorAll('a')].map(link => link.textContent?.trim());
-    expect(labels).not.toContain('Start your vault');
-    expect(labels).toContain('Sign in');
+    expect(labels).toContain('Start your vault');expect(labels).toContain('Sign in');
   });
 });
 
