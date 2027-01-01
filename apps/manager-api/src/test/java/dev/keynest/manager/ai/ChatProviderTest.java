@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.keynest.manager.policy.StatedRules;
 import dev.keynest.policy.PasswordPolicy;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -152,7 +153,7 @@ class ChatProviderTest {
     try (var provider = provider(entry); var credential = new ProviderCredential(AiCoreTest.KEY)) {
       var fields = provider.suggestRules(text, credential);
       assertThat(fields.minLength()).isEqualTo(10);
-      assertThat(fields.digit()).isEqualTo(RulesFields.Use.REQUIRED);
+      assertThat(fields.digit()).isEqualTo(StatedRules.Use.REQUIRED);
       var body = AiJson.MAPPER.readTree(requestBody.get());
       var schema = entry == HostedProviders.CEREBRAS || entry == HostedProviders.FIREWORKS
         ? rulesSchemaWithAnyOf()

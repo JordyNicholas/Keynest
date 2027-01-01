@@ -2,6 +2,7 @@ package dev.keynest.manager.ai;
 
 import dev.keynest.manager.config.AiOffer;
 import dev.keynest.manager.config.AiProperties;
+import dev.keynest.manager.policy.StatedRules;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -182,7 +183,7 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
     - "Welcome back! Sign in to see your orders and saved addresses." gives rules_found false.""".strip();
 
   @Override
-  public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
+  public StatedRules suggestRules(String ruleText, ProviderCredential credential) {
     String input = "<<<KEYNEST_DATA\n" + ruleText + "\nKEYNEST_DATA>>>";
     return RulesFields.read(call(RULES_INSTRUCTIONS, input, "keynest_password_rules", RulesFields.schema(), credential),
       credential);

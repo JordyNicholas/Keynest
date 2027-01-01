@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.policy.StatedRules;
 import dev.keynest.manager.security.SecurityEventStore;
 import dev.keynest.manager.testing.TestAccounts;
 import java.net.URI;
@@ -92,13 +93,13 @@ abstract class SecretCanaryLoggingHttpContract {
         }
 
         @Override
-        public dev.keynest.manager.ai.RulesFields suggestRules(String ruleText,
+        public dev.keynest.manager.policy.StatedRules suggestRules(String ruleText,
           dev.keynest.manager.ai.ProviderCredential credential) {
-          return new dev.keynest.manager.ai.RulesFields(true, 23, 97,
-            dev.keynest.manager.ai.RulesFields.Use.NOT_ALLOWED, dev.keynest.manager.ai.RulesFields.Use.ALLOWED,
-            dev.keynest.manager.ai.RulesFields.Use.REQUIRED, dev.keynest.manager.ai.RulesFields.Use.NOT_ALLOWED, false,
-            false, dev.keynest.manager.ai.RulesFields.Symbols.ANY, null, null,
-            dev.keynest.manager.ai.RulesFields.Spaces.NOT_MENTIONED, null);
+          return new dev.keynest.manager.policy.StatedRules(true, 23, 97,
+            dev.keynest.manager.policy.StatedRules.Use.NOT_ALLOWED, dev.keynest.manager.policy.StatedRules.Use.ALLOWED,
+            dev.keynest.manager.policy.StatedRules.Use.REQUIRED, dev.keynest.manager.policy.StatedRules.Use.NOT_ALLOWED,
+            false, false, dev.keynest.manager.policy.StatedRules.Symbols.ANY, null, null,
+            dev.keynest.manager.policy.StatedRules.Spaces.NOT_MENTIONED, null);
         }
 
         @Override
@@ -292,6 +293,14 @@ abstract class SecretCanaryLoggingHttpContract {
     assertThat(send("POST", ApiPaths.VAULT_BREACH_CHECK, readerBearer,
       "{\"sites\":[],\"companies\":[\"" + searchedCompany + "\"],\"lastDay\":null}").statusCode()).as("breach check")
       .isEqualTo(200);
+    // ADR-0046 §3: an item's own rules corrected, and bodies that can't be read or used.
+    assertThat(send("POST", ApiPaths.VAULT_ITEM_RULES_CORRECT, bearer,
+      "{\"itemRules\":\"minlength: 9; maxlength: 93;\",\"stated\":{\"maxLength\":91}}").statusCode()).as("correction")
+      .isEqualTo(200);
+    error(send("POST", ApiPaths.VAULT_ITEM_RULES_CORRECT, bearer, JSON.createObjectNode()
+      .put("itemRules", vaultPassword).set("stated", JSON.createObjectNode().put("maxLength", 9)).toString()));
+    error(send("POST", ApiPaths.VAULT_ITEM_RULES_CORRECT, bearer,
+      "{\"stated\":{\"symbolsList\":[\"" + vaultPassword + "\"]}}"));
     // ADR-0043 §6: a run token, its name and its variable, in a use, in the list and in refusals.
     String tokenName = canary("Token");
     String variable = "CANARY_VARIABLE_"

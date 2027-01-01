@@ -61,6 +61,8 @@ public final class ApiPaths {
   public static final String VAULT_BREACH_CHECK = API_V1 + "/vault/breach-check";
   /** The rules and change-password link for an item URL (ADR-0030 §7); the URL goes in the body. */
   public static final String VAULT_SITE_RULES = API_V1 + "/vault/site-rules";
+  /** ADR-0046 §3: an item's own rules, corrected from what a website said; the rules go in the body. */
+  public static final String VAULT_ITEM_RULES_CORRECT = API_V1 + "/vault/item-rules/correct";
   public static final String VAULT_EXPORTS = API_V1 + "/vault/exports";
   public static final String VAULT_EXPORT_PREVIEW = VAULT_EXPORTS + "/preview";
   public static final String VAULT_EXPORT_DOWNLOAD = VAULT_EXPORTS + "/download";
@@ -138,7 +140,7 @@ public final class ApiPaths {
     ACCOUNT_PASSWORD_POLICY_PREVIEW, AI_RULES_SUGGEST, ACCOUNT_AI_KEYS, ACCOUNT_AI_KEYS_CONFIRM, ACCOUNT_AI_KEY_REMOVE,
     VAULT_BREACH_CHECK, AI_BREACH_CLEAN, AI_BREACH_READ, ACCOUNT_RUN_TOKENS, RUN_SECRETS, AGENTS_TOKEN, AGENTS_REVOKE,
     ACCOUNT_AGENTS_CHECK, ACCOUNT_AGENTS_APPROVE, ACCOUNT_AGENT_DISCONNECT, ACCOUNT_AGENTS_ADDED,
-    ACCOUNT_AGENT_ADDED_REMOVE);
+    ACCOUNT_AGENT_ADDED_REMOVE, VAULT_ITEM_RULES_CORRECT);
 
   private ApiPaths() {
   }

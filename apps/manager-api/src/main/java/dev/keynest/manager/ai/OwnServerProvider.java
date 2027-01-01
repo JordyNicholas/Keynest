@@ -1,6 +1,7 @@
 package dev.keynest.manager.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.keynest.manager.policy.StatedRules;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
@@ -90,7 +91,7 @@ final class OwnServerProvider implements AiProvider, AutoCloseable {
   }
 
   @Override
-  public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
+  public StatedRules suggestRules(String ruleText, ProviderCredential credential) {
     return RulesFields.read(call(OpenAiProvider.RULES_INSTRUCTIONS, ChatProvider.quoted(ruleText),
       "keynest_password_rules", RulesFields.schema(), credential), credential);
   }

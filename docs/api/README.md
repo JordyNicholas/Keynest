@@ -37,6 +37,7 @@ New signup requires a complete valid installation SMTP configuration on the unre
 | POST | `/vault/recently-deleted/{id}/recover` | [Recover one item](vault-recently-deleted.md#recover), no password |
 | POST | `/vault/recently-deleted/delete-permanently` | [Delete up to 500 items in Recently deleted for good](vault-recently-deleted.md#delete-for-good) after an account password check, all or nothing |
 | POST | `/vault/site-rules` | [Site rules and change-password link](vault-site-rules.md) for an item URL, from the pinned site list; no network call, no-store |
+| POST | `/vault/item-rules/correct` | [Add a website's stated rules to an item's own rules](vault-site-rules.md#correct-an-items-own-rules) after it refused a password; no AI, no network call, never stored |
 | POST | `/vault/health` | [Vault health report](vault-health.md): passwords that fail the current rules, reused passwords, expiry and age, computed on demand and never stored |
 | POST | `/vault/breach-check` | [Saved items at a breached company or site](breach-helper.md#find-the-affected-items), with what to do about each; no AI, never stored |
 | POST | `/vault/items/{id}/recovery-codes/use` | [Mark one recovery code used](vault-credential-kinds.md#recovery-codes-mark-one-used) against the revealed generation |

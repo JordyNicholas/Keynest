@@ -308,6 +308,7 @@ unless browser cookie sessions are on. Full catalog:
 | `GET` / `POST` | `/api/v1/vault/items` | List or create (`generate: true`, optional `kind`) |
 | `POST` | `/api/v1/vault/items/{id}/reveal` | `Cache-Control: no-store` |
 | `POST` | `/api/v1/vault/health` | On-demand health report |
+| `POST` | `/api/v1/vault/item-rules/correct` | Adds a website's stated rules to an item's own rules; no AI, saves nothing |
 | `POST` | `/api/v1/vault/breach-check` | Saved items at a breached company or site; no AI |
 | `GET` | `/api/v1/vault/recently-deleted` | Recover or delete for good from here |
 | `POST` | `/api/v1/vault/exports/download` | Authenticated `.keynest` file |

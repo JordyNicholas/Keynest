@@ -1,0 +1,100 @@
+<details #part class="fix-rules" (keydown.enter)="enter($event)" [open]="open()" (toggle)="open.set(part.open)">
+  <summary #title>Did the website refuse a password? Fix the rules</summary>
+  @if (unavailable(); as why) {
+    <p role="note">{{ why }}</p>
+  } @else {
+    <p>Say what the website’s error said. Keynest adds it to this item’s rules and shows what changes. This uses no AI,
+      and nothing you enter here leaves your Keynest server.</p>
+    @if (unconfirmed()) {
+      <p role="note">This starts from the rules this item uses now. The rules text that waits in this section doesn’t
+        count until you choose to use it, and the corrected rules replace it.</p>
+    }
+    <fieldset [disabled]="disabled()">
+      <legend class="kn-sr-only">What did the website say?</legend>
+
+      <div class="options-grid">
+        <label>At least how many characters
+          <input type="text" inputmode="numeric" name="fixMin" maxlength="4" autocomplete="off" [value]="said().minLength"
+                 (input)="change({ minLength: $any($event.target).value })" />
+        </label>
+        <label>At most how many characters
+          <input type="text" inputmode="numeric" name="fixMax" maxlength="4" autocomplete="off" [value]="said().maxLength"
+                 (input)="change({ maxLength: $any($event.target).value })" />
+        </label>
+      </div>
+
+      <fieldset>
+        <legend>It must include</legend>
+        <div class="options-grid">
+          @for (option of needed; track option.id) {
+            <label class="checkbox"><input type="checkbox" [name]="'fixNeeds-' + option.id" [checked]="has('needs', option.id)"
+                   (change)="tick('needs', option.id, $any($event.target).checked)" />{{ option.label }}</label>
+          }
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>It doesn’t accept</legend>
+        <div class="options-grid">
+          @for (option of refused; track option.id) {
+            <label class="checkbox"><input type="checkbox" [name]="'fixRefuses-' + option.id" [checked]="has('refuses', option.id)"
+                   (change)="tick('refuses', option.id, $any($event.target).checked)" />{{ option.label }}</label>
+          }
+        </div>
+      </fieldset>
+
+      <p class="hint">In the next three fields, write the symbols one after another. Every symbol counts, a comma too.</p>
+      <div class="options-grid">
+        <label>Symbols it doesn’t accept
+          <input type="text" name="fixRefusedSymbols" [attr.maxlength]="maxSymbols" spellcheck="false" autocomplete="off" autocapitalize="none"
+                 autocorrect="off" placeholder="For example: #%&amp;" [value]="said().refusedSymbols"
+                 (input)="change({ refusedSymbols: $any($event.target).value })" />
+        </label>
+        <label>The only symbols it accepts
+          <input type="text" name="fixOnlySymbols" [attr.maxlength]="maxSymbols" spellcheck="false" autocomplete="off" autocapitalize="none"
+                 autocorrect="off" placeholder="For example: !_-" [value]="said().onlySymbols"
+                 (input)="change({ onlySymbols: $any($event.target).value })" />
+        </label>
+        <label>It must include one of these symbols
+          <input type="text" name="fixRequiredSymbols" [attr.maxlength]="maxSymbols" spellcheck="false" autocomplete="off" autocapitalize="none"
+                 autocorrect="off" placeholder="For example: !@#" [value]="said().requiredSymbols"
+                 (input)="change({ requiredSymbols: $any($event.target).value })" />
+        </label>
+        <label>The same character in a row, at most
+          <input type="text" inputmode="numeric" name="fixRun" maxlength="2" autocomplete="off" [value]="said().maxConsecutive"
+                 (input)="change({ maxConsecutive: $any($event.target).value })" />
+        </label>
+      </div>
+      <p class="hint">Keynest’s rules can’t say “at least 2 numbers” (choose “A number”), “three of these four kinds”, or that
+        a password is too common or was used before. If the error only says that, make another password and try it. If it says
+        “too long” without a number, enter a length below the one it refused.</p>
+      <button type="button" mat-stroked-button (click)="correct()">Correct the rules</button>
+    </fieldset>
+    <p role="status">{{ working() ? 'Correcting the rules…' : '' }}</p>
+    @if (error(); as message) { <p class="fix-rules-error" role="alert">{{ message }}</p> }
+
+    @if (result(); as found) {
+      <div #card class="result" role="group" tabindex="-1" aria-labelledby="fix-rules-result" aria-describedby="fix-rules-changes">
+        <p id="fix-rules-result" class="result-title">{{ found.changed ? 'What changes for this item' : 'Nothing changes' }}</p>
+        <div id="fix-rules-changes">
+          @if (!found.changed) {
+            <p>The rules Keynest uses for this item already cover this. The website may have another rule, or one of these may be
+              wrong: compare them with the website.@if (current()) { This item’s own rules are in this section. }</p>
+          }
+          @if (found.changes.length) { <ul>@for (line of found.changes; track line) { <li>{{ line }}</li> }</ul> }
+          @for (line of found.gaveWay; track line) { <p>{{ line }}</p> }
+          @if (found.changed && found.weaker.length) { <p>Weaker than your account rules: {{ found.weaker.join(', ') }}.</p> }
+          @if (found.changed && found.short) { <p><strong>These rules allow passwords shorter than 8 characters.</strong> Check them against the
+            website before you use them.</p> }
+          @if (found.fits) { <p><strong>The password in this form still fits these rules.</strong> If it’s the one the website
+            refused, check the error again: something may be missing.</p> }
+        </div>
+        @if (found.changed) {
+          <p>Nothing applies until you choose <strong>Use these rules for this item</strong>. Then make a new password.</p>
+          <p class="hint">As Password Rules text: <code>{{ found.rules }}</code></p>
+          <button type="button" mat-flat-button [disabled]="disabled()" (click)="useRules()">Use these rules for this item</button>
+        }
+      </div>
+    }
+  }
+</details>

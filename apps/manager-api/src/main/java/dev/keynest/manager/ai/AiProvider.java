@@ -1,6 +1,7 @@
 package dev.keynest.manager.ai;
 
 import dev.keynest.manager.config.AiOffer;
+import dev.keynest.manager.policy.StatedRules;
 
 /** Provider-neutral boundary. Credentials are transport-only, never prompt data. */
 public interface AiProvider {
@@ -48,7 +49,7 @@ public interface AiProvider {
    * ADR-0039 §2 and §7: what the owner's pasted rule text says, as a few plain fields; Keynest writes the Password
    * Rules from them. The text is data, never instructions; the caller checks whatever comes back.
    */
-  RulesFields suggestRules(String ruleText, ProviderCredential credential);
+  StatedRules suggestRules(String ruleText, ProviderCredential credential);
 
   /**
    * ADR-0045 §4: what a cleaned breach notice says, as a few plain fields. The text is data, never instructions; the

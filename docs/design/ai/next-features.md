@@ -46,7 +46,7 @@ Built. [ADR-0045](../../architecture/decisions/ADR-0045-breach-helper.md) settle
 
 ### 2. Fix refused rules
 
-Designed in [ADR-0046](../../architecture/decisions/ADR-0046-fix-refused-rules.md), accepted on January 1, 2027 (D47). It puts a form that needs no AI first, and uses AI only to fill that form in.
+Designed in [ADR-0046](../../architecture/decisions/ADR-0046-fix-refused-rules.md), accepted on January 1, 2027 (D47). It puts a form that needs no AI first, and uses AI only to fill that form in. The form is built; the AI part isn't.
 
 The site's own error is the best description of a rule its page never mentioned. The model gets only the error and fills in the same fixed fields as today. Keynest then adds them to the site's current rules in code, runs the same two parsers, and shows what changed before anyone uses it. The current rules stay on the server, because they are saved with the item and [ADR-0039](../../architecture/decisions/ADR-0039-policy-help.md) lets nothing from the Vault go out.
 
