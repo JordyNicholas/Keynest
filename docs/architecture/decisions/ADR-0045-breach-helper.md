@@ -36,18 +36,18 @@ Fake breach emails are common, so the page opens with that, and says not to use 
 
 | Placeholder | What it stands for |
 | --- | --- |
-| `[link]` | Any address with a scheme, `www.`, a path, a port or a query, and long host names with more than three parts, which often carry tracking. A plain site name such as `acme.com` stays, because the email is about one |
-| `[email]` | Email addresses |
-| `[username]` | The owner's saved usernames, those in Recently deleted and the account's own address, and the part of a saved address before the `@` from four characters |
-| `[number]` | Numbers with six digits or more, however they are grouped, the last digits of a card or identity number ("ending in 4242", "XXX-XX-5521"), and dates and years more than 15 years back, which may be a date of birth |
+| `[link]` | Any address with a scheme, `www.`, a path, a port or a query, also one that a line break cut in two, and long host names with more than three parts, which often carry tracking. A plain site name such as `acme.com` stays, because the email is about one |
+| `[email]` | Email addresses, also with a space or a line break around the `@`, or hidden as "jo (at) acme.com" and "jo at acme dot com" |
+| `[username]` | The owner's saved usernames, those in Recently deleted and the account's own address, and the part of a saved address before the `@` from four characters. A line break or another kind of dash or apostrophe doesn't hide one. A username of letters alone goes as a whole word, and from eight letters also inside one |
+| `[number]` | Numbers with six digits or more, however they are grouped or broken over lines, the last digits of a card or identity number ("ending in 4242", "XXX-XX-5521"), and dates and years more than 15 years back, which may be a date of birth |
 | `[code]` | What follows "password:", "code is" and the like, and words that look like a password or a code |
 | `[name]` | The name in a greeting, such as "Dear Sam" |
 
-Invisible characters, which could split an address in two, are removed first, and look-alike characters become ordinary ones.
+Invisible characters, which could split an address in two, are removed first. Look-alike characters, HTML's codes such as `&#64;`, and "(at)" and "[dot]" become the characters they stand for.
 
 The last two kinds, old dates and last digits go beyond what the owner was promised, because such emails hold them. The ranked list had said that text with a code or password would be refused. It is taken out instead: a refusal would leave the person to find it, and the text is shown before it goes either way.
 
-**What can remain.** A name outside the greeting, a postal address, a five-digit postcode, a short or unusual code, and a username Keynest doesn't know. No rule finds these reliably. The page says so, shows the exact text in a box, and lets the person delete more.
+**What can remain.** A name outside the greeting, a postal address, a five-digit postcode, a short or unusual code, a username Keynest doesn't know, a short one of letters alone stuck to other letters, and an email address spelled out as "jo at acme.com", which reads like "your account at acme.com". No rule finds these reliably. The page says so, shows the exact text in a box, and lets the person delete more.
 
 ### 4. What is sent, and the amendment to ADR-0010 and ADR-0019
 
@@ -70,7 +70,7 @@ The last two kinds, old dates and last digits go beyond what the owner was promi
 
 `POST /api/v1/vault/breach-check` takes up to five sites, up to five companies and a day, and lists the owner's items there.
 
-- **How an item matches.** `SITE` when its address is the site, a part of it, or the site it is a part of. `NAME` when only the name is the same: the label or the address has the company's or the site's name in it. Keynest has no list of which domains belong together, so the page shows name matches apart and asks the person to judge. Recovery codes and authenticator keys follow the login they belong to.
+- **How an item matches.** `SITE` when its address is the site, a part of it, or the site it is a part of, except on hosting places such as `github.io` where anyone can have a site. `NAME` when only the name is the same: the label or the address has the company's or the site's name in it. Keynest has no list of which domains belong together, so the page shows name matches apart and asks the person to judge. Items in Recently deleted aren't searched, and the page says so. Recovery codes and authenticator keys follow the login they belong to.
 - **What to do with it.** `CHANGE`: not changed in Keynest since the breach. `CHANGED_SINCE`: changed after it. `ADDED_SINCE`: added after it, so Keynest can't tell how old the password is. `NO_DATE`: no date was given. The breach counts as going on until its last day has ended everywhere on earth, so a change on that same day doesn't count as safe.
 - **The same password elsewhere.** The other items that hold the same secret are listed beside an item to change, found as in the health report, with a key made for that request.
 - **Never "you're safe".** With no match, the page says that no saved item was found, what it searched for, and that this doesn't mean there is no account. Items it couldn't read are counted.
@@ -86,7 +86,7 @@ The account rules answer gains `aiBreachHelper`, `true` when both switches are o
 - The read route refuses to send a text that isn't clean, with zero provider calls. Made-up answers try to bring in names and sites that aren't in the text, a future date, other fields and the key.
 - Each provider adapter runs against a local stand-in, with the exact text in the request checked.
 - The search runs on H2 and PostgreSQL: matches, dates, shared passwords, other owners' items, deleted and unreadable items.
-- The log canary (T11) gains a pasted email, a company searched for and a refused provider answer.
+- The log canary (T11) gains a pasted email, a company searched for, refused searches and a refused provider answer.
 
 **Not tested: any real provider, and any real email.** The [success test](../../design/ai/breach-helper-success-test.md) says how to, and needs the owner's key.
 
@@ -108,4 +108,4 @@ The account rules answer gains `aiBreachHelper`, `true` when both switches are o
 
 ## Threat model
 
-Rows T07, T11, T16 and T24 are updated. **T16:** one more input and one more output for the optional AI part, as in §4. **T07:** the cleaner reads saved usernames in memory and the search reads labels and addresses in memory, as the Vault list does; neither stores them. **T24:** a wrong or hostile date can make an exposed login look changed; the date is shown in the form and again in the result.
+Rows T16 and T24 are updated. **T16:** one more input and one more output for the optional AI part, as in §4. The cleaner reads saved usernames in memory and the search reads labels and addresses in memory, as the Vault list does; neither stores them. **T24:** a wrong or hostile date can make an exposed login look changed; the date is shown in the form and again in the result.

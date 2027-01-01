@@ -17,9 +17,9 @@ In Manager Web both are on **Check a breach** (`/breach`), linked from the **Pas
 
 - **`sites`**: at most five host names or addresses. Only the host counts, without `www.`.
 - **`companies`**: at most five names. At least one site or company is needed, and each is at most 100 characters.
-- **`lastDay`**: the last day someone could have taken the data, from 1990 to today. Leave it out or `null` if nobody knows.
+- **`lastDay`**: the last day someone could have taken the data, from 1990 to today (in UTC, and one day more for places east of it). Leave it out or `null` if nobody knows.
 
-Anything else answers `400 {"code":"VAULT_BREACH_CHECK_INVALID"}`.
+Any other field, type or value answers `400 {"code":"VAULT_BREACH_CHECK_INVALID"}`.
 
 ```json
 {"searched": {"sites": ["acme.com"], "companies": ["Acme Travel"], "lastDay": "2026-03-19"},
@@ -41,6 +41,7 @@ Anything else answers `400 {"code":"VAULT_BREACH_CHECK_INVALID"}`.
 
 - **The day counts until it has ended everywhere,** twelve hours after it ends in UTC. A password changed on the last day itself still says `CHANGE`.
 - **An empty `affected` never means that the owner is safe.** Keynest has no list of which names and sites belong to one company.
+- **Items in Recently deleted** aren't searched.
 - **No secret in the answer**, which is `no-store`. Nothing is stored, and the names searched for are never logged.
 - **Limits.** It shares the [health report](vault-health.md#limits)'s limit: one check at a time per owner and two per instance, else `429 {"code":"VAULT_HEALTH_BUSY"}` with `Retry-After: 5`. `503 VAULT_ANCHOR_UNAVAILABLE` means that the rollback anchor couldn't check the read.
 - **Events.** Each search records `VAULT_BREACH_CHECK` with the outcome only.
@@ -55,7 +56,7 @@ Anything else answers `400 {"code":"VAULT_BREACH_CHECK_INVALID"}`.
 ```
 
 - **What is taken out** is listed in [ADR-0045 §3](../architecture/decisions/ADR-0045-breach-helper.md#3-what-is-taken-out): links, email addresses, the owner's saved usernames (also those in Recently deleted) and account address, numbers of six digits or more, the last digits of cards, old dates, anything that looks like a code or a password, and the name in a greeting.
-- **What can remain:** other names, postal addresses, and short or unusual codes. So the owner reads the text before it goes.
+- **What can remain:** other names, postal addresses, short or unusual codes, and an email address spelled out in words. So the owner reads the text before it goes.
 - **`unreadItems`** counts items whose details Keynest can't open, whose usernames may therefore still be in the text.
 - It records no event of its own.
 

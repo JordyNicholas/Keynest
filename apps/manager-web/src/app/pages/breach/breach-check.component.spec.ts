@@ -116,6 +116,20 @@ describe('Breach check page (ADR-0045)', () => {
       sent.flush(report);
     });
 
+    it('fills in a name with a comma as one name, and a day no later than today', () => {
+      offered(openai);
+      paste('Acme, Inc. was breached.');
+      find<HTMLInputElement>('input[name=aiKey]').value = 'synthetic-provider-key';
+      press('#breach-read');
+      http.expectOne(READ).flush({ ...found, sites: [], companies: ['Acme, Inc.'], lastDay: '2999-12-31', precision: 'YEAR' });
+      fixture.detectChanges();
+      expect(find<HTMLInputElement>('input[name=companies]').value).toBe('Acme Inc.');
+      search();
+      const sent = http.expectOne(SEARCH);
+      expect(sent.request.body.companies).toEqual(['Acme Inc.']);
+      expect(sent.request.body.lastDay < '2999-12-31').toBe(true);
+    });
+
     it('sends nothing on and shows the text again when an edit brought something back', () => {
       offered(openai);
       paste('Acme Travel was breached.');
@@ -247,6 +261,18 @@ describe('Breach check page (ADR-0045)', () => {
       http = TestBed.inject(HttpTestingController);
     });
     afterEach(() => { fixture.destroy();http.verify();auth.clearSession(); });
+
+    it('locks the text while Keynest checks the saved key, so what is shown is what goes', () => {
+      offered(gemini);
+      http.expectOne(KEYS).flush({ ...listing, confirmation: null });
+      fixture.detectChanges();
+      paste('Acme Travel was breached.');
+      press('#breach-read');
+      expect(find<HTMLTextAreaElement>('#breach-send').disabled).toBe(true);
+      http.expectOne(KEYS).flush(listing);
+      fixture.detectChanges();
+      expect(http.expectOne(READ).request.body.text).toBe(find<HTMLTextAreaElement>('#breach-send').value);
+    });
 
     it('uses it without sending a key, and lets the owner give another once', () => {
       offered(gemini);

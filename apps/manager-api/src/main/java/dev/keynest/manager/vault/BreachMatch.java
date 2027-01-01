@@ -1,6 +1,7 @@
 package dev.keynest.manager.vault;
 
 import java.net.IDN;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -19,12 +20,19 @@ final class BreachMatch {
   }
 
   private static final Pattern HOST = Pattern
-    .compile("(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?");
+    .compile("(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]");
   private static final int MAX_HOST = 253;
   private static final Pattern SCHEME = Pattern.compile("^[a-zA-Z][a-zA-Z0-9+.-]*://");
   /** Ends of company names that say what kind of company it is, not which. */
   private static final Set<String> COMPANY_FORMS = Set.of("inc", "incorporated", "llc", "llp", "ltd", "limited", "plc",
     "corp", "corporation", "co", "company", "gmbh", "ag", "sa", "se", "nv", "bv", "ltda", "pty", "group", "holdings");
+  /** What comes before a country's ending where companies register under it, as in {@code acme.co.uk}. */
+  private static final Set<String> REGISTRIES = Set.of("co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go",
+    "gob", "gouv", "mil", "ltd", "plc", "nom", "web", "info", "biz", "ind", "inf", "art", "sch", "nhs");
+  /** Places where anyone can have a site of their own, so two sites there need not belong together. */
+  private static final Set<String> HOSTING = Set.of("github.io", "gitlab.io", "vercel.app", "netlify.app",
+    "herokuapp.com", "blogspot.com", "wordpress.com", "web.app", "firebaseapp.com", "pages.dev", "workers.dev",
+    "onrender.com", "azurewebsites.net", "cloudfront.net", "myshopify.com", "wixsite.com");
   /** A name shorter than this is compared with whole names only, never looked for inside a label. */
   private static final int MIN_NAME = 3;
 
@@ -42,10 +50,12 @@ final class BreachMatch {
         continue;
       this.names.add(words);
       brands.add(String.join("", words));
-      // A company that calls itself by its site's name, such as "Booking.com".
-      String host = host(name);
-      if (host != null)
-        brands.add(brand(host));
+      // A company that calls itself by its site's name, such as "Booking.com B.V.".
+      for (String word : name.strip().split("[\\s,]+")) {
+        String host = host(word);
+        if (host != null && !COMPANY_FORMS.contains(brand(host)))
+          brands.add(brand(host));
+      }
     }
   }
 
@@ -54,7 +64,8 @@ final class BreachMatch {
     String host = host(url);
     if (host != null) {
       for (String site : sites) {
-        if (host.equals(site) || host.endsWith("." + site) || site.endsWith("." + host))
+        if (host.equals(site) || !HOSTING.contains(site) && host.endsWith("." + site)
+          || !HOSTING.contains(host) && site.endsWith("." + host))
           return Strength.SITE;
       }
       if (brands.contains(brand(host)))
@@ -114,15 +125,20 @@ final class BreachMatch {
     return host.length() <= MAX_HOST && HOST.matcher(host).matches() ? host : null;
   }
 
+  /** Whether a host name is only an ending that companies register under, such as {@code co.uk}. */
+  static boolean registry(String host) {
+    String[] parts = host.split("\\.");
+    return parts.length == 2 && parts[1].length() == 2 && REGISTRIES.contains(parts[0]);
+  }
+
   /**
-   * The part of a host name that is the company's own: {@code acme} in {@code login.acme.com} and {@code acme.co.uk}. A
-   * short part before the last one counts as the country's own, such as {@code co} or {@code com}. It only ever makes a
-   * possible match.
+   * The part of a host name that is the company's own: {@code acme} in {@code login.acme.com} and {@code acme.co.uk}, in
+   * its own letters. It only ever makes a possible match.
    */
   static String brand(String host) {
-    String[] parts = host.split("\\.");
+    String[] parts = IDN.toUnicode(host).split("\\.");
     int at = parts.length - 2;
-    if (at > 0 && parts[at].length() <= 3 && parts[parts.length - 1].length() == 2)
+    if (at > 0 && REGISTRIES.contains(parts[at]) && parts[parts.length - 1].length() == 2)
       at--;
     return parts[at].replace("-", "");
   }
@@ -132,7 +148,8 @@ final class BreachMatch {
     if (name == null)
       return List.of();
     List<String> words = new ArrayList<>();
-    String plain = name.toLowerCase(Locale.ROOT).replaceAll("['\\u2019]s\\b", "").replaceAll("['\\u2019.]", "");
+    String plain = Normalizer.normalize(name, Normalizer.Form.NFC).toLowerCase(Locale.ROOT)
+      .replaceAll("['\\u2019]s\\b", "").replaceAll("['\\u2019.]", "");
     for (String word : plain.split("[^\\p{L}\\p{N}]+")) {
       if (!word.isEmpty())
         words.add(word);

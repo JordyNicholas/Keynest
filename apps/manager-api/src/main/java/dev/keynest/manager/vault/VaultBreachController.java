@@ -12,7 +12,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -30,9 +29,9 @@ public class VaultBreachController {
   }
 
   @PostMapping(path = ApiPaths.VAULT_BREACH_CHECK, produces = MediaType.APPLICATION_JSON_VALUE)
-  public ResponseEntity<VaultBreachService.Report> check(HttpServletRequest request,
-    @RequestBody VaultBreachService.Search search) {
+  public ResponseEntity<VaultBreachService.Report> check(HttpServletRequest request) {
     UserAccount owner = RequestOwner.require(request);
+    VaultBreachService.Search search = VaultBreachRequest.read(request);
     try (var lease = admission.acquire(owner.getId())) {
       return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header(HttpHeaders.PRAGMA, "no-cache")
         .header(HttpHeaders.EXPIRES, "0").body(breaches.check(owner, search));

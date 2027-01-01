@@ -58,7 +58,7 @@ describe('Password health card (ADR-0028)', () => {
   it('checks only when asked, then lists each finding with a link to its guided rotation', () => {
     http.expectNone(endpoint);
     expect(button().textContent).toContain('Check my passwords');
-    expect(host.querySelector('a[href="/breach"]')?.textContent).toContain('breached');
+    expect(host.querySelector('a[href="/breach"]')?.textContent).toContain('which logins it affects');
     const request = check();
     expect(request.request.method).toBe('POST');expect(request.request.body).toEqual({});
     expect(request.request.headers.get('Authorization')).toBe('Bearer session-token');

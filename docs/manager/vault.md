@@ -87,7 +87,7 @@ Did a company write that it was breached? **Check a breach**, linked from the **
 
 Items at the website itself come first. **Might be the same company** lists the ones where only the name matches, so check those yourself.
 
-"No saved item found" doesn't mean that you have no account there. Companies often use another name or address, so try that too.
+"No saved item found" doesn't mean that you have no account there. Companies often use another name or address, so try that too. Items in Recently deleted aren't searched.
 
 **Let AI read the email.** This part shows only if whoever runs your Keynest server turned it on. Paste the email's text and choose **Take out private details**. Keynest removes links, email addresses, your saved usernames, long numbers, codes and the name in the greeting, and shows you what is left. Read it, and delete anything else you don't want to send: names, postal addresses and unusual codes can still be there.
 

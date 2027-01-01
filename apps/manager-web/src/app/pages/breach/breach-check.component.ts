@@ -63,7 +63,7 @@ export class BreachCheckPageComponent implements OnDestroy {
   readonly removed = computed(() => { const notice = this.cleaned();return notice ? removedText(notice.removed) : ''; });
   readonly cleaning = signal(false);
   readonly asking = signal(false);
-  readonly busy = computed(() => this.cleaning() || this.asking());
+  readonly busy = computed(() => this.cleaning() || this.asking() || this.savedKeys.asking());
   readonly working = computed(() => this.cleaning() ? 'Taking out private details…' : this.asking() ? `Asking ${this.providerName()}…`
     : this.savedKeys.asking() && this.savedKey() ? 'Checking your saved key…' : '');
   readonly noticeError = signal('');
@@ -145,7 +145,7 @@ export class BreachCheckPageComponent implements OnDestroy {
    */
   read(): void {
     const box = this.sending()?.nativeElement;
-    if (!box || this.busy() || this.savedKeys.asking()) return;
+    if (!box || this.busy()) return;
     const usesSaved = this.savedKey() !== null;
     const key = usesSaved ? null : this.aiKey()?.nativeElement.value ?? '';
     this.clearKey();
@@ -184,7 +184,10 @@ export class BreachCheckPageComponent implements OnDestroy {
     this.reader.set(name);
     this.report.set(null);
     this.searchError.set('');
-    this.fill((answer.sites ?? []).join(', '), (answer.companies ?? []).join(', '), answer.lastDay ?? '');
+    // A comma separates names in the form, so "Acme, Inc." goes in as "Acme Inc.". The server's day can be one ahead.
+    this.today.set(isoDay(new Date()));
+    const lastDay = answer.lastDay && answer.lastDay > this.today() ? this.today() : answer.lastDay ?? '';
+    this.fill((answer.sites ?? []).join(', '), (answer.companies ?? []).map((name) => name.replace(/,\s*/g, ' ')).join(', '), lastDay);
     this.focus(this.details);
   }
 

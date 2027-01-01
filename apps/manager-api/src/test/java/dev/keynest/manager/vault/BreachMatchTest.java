@@ -30,9 +30,21 @@ class BreachMatchTest {
     "Blue Heron Ltd|https://blue-heron.example|NAME", "Blue Heron|https://heron.example|-",
     "Booking.example|https://www.booking.example|NAME", "Booking.example|https://account.booking.net|NAME",
     "AT&T|https://att.example|NAME", "X|https://x.example|NAME", "Loja Arandela|https://www.lojaarandela.example|NAME",
-    "Émile|https://xn--mile-9oa.example|-"})
+    "Émile|https://xn--mile-9oa.example|NAME", "Bücher|https://bücher.example|NAME",
+    "Booking.com B.V.|https://www.booking.com|NAME", "Amazon.com, Inc.|https://amazon.example|NAME",
+    "Acme S.A.|https://s.example|-"})
   void aCompanyNameMatchesPossibly(String name, String url, BreachMatch.Strength strength) {
     assertThat(new BreachMatch(List.of(), List.of(name)).of("Item", url)).isEqualTo(strength);
+  }
+
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', nullValues = "-", value = {"github.io|https://jo.github.io|NAME",
+    "jo.github.io|https://github.io|NAME", "jo.github.io|https://jo.github.io/x|SITE",
+    "login.hp.de|https://login.ovh.fr|-", "login.hp.de|https://hp.de|SITE", "app.box.io|My app token|-"})
+  void sharedPlacesAndShortNamesDontMakeSitesMatch(String site, String item, BreachMatch.Strength strength) {
+    boolean url = item.startsWith("https");
+    assertThat(new BreachMatch(List.of(site), List.of()).of(url ? "Item" : item, url ? item : null))
+      .isEqualTo(strength);
   }
 
   @Test

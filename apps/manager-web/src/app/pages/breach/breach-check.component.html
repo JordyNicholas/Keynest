@@ -18,8 +18,8 @@
       <label for="breach-send">This is what will be sent. You can delete more.</label>
       <textarea #sending id="breach-send" name="cleaned" rows="10" spellcheck="false" autocomplete="off" aria-describedby="breach-removed"
                 [value]="cleaned()!.text" [disabled]="busy()" (input)="typed(sending.value)"></textarea>
-      <p id="breach-removed">{{ removed() }} Names, postal addresses and unusual codes can still be there, so read it and delete what you
-        don’t want to send.</p>
+      <p id="breach-removed">{{ removed() }} Names, postal addresses, unusual codes and an address spelled out in words can still be there, so read it
+        and delete what you don’t want to send.</p>
       @if (cleaned()!.unreadItems; as unread) {
         <p class="caution">Keynest couldn’t open {{ unread === 1 ? '1 saved item' : unread + ' saved items' }}, so {{ unread === 1 ? 'its username' : 'their usernames' }}
           may still be in the text.</p>
@@ -96,7 +96,7 @@
     <h2 #result id="breach-result" tabindex="-1">{{ heading() }}</h2>
     <p>Searched for {{ searchedFor() }}{{ found.searched.lastDay ? ', with ' + day(found.searched.lastDay) + ' as the last day' : ', with no date' }}.</p>
     @if (!found.affected.length) {
-      <p>This doesn’t mean that you have no account there. Try another name the company uses, or the address you sign in at.</p>
+      <p>This doesn’t mean that you have no account there. Try another name the company uses, or the address you sign in at. Items in Recently deleted aren’t searched.</p>
     }
     @for (group of groups(); track group.title) {
       <h3>{{ group.title }}</h3>

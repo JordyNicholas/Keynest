@@ -188,7 +188,7 @@ public class VaultBreachService {
     Set<String> companies = new LinkedHashSet<>();
     for (String site : named(search.sites())) {
       String host = BreachMatch.host(site);
-      if (host == null)
+      if (host == null || BreachMatch.registry(host))
         throw new Invalid();
       hosts.add(host);
     }

@@ -170,7 +170,10 @@ abstract class VaultBreachHttpContract {
   @ValueSource(strings = {"{}", "{\"sites\":[],\"companies\":[]}", "{\"sites\":[\"acme\"]}",
     "{\"sites\":[\"10.0.0.1\"]}", "{\"companies\":[\"...\"]}", "{\"companies\":[\" \"]}", "{\"companies\":[null]}",
     "{\"sites\":[\"a.example\",\"b.example\",\"c.example\",\"d.example\",\"e.example\",\"f.example\"]}",
-    "{\"companies\":[\"Acme\"],\"lastDay\":\"1899-01-01\"}", "{\"companies\":[\"Acme\"],\"lastDay\":\"2999-01-01\"}"})
+    "{\"companies\":[\"Acme\"],\"lastDay\":\"1899-01-01\"}", "{\"companies\":[\"Acme\"],\"lastDay\":\"2999-01-01\"}",
+    "{\"companies\":[\"Acme\"],\"lastDay\":\"soon\"}", "{\"companies\":[\"Acme\"],\"lastDay\":20260101}",
+    "{\"companies\":\"Acme\"}", "{\"companies\":[7]}", "{\"companies\":[\"Acme\"],\"more\":1}",
+    "{\"sites\":[\"co.uk\"]}", "{\"companies\":[\"Acme\"]} x", "[]", "null", "", "{"})
   void aSearchItCantAnswerIsRefused(String body) throws Exception {
     mvc
       .perform(post(ApiPaths.VAULT_BREACH_CHECK).header("Authorization", "Bearer " + token)
