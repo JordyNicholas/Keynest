@@ -8,14 +8,15 @@
  * attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out, delayed-response ordering,
  * the clear route, two-step sign-in (setup on the Account page, a code and a recovery code at sign-in, ADR-0029),
  * a saved AI key (save, a session replaced while another tab holds a half-filled form, use, remove, and no copy of the
- * key in the browser's files; ADR-0041), passkeys in Chrome with a virtual authenticator (add, unlock, Passkey required,
+ * key in the browser's files; ADR-0041), an AI agent's whole connection (sign in on the approval page, approve, exchange
+ * the code, ask its questions while the account holds every kind of secret, disconnect; ADR-0044), passkeys in Chrome with a virtual authenticator (add, unlock, Passkey required,
  * sign-in, remove; ADR-0034) and bounded maintenance. `--rollback` checks the clear-only mode instead.
  *
  * Output is a fixed stage name only: never cookies, CSRF values, response bodies, DOM or credentials.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer, request as httpsRequest } from 'node:https';
@@ -466,15 +467,198 @@ async function savedAiKey(a, b, { profile, email, owned, replacement, key, codeS
     ON s.token_digest = c.session_digest WHERE s.user_id = (SELECT id FROM users WHERE email = '${email}');`), '49', 'one use counted');
   const storage = await a.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
   noSecretIn(storage, 'no AI key in storage');
+  return usedStep;
+}
 
+/** Removes the saved key again. It stays until the agent has asked its questions, so those ran beside a real key. */
+async function removeAiKey(a, { owned }) {
   stage = 'AI_KEY_REMOVE';
+  await clickOn(a, '#ai-settings summary');
+  await settled(a, '.saved-key-remove');
   await clickOn(a, '.saved-key-remove');
-  const removed = answered(a, '/api/v1/account/ai-keys/gemini/remove');
+  const removed = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/account/ai-keys/gemini/remove');
   await clickOn(a, '#saved-key-remove-confirm');
   assert.equal((await removed).status(), 200, 'key removed');
   await a.waitForSelector('#saved-key-add', { visible: true });
-  assert.equal(rows(), '0', 'no saved key left');
-  return usedStep;
+  assert.equal(sql(`SELECT COUNT(*) FROM account_ai_keys WHERE ${owned};`), '0', 'no saved key left');
+}
+
+/** At a phone's width nothing reaches past the screen's side, so nobody has to scroll sideways to read or press it. */
+async function fitsAPhone(page, parts) {
+  const before = page.viewport() ?? { width: 1280, height: 900 };
+  await page.setViewport({ width: 390, height: 844 });
+  const wide = await page.evaluate(selectors => [
+    ...(document.documentElement.scrollWidth > innerWidth ? ['the page'] : []),
+    ...selectors.filter(selector => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+      return !box || !box.width || !box.height || box.left < -1 || box.right > innerWidth + 1;
+    })], parts);
+  await page.setViewport(before);
+  assert.deepEqual(wide, [], 'everything fits a phone');
+}
+
+/**
+ * ADR-0044, from a signed-out browser: an AI agent opens the approval page, the owner signs in there and approves with
+ * the password and a code, and the agent, played by this script, exchanges the one-time code and asks its three
+ * questions. No answer may hold anything the run remembers, and the account holds Vault passwords, a saved AI key, an
+ * authenticator key and recovery codes by then. Also Cancel, a request that wants to return elsewhere, the page inside a
+ * frame, and Disconnect. Ends signed in on the Account page and returns the step of the last code used.
+ */
+async function agentConnection(a, { frames, timeline, email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies }) {
+  const resource = ORIGIN + '/api/v1/mcp';
+  const clientId = 'https://claude.ai/oauth/claude-code-client-metadata';
+  const verifier = remember(randomBytes(32).toString('base64url'));
+  const state = remember(`state+/=& ${randomUUID()}`);
+  const answered = path => a.waitForResponse(response => new URL(response.url()).pathname === path
+    && response.request().method() === 'POST');
+  const json = reply => JSON.parse(reply.text);
+  const freshCode = async after => {
+    while (totpStep() <= after) await new Promise(done => setTimeout(done, 250));
+    return totpStep();
+  };
+  const live = () => sql(`SELECT COUNT(*) FROM agent_connections WHERE ended_at IS NULL AND ${owned};`);
+
+  stage = 'AGENT_FIRST_CALL';
+  const discover = { jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: {
+    'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} } } };
+  const mcp = (body, token, name) => call('POST', '/api/v1/mcp', { body: JSON.stringify(body), headers: {
+    'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2026-07-28',
+    'Mcp-Method': body.method, ...(name ? { 'Mcp-Name': name } : {}), ...(token ? { Authorization: 'Bearer ' + token } : {}) } });
+  const first = await mcp(discover);
+  assert.equal(first.status, 401, 'an agent without a token is refused');
+  assert.ok(first.headers['www-authenticate']?.includes(resource + '/metadata'), 'the refusal says where to look');
+  const metadata = json(await call('GET', '/.well-known/oauth-authorization-server'));
+  assert.equal(metadata.authorization_endpoint, ORIGIN + '/connect', 'the approval page is Manager Web');
+
+  // The agent's own address on this computer: it notes what the browser brought back.
+  let arrived;
+  const agent = createHttpServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/callback') arrived?.(url.searchParams);
+    res.setHeader('Content-Type', 'text/plain');res.end('Synthetic agent');
+  });
+  await new Promise((done, reject) => { agent.once('error', reject);agent.listen(0, '127.0.0.1', done); });
+  const back = `http://localhost:${agent.address().port}/callback`;
+  const nextArrival = () => new Promise((done, reject) => {
+    const limit = setTimeout(() => reject(Object.assign(new Error('the browser never came back'), { name: 'TimeoutError' })), 20000);
+    arrived = found => { clearTimeout(limit);done(found); };
+  });
+  const page = changes => {
+    const query = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: back, state, resource,
+      scope: 'keynest:public-rules', code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256', ...changes });
+    return `${metadata.authorization_endpoint}?${query}`;
+  };
+  try {
+    stage = 'AGENT_SIGN_IN_ON_PAGE';
+    await bootstrapRoom(4);
+    await a.goto(page(), { waitUntil: 'networkidle0' });
+    await a.waitForSelector('#connect-sign-in', { visible: true });
+    assert.ok(!(await a.$eval('main', node => node.textContent)).includes('Claude Code'), 'no agent is named before the sign-in');
+    await fillIn(a, '#auth-email', email);await fillIn(a, '#auth-password', replacement);
+    await clickOn(a, 'kn-auth-form button[type="submit"]');
+    await a.waitForSelector('#auth-code', { visible: true });
+    let step = await freshCode(codeStepUsed);
+    await fillIn(a, '#auth-code', totp(key, step));
+    const checked = answered('/api/v1/account/agents/check');
+    await clickOn(a, 'kn-auth-form button[type="submit"]');
+    assert.equal((await checked).status(), 200, 'the request is checked after the sign-in');
+    await a.waitForSelector('#connect-form', { visible: true });
+    for (const entry of await cookies()) remember(entry.value);
+    const shown = await a.$eval('main', node => node.textContent);
+    assert.ok(shown.includes('Connect Claude Code to Keynest?') && shown.includes('Keynest can’t prove that'), 'the page says who asks');
+    assert.equal(await a.$eval('#connect-returns-to', node => node.textContent), 'localhost', 'the page says where it leads');
+    assert.equal(live(), '0', 'asking stores nothing');
+
+    stage = 'AGENT_PAGE_ON_A_PHONE';
+    await fitsAPhone(a, ['h1', '#connect-form', '#connect-password', '#connect-code', '#connect-approve', '#connect-cancel']);
+
+    stage = 'AGENT_WRONG_PASSWORD';
+    await fillIn(a, '#connect-password', 'Synthetic wrong password!42');await fillIn(a, '#connect-code', '000000');
+    const wrong = answered('/api/v1/account/agents/approve');
+    await clickOn(a, '#connect-approve');
+    assert.equal((await wrong).status(), 403, 'a wrong password approves nothing');
+    await a.waitForFunction(() => document.querySelector('kn-inline-error')?.textContent.includes('password is not right'));
+    // The notice also shows for a moment over the bottom of the page.
+    await a.waitForSelector('mat-snack-bar-container', { hidden: true });
+    assert.equal(live(), '0', 'nothing connected');
+
+    stage = 'AGENT_APPROVE';
+    step = await freshCode(step);
+    await clickOn(a, 'input[name="connectDays"][value="1"]');
+    await fillIn(a, '#connect-password', replacement);await fillIn(a, '#connect-code', totp(key, step));
+    let returned = nextArrival();
+    await clickOn(a, '#connect-approve');
+    const approved = await returned;
+    const code = remember(approved.get('code') ?? '');
+    assert.ok(approved.get('state') === state && approved.get('iss') === metadata.issuer, 'state and issuer come back');
+    assert.equal(sql(`SELECT round(extract(epoch FROM expires_at - approved_at) / 3600) FROM agent_connections WHERE ${owned};`), '24', 'one day was chosen');
+
+    stage = 'AGENT_EXCHANGE';
+    const exchange = await call('POST', '/api/v1/agents/token', { headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: back,
+        code_verifier: verifier, resource }).toString() });
+    assert.equal(exchange.status, 200, `the code is exchanged (${exchange.status})`);
+    const token = json(exchange).access_token;
+
+    stage = 'AGENT_TOOLS';
+    const ask = (name, input = {}) => mcp({ ...discover, id: 2, method: 'tools/call',
+      params: { ...discover.params, name, arguments: input } }, token, name);
+    for (const reply of [await mcp(discover, token), await ask('keynest_builtin_rules'), await ask('keynest_status'),
+      await ask('keynest_website_rules', { domain: 'example.com' })]) {
+      assert.equal(reply.status, 200, 'the agent is answered');
+      assert.ok(!json(reply).error && json(reply).result.isError !== true, 'the answer is no error');
+      for (const where of [reply.text, JSON.stringify(reply.headers)]) noSecretIn(where, 'nothing of the account in an answer');
+      assert.ok(!reply.text.includes(email), 'no account name in an answer');
+    }
+    remember(token);
+
+    stage = 'AGENT_OTHER_ROUTES';
+    for (const path of ['/api/v1/vault/items', '/api/v1/account/agents', '/api/v1/account/ai-keys'])
+      assert.equal((await call('GET', path, { headers: { Authorization: 'Bearer ' + token } })).status, 401, 'the token opens nothing else');
+
+    stage = 'AGENT_CANCEL';
+    await bootstrapRoom(2);
+    await a.goto(page(), { waitUntil: 'networkidle0' });
+    await a.waitForSelector('#connect-already', { visible: true });
+    returned = nextArrival();
+    await clickOn(a, '#connect-cancel');
+    const refusal = await returned;
+    assert.ok(refusal.get('error') === 'access_denied' && refusal.get('state') === state && !refusal.has('code'), 'the agent hears the refusal');
+
+    stage = 'AGENT_RETURNS_ELSEWHERE';
+    await bootstrapRoom(2);
+    await a.goto(page({ redirect_uri: frames + '/elsewhere' }), { waitUntil: 'networkidle0' });
+    await a.waitForSelector('#connect-refused', { visible: true });
+    assert.equal(new URL(a.url()).origin, ORIGIN, 'the browser stays on Keynest');
+    assert.equal(await a.$('#connect-password'), null, 'no password is asked for');
+
+    stage = 'AGENT_FRAME';
+    const metadataReads = () => timeline.filter(entry => entry.path === '/api/v1/mcp/metadata').length;
+    const readsBefore = metadataReads();
+    assert.ok(readsBefore >= 1, 'the page itself reads the metadata');
+    await a.goto(`${frames}/frame?${new URLSearchParams({ page: page() })}`, { waitUntil: 'networkidle0' });
+    assert.equal(metadataReads(), readsBefore, 'the page does not run inside another site');
+
+    stage = 'AGENT_DISCONNECT';
+    await bootstrapRoom(2);
+    await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
+    await clickOn(a, '#connected-agents summary');
+    await settled(a, '.agent-disconnect');
+    assert.ok((await a.$eval('#agents-list', node => node.textContent)).includes('Claude Code'), 'the connection is listed');
+    await fitsAPhone(a, ['#agents-list', '.agent-disconnect']);
+    await clickOn(a, '.agent-disconnect');
+    const ended = a.waitForResponse(response => /\/api\/v1\/account\/agents\/[^/]+\/disconnect$/.test(new URL(response.url()).pathname));
+    await clickOn(a, '#agent-disconnect-confirm');
+    assert.equal((await ended).status(), 200, 'disconnected');
+    await a.waitForSelector('#agents-none', { visible: true });
+    assert.equal((await ask('keynest_status')).status, 401, 'the token stops working at once');
+    const storage = await a.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+    noSecretIn(storage, 'nothing of the connection in storage');
+    return step;
+  } finally {
+    agent.close();
+  }
 }
 
 /** A made-up provider key and a word typed in an ordinary field, to look for in the browser's files. */
@@ -595,6 +779,11 @@ async function main() {
   /** A different site that tries a classic cross-site form POST. */
   const hostile = createHttpServer((req, res) => {
     res.setHeader('Content-Type', 'text/html');
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/frame') {
+      const page = url.searchParams.get('page') ?? '';
+      res.end(`<iframe src="${page.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" width="900" height="700"></iframe>`);return;
+    }
     res.end(`<form id="f" method="post" action="${ORIGIN}/api/v1/browser/logout" enctype="text/plain">`
       + '<input name="{}" value=""></form><script>document.getElementById("f").submit()</script>');
   });
@@ -1231,11 +1420,16 @@ async function main() {
     const aiKeyStep = await savedAiKey(a, b, { profile, email, owned, replacement, key, codeStepUsed, bootstrapRoom, cookies });
     await clickOn(a, '.session-controls button');
     await a.waitForSelector('#home-heading', { visible: true });
+    const agentStep = await agentConnection(a, { frames: `http://127.0.0.1:${hostile.address().port}`, timeline, email, owned,
+      replacement, key, codeStepUsed: aiKeyStep, bootstrapRoom, cookies });
+    await removeAiKey(a, { owned });
+    await clickOn(a, '.session-controls button');
+    await a.waitForSelector('#home-heading', { visible: true });
 
     stage = 'AI_KEY_DISK';
     assert.ok(!(await onDisk(profile, aiKey)), 'no AI key in the files of the browser');
 
-    if (BROWSER === 'chrome') await passkeys(a, { email, owned, replacement, key, recoveryCodes, codeStepUsed: aiKeyStep, secret, bootstrapRoom, cookies });
+    if (BROWSER === 'chrome') await passkeys(a, { email, owned, replacement, key, recoveryCodes, codeStepUsed: agentStep, secret, bootstrapRoom, cookies });
 
     stage = 'MAINTENANCE';
     const rows = Array.from({ length: 250 }, () => `('fixture-${randomBytes(28).toString('hex')}', 'fixture', `

@@ -18,8 +18,9 @@ permissions:
 jobs:
   java:
     name: Maven (Java ${{ matrix.java }})
-    # Room for Maven Central rate-limit retries (.mvn/maven.config) on top of a normal 11-13 minute run.
-    timeout-minutes: 25
+    # A normal run takes 15-25 minutes, depending on the machine (January 2027). The rest is room for Maven Central
+    # rate-limit retries (.mvn/maven.config).
+    timeout-minutes: 40
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -329,6 +330,8 @@ jobs:
         env:
           # D20: the default, so the origin alone turns browser sessions on, and the Web build is the default one.
           KEYNEST_FIXTURE_BROWSER_SESSION_ENABLED: "auto"
+          # ADR-0044: the approval page and a whole agent connection are part of the journey.
+          KEYNEST_FIXTURE_AGENT_TOOLS_ENABLED: "true"
         run: |
           docker compose -f deploy/docker-compose.yml -f scripts/fixtures/compose.browser-session.yml up -d manager-api
           scripts/fixtures/wait-api-ready.sh

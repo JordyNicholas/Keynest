@@ -72,7 +72,9 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0043 `keynest run`: a command that starts with chosen Vault secrets](decisions/ADR-0043-keynest-run.md) was **accepted** on December 31, 2026 (#620, step 3 of ADR-0038, roadmap C8 and D4; owner decision D43). A token limited to chosen items and at most 90 days, for one route, and a command that starts a program with those secrets in its environment. Off by default. It amends ADR-0020 to allow that one kind of token. Its API, page and command are built (steps 1 to 3 of 4); the release files and guides are not yet.
 
-[0044 Read-only agent tools over MCP](decisions/ADR-0044-read-only-agent-tools.md) was **accepted** on December 31, 2026 (#622, step 4 of ADR-0038, following ADR-0020; owner decision D44). An owner approves an AI agent in Manager Web and can disconnect it; the agent reads only public password rules, never the Vault. Off by default. Its API is built (step 1 of 3); the page to approve an agent and the guides are not yet.
+[0044 Read-only agent tools over MCP](decisions/ADR-0044-read-only-agent-tools.md) was **accepted** on December 31, 2026 (#622, step 4 of ADR-0038, following ADR-0020; owner decision D44). An owner approves an AI agent in Manager Web and can disconnect it; the agent reads only public password rules, never the Vault. Off by default. Its API and the approval page are built (steps 1 and 2 of 3); the guides are not yet.
+
+[0045 Breach helper](decisions/ADR-0045-breach-helper.md) was **built** on December 31, 2026 (owner decision D45). The owner enters a company or website and the day of a breach, and sees which saved logins it affects, whether each changed since and where else its password is used, without AI. Optionally an AI provider fills in that form from a pasted breach email, after Keynest takes private details out and shows what is left. Off by default. Not yet tested with a real provider.
 
 ## Proposed decisions
 

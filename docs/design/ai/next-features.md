@@ -1,6 +1,6 @@
 # Which AI features to add next
 
-**Status:** a ranked list from December 31, 2026. The owner chose feature 1, the breach helper, to build first (D45) and accepted the design of the agent tools that feature 3 depends on (D44). The rest is a proposal. Nothing here is built, and each feature needs its own ADR and the owner's yes.
+**Status:** a ranked list from December 31, 2026. The owner chose feature 1, the breach helper, to build first (D45) and accepted the design of the agent tools that feature 3 depends on (D44). Feature 1 is built in [ADR-0045](../../architecture/decisions/ADR-0045-breach-helper.md). The rest is a proposal, and each feature needs its own ADR and the owner's yes.
 
 It follows the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) and draws on the [idea catalog](../ideas/CATALOG.md), whose intake is closed: features 1 and 2 are new, the rest come from it.
 
@@ -28,6 +28,8 @@ The limits accepted with the plan hold for all of them: no names, addresses, use
 **This changes the accepted order.** The plan (D37) goes from AI providers to `keynest run`, then agent tools, then agent access. The suggestion was to add features 1 and 2 beside the provider work, and leave the agent steps in their order. The owner was asked whether to build feature 1 first, ahead of the accepted order, and said yes (D45). Feature 2 hasn't been decided.
 
 ### 1. Breach helper
+
+Built. [ADR-0045](../../architecture/decisions/ADR-0045-breach-helper.md) settles the points below and says where it differs: company names are shown too, and a code or password is taken out instead of refusing the text.
 
 - **The stuck moment.** A notice arrives. Which login is it, was the password changed since, and where else is it used?
 - **Without AI:** type the site and the date. Keynest finds the logins there, says whether each password was changed since that date, lists the other logins that share it, and links to the site's change-password page.

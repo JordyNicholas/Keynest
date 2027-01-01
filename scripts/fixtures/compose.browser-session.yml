@@ -12,6 +12,8 @@ services:
       KEYNEST_AI_ENABLED: "true"
       KEYNEST_AI_SAVED_KEYS_ENABLED: "true"
       KEYNEST_AI_GEMINI_MODEL: gemini-fixture
+      # ADR-0044: agent connections need browser sessions, so the rollback check, which turns those off, turns them off too.
+      KEYNEST_AGENT_TOOLS_ENABLED: ${KEYNEST_FIXTURE_AGENT_TOOLS_ENABLED:-false}
     # The providers' names lead back to the container, where nothing listens on 443: no key ever leaves the runner, and
     # Keynest sees a provider that can't be reached, so it saves the key unchecked and a use fails after the key was read.
     extra_hosts:

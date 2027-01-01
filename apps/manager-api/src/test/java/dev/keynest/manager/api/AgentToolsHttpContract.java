@@ -77,6 +77,8 @@ abstract class AgentToolsHttpContract {
   @TestBean(name = "vaultQueryClock", methodName = "testClock")
   Clock clock;
   @Autowired
+  private dev.keynest.manager.auth.LoginAttemptLimiter attempts;
+  @Autowired
   MockMvc http;
   @Autowired
   JdbcTemplate jdbc;
@@ -517,6 +519,30 @@ abstract class AgentToolsHttpContract {
         .isEqualTo("AGENT_PASSWORD_INCORRECT");
     assertThat(error(approve(page, null, query(), "7", null))).isEqualTo("AGENT_APPROVAL_CLOSED");
     assertThat(approve(browserSignInPasswordOnly(plain.email()), null, query(), "7", null).getStatus()).isEqualTo(200);
+  }
+
+  /** ADR-0033 §2: wrong passwords on any step of the session pause approving too, without counting as a wrong answer. */
+  @Test
+  void tooManyWrongPasswordsInTheSessionPauseApproving() throws Exception {
+    Owner owner = owner();
+    Signed browser = browserSignInPasswordOnly(owner.email());
+    String digest = jdbc.queryForObject(
+      "SELECT token_digest FROM auth_sessions WHERE user_id = ? AND transport_kind = 'BROWSER_COOKIE'", String.class,
+      owner.id());
+    // These tests raise the limit to 50.
+    for (int i = 0; i < 50; i++)
+      try (var attempt = attempts.beginSessionPassword(digest)) {
+        attempt.failed();
+      }
+    var paused = approve(browser, null, query(), "7", null);
+    assertThat(paused.getStatus()).isEqualTo(429);
+    assertThat(error(paused)).isEqualTo("RATE_LIMITED");
+    assertThat(Integer.parseInt(paused.getHeader("Retry-After"))).isBetween(1, 30);
+    assertThat(paused.getHeader("Cache-Control")).contains("no-store");
+    assertThat(wrongAnswers(owner)).isZero();
+    assertThat(
+      jdbc.queryForObject("SELECT COUNT(*) FROM agent_connections WHERE owner_id = ?", Integer.class, owner.id()))
+      .isZero();
   }
 
   @Test

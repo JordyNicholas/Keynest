@@ -102,6 +102,12 @@ public final class GeminiProvider implements AiProvider, AutoCloseable {
       credential);
   }
 
+  @Override
+  public BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
+    return BreachFields.read(
+      call(BreachFields.INSTRUCTIONS, BreachFields.input(cleaned), BreachFields.schema(), credential), credential);
+  }
+
   /**
    * ADR-0040 §1: the least thinking the model family allows, because thinking counts against the output tokens. The
    * table follows Google's thinking guide for the models listed in December 2026; a model it doesn't know, or an image
