@@ -7,6 +7,7 @@ import dev.keynest.manager.config.AiProperties;
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,10 +21,15 @@ class AiCatalogTest {
     var properties = new AiProperties();
     properties.setEnabled(true);
     settings.accept(properties);
+    var hosted = new HostedProviders();
     try (var openai = new OpenAiProvider(properties);
       var anthropic = new AnthropicProvider(properties);
       var gemini = new GeminiProvider(properties)) {
-      return new AiCatalog(properties, List.of(gemini, openai, anthropic)).providers();
+      return new AiCatalog(properties,
+        List.of(gemini, openai, anthropic, hosted.kimiAiProvider(properties), hosted.deepseekAiProvider(properties),
+          hosted.mistralAiProvider(properties), hosted.groqAiProvider(properties),
+          hosted.openrouterAiProvider(properties)))
+        .providers();
     }
   }
 
@@ -79,6 +85,27 @@ class AiCatalogTest {
     })).isEmpty();
   }
 
+  /** ADR-0042 §3: the providers that share an adapter, each off until named, with its own model setting. */
+  @Test
+  void theHostedProvidersAreOfferedOnlyWhenNamedAndTakeTheirOwnModel() {
+    assertThat(offered(properties -> properties.setModels(Map.of("groq", "openai/gpt-oss-120b")))).isEmpty();
+    var all = offered(properties -> {
+      properties
+        .setProviders(List.of("deepseek", "kimi", "openrouter", "groq", "mistral", "gemini", "anthropic", "openai"));
+      properties.setModels(Map.of("groq", "openai/gpt-oss-120b", "kimi", ""));
+    });
+    assertThat(all).extracting(AiOffer.Provider::id).containsExactly("openai", "anthropic", "gemini", "mistral", "groq",
+      "openrouter", "kimi", "deepseek");
+    assertThat(all).extracting(AiOffer.Provider::model).containsExactly("gpt-6-luna", "claude-haiku-5-5",
+      "gemini-3.5-flash-lite", "mistral-small-2603", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "kimi-k3.2-flash",
+      "deepseek-flash");
+    assertThat(all).filteredOn(AiOffer.Provider::tried).extracting(AiOffer.Provider::id).containsExactly("gemini");
+    assertThat(offered(properties -> {
+      properties.setProviders(List.of("mistral"));
+      properties.setModels(Map.of("mistral", "bad model"));
+    })).as("a wrong model is never swapped for another").isEmpty();
+  }
+
   @Test
   void anUnknownNameIsIgnoredWithOneLogLineThatDoesNotRepeatIt(CapturedOutput output) {
     assertThat(offered(properties -> properties.setProviders(List.of("gemini", "not-a-provider"))))
@@ -88,9 +115,11 @@ class AiCatalogTest {
 
   @Test
   void everyReviewedProviderHasACompleteDataNotice() {
-    for (var entry : List.of(OpenAiProvider.ENTRY, AnthropicProvider.ENTRY, GeminiProvider.ENTRY)) {
+    for (var entry : List.of(OpenAiProvider.ENTRY, AnthropicProvider.ENTRY, GeminiProvider.ENTRY,
+      HostedProviders.KIMI.about(), HostedProviders.DEEPSEEK.about(), HostedProviders.MISTRAL.about(),
+      HostedProviders.GROQ.about(), HostedProviders.OPENROUTER.about())) {
       var notice = entry.notice();
-      assertThat(AiTransport.validModel(entry.suggestedModel())).isTrue();
+      assertThat(AiTransport.validBodyModel(entry.suggestedModel())).isTrue();
       assertThat(entry.name()).hasSizeBetween(1, 40);
       assertThat(List.of(notice.company(), notice.training(), notice.keeps(), notice.place()))
         .allSatisfy(text -> assertThat(text).isNotBlank().hasSizeLessThanOrEqualTo(200));

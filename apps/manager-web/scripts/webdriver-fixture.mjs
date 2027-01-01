@@ -4,7 +4,8 @@
  * same-origin Web build and forwards /api/v1 to a disposable API, the first owner's seeding, and a failure report.
  *
  * Disposable CI only. Reports are fixed stage names, element counts, the app's own status text, cookie names and the
- * API paths, statuses and error codes the front forwarded: never cookie values, tokens, bodies or credentials.
+ * API paths, statuses and error codes the front forwarded, or the paths still without an answer: never cookie values,
+ * tokens, bodies or credentials.
  */
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
@@ -78,6 +79,17 @@ export function webDriver(driver, forwarded) {
     assert.ok(first, 'element present');
     return first;
   });
+  /** Like find, and keeps the app's own alerts that show meanwhile for the failure report: they close after 5 s. */
+  const alerts = new Set();
+  const arrives = css => eventually(async () => {
+    const [first] = await elements(css);
+    if (first) return first;
+    for (const id of await elements('[role="alert"]').catch(() => [])) {
+      const text = String(await command('GET', `/element/${id}/text`).catch(() => '')).slice(0, 100);
+      if (text) alerts.add(text);
+    }
+    return assert.fail('element present');
+  });
   const click = (css, using) => eventually(async () => command('POST', `/element/${await find(css, using)}/click`, {}));
   // Safari can drop or reorder keystrokes typed into a field Angular is still updating, so each field is read back
   // and typed again until it holds exactly the text (compared here only, never printed).
@@ -117,7 +129,12 @@ export function webDriver(driver, forwarded) {
       for (const id of await elements('[role="alert"], [role="status"]').catch(() => []))
         notes.push(String(await command('GET', `/element/${id}/text`).catch(() => '')).slice(0, 100));
       counts.push(`notes=${JSON.stringify(notes.filter(Boolean))}`);
+      if (alerts.size) counts.push(`alerts=${JSON.stringify([...alerts])}`);
       counts.push(`api=${JSON.stringify(forwarded.slice(-12))}`);
+      // A request that reached the front but has no answer yet, and the open dialog: whether its form is waiting for one.
+      counts.push(`unanswered=${JSON.stringify(forwarded.unanswered ?? [])}`);
+      for (const css of ['[role="dialog"]', '[role="dialog"] button[type="submit"]:disabled', '[role="dialog"] input:invalid'])
+        counts.push(`${css}=${(await elements(css).catch(() => [])).length}`);
       counts.push(`cookies=${(await command('GET', '/cookie').catch(() => [])).map(cookie => cookie.name).join(',')}`);
       let script;
       try {
@@ -128,7 +145,7 @@ export function webDriver(driver, forwarded) {
     } catch { return 'unknown'; }
   }
 
-  return { wd, command, elements, find, click, type, textOf, waitText, waitTextStarts, gone, path, keynestCookies,
+  return { wd, command, elements, find, arrives, click, type, textOf, waitText, waitTextStarts, gone, path, keynestCookies,
     start, end, where };
 }
 
@@ -159,6 +176,9 @@ export function json(method, route, body, bearer) {
     body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
+/** A route without the IDs in it. */
+const shown = route => route.replace(/\/[0-9a-f-]{36}(?=\/|$)/g, '/:id');
+
 /** The TLS front at https://localhost:8443; `forwarded` collects API paths, statuses and error codes only. */
 export async function front(certPath, keyPath, forwarded) {
   const root = resolve(fileURLToPath(new URL('../dist/manager-web/browser/', import.meta.url)));
@@ -170,6 +190,12 @@ export async function front(certPath, keyPath, forwarded) {
       if (route.startsWith('/api/v1/')) {
         const headers = {};
         for (const name of FORWARDED) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
+        const waiting = `${req.method} ${shown(route)}`;
+        (forwarded.unanswered ??= []).push(waiting);
+        res.on('close', () => {
+          forwarded.unanswered.splice(forwarded.unanswered.indexOf(waiting), 1);
+          if (!res.writableFinished) forwarded.push(`${waiting} closed without an answer`);
+        });
         const upstream = httpRequest(API + req.url, { method: req.method, headers, timeout: 30_000 }, reply => {
           // Which request headers a refusal saw (names only) and its fixed error code, never values or bodies.
           const seen = ['origin', 'sec-fetch-site', 'sec-fetch-mode', 'x-keynest-csrf', 'cookie', 'content-type']
@@ -182,12 +208,15 @@ export async function front(certPath, keyPath, forwarded) {
             if (reply.statusCode >= 400) {
               try { code = /^[a-zA-Z_]{1,40}$/.exec(String(JSON.parse(body).error ?? JSON.parse(body).code))?.[0] ?? ''; } catch { /* not JSON */ }
             }
-            forwarded.push(`${req.method} ${route.replace(/\/[0-9a-f-]{36}(?=\/|$)/g, '/:id')} ${reply.statusCode}${code ? ' ' + code : ''}${reply.statusCode >= 400 ? ' [' + seen + ']' : ''}`);
+            forwarded.push(`${req.method} ${shown(route)} ${reply.statusCode}${code ? ' ' + code : ''}${reply.statusCode >= 400 ? ' [' + seen + ']' : ''}`);
             res.writeHead(reply.statusCode, reply.headers);res.end(body);
           });
         });
         upstream.on('timeout', () => upstream.destroy());
-        upstream.on('error', () => { if (!res.headersSent) res.writeHead(502);res.end(); });
+        upstream.on('error', () => {
+          if (!res.headersSent && !res.destroyed) { forwarded.push(`${waiting} front-502`);res.writeHead(502); }
+          res.end();
+        });
         req.pipe(upstream);return;
       }
       const file = resolve(root, '.' + route);
@@ -202,6 +231,9 @@ export async function front(certPath, keyPath, forwarded) {
       res.setHeader('X-Content-Type-Options', 'nosniff');res.end(data);
     } catch { if (!res.headersSent) res.writeHead(500);res.end(); }
   });
+  // Node closes an idle connection after about 6 s. A browser that sends a POST on it just then can lose the request, and
+  // the app rightly doesn't repeat a sign-in. Typing into the form takes about that long, so used connections stay open.
+  server.keepAliveTimeout = 600_000;
   // Both loopback families where the host has IPv6, since Safari may try ::1 first for localhost.
   const listen = host => new Promise((done, reject) => {
     server.once('error', reject);server.listen({ port: 8443, host, ipv6Only: false }, () => { server.off('error', reject);done(); });
