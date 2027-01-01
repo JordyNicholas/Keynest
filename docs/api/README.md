@@ -47,6 +47,20 @@ New signup requires a complete valid installation SMTP configuration on the unre
 
 See [expiry inputs](../manager/vault.md#additive-api-contract), [native backup and schema](vault-portability.md), and [restore conflict resolution](../architecture/decisions/ADR-0016-restore-conflict-resolution.md).
 
+## Run tokens
+
+For [`keynest run`](../architecture/decisions/ADR-0043-keynest-run.md). Only the API is built so far. Off unless `KEYNEST_RUN_TOKENS_ENABLED=true`. Every answer is `no-store`, and a refusal is `{"error":"<code>"}`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/account/run-tokens` | The owner's tokens: name, items and variable names, dates and number of uses, never a token. Works whatever the switch says |
+| POST | `/account/run-tokens` | Make one, from a browser session, with the account password and, with two-step sign-in on, a code or a passkey. The token is in this answer only |
+| POST | `/account/run-tokens/{id}/revoke` | End one at once. Works whatever the switch says |
+| POST | `/run/secrets` | Takes a run token as the bearer and an empty body, and answers the secrets it covers, all or none. It takes no session, and no other route takes a run token |
+
+- **Make one:** `{"password": "…", "code": "123456", "name": "Website deploy", "expiresInDays": 30, "variables": [{"name": "DATABASE_PASSWORD", "itemId": "…"}]}`, with `"passkey"` in place of `"code"`, or neither with two-step sign-in off. `expiresInDays` is 1, 7, 30 or 90, and there are 1 to 25 variables, each item once. The passkey answers a check from `POST /browser/passkey-check` with the purpose `run-token`.
+- **Read secrets:** `401` means that the token is unknown, expired, revoked or unreadable, without saying which. `409 RUN_SECRET_UNAVAILABLE` lists in `variables` the names that couldn't be filled. `429` carries `Retry-After`. `503 RUN_UNAVAILABLE` means that trying later can help. A request from a web page is refused with `403`, and `404 RUN_TOKENS_DISABLED` means that the switch is off.
+
 ## Password tools
 
 | Method | Path | Purpose |

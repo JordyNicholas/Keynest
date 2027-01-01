@@ -177,7 +177,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.BrowserSessionTransactions",
-    "source_sha256": "d32d970ad21d0e766c9e88d6af4cac330cd920b1c1f4437af3ea244a94b509a9",
+    "source_sha256": "52958f153f882543b9ec0d330d0139230ed0910615561af95938c60c89b95a33",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -291,7 +291,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.PasswordChangeTransactions",
-    "source_sha256": "1904cf26bde4d65e816a29fdc975258b46ee6f1dc17f8d0c27e67edbcf4d69d0",
+    "source_sha256": "52a043d4b0a6d9eaf4f6b26b2b785d9b0682158bf534941e6303c78860740089",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -306,6 +306,14 @@
         "priority": 2,
         "method": "<init>",
         "field": "sessions",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "runTokens",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -314,7 +322,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.SessionRevocationTransactions",
-    "source_sha256": "efa1247d02230bfc6aba8f368e737deab656c905524125032c60335ba83fe0d3",
+    "source_sha256": "448a39a9918a7cb6491a506cf98d8179968adf0172c76259a64833fa2826d51e",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -329,6 +337,14 @@
         "priority": 2,
         "method": "<init>",
         "field": "sessions",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "runTokens",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -999,7 +1015,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultSealMigrator",
-    "source_sha256": "09753bbac332a7776f893fd3b6f05b58ec2aaecde97a05c28c467b67964845b3",
+    "source_sha256": "a5293ae0f598ac9f270bd352cfcdd62eb9d9a83b8a8ac12e33b5314fdaee4127",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1022,6 +1038,14 @@
         "priority": 2,
         "method": "<init>",
         "field": "savedAiKeys",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "runTokens",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -1061,7 +1085,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultDataKeyReseal",
-    "source_sha256": "354d9f7db4a4224c02b390315ab4a6ee1099159a098973a09275d4bfdb6397f6",
+    "source_sha256": "f952a2d60131aab9a59e73b5fe6b9e027ca732c35b55cf248ec8dcf719f60115",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1084,6 +1108,14 @@
         "priority": 2,
         "method": "<init>",
         "field": "savedAiKeys",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "runTokens",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -1283,7 +1315,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.security.SecurityEventLogger",
-    "source_sha256": "7fed2fed9cef624da0b436ab300daf32b5290bf710e72c07bcc72c7cb2ab7a36",
+    "source_sha256": "7edb91a727a4c74e5b27bd68138d3913fccc76e006a58c7fb563a1808b53062d",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1430,6 +1462,21 @@
         "count": 1,
         "reason": "managed-dependency"
       },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "secondFactors",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.RunTokenController",
+    "source_sha256": "6cda115952bd1a545d1cf7884f7c301acfe0e20ad516ba2c72e88821b607e914",
+    "findings": [
       {
         "type": "EI_EXPOSE_REP2",
         "priority": 2,

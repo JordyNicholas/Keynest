@@ -25,13 +25,19 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
   private final AuthService auth;
   private final RouteAccessCatalog catalog;
   private final BrowserCookieAuthority cookies;
+  private final RunTokenGate runTokens;
 
   public CentralAuthenticationFilter(AuthService auth, RouteAccessCatalog catalog) {
-    this(auth, catalog, null);
+    this(auth, catalog, null, null);
   }
 
-  /** {@code cookies} is present only when browser sessions are enabled (#413). */
-  CentralAuthenticationFilter(AuthService auth, RouteAccessCatalog catalog, BrowserCookieAuthority cookies) {
+  /**
+   * {@code cookies} is present only when browser sessions are enabled (#413); without {@code runTokens} the run route
+   * refuses every request.
+   */
+  CentralAuthenticationFilter(AuthService auth, RouteAccessCatalog catalog, BrowserCookieAuthority cookies,
+    RunTokenGate runTokens) {
+    this.runTokens = runTokens;
     this.auth = auth;
     this.catalog = catalog;
     this.cookies = cookies;
@@ -46,6 +52,7 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
     throws ServletException, IOException {
     request.removeAttribute(CHECKED);
     RequestOwner.clear(request);
+    RunTokenGate.clear(request);
     var path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication();
     if (!(path.value().equals("/api") || path.value().startsWith("/api/")) || CorsUtils.isPreFlightRequest(request)) {
       chain.doFilter(request, response);
@@ -54,6 +61,14 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
     var access = catalog.pathAccess(request.getMethod(), path);
     if (access == RouteAccessCatalog.Access.PUBLIC) {
       chain.doFilter(request, response);
+      return;
+    }
+    if (access == RouteAccessCatalog.Access.RUN_TOKEN) {
+      // ADR-0043 §4: decided apart from sessions, so a session never opens this route and a run token never signs in.
+      if (runTokens == null)
+        refuse(response, path.value());
+      else
+        runTokens.filter(request, response, chain);
       return;
     }
     var headers = Collections.list(request.getHeaders(HttpHeaders.AUTHORIZATION));

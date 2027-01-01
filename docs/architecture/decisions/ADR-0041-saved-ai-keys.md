@@ -10,6 +10,8 @@ The owner asked for it while running that test: a Google key used in one AI form
 
 **Amended by [ADR-0042](ADR-0042-any-ai-provider.md) (owner decision D42, December 31, 2026), step 2.** The key check of §4 has one address per listed provider. For Anthropic it is `GET https://api.anthropic.com/v1/models/{model}` with the key in `x-api-key`: 200 accepts the key, 401 refuses it, and anything else saves it unchecked. **Step 3:** Mistral, Groq, Kimi and DeepSeek are asked for their list of models, and OpenRouter for the key's own details, because a model's name can hold a `/`. Only the status is read. **Step 4:** a server the operator added isn't asked, so its key is saved unchecked. With keys, its ID holds a digest of its address and model, so a key saved for one can't be opened for another. No key can be saved for a server that needs none.
 
+**Amended by [ADR-0043](ADR-0043-keynest-run.md) (owner decision D43, December 31, 2026).** The count of five wrong answers in §5 is shared with making a run token, so wrong answers in either place close both.
+
 ## Context
 
 - **Today a key is used once.** Both AI forms send it in `X-Keynest-AI-Key` for one request and clear it. The server holds it in `ProviderCredential` for that request. Nothing is saved, so the owner pastes it every time, through the clipboard.

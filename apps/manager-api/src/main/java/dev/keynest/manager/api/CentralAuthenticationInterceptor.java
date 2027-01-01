@@ -51,6 +51,13 @@ public class CentralAuthenticationInterceptor implements HandlerInterceptor {
       throw deny(response);
     if (route.access() == RouteAccessCatalog.Access.PUBLIC)
       return true;
+    if (route.access() == RouteAccessCatalog.Access.RUN_TOKEN) {
+      // Only the filter's own gate sets this, for a well-formed run token (ADR-0043 §4).
+      noStore(response);
+      if (RunTokenGate.presented(request).isEmpty())
+        throw deny(response);
+      return true;
+    }
     var headers = Collections.list(request.getHeaders(HttpHeaders.AUTHORIZATION));
     if (route.access() == RouteAccessCatalog.Access.OPTIONAL_BEARER && headers.isEmpty())
       return true;
