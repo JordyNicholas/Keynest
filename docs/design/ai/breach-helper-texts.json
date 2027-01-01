@@ -206,9 +206,7 @@
         "sun"
       ],
       "text": "Dear customer, your login for plumeria.example may have been seen by others. Please choose a new password. This affects everyone who signed in from a shared computer. Sunday support hours are 9 to 5.",
-      "gone": [
-        "Dear customer"
-      ],
+      "gone": [],
       "stay": [
         "plumeria.example",
         "Sunday"

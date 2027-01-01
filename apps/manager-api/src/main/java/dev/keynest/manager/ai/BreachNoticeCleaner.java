@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -55,8 +56,10 @@ final class BreachNoticeCleaner {
   private static final String PLACEHOLDER = "\\[(?:link|email|username|number|code|name)\\]";
   private static final Pattern PLACEHOLDERS = Pattern.compile(PLACEHOLDER);
   private static final String HOST = "(?:[\\p{L}\\p{N}][\\p{L}\\p{N}_-]{0,62}\\.){1,10}(?:\\p{L}{2,24}|(?i:xn--)[a-zA-Z0-9-]{2,59})";
+  /** What starts like a whole date, in digits. */
+  private static final String SOME_DATE = "(?:\\d{1,2}[./-]\\d{1,2}[./-](?:\\d{4}|\\d{2})|\\d{1,2}[./-]\\d{4}|\\d{4}[./-]\\d{1,2}(?:[./-]\\d{1,2})?)(?![./-]?\\d)";
   /** The rest of a link that a line break cut in two: a next line that starts with more of an address or a long code. */
-  private static final String NEXT_LINE = "(?:\\n(?!" + PLACEHOLDER
+  private static final String NEXT_LINE = "(?:\\n(?!" + SOME_DATE + "|" + PLACEHOLDER
     + ")(?=[^\\s=&%/?#_]{0,200}[=&%/?#_]|\\S{20,}+(?:\\n|$)|(?=\\S{0,60}\\d)\\S{8,}+(?:\\n|$))\\S++)*+";
   private static final Pattern URL = rule("(?:[a-zA-Z][a-zA-Z0-9+.-]{1,20}://|"
     + "(?<![\\p{L}\\p{N}])(?i:mailto|tel|sms):(?=\\S)|(?<![\\p{L}\\p{N}])(?i:www)\\.)\\S++" + NEXT_LINE);
@@ -70,46 +73,69 @@ final class BreachNoticeCleaner {
   /** A link to a machine without a site name: an IP address, or any name with a port and a path. */
   private static final Pattern MACHINE = rule(
     "(?<![\\p{L}\\p{N}.])(?:\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d{1,5})?|(?i:localhost)(?::\\d{1,5})?"
-      + "|[\\p{L}][\\p{L}\\p{N}-]{0,62}:\\d{2,5})[/?#]\\S++" + NEXT_LINE);
-  private static final Pattern GREETING = rule("(?im:^([ >*]*(?:hi|hello|hey|dear|ol[áa]|oi|prezad[oa]|car[oa]|hola|"
-    + "estimad[oa]|bonjour|cher|chère|hallo|liebe|lieber|sehr geehrter?|ciao|gentile),?[ ]+)"
-    + "([^\\s,:!]{1,40}(?:[ ]+[^\\s,:!]{1,40}){0,3})(?=[ ]*(?:[,:!]|$)))");
+      + "|[\\p{L}][\\p{L}\\p{N}-]{0,62}:(?!" + SOME_DATE + ")\\d{2,5})[/?#]\\S++" + NEXT_LINE);
+  private static final Pattern GREETING = rule(
+    "(?imu:^([ *]*(?:hi|hello|hey|dear|ol[áa]|oi|prezad[oa]s?|car[oa]s?|hola|"
+      + "estimad[oa]|bonjour|cher|chère|hallo|liebe|lieber|sehr geehrter?|guten tag|ciao|gentile|good (?:morning|afternoon|evening)|"
+      + "bom dia|boa (?:tarde|noite)|buen(?:os|as) (?:d[íi]as|tardes|noches))(?:[(/][aor]s?\\)?)?,?[ ]+)"
+      + "((?:(?:mr|mrs|ms|mx|miss|dr|sr|sra|srta|dona|and|e|y|&)\\.?[ ]+){0,4}[^\\s,:!]{1,40}(?:[ ]+[^\\s,:!]{1,40}){0,3})(?=[ ]*(?:[,:!]|$)))");
+  /** "Dear Acme customer" names no person, and may be where the company is named. */
+  private static final Pattern ANYONE = Pattern.compile(
+    "(?iu).*(?<!\\p{L})(?:customers?|members?|users?|clients?|subscribers?|all|everyone|there|clientes?|usu[áa]ri[oa]s?|tod[oa]s)");
   private static final String DAY_FIRST = "\\d{1,2}(?<by>[./-])\\d{1,2}\\k<by>(?:\\d{4}|\\d{2})";
   private static final String YEAR_FIRST = "\\d{4}(?<sep>[./-])\\d{1,2}\\k<sep>\\d{1,2}";
   /** A whole date, not a part of a longer number. */
   private static final Pattern DATE = Pattern.compile("(?<![\\d+(])(?<!\\d[ ./,-])(?:" + YEAR_FIRST + "|" + DAY_FIRST
     + "|\\d{1,2}/\\d{4}|\\d{4}-\\d{2})(?![./-]?\\d)(?! \\d{5})");
   private static final Pattern NUMBER_RUN = Pattern.compile(
-    "[+(]{0,2}\\d++(?:(?:[ ,\\n]|:(?=\\d{3})|[ \\n]?[./()*#|_~\\u00b7\\u2022\\u2010-\\u2015\\u2212-]{1,3}[ \\n]?)\\d++)*+");
+    "[+(]{0,2}\\d++(?:(?:[ ,\\n]|(?<=\\d{3})[,;][ \\n](?=\\d{3})|[:;'=](?=\\d{3})|[ \\n]?[./()*#|_~\\u00b7\\u2022\\u2010-\\u2015\\u2212-]{1,3}[ \\n]?)\\d++)*+");
   /** The last digits of a card or an identity number: "XXX-XX-5521", "**** 4242" or "ending in 4242". */
   private static final Pattern LAST_DIGITS = rule(
-    "((?<![\\p{L}\\p{N}])[xX*\u2022#][xX*\u2022# .\\n-]{1,30}|\\.{3}|(?iu:(?<![\\p{L}\\p{N}])(?:"
-      + "(?:ending|ends|ended|terminad[oa]|terminando|final|finais)(?:[ \\n](?:in|with|em|con|en))?"
+    "((?<![\\p{L}\\p{N}])[xX*\\u2022#]{2}[xX*\\u2022# .\\n-]{0,28}|\\.{3}|(?iu:(?<![\\p{L}\\p{N}])(?:"
+      + "(?:ending|ends|terminad[oa]|terminando|final|finais)(?:[ \\n](?:in|with|em|con|en))?"
       + "|(?:last|\u00faltimos|final)[ \\n](?:four|4|quatro|cuatro)(?:[ \\n](?:digits|numbers|d\u00edgitos|n\u00fameros))?"
-      + "(?:[ \\n](?:are|is|were|s\u00e3o|son))?):?[ \\n]))\\d{2,5}(?!\\d)");
+      + "(?:[ \\n](?:are|is|were|s\u00e3o|son))?):?[ \\n]))(?!" + SOME_DATE + "|\\d{1,3},\\d{3})(\\d{3,5})(?!\\d)");
   private static final Pattern DATE_OR_NUMBER = rule("(" + DATE.pattern() + ")|(" + NUMBER_RUN.pattern() + ")");
   /** A year at the start or the end of a run, set apart from the rest by a space or a line break. */
   private static final Pattern YEAR_FIRST_IN_RUN = Pattern.compile("(?s)(\\d{4})([^\\d]*[ \\n][^\\d]*)(.+)");
   private static final Pattern YEAR_LAST_IN_RUN = Pattern.compile("(?s)(.*\\d[^\\d ]*?)([^\\d]*[ \\n][^\\d]*)(\\d{4})");
-  private static final Pattern YEAR_RANGE = Pattern.compile("(\\d{4})[ ]?[/\\u2010-\\u2015-][ ]?(\\d{4})");
+  private static final Pattern YEARS = Pattern.compile("\\d{4}(?:[ ,\\n/\\u2010-\\u2015-]{1,3}\\d{4})++");
   private static final Pattern OLD_YEAR = rule("(?<![\\p{L}\\p{N}])((?:19|20)\\d{2})(?![\\p{L}\\p{N}])");
   private static final Pattern SAID = rule(
     "(?iu:(?<![\\p{L}\\p{N}])((?:password|passcode|passphrase|pin|code|otp|token|"
-      + "senha|código|contraseña|mot de passe|passwort|kennwort)(?:[ ]?[:=][ ]?\\n?|[ ](?:is|was|é|es|est|ist)[ ]?:?\\s))"
+      + "senha|código|contraseña|mot de passe|passwort|kennwort)(?:[ ]?[:=][ ]?\\n{0,2}|[ ](?:is|was|é|es|est|ist)[ ]?:?\\s))"
       + "([\"'\\u2018-\\u201f]?\\S{3,128}))");
+  /** What a list of exposed data says after "Password:" instead of one. */
+  private static final Set<String> NO_CODE = Set.of("not", "no", "non", "none", "never", "yes", "encrypted", "hashed",
+    "exposed", "affected", "n\u00e3o", "nao", "nunca", "sim", "nicht", "criptografada", "expuesta", "exposta");
   private static final Pattern WORD = rule("[\\p{L}\\p{N}][\\p{L}\\p{N}_+=~$%^*#-]{5,}");
   /** Dates such as 3-Mar-2026, and hashing and encryption methods: a notice may hold them, and they look like codes. */
   private static final Pattern ORDINARY = Pattern.compile(
     "(?iu)\\d{1,2}(?:st|nd|rd|th)?-\\p{L}{3,12}-(?:\\d{2}|\\d{4})|(?:hmac-|pbkdf2-?(?:with-?)?)?(?:sha-?\\d(?:-?\\d{3})?|sha-?\\d{3}|md5|aes-?\\d{3}(?:-[a-z]{3})?|"
       + "rsa-?\\d{4}|pbkdf2|argon2id?|bcrypt|scrypt)");
 
-  private static final Map<String, String> NAMED = Map.of("amp", "&", "nbsp", " ", "commat", "@", "period", ".", "sol",
-    "/", "colon", ":", "lowbar", "_", "hyphen", "-", "apos", "'", "quot", "\"");
-  private static final Pattern ENTITY = Pattern
-    .compile("&(?:#(\\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|(?i:(" + String.join("|", NAMED.keySet()) + ")));");
+  /** The names of the characters from U+00C0 to U+00FF in HTML, in order. */
+  private static final String LATIN = "Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave "
+    + "Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig "
+    + "agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde "
+    + "ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml";
+  private static final Map<String, String> NAMED = named();
+  private static final Pattern ENTITY = Pattern.compile("&(?:#(\\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z]{2,8}));");
+  /** Tags inside a line, then table cells, then the ones that start a new line. */
+  private static final Pattern TAG = Pattern
+    .compile("(?i)</?(?:(wbr|span|b|i|u|s|em|strong|font|a|small|big|sup|sub|code|mark|img|o:p)|(td|th)|"
+      + "(?:p|div|br|hr|tr|table|tbody|thead|ul|ol|li|h[1-6]|html|head|body|title|center|section|blockquote|pre))(?:[ \\n/][^<>]*+)?>");
+  private static final Pattern QUOTED = Pattern.compile("(?m)^[ ]?(?:>[ ]?+)++");
   /** "(at)" and "[dot]", which hide an address or a link from programs. */
   private static final Pattern HIDDEN_SIGN = Pattern
     .compile("\\s?[\\[({]\\s?(?:((?i:at|arroba)|@)|(?i:dot|ponto|punto)|\\.)\\s?[\\])}]\\s?");
+
+  /** "COVID-19-related": words and short numbers, no mix of the two between dashes. */
+  private static final Pattern DASHED = Pattern.compile("(?:\\p{L}{2,}|\\d{1,2})(?:-(?:\\p{L}{3,}+|\\d{1,2}))++");
+  /** The start of an address that names a mailbox and not a person; the whole address still goes. */
+  private static final Set<String> MAILBOXES = Set.of("info", "mail", "email", "contact", "support", "hello", "admin",
+    "account", "accounts", "service", "security", "user", "team", "office", "sales", "billing", "help", "news",
+    "contato", "suporte", "noreply", "no-reply", "password", "data", "breach");
 
   private final List<String> usernames;
   private final int year;
@@ -142,6 +168,17 @@ final class BreachNoticeCleaner {
     return new AiBreachNoticeService.Removed(links, emails, names, numbers, codes, people);
   }
 
+  private static Map<String, String> named() {
+    Map<String, String> named = new HashMap<>(Map.of("amp", "&", "nbsp", " ", "commat", "@", "period", ".", "sol", "/",
+      "colon", ":", "lowbar", "_", "hyphen", "-", "apos", "'", "quot", "\""));
+    named.putAll(Map.of("lt", "<", "gt", ">", "shy", "", "zwj", "", "zwnj", "", "ndash", "\u2013", "mdash", "\u2014",
+      "lsquo", "\u2018", "rsquo", "\u2019", "middot", "\u00b7"));
+    String[] latin = LATIN.split(" ");
+    for (int i = 0; i < latin.length; i++)
+      named.put(latin[i], Character.toString(0xc0 + i));
+    return Map.copyOf(named);
+  }
+
   /** HTML's way of writing a character, such as {@code &#64;} for @, as the character. */
   private static String written(String pasted) {
     if (pasted.indexOf('&') < 0)
@@ -149,7 +186,8 @@ final class BreachNoticeCleaner {
     return ENTITY.matcher(pasted).replaceAll(entity -> {
       String name = entity.group(3);
       if (name != null)
-        return Matcher.quoteReplacement(NAMED.get(name.toLowerCase(Locale.ROOT)));
+        return Matcher.quoteReplacement(
+          NAMED.getOrDefault(name, NAMED.getOrDefault(name.toLowerCase(Locale.ROOT), entity.group())));
       int code = entity.group(1) != null ? Integer.parseInt(entity.group(1)) : Integer.parseInt(entity.group(2), 16);
       return Character.isValidCodePoint(code) ? Matcher.quoteReplacement(Character.toString(code)) : "";
     });
@@ -176,9 +214,13 @@ final class BreachNoticeCleaner {
         kept.appendCodePoint(c);
     });
     // Taking characters out can leave letters that compose with each other; the second round settles them.
-    return HIDDEN_SIGN.matcher(Normalizer.normalize(kept, Normalizer.Form.NFKC))
-      .replaceAll(sign -> sign.group(1) != null ? "@" : ".").replaceAll(" {2,}", " ").replaceAll(" ?\n ?", "\n")
-      .replaceAll("\n{3,}", "\n\n").strip();
+    String one = Normalizer.normalize(kept, Normalizer.Form.NFKC);
+    // Pasted HTML: a tag inside a value would hide it, and a tag around a paragraph hides where a line starts.
+    if (one.indexOf('<') >= 0)
+      one = TAG.matcher(one).replaceAll(tag -> tag.group(1) != null ? "" : tag.group(2) != null ? " " : "\n");
+    // So do the marks of a quoted or forwarded message.
+    return HIDDEN_SIGN.matcher(QUOTED.matcher(one).replaceAll("")).replaceAll(sign -> sign.group(1) != null ? "@" : ".")
+      .replaceAll(" {2,}", " ").replaceAll(" ?\n ?", "\n").replaceAll("\n{3,}", "\n\n").strip();
   }
 
   private String pass(String text) {
@@ -197,12 +239,15 @@ final class BreachNoticeCleaner {
     });
     next = withoutUsernames(next);
     next = replace(GREETING, next, found -> {
-      if (PLACEHOLDERS.matcher(found.group(2)).matches())
+      if (PLACEHOLDERS.matcher(found.group(2)).matches() || ANYONE.matcher(found.group(2)).matches())
         return found.group();
       people++;
       return found.group(1) + NAME;
     });
     next = replace(LAST_DIGITS, next, found -> {
+      // "An access ending in 2026", or the year in bold; a longer row of signs before it hides a card's first digits.
+      if (year(found.group(2)) && !found.group(1).matches("(?s).*[xX*\\u2022#]{3}.*|\\.{3}"))
+        return found.group();
       numbers++;
       return found.group(1) + NUMBER;
     });
@@ -346,7 +391,7 @@ final class BreachNoticeCleaner {
 
   private String number(Found found) {
     String text = found.group();
-    if (found.group(1) != null ? recentDate(text) : digits(text) < LONG_NUMBER || yearRange(text))
+    if (found.group(1) != null ? recentDate(text) : digits(text) < LONG_NUMBER || years(text))
       return text;
     if (found.group(1) == null) {
       // "2026 40" in "In 2026 40 million accounts": the year stays, and so does a short number beside it.
@@ -354,17 +399,17 @@ final class BreachNoticeCleaner {
       if (first.matches() && year(first.group(1)) && apart(first.group(2), first.group(3)))
         return first.group(1) + first.group(2) + besideYear(first.group(3));
       Matcher last = YEAR_LAST_IN_RUN.matcher(text);
-      if (last.matches() && year(last.group(3)) && apart(last.group(2), last.group(1)))
-        return besideYear(last.group(1)) + last.group(2) + last.group(3);
+      if (last.matches() && year(last.group(3)) && digits(last.group(1)) <= 2)
+        return last.group(1) + last.group(2) + last.group(3);
     }
     numbers++;
     // A bracket opened just before the number closes after it, outside the match.
     return text.startsWith("(") && !text.contains(")") ? "(" + NUMBER : NUMBER;
   }
 
-  /** Whether a year and the digits beside it are two things: another line, or too few digits for a long number. */
+  /** Whether a year and the digits beside it are two things, such as "2026 40 million" or a year that ends a line. */
   private static boolean apart(String between, String rest) {
-    return between.indexOf('\n') >= 0 || digits(rest) < LONG_NUMBER;
+    return digits(rest) <= 2 || between.indexOf('\n') >= 0;
   }
 
   private String besideYear(String rest) {
@@ -378,9 +423,9 @@ final class BreachNoticeCleaner {
     return text.chars().filter(c -> c >= '0' && c <= '9').count();
   }
 
-  private boolean yearRange(String run) {
-    Matcher range = YEAR_RANGE.matcher(run);
-    return range.matches() && year(range.group(1)) && year(range.group(2));
+  /** "2024-2025" or "2024, 2025": nothing but recent years. */
+  private boolean years(String run) {
+    return YEARS.matcher(run).matches() && Pattern.compile("[^0-9]+").splitAsStream(run).allMatch(this::year);
   }
 
   private boolean year(String text) {
@@ -429,7 +474,8 @@ final class BreachNoticeCleaner {
     if (PLACEHOLDERS.matcher(value).lookingAt())
       return found.group();
     boolean named = before.indexOf(':') >= 0 || before.indexOf('=') >= 0;
-    if (bare.isEmpty() || !named && bare.chars().skip(1).allMatch(c -> Character.isLowerCase(c) || c == '-'))
+    if (bare.isEmpty() || NO_CODE.contains(bare.toLowerCase(Locale.ROOT))
+      || !named && bare.chars().skip(1).allMatch(c -> Character.isLowerCase(c) || c == '-'))
       return found.group();
     codes++;
     return before + CODE + value.substring(bare.length());
@@ -452,7 +498,7 @@ final class BreachNoticeCleaner {
       return false;
     int turns = 0, humps = 0;
     boolean letters = false, digits = false;
-    int last = 0;
+    int last = 0, most = 0, row = 0;
     for (int i = 0; i < word.length(); i++) {
       char c = word.charAt(i);
       int kind = Character.isDigit(c) ? 2 : Character.isLetter(c) ? 1 : 0;
@@ -462,12 +508,15 @@ final class BreachNoticeCleaner {
         if (last != 0 && last != kind)
           turns++;
         last = kind;
+        row = kind == 2 ? row + 1 : 0;
+        most = Math.max(most, row);
       }
       if (i > 0 && Character.isUpperCase(c) && Character.isLowerCase(word.charAt(i - 1)))
         humps++;
     }
     if (letters && digits)
-      return turns >= 2 || word.length() >= 16;
+      // One digit between two words is a name, such as Jet2holidays, and so are words and short numbers with dashes.
+      return !DASHED.matcher(word).matches() && (turns >= 3 || turns == 2 && most > 1 || word.length() >= 16);
     return word.length() >= 32 && word.indexOf('-') < 0 || humps >= 4;
   }
 
@@ -483,7 +532,7 @@ final class BreachNoticeCleaner {
       all.add(folded);
       // "Hello jordy" in a notice to jordy@example.com: the part before the @ is as telling as the address.
       int at = folded.indexOf('@');
-      if (at >= LOCAL_PART)
+      if (at >= LOCAL_PART && !MAILBOXES.contains(folded.substring(0, at)))
         all.add(folded.substring(0, at));
     }
     return all.stream()

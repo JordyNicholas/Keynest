@@ -91,7 +91,8 @@ class BreachNoticeCleanerTest {
   @ValueSource(strings = {"jo@acme.com", "jo.b+news@mail.acme.co.uk", "JO@ACME.COM", "jo\u00ad@acme.com",
     "j***o@acme.com", "jo＠acme.com", "jo@localhost", "jo@\nacme.com", "jo\n@acme.com", "jo @ acme.com",
     "jo at acme dot com", "jo (at) acme.com", "jo [at] acme [dot] com", "jo&#64;acme.com", "jo&#x40;acme&period;com",
-    "jo&amp;#64;acme.com"})
+    "jo&amp;#64;acme.com", "jo<wbr>@acme.com", "jo<span class=\"x\">@</span>acme.com", "jo@\n> acme.com",
+    "<a href=\"https://acme.com/a\">jo@acme.com</a>"})
   void emailAddressesGo(String address) {
     assertThat(clean("Sent to " + address + " today").text()).isEqualTo("Sent to [email] today");
   }
@@ -115,7 +116,8 @@ class BreachNoticeCleanerTest {
   @CsvSource(delimiter = '|', value = {"blue-jay7|blue-~jay7", "blue-jay7|blue~-jay7", "blue-jay7|blue\u2011jay7",
     "blue-jay7|blue\u2013jay7", "blue-jay7|BLUE - JAY7", "john smith99|John~Smith99", "john smith99|johnsmith99",
     "jordy_nicholas|jordy_~nicholas", "jordynicholas|jordy~nicholas", "o'brien|o\u2019brien", "o\u2019brien|O'Brien",
-    "marina|marina", "jo 77|jo~77"})
+    "marina|marina", "jo 77|jo~77", "jo\u00e3osilva|jo&atilde;osilva", "jo_77|jo&shy;_77",
+    "jordy_nicholas|jordy_~> nicholas", "jo_77|jo<b>_77</b>"})
   void aSavedUsernameGoesHoweverItIsWritten(String username, String written) {
     assertThat(clean("It is " + written.replace('~', '\n') + " here", username).text()).startsWith("It is [username]")
       .endsWith("here").doesNotContainIgnoringCase("jo");
@@ -140,7 +142,9 @@ class BreachNoticeCleanerTest {
     "(415) 555-0134", "+44 (0)20 7946 0958", "123456", "123 456", "123.456.789-09", "192.168.10.24", "1988-04-03",
     "03/04/1988", "3.4.88", "98765-4321", "20-45-63 12345678", "٤١١١١١١١", "４１１１ １１１１", "4111\n1111\n1111\n1111",
     "(415) 555-\n0134", "(415)\n555-0134", "4111|1111|1111|1111", "4111:1111:1111:1111", "4111_1111_1111_1111",
-    "4111\u00b71111\u00b71111", "4111~1111~1111", "4111\u22121111"})
+    "4111\u00b71111\u00b71111", "4111~1111~1111", "4111\u22121111", "4111, 1111, 1111, 1111", "4111;1111;1111",
+    "4111'1111'1111", "4111=1111=1111", "555 2015", "2024 981", "<b>4111</b> <b>1111</b>", "4111<wbr>1111",
+    "4111\n> 1111\n> 1111"})
   void longNumbersGo(String number) {
     String cleaned = clean("It is " + number + " here").text();
     assertThat(cleaned).contains("[number]").endsWith(" here").doesNotContainPattern("\\d{3}");
@@ -149,11 +153,33 @@ class BreachNoticeCleanerTest {
   @ParameterizedTest
   @CsvSource(delimiter = '|', value = {"card ending in 4242.|card ending in [number].",
     "SSN XXX-XX-5521|SSN XXX-XX-[number]", "card **** 4242|card **** [number]", "card •••• 4242|card •••• [number]",
-    "cartão final 4242|cartão final [number]", "a plan ending in 2026 or later|a plan ending in [number] or later",
+    "cartão final 4242|cartão final [number]", "a plan ending in 2026 or later|a plan ending in 2026 or later",
+    "card **** 2024|card **** [number]",
+    "began on 01/02/2026 and ended 03/19/2026.|began on 01/02/2026 and ended 03/19/2026.",
+    "an access ending 19 March 2026|an access ending 19 March 2026", "ending 03/19/2026|ending 03/19/2026",
+    "terminado em 19/03/2026|terminado em 19/03/2026", "* 2026-03-01: first access|* 2026-03-01: first access",
+    "\u2022 19 March 2026: letters|\u2022 19 March 2026: letters", "\u2022 12,500 customers|\u2022 12,500 customers",
+    "**2026-03-19** we found|**2026-03-19** we found", "**2026** was|**2026** was", "## 12,500 people|## 12,500 people",
     "card ...4242|card ...[number]", "last four digits 4242|last four digits [number]",
     "ending: 4242|ending: [number]"})
   void theLastDigitsOfACardOrAnIdentityNumberGo(String text, String cleaned) {
     assertThat(clean(text).text()).isEqualTo(cleaned);
+  }
+
+  @ParameterizedTest
+  @CsvSource(delimiter = '/', value = {"> https:||acme.com|f|AbCdEfGhIjKl~> MnOpQrSt~~|AAAA|Rg?u=JoSilva/[link]",
+    "https:||acme.com|incident~19|03|2026 - we found it/[link]~19|03|2026 - we found it",
+    "https:||acme.com|incident~2026-03-19/[link]~2026-03-19", "Date:03|19|2026/Date:03|19|2026",
+    "Data do incidente:19|03|2026/Data do incidente:19|03|2026"})
+  void aDateBesideALinkOrAColonStays(String text, String cleaned) {
+    assertThat(clean(text.replace("~~", "\u0001").replace('~', '\n').replace("\u0001", "~~").replace('|', '/')).text())
+      .isEqualTo(cleaned.replace('~', '\n').replace('|', '/'));
+  }
+
+  @Test
+  void theStartOfAnAddressThatNamesAMailboxStays() {
+    assertThat(clean("Contact support about your account", "support@jo.example", "account@jo.example").text())
+      .isEqualTo("Contact support about your account");
   }
 
   @ParameterizedTest
@@ -165,9 +191,11 @@ class BreachNoticeCleanerTest {
   }
 
   @ParameterizedTest
-  @CsvSource(delimiter = '/', value = {"phone 2012 3456/phone 2012 [number]", "ref 2024 12345/ref 2024 [number]",
-    "ref 12345 2024/ref [number] 2024", "on March 3, 2026~1-800-555-0188/on March 3, 2026~[number]",
-    "in 2026~120 Harbor Street/in 2026~120 Harbor Street", "ref 2024 123456/ref [number]"})
+  @CsvSource(delimiter = '/', value = {"phone 2012 3456/phone [number]", "ref 2024 12345/ref [number]",
+    "ref 12345 2024/ref [number]", "In 2026 40 million/In 2026 40 million",
+    "in 2024, 2025 and 2026/in 2024, 2025 and 2026", "May 30, 2026/May 30, 2026",
+    "on March 3, 2026~1-800-555-0188/on March 3, 2026~[number]", "in 2026~120 Harbor Street/in 2026~120 Harbor Street",
+    "ref 2024 123456/ref [number]"})
   void aYearBesideADifferentNumberStaysAlone(String text, String cleaned) {
     assertThat(clean(text.replace('~', '\n')).text()).isEqualTo(cleaned.replace('~', '\n'));
   }
@@ -176,6 +204,12 @@ class BreachNoticeCleanerTest {
   void anOldYearGoesBecauseItMayBeADateOfBirth() {
     assertThat(clean("born April 3, 1988, member since 2009").text())
       .isEqualTo("born April 3, [number], member since [number]");
+  }
+
+  @Test
+  void aPasswordUnderItsNameGoes() {
+    assertThat(clean("Your temporary password:\n\nhunterbunny\n\nBye").text())
+      .isEqualTo("Your temporary password:\n\n[code]\n\nBye");
   }
 
   @ParameterizedTest
@@ -187,14 +221,19 @@ class BreachNoticeCleanerTest {
     "Use f47ac10b-58cc-4372-a567-0e02b2c3d479 now|Use [code] now",
     "hashed with PBKDF2-SHA256 and AES-256-GCM|hashed with PBKDF2-SHA256 and AES-256-GCM",
     "23andMe, 1Password and Office365|23andMe, 1Password and Office365",
-    "a third-party, 30-day review|a third-party, 30-day review"})
+    "a third-party, 30-day review|a third-party, 30-day review",
+    "Jet2holidays and Log4Shell, COVID-19-related|Jet2holidays and Log4Shell, COVID-19-related",
+    "Password: not affected|Password: not affected", "Senha: n\u00e3o exposta|Senha: n\u00e3o exposta"})
   void codesAndPasswordsGoAndOrdinaryWordsStay(String text, String cleaned) {
     assertThat(clean(text).text()).isEqualTo(cleaned);
   }
 
   @ParameterizedTest
   @CsvSource(delimiter = '|', value = {"Dear Ana Maria de Souza,|Dear [name],", "Hi Jo!|Hi [name]!",
-    "Olá, João,|Olá, [name],", "> Hello Jo|> Hello [name]",
+    "Olá, João,|Olá, [name],", "> Hello Jo|Hello [name]", "Prezado(a) Jo Silva,|Prezado(a) [name],",
+    "OL\u00c1 JO\u00c3O,|OL\u00c1 [name],", "Bom dia, Jo,|Bom dia, [name],", "Good morning Jo,|Good morning [name],",
+    "Dear Mr. and Mrs. Jo P. Smith,|Dear [name],", "<p>Dear Jo,</p>|Dear [name],",
+    "Dear Acme customer,|Dear Acme customer,", "Hi there,|Hi there,",
     "Hello, we are writing because something happened at Acme.|Hello, we are writing because something happened at Acme."})
   void theNameInAGreetingGoes(String text, String cleaned) {
     assertThat(clean(text).text()).isEqualTo(cleaned);
@@ -206,7 +245,8 @@ class BreachNoticeCleanerTest {
     String[] pieces = {"jo", "@", ".", "acme.com", "/", "https://", "www.", " ", "\n", "4", "12", "2026", "1988", "-",
       ":", "password", "[", "]", "[link]", "[email", "link]", "é", "\u0301", "\u200b", "ﬁ", "½", "Dear ", ",",
       "code is ", "aB3", "xY9z", "(", ")", "+", "jo_77", "İ", "１２", "#", "\"", "=", "a\u0300", "㎏", "\ud800", "|",
-      "(at)", "[dot]", "&#64;", " at ", " dot ", "~", "_", "\u2011", "ending in ", "last four ", "..."};
+      "(at)", "[dot]", "&#64;", " at ", " dot ", "~", "_", "\u2011", "ending in ", "last four ", "...", "<b>", "<br>",
+      "<", ">", "&atilde;", "\n> ", "; ", "'"};
     Random random = new Random(45);
     for (int round = 0; round < 20_000; round++) {
       StringBuilder text = new StringBuilder();
@@ -231,7 +271,8 @@ class BreachNoticeCleanerTest {
     clean("The quick brown fox was affected by a breach. ".repeat(650), many);
     for (String unit : List.of("a", "1", "a.", "1 ", "1.", "a-", "(", "@", "a@", "https:", "Hi a ", "password:", "[",
       "www.", "1-", "aB", "\n", "a1", "1\n", "2.1.3 ", "03/03/2026 ", "4242-", "2026 ", "a\n@", "a.b/\n", "1|", "x.",
-      "www.a\n", "a at b ", "&amp;", "a dot ", "1.1.1.1", "[dot]", "a_")) {
+      "www.a\n", "a at b ", "&amp;", "a dot ", "1.1.1.1", "[dot]", "a_", "2026, ", "2026-", ">", "> ", "<b>", "ab-",
+      "<a ", "4111;", "Dear a. b ")) {
       String text = unit.repeat(30_000 / unit.length());
       clean(text, "a", "1");
       // Without usernames, which would take the digits out before the number rules see them.

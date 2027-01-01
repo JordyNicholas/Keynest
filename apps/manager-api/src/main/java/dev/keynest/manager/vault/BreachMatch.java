@@ -48,8 +48,10 @@ final class BreachMatch {
       List<String> words = words(name);
       if (words.isEmpty())
         continue;
-      this.names.add(words);
-      brands.add(String.join("", words));
+      for (List<String> form : List.of(words, words(name, true))) {
+        this.names.add(form);
+        brands.add(String.join("", form));
+      }
       // A company that calls itself by its site's name, such as "Booking.com B.V.".
       for (String word : name.strip().split("[\\s,]+")) {
         String host = host(word);
@@ -65,24 +67,26 @@ final class BreachMatch {
     if (host != null) {
       for (String site : sites) {
         if (host.equals(site) || !HOSTING.contains(site) && host.endsWith("." + site)
-          || !HOSTING.contains(host) && site.endsWith("." + host))
+          || !HOSTING.contains(host) && !registry(host) && site.endsWith("." + host))
           return Strength.SITE;
       }
       if (brands.contains(brand(host)))
         return Strength.NAME;
     }
     List<String> labelWords = words(label);
+    List<String> written = words(label, true);
     String whole = String.join("", labelWords);
     // The label of an item without an address is often the site's name itself.
     String labelHost = label == null ? null : host(label.strip());
-    if (!whole.isEmpty() && brands.contains(whole) || labelHost != null && brands.contains(brand(labelHost)))
+    if (!whole.isEmpty() && (brands.contains(whole) || brands.contains(String.join("", written)))
+      || labelHost != null && brands.contains(brand(labelHost)))
       return Strength.NAME;
     for (List<String> name : names) {
-      if (String.join("", name).length() >= MIN_NAME && contains(labelWords, name))
+      if (String.join("", name).length() >= MIN_NAME && (contains(labelWords, name) || contains(written, name)))
         return Strength.NAME;
     }
     for (String brand : brands) {
-      if (brand.length() >= MIN_NAME && labelWords.contains(brand))
+      if (brand.length() >= MIN_NAME && (labelWords.contains(brand) || written.contains(brand)))
         return Strength.NAME;
     }
     return null;
@@ -136,20 +140,32 @@ final class BreachMatch {
    * its own letters. It only ever makes a possible match.
    */
   static String brand(String host) {
-    String[] parts = IDN.toUnicode(host).split("\\.");
+    String[] parts = unaccented(IDN.toUnicode(host)).split("\\.");
     int at = parts.length - 2;
     if (at > 0 && REGISTRIES.contains(parts[at]) && parts[parts.length - 1].length() == 2)
       at--;
     return parts[at].replace("-", "");
   }
 
+  /** Letters without their accents, because a site's name often leaves them out: "itau" for "Ita\u00fa". */
+  private static String unaccented(String text) {
+    return Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+  }
+
   /** The words of a name in lower case, without signs and without what kind of company it is at the end. */
   static List<String> words(String name) {
+    return words(name, false);
+  }
+
+  /** @param written whether "Macy's" gives "macys", as its site is called, and not "macy", as people also write it */
+  private static List<String> words(String name, boolean written) {
     if (name == null)
       return List.of();
     List<String> words = new ArrayList<>();
-    String plain = Normalizer.normalize(name, Normalizer.Form.NFC).toLowerCase(Locale.ROOT)
-      .replaceAll("['\\u2019]s\\b", "").replaceAll("['\\u2019.]", "");
+    String plain = unaccented(name.toLowerCase(Locale.ROOT));
+    if (!written)
+      plain = plain.replaceAll("['\\u2019]s\\b", "");
+    plain = plain.replaceAll("['\\u2019.]", "");
     for (String word : plain.split("[^\\p{L}\\p{N}]+")) {
       if (!word.isEmpty())
         words.add(word);

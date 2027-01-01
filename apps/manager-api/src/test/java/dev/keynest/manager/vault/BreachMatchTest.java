@@ -32,7 +32,10 @@ class BreachMatchTest {
     "AT&T|https://att.example|NAME", "X|https://x.example|NAME", "Loja Arandela|https://www.lojaarandela.example|NAME",
     "Émile|https://xn--mile-9oa.example|NAME", "Bücher|https://bücher.example|NAME",
     "Booking.com B.V.|https://www.booking.com|NAME", "Amazon.com, Inc.|https://amazon.example|NAME",
-    "Acme S.A.|https://s.example|-"})
+    "Acme S.A.|https://s.example|-", "McDonald's|https://www.mcdonalds.com|NAME",
+    "Macy\u2019s|https://macys.example|NAME", "Sam's Club|https://samsclub.example|NAME",
+    "Ita\u00fa|https://www.itau.com.br|NAME", "L'Or\u00e9al|https://loreal.example|NAME",
+    "Nestle|https://nestl\u00e9.example|NAME"})
   void aCompanyNameMatchesPossibly(String name, String url, BreachMatch.Strength strength) {
     assertThat(new BreachMatch(List.of(), List.of(name)).of("Item", url)).isEqualTo(strength);
   }
@@ -40,7 +43,8 @@ class BreachMatchTest {
   @ParameterizedTest
   @CsvSource(delimiter = '|', nullValues = "-", value = {"github.io|https://jo.github.io|NAME",
     "jo.github.io|https://github.io|NAME", "jo.github.io|https://jo.github.io/x|SITE",
-    "login.hp.de|https://login.ovh.fr|-", "login.hp.de|https://hp.de|SITE", "app.box.io|My app token|-"})
+    "login.hp.de|https://login.ovh.fr|-", "login.hp.de|https://hp.de|SITE", "app.box.io|My app token|-",
+    "acme.co.uk|https://co.uk|-", "acme.example|Acme\u2019s|NAME"})
   void sharedPlacesAndShortNamesDontMakeSitesMatch(String site, String item, BreachMatch.Strength strength) {
     boolean url = item.startsWith("https");
     assertThat(new BreachMatch(List.of(site), List.of()).of(url ? "Item" : item, url ? item : null))

@@ -38,16 +38,18 @@ Fake breach emails are common, so the page opens with that, and says not to use 
 | --- | --- |
 | `[link]` | Any address with a scheme, `www.`, a path, a port or a query, also one that a line break cut in two, and long host names with more than three parts, which often carry tracking. A plain site name such as `acme.com` stays, because the email is about one |
 | `[email]` | Email addresses, also with a space or a line break around the `@`, or hidden as "jo (at) acme.com" and "jo at acme dot com" |
-| `[username]` | The owner's saved usernames, those in Recently deleted and the account's own address, and the part of a saved address before the `@` from four characters. A line break or another kind of dash or apostrophe doesn't hide one. A username of letters alone goes as a whole word, and from eight letters also inside one |
+| `[username]` | The owner's saved usernames, those in Recently deleted and the account's own address, and the part of a saved address before the `@` from four characters, unless it names a mailbox, such as `support`. A line break or another kind of dash or apostrophe doesn't hide one. A username of letters alone goes as a whole word, and from eight letters also inside one |
 | `[number]` | Numbers with six digits or more, however they are grouped or broken over lines, the last digits of a card or identity number ("ending in 4242", "XXX-XX-5521"), and dates and years more than 15 years back, which may be a date of birth |
 | `[code]` | What follows "password:", "code is" and the like, and words that look like a password or a code |
-| `[name]` | The name in a greeting, such as "Dear Sam" |
+| `[name]` | The name in a greeting in one of seven languages, such as "Dear Sam" or "Prezado(a) Sam". "Dear Acme customer" stays |
 
-Invisible characters, which could split an address in two, are removed first. Look-alike characters, HTML's codes such as `&#64;`, and "(at)" and "[dot]" become the characters they stand for.
+Invisible characters, which could split an address in two, are removed first. Look-alike characters, HTML's codes such as `&#64;`, and "(at)" and "[dot]" become the characters they stand for. Common HTML tags and the `>` marks of a quoted email go.
 
 The last two kinds, old dates and last digits go beyond what the owner was promised, because such emails hold them. The ranked list had said that text with a code or password would be refused. It is taken out instead: a refusal would leave the person to find it, and the text is shown before it goes either way.
 
-**What can remain.** A name outside the greeting, a postal address, a five-digit postcode, a short or unusual code, a username Keynest doesn't know, a short one of letters alone stuck to other letters, and an email address spelled out as "jo at acme.com", which reads like "your account at acme.com". No rule finds these reliably. The page says so, shows the exact text in a box, and lets the person delete more.
+**What can remain.** A name outside the greeting, a postal address, a five-digit postcode, a short or unusual code, a username Keynest doesn't know, a short one of letters alone stuck to other letters, and an email address spelled out as "jo at acme.com", which reads like "your account at acme.com", a number of six digits or more that a line break splits right after a part that reads as a recent year, and a long number with words or signs between its parts that Keynest doesn't know.
+
+**What can go too far.** Someone who uses a separate address for each company, such as `netflix@…`, loses that company's name from the text, because it is a part of their address. The form still takes it typed. No rule finds these reliably. The page says so, shows the exact text in a box, and lets the person delete more.
 
 ### 4. What is sent, and the amendment to ADR-0010 and ADR-0019
 
