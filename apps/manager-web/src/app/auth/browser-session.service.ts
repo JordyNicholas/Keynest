@@ -70,7 +70,7 @@ export type PasskeyCheck = { outcome: 'ready'; options: unknown } | { outcome: '
 
 /** The later steps a passkey can prove, by the server's names. */
 export type PasskeyPurpose = 'unlock' | 'add' | 'required' | 'recovery-codes' | 'disable' | 'ai-key-save' | 'ai-key-use'
-  | 'agent-approve';
+  | 'run-token' | 'agent-approve';
 
 /** ADR-0041 §5: until when this session may use a saved AI key, how many uses are left and until when it may save one. */
 export type AiKeyConfirmation = { until: string; usesLeft: number; saveUntil: string | null };
@@ -196,8 +196,8 @@ export class BrowserSessionService implements OnDestroy {
 
   /**
    * ADR-0034 §5: passkey request options for one later step of this session (`POST /browser/passkey-check`): `unlock`,
-   * `add`, `required`, `recovery-codes`, `disable`, `ai-key-save` and `ai-key-use` (ADR-0041 §5), or `agent-approve`
-   * (ADR-0044 §4). The challenge works once, for that step, this session and the current password.
+   * `add`, `required`, `recovery-codes`, `disable`, `ai-key-save` and `ai-key-use` (ADR-0041 §5), `run-token` (ADR-0043 §5)
+   * or `agent-approve` (ADR-0044 §4). The challenge works once, for that step, this session and the current password.
    */
   passkeyCheck(purpose: PasskeyPurpose): Promise<PasskeyCheck> {
     let options: unknown;

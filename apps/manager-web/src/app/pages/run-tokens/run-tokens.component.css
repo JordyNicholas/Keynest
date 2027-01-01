@@ -1,0 +1,13 @@
+:host { display: block; }
+h3, h4 { margin: 0 0 0.5rem; font-size: 1rem; }
+input, select { inline-size: 100%; max-inline-size: 28rem; box-sizing: border-box; min-block-size: 3rem; margin-block-end: 0.75rem; }
+.run-tokens, .run-token-chosen, .run-token-choices { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: 1rem; }
+.run-tokens > li, .run-token-chosen li { display: grid; gap: 0.25rem; }
+.run-token-choices { gap: 0.5rem; max-block-size: 20rem; overflow-y: auto; max-inline-size: 36rem; }
+.run-token-choices li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.run-token-variables { margin: 0; padding-inline-start: 1.25rem; }
+.run-token-variables code { overflow-wrap: anywhere; }
+.run-token-detail { color: var(--kn-color-muted); font-size: 0.95rem; }
+.run-token-problem { color: var(--kn-color-danger); }
+.run-token-variable { font-family: var(--kn-font-mono); }
+.run-tokens-top:focus, #run-token-made-heading:focus { outline: none; }

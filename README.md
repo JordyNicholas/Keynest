@@ -140,8 +140,8 @@ flowchart TB
   20). Read-only MCP tools for AI agents
   ([ADR-0044](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md))
   are off by default and no real agent has tried them yet. Of `keynest run`
-  ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)), only the
-  API is built.
+  ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)), the API and
+  the page are built, the command isn't yet.
 
 Accepted decisions: [architecture index](docs/architecture/README.md).
 Threat register: [threat model](docs/security/threat-model.md).
@@ -358,7 +358,7 @@ commit secrets.
 | `KEYNEST_AI_ENABLED` | `false` | Optional BYOK policy explanation |
 | `KEYNEST_AI_RULES_SUGGEST_ENABLED` | `false` | Rules suggested from pasted text; also needs `KEYNEST_AI_ENABLED` |
 | `KEYNEST_AI_SAVED_KEYS_ENABLED` | `false` | Owners with two-step sign-in may save their AI key, sealed; also needs `KEYNEST_AI_ENABLED` and browser sessions ([guide](docs/operators/saved-ai-keys.md)) |
-| `KEYNEST_RUN_TOKENS_ENABLED` | `false` | Owners may make run tokens, each of which reads a few chosen Vault secrets for at most 90 days ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)); also needs browser sessions. API only for now |
+| `KEYNEST_RUN_TOKENS_ENABLED` | `false` | Owners may make run tokens, each of which reads a few chosen Vault secrets for at most 90 days ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)); also needs browser sessions |
 | `KEYNEST_AI_PROVIDERS` | none | Reviewed AI providers to offer, from `openai,anthropic,gemini,mistral,groq,openrouter,kimi,deepseek` ([guide](docs/api/policy-explanations.md#configuration-and-limits)) |
 | `KEYNEST_AI_OPENAI_MODEL` | none | Another OpenAI model than the reviewed one; also turns OpenAI on |
 | `KEYNEST_AI_GEMINI_MODEL` | none | Another pinned Google Gemini model than the reviewed one; also turns Gemini on |
@@ -473,7 +473,7 @@ Known limits:
 - New signup on `main` needs complete SMTP settings (or the `dev` log
   transport on loopback).
 - Optional AI explanation is operator-gated; live-provider verification is
-  pending. `keynest run` has only its API so far; the read-only agent tools
+  pending. `keynest run` has no command yet, only its API and page; the read-only agent tools
   haven't been tried with a real agent; the Agent Gateway is not implemented.
 - OIDC/SSO, team sharing, password recovery, and external KMS are not in this
   cut.

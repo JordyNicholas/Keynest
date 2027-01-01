@@ -1,0 +1,121 @@
+<div #top tabindex="-1" class="run-tokens-top">
+  @if (notice()) { <p role="status" id="run-tokens-notice">{{ notice() }}</p> }
+</div>
+<kn-inline-error [(message)]="error" />
+@if (made(); as token) {
+  <section class="run-token-made" aria-labelledby="run-token-made-heading">
+    <h3 #madeHeading id="run-token-made-heading" tabindex="-1">Copy “{{ token.name }}” now</h3>
+    <p>Keynest shows this token only once. Store it where your script or CI service keeps its secrets, not in your code.
+      Anyone who has it can read the secrets it covers until {{ date(token.expiresAt) }} or until you revoke it.</p>
+    <code class="secret" id="run-token-value">{{ token.token }}</code>
+    <p role="status">{{ copied() }}</p>
+    <div class="row">
+      <button mat-flat-button type="button" id="run-token-copy" (click)="copy()">Copy the token</button>
+      <button mat-stroked-button type="button" id="run-token-done" (click)="close()">I stored it</button>
+    </div>
+  </section>
+} @else if (!run.loaded()) {
+  <p role="status">Loading your run tokens…</p>
+} @else if (run.failed() && !run.tokens().length && !making()) {
+  <p role="status">Keynest couldn’t load your run tokens. Close and reopen this section to try again.</p>
+} @else {
+  @if (!browserSession) {
+    <p id="run-tokens-bearer">Making a run token needs Keynest’s browser sessions, which this Manager Web doesn’t use.{{ run.tokens().length ? ' You can still revoke tokens here.' : '' }}</p>
+  } @else if (!run.available()) {
+    <p id="run-tokens-off">{{ run.tokens().length ? 'Run tokens are turned off on this Keynest server, so none of these work now. They would work again if it turns them on, so revoke the ones you don’t need.'
+      : 'Run tokens are turned off on this Keynest server.' }}</p>
+  } @else {
+    <p>A run token lets a script or CI job read the secrets you choose, and nothing else in your Vault. Don’t give one to
+      an AI agent unless it may see those secrets. Changing your password or signing out all devices ends every token.</p>
+  }
+
+  @if (run.failed()) {
+    <p role="status" id="run-tokens-stale">Keynest couldn’t refresh this list, so it may be out of date. Close and reopen this section to try again.</p>
+  }
+  @if (run.tokens().length) {
+    <ul class="run-tokens" id="run-tokens-list">
+      @for (token of run.tokens(); track token.id) {
+        <li>
+          <strong>{{ token.readable ? token.name : 'A token Keynest can’t read now' }}</strong>
+          @if (token.readable) {
+            <ul class="run-token-variables">
+              @for (variable of token.variables; track variable.name) { <li><code>{{ variable.name }}</code> from {{ label(variable.itemId) }}</li> }
+            </ul>
+          } @else {
+            <span class="run-token-detail">It doesn’t work while Keynest can’t read it. Ask your Keynest administrator, or revoke it.</span>
+          }
+          <span class="run-token-detail">Made on {{ date(token.createdAt) }}. Expires on {{ date(token.expiresAt) }}. {{ uses(token) }}</span>
+          @if (revoking() === token.id) {
+            <div role="group" aria-labelledby="run-token-revoke-question">
+              <p id="run-token-revoke-question">Revoke {{ token.readable ? '“' + token.name + '”' : 'this token' }}? Scripts that use it stop working at once.</p>
+              <div class="row">
+                <button #confirmRevoke mat-flat-button type="button" id="run-token-revoke-confirm" [disabled]="busy()" (click)="revoke(token)">Revoke the token</button>
+                <button mat-stroked-button type="button" [disabled]="busy()" (click)="keep()">Keep it</button>
+              </div>
+            </div>
+          } @else {
+            <span class="row"><button mat-stroked-button type="button" class="run-token-revoke" [disabled]="busy()" [attr.aria-label]="'Revoke ' + (token.readable ? token.name : 'the token Keynest can’t read')" (click)="askRevoke(token.id)">Revoke</button></span>
+          }
+        </li>
+      }
+    </ul>
+  }
+
+  @if (run.available()) {
+    @if (making()) {
+      <form id="run-token-form" autocomplete="off" (submit)="confirm($event)">
+        <h3>New run token</h3>
+        <label for="run-token-name">Name</label>
+        <input #nameField id="run-token-name" type="text" maxlength="64" autocomplete="off" aria-describedby="run-token-name-hint" [value]="name()" (input)="name.set($any($event.target).value)" />
+        <p id="run-token-name-hint" class="run-token-detail">What will use it, such as “Website deploy”.</p>
+
+        <h4 id="run-token-items-heading">Items it can read</h4>
+        @if (chosen().length) {
+          <ul class="run-token-chosen" aria-labelledby="run-token-items-heading">
+            @for (item of chosen(); track item.id; let index = $index) {
+              <li [class.run-token-refused]="refused().includes(item.id)">
+                <span><strong>{{ item.label }}</strong> <span class="run-token-detail">{{ item.detail }}</span></span>
+                @if (refused().includes(item.id)) { <span class="run-token-problem">A token can’t cover this item.</span> }
+                <label [attr.for]="'run-token-variable-' + index">Variable name for {{ item.label }}</label>
+                <input [id]="'run-token-variable-' + index" class="run-token-variable" type="text" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false" [value]="item.variable"
+                  [attr.aria-invalid]="checked() && !!problem(item)" [attr.aria-describedby]="checked() && problem(item) ? 'run-token-problem-' + index : null" (input)="rename(item.id, $any($event.target).value.trim())" />
+                @if (checked() && problem(item)) { <span class="run-token-problem" [id]="'run-token-problem-' + index">{{ problem(item) }}</span> }
+                <span class="row"><button mat-stroked-button type="button" [attr.aria-label]="'Remove ' + item.label" (click)="drop(item.id)">Remove</button></span>
+              </li>
+            }
+          </ul>
+        }
+        @if (chosen().length < maxItems) {
+          <label for="run-token-search">Search your Vault for an item to add</label>
+          <input #searchField id="run-token-search" type="search" maxlength="200" autocomplete="off" aria-describedby="run-token-search-hint" [value]="query()" (input)="query.set($any($event.target).value)" (keydown.enter)="$event.preventDefault()" />
+          <p id="run-token-search-hint" class="run-token-detail">Passwords, API tokens and backup passphrases. Authenticator keys and recovery codes can’t be in a token.</p>
+          <p role="status">{{ searching() ? 'Searching…' : searchFailed() ? 'Keynest couldn’t search your Vault. Change the search to try again.' : more() ? (open().length ? 'There are more matches than shown here. Type more to narrow them.' : 'None of the first matches can be in a token. Type more to narrow them.') : open().length ? '' : 'No other items found.' }}</p>
+          @if (open().length) {
+            <ul class="run-token-choices" id="run-token-choices">
+              @for (choice of open(); track choice.id) {
+                <li><span>{{ choice.label }} <span class="run-token-detail">{{ choice.detail }}</span></span>
+                  <button mat-stroked-button type="button" [attr.aria-label]="'Add ' + choice.label" (click)="add(choice)">Add</button></li>
+              }
+            </ul>
+          }
+        } @else {
+          <p>A token covers at most {{ maxItems }} items.</p>
+        }
+
+        <label for="run-token-days">Expires after</label>
+        <select id="run-token-days" (change)="days.set(+$any($event.target).value)">
+          @for (option of lifetimes; track option) { <option [value]="option" [selected]="option === days()">{{ option === 1 ? '1 day' : option + ' days' }}</option> }
+        </select>
+        <p class="run-token-detail">You can’t change a token later. Make a new one instead.</p>
+        <div class="row">
+          <button #makeButton mat-flat-button type="submit" id="run-token-make">Continue</button>
+          <button mat-stroked-button type="button" id="run-token-cancel" [disabled]="busy()" (click)="close()">Cancel</button>
+        </div>
+      </form>
+    } @else if (full()) {
+      <p id="run-tokens-full">You have {{ run.tokens().length }} run tokens, the most Keynest allows. Revoke one to make another.</p>
+    } @else {
+      <button mat-stroked-button type="button" id="run-token-new" [disabled]="busy()" (click)="begin()">New token</button>
+    }
+  }
+}

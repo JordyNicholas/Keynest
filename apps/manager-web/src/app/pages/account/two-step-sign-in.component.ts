@@ -12,6 +12,8 @@ import { SavedAiKeys } from '../ai-keys/saved-ai-keys';
 import { PasskeysComponent } from './passkeys.component';
 import { qrPath } from './qr-path';
 import { InlineErrorComponent } from '../inline-error.component';
+import { RunTokens } from '../run-tokens/run-tokens';
+import { RunTokensEndingComponent } from '../run-tokens/run-tokens-ending.component';
 
 interface Status {
   enabled: boolean; enabledAt: string | null; recoveryCodesLeft: number; setupAvailable: boolean;
@@ -30,7 +32,7 @@ type Stage = 'status' | 'password' | 'scan' | 'codes' | 'regenerate' | 'disable'
  */
 @Component({
   selector: 'kn-two-step-sign-in',
-  imports: [FormsModule, MatButtonModule, InlineErrorComponent, PasskeysComponent],
+  imports: [FormsModule, MatButtonModule, InlineErrorComponent, PasskeysComponent, RunTokensEndingComponent],
   styleUrls: ['../page-shared.css', './two-step-sign-in.component.css'],
   templateUrl: './two-step-sign-in.component.html',
 })
@@ -44,6 +46,8 @@ export class TwoStepSignInComponent {
   private downloadUrl = '';
   /** Turning two-step sign-in off deletes these, so that step says so first (ADR-0041 §4). */
   readonly savedAiKeys = inject(SavedAiKeys);
+  /** Turning it on ends these, and either way making one then asks for something else (ADR-0043 §5). */
+  private readonly runTokens = inject(RunTokens);
   readonly lowCodes = LOW_RECOVERY_CODES;
   private readonly passkeys = inject(Passkeys);
   private readonly destroyRef = inject(DestroyRef);
@@ -117,6 +121,7 @@ export class TwoStepSignInComponent {
     this.send(this.post<{ recoveryCodes: string[] }>('/confirm', { code }), issued => {
       this.secret.set('');this.qr.set(null);
       this.showCodes(issued.recoveryCodes, 'enabled');
+      this.runTokens.load();
     }, 'That code was not accepted. Check the time on your phone and enter the current code.');
   }
 
@@ -153,6 +158,7 @@ export class TwoStepSignInComponent {
       this.notice.set('Two-step sign-in is off. Your password alone signs in again.');
       this.load();
       if (this.savedAiKeys.loaded()) this.savedAiKeys.deleted();
+      if (this.runTokens.loaded()) this.runTokens.load();
     }, 'The password or code was not accepted. Try again.');
   }
 

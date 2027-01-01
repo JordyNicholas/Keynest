@@ -23,6 +23,16 @@
     <kn-two-step-sign-in />
   </section>
 
+  <section class="panel" id="run-tokens" aria-labelledby="run-tokens-heading">
+    <h2 id="run-tokens-heading">Run tokens</h2>
+    <details #runTokensSetup [open]="runTokensOpen()" (toggle)="runTokensOpen.set(runTokensSetup.open)">
+      <summary>Let a script or CI job read chosen secrets</summary>
+      <div [knPreserveDisclosureSize]="runTokensOpen()">
+        @if (runTokensOpen()) { <kn-run-tokens /> }
+      </div>
+    </details>
+  </section>
+
   <section class="panel" aria-labelledby="recent-activity-heading">
     <h2 id="recent-activity-heading">Recent activity</h2>
     <details #activitySetup (toggle)="activityOpen.set(activitySetup.open)">
