@@ -100,6 +100,12 @@ public final class ApiPaths {
   public static final String ACCOUNT_AI_KEYS_CONFIRM = ACCOUNT_AI_KEYS + "/confirm";
   public static final String ACCOUNT_AI_KEY_REMOVE = ACCOUNT_AI_KEYS + "/{providerId}/remove";
 
+  /** ADR-0043 §5: the owner's run tokens; making one on browser sessions only. */
+  public static final String ACCOUNT_RUN_TOKENS = API_V1 + "/account/run-tokens";
+  public static final String ACCOUNT_RUN_TOKEN_REVOKE = ACCOUNT_RUN_TOKENS + "/{id}/revoke";
+  /** ADR-0043 §4: the one route a run token works on. */
+  public static final String RUN_SECRETS = API_V1 + "/run/secrets";
+
   /**
    * POST surfaces throttled for brute-force / oracle abuse (#17).
    * Keep in sync with controller mappings that use these constants.
@@ -114,7 +120,7 @@ public final class ApiPaths {
     ACCOUNT_SECOND_FACTOR_DISABLE, ACCOUNT_PASSWORD_POLICY_CONVERT, BROWSER_PASSKEY_CHECK, ACCOUNT_PASSKEYS,
     ACCOUNT_PASSKEYS_OPTIONS, ACCOUNT_PASSKEYS_REQUIRED, ACCOUNT_PASSKEY_RENAME, ACCOUNT_PASSKEY_REMOVE,
     ACCOUNT_PASSWORD_POLICY_PREVIEW, AI_RULES_SUGGEST, ACCOUNT_AI_KEYS, ACCOUNT_AI_KEYS_CONFIRM, ACCOUNT_AI_KEY_REMOVE,
-    VAULT_BREACH_CHECK, AI_BREACH_CLEAN, AI_BREACH_READ);
+    VAULT_BREACH_CHECK, AI_BREACH_CLEAN, AI_BREACH_READ, ACCOUNT_RUN_TOKENS, RUN_SECRETS);
 
   private ApiPaths() {
   }

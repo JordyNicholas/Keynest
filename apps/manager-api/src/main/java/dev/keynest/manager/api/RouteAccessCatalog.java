@@ -30,7 +30,9 @@ import org.springframework.web.util.pattern.PathPatternParser;
 @Component
 public class RouteAccessCatalog {
   public enum Access {
-    PUBLIC, OPTIONAL_BEARER, AUTHENTICATED
+    PUBLIC, OPTIONAL_BEARER, AUTHENTICATED,
+    /** ADR-0043 §4: a run token and nothing else; never a session, a cookie or a browser page. */
+    RUN_TOKEN
   }
   public record Route(String method, String pattern, Class<?> controller, String handler, Access access) {
     public Route {
@@ -134,7 +136,13 @@ public class RouteAccessCatalog {
     new Route("GET", ApiPaths.ACCOUNT_AI_KEYS, SavedAiKeyController.class, "list", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_AI_KEYS, SavedAiKeyController.class, "save", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_AI_KEYS_CONFIRM, SavedAiKeyController.class, "confirm", Access.AUTHENTICATED),
-    new Route("POST", ApiPaths.ACCOUNT_AI_KEY_REMOVE, SavedAiKeyController.class, "remove", Access.AUTHENTICATED));
+    new Route("POST", ApiPaths.ACCOUNT_AI_KEY_REMOVE, SavedAiKeyController.class, "remove", Access.AUTHENTICATED),
+    // ADR-0043: the owner's run tokens (the controller refuses a bearer session for making one), and the one route that
+    // takes a run token.
+    new Route("GET", ApiPaths.ACCOUNT_RUN_TOKENS, RunTokenController.class, "list", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_RUN_TOKENS, RunTokenController.class, "create", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_RUN_TOKEN_REVOKE, RunTokenController.class, "revoke", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.RUN_SECRETS, RunSecretsController.class, "secrets", Access.RUN_TOKEN));
   private static final Map<Route, org.springframework.web.util.pattern.PathPattern> PATTERNS = ROUTES.stream()
     .collect(Collectors.toUnmodifiableMap(Function.identity(),
       route -> PathPatternParser.defaultInstance.parse(route.pattern())));
@@ -192,7 +200,10 @@ public class RouteAccessCatalog {
     "POST " + ApiPaths.ACCOUNT_PASSKEY_REMOVE, "POST " + ApiPaths.ACCOUNT_PASSKEYS_REQUIRED,
     // Saved AI provider keys (ADR-0041 §5): no route returns a key; confirming replaces this exact session.
     "GET " + ApiPaths.ACCOUNT_AI_KEYS, "POST " + ApiPaths.ACCOUNT_AI_KEYS, "POST " + ApiPaths.ACCOUNT_AI_KEYS_CONFIRM,
-    "POST " + ApiPaths.ACCOUNT_AI_KEY_REMOVE);
+    "POST " + ApiPaths.ACCOUNT_AI_KEY_REMOVE,
+    // Run tokens (ADR-0043 §5): making one proves the password again and checks this exact session in its transaction.
+    "GET " + ApiPaths.ACCOUNT_RUN_TOKENS, "POST " + ApiPaths.ACCOUNT_RUN_TOKENS,
+    "POST " + ApiPaths.ACCOUNT_RUN_TOKEN_REVOKE);
 
   /**
    * Filter-side check before routing: eligible only when every catalog route this request could match is eligible, so

@@ -65,7 +65,7 @@ class BrowserCookieAuthorityTest {
   @Test
   void storeFailureOnWritesAndPolicyToolsNeverReachesTheHandler() throws Exception {
     when(sessions.resolve(any(), any())).thenThrow(new IllegalStateException("synthetic SQL detail digest=abc"));
-    var filter = new CentralAuthenticationFilter(accounts, new RouteAccessCatalog(), authority);
+    var filter = new CentralAuthenticationFilter(accounts, new RouteAccessCatalog(), authority, null);
     String item = ApiPaths.VAULT_ITEMS + "/" + java.util.UUID.randomUUID();
     for (String[] route : new String[][]{{"POST", ApiPaths.VAULT_ITEMS}, {"PUT", item}, {"DELETE", item},
       {"GET", ApiPaths.TOOLS_POLICY}, {"POST", ApiPaths.TOOLS_VALIDATE}, {"POST", ApiPaths.TOOLS_GENERATE}}) {

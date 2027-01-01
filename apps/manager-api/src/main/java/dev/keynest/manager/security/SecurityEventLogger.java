@@ -4,6 +4,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -49,6 +51,8 @@ public class SecurityEventLogger {
     PASSKEY_COUNTER_REFUSED,
     /** ADR-0041 §8: an owner's saved AI provider key; never the provider, the key or the text. */
     AI_KEY_SAVE, AI_KEY_REMOVE, AI_KEY_CONFIRM, AI_KEY_CONFIRM_PASSKEY, AI_KEY_USE,
+    /** ADR-0043 §6: an owner's run token; never the token, its name, a variable, an item or a secret. */
+    RUN_TOKEN_CREATE, RUN_TOKEN_REVOKE, RUN_TOKEN_USE,
     /** A scheduled master key rotation (ADR-0026 §3): not an HTTP request, so its status is 0. */
     KEYRING_ROTATION_SCHEDULED,
     /** A vault row differs from its owner's rollback anchor (ADR-0025): not an HTTP request, so its status is 0. */
@@ -118,7 +122,31 @@ public class SecurityEventLogger {
       LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}{}",
         eventId, occurredAt, action, outcome, status, extra);
     }
-    store(() -> new SecurityEvent(eventId, occurredAt, action, outcome, status, accountId, null, null, call, result));
+    store(
+      () -> new SecurityEvent(eventId, occurredAt, action, outcome, status, accountId, null, null, call, result, null));
+  }
+
+  /**
+   * ADR-0043 §6: a run token was made, ended by its owner, or used. Unlike other events the row is written now, in the
+   * caller's transaction, and a failure reaches the caller, so the step doesn't happen without its record. The log line,
+   * with the same event ID, follows the commit.
+   */
+  public void recordRunToken(Action action, UUID accountId, UUID runTokenId) {
+    if (!TransactionSynchronizationManager.isActualTransactionActive())
+      throw new IllegalStateException("a run token event needs the transaction of its step");
+    SecurityEvent event = SecurityEvent.runToken(UUID.randomUUID(), now(), action, accountId, runTokenId);
+    if (store != null)
+      store.writeNow(event);
+    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+      @Override
+      public void afterCompletion(int status) {
+        if (status == STATUS_COMMITTED)
+          LOG.info(
+            "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={} "
+              + "run_token_id={}",
+            event.eventId(), event.occurredAt(), action, event.outcome(), event.httpStatus(), runTokenId);
+      }
+    });
   }
 
   /**
