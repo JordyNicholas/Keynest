@@ -220,7 +220,8 @@ class VaultAnchorStartupIntegrationTest {
       create(context, account, "Anchored");
     }
     byte[] bytes = Files.readAllBytes(logFile(state, owner));
-    bytes[bytes.length - 1] ^= 1;
+    // Never a zero: a final frame that ends in one reads as a torn write, not as tampering.
+    bytes[bytes.length - 1] = (byte) (bytes[bytes.length - 1] == 1 ? 2 : bytes[bytes.length - 1] ^ 1);
     Files.write(logFile(state, owner), bytes);
 
     assertThatThrownBy(() -> start(database, state, "--keynest.vault.anchor.enabled=true"))
