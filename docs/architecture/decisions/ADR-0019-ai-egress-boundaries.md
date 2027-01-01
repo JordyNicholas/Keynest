@@ -95,6 +95,8 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Nothing logged | The T11 log canary runs this adapter too, and looks for the server's name as well (`SecretCanaryLoggingHttpContract`) |
 | A real model | A GitHub job runs the Compose setup with `qwen2.5:1.5b` (`own-model.yml`) |
 
+**Step 5** adds five fixed destinations in the same way as step 3: `api.grok.com`, `api.together.ai`, `api.fireworks.ai`, `api.cerebras.ai` and `api.z.ai`. The same tests run over them (`AiCatalogTest`, `AiHostedProvidersIntegrationTest`, `ChatProviderTest`, `OpenAiProviderTest`, `AiKeyCheckTest`). Where a page asks for something the others don't, such as the schema in the instructions, a test shows that only that provider gets it, and every answer passes the same checks. No key is sent to Z.ai before its first use. No live provider was asked.
+
 **Amended by [ADR-0045](ADR-0045-breach-helper.md) (owner decision D45, December 31, 2026).** The scalar-projection rule gains a second free-text field, a breach email the owner pasted with private details taken out, and the answer may hold names that stand in that text. No new destination. Its evidence:
 
 | Scenario | Evidence |

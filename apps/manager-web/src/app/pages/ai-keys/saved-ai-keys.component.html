@@ -65,7 +65,7 @@
         @if (saving()) {
           <label for="saved-key-value">{{ replacing() ? 'New ' : '' }}{{ savingName() }} API key</label>
           <input #newKey knProviderKey id="saved-key-value" name="savedKeyValue" aria-describedby="saved-key-check" [disabled]="busy()" />
-          <p id="saved-key-check" class="saved-key-detail">{{ unchecked() ? 'Keynest can’t check a key for this server before saving it. You’ll know when you first use it.'
+          <p id="saved-key-check" class="saved-key-detail">{{ unchecked() ? 'Keynest can’t check a key for ' + savingName() + ' before saving it. You’ll know when you first use it.'
             : 'Keynest checks the key with ' + savingName() + ' first. That sends the key and nothing else.' }}</p>
         }
         <div class="row">

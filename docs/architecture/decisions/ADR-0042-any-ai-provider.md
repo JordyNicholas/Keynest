@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — December 31, 2026 (America/Sao_Paulo; #617, owner decision D42). It is step 2 of the [AI plan](ADR-0038-ai-plan.md), widened at the owner's request. Each build step changes where AI data can go, so each needs the owner's yes before it merges. **Steps 1 to 4 are built** (OpenAI repaired, the provider list, the tried label and the data notices; then Anthropic; then Kimi, DeepSeek, Mistral, Groq and OpenRouter; then [servers of your own](../../operators/ai-own-server.md)); step 5 is not. It amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md), [ADR-0019](ADR-0019-ai-egress-boundaries.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0039](ADR-0039-policy-help.md), [ADR-0040](ADR-0040-gemini-provider.md) and [ADR-0041](ADR-0041-saved-ai-keys.md) as §8 says, each part once its step is built.
+**Accepted** — December 31, 2026 (America/Sao_Paulo; #617, owner decision D42). It is step 2 of the [AI plan](ADR-0038-ai-plan.md), widened at the owner's request. Each build step changes where AI data can go, so each needs the owner's yes before it merges. **All five steps are built** (OpenAI repaired, the provider list, the tried label and the data notices; then Anthropic; then Kimi, DeepSeek, Mistral, Groq and OpenRouter; then [servers of your own](../../operators/ai-own-server.md); then Grok, Together AI, Fireworks AI, Cerebras and Z.ai). It amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md), [ADR-0019](ADR-0019-ai-egress-boundaries.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0039](ADR-0039-policy-help.md), [ADR-0040](ADR-0040-gemini-provider.md) and [ADR-0041](ADR-0041-saved-ai-keys.md) as §8 says, each part once its step is built.
 
 **What the owner asked for, December 31, 2026:**
 
@@ -15,6 +15,8 @@
 **Owner decision, December 31, 2026 (D42).** The maintainer summarized the design with its build order, what the OpenAI code can't do today, which providers may train on what is sent, and the choice between labelling untried providers and hiding them, and suggested accepting it as written. The owner answered: "Accept the design". So untried providers may be offered with the label in §6, once the operator names them, in the build order below.
 
 No new AI feature is in this ADR. The two existing ones, the policy explanation and the rules suggestion, get more providers.
+
+**Owner decision, January 1, 2027.** The maintainer asked whether to leave step 5 out for now, because an operator can already add most of those providers as in §4. The owner answered: "Build all five". They were built in one PR instead of one each, so that the owner approves once.
 
 ## Context
 
@@ -80,10 +82,14 @@ Gemini keeps its own. A listed provider that uses a shared shape is **one entry 
 | **Mistral** | Chat | Offered with `strict` ([docs](https://docs.mistral.ai/inference/conversations/structured-output/custom.md)) | Step 3 |
 | **Groq** | Chat | Enforced on some listed models ([docs](https://console.groq.com/docs/structured-outputs.md)) | Step 3 |
 | **OpenRouter** | Chat | Depends on the company behind it ([docs](https://openrouter.ai/docs/guides/features/structured-outputs.md)) | Step 3 |
-| xAI (Grok), Together, Fireworks, Cerebras, Z.ai | Responses or Chat | Offered by all but Z.ai, which has plain JSON only | Later, a small PR each |
+| **Grok** (SpaceXSI, formerly xAI) | Responses | Offered with `strict` ([docs](https://docs.grok.com/developers/model-capabilities/text/structured-outputs.md)) | Step 5 |
+| **Together AI** | Chat | Offered with `strict` ([docs](https://docs.together.ai/reference/chat-completions)) | Step 5 |
+| **Fireworks AI** | Chat | Offered; `strict` not documented ([docs](https://docs.fireworks.ai/structured-responses/structured-response-formatting.md)) | Step 5 |
+| **Cerebras** | Chat | Enforced with `strict` ([docs](https://inference-docs.cerebras.ai/capabilities/structured-outputs.md)) | Step 5 |
+| **Z.ai** | Chat | Plain JSON only, so the instructions carry the schema ([docs](https://docs.z.ai/guides/capabilities/struct-output.md)) | Step 5 |
 
 - **OpenRouter** is one address in front of many companies' models, so it gives the widest choice for one review. Keynest always [asks it](https://openrouter.ai/docs/guides/routing/provider-selection.md) for companies with zero data retention (`zdr`), that don't collect user data (`data_collection: "deny"`) and that support the schema (`require_parameters`). Companies that may keep text only to prevent abuse still qualify, unless the user's own OpenRouter account is set to "ZDR only". The notice says so.
-- **xAI** waits because its documentation moved from `x.ai` to `grok.com` addresses, and the address must be settled before it goes into code.
+- **Grok** waited until its address was settled. It is: the company, now called SpaceXSI, moved its API from `api.x.ai` to `api.grok.com` in December 2026. Its ID is `xai`, because `grok` is one letter from `groq`, another company.
 - **Not on the list:** Alibaba's Qwen, Azure OpenAI, Amazon Bedrock and Google Vertex AI. Their addresses differ per customer or their requests need signing, so there is no fixed address to review. An operator can add one as in §4 if it speaks the Chat shape with a plain key, as Alibaba's documentation describes.
 
 **Adding the next provider** is then one entry, its data notice, the documented examples as test fixtures and a guide row. One test suite runs over every entry. It is still a new destination, so it still needs the owner's yes.
@@ -130,7 +136,7 @@ Only environment settings set these, so no page or account can. A wrong setting 
 
 Under the provider choice, the page shows a short data notice: who runs it, where, whether it trains on the text, how long it keeps it, a link to the terms and the date Keynest checked them. Where the terms don't say, the notice says that. The notices live in code beside the address, so neither can change without review.
 
-These are drafts from each provider's own pages, as read on December 31, 2026. **Each is read again in full when its entry is built.**
+These are drafts from each provider's own pages, as read on December 31, 2026, and on January 1, 2027, for step 5's five. **Each is read again in full when its entry is built.**
 
 | Provider | Trains on it | Keeps it | Where |
 | --- | --- | --- | --- |
@@ -142,6 +148,11 @@ These are drafts from each provider's own pages, as read on December 31, 2026. *
 | Mistral | [Free plan: may be](https://help.mistral.ai/en/articles/450104-how-can-i-try-the-api-for-free-with-the-experiment-plan). Otherwise subject to your opt-out | [30 days](https://legal.mistral.ai/terms/privacy-policy) | Mostly European Union |
 | Groq | [Not without permission](https://console.groq.com/docs/legal/services-agreement) | [Not by default](https://console.groq.com/docs/your-data.md), or up to 30 days for reliability and abuse | To check |
 | OpenRouter | [Not unless you opt in](https://www.openrouter.ai/docs/guides/privacy/data-collection) | Not by default. The company behind it may keep text to prevent abuse, unless your OpenRouter account is set to "ZDR only" | Depends on the company behind it |
+| Grok | [Not without permission](https://docs.grok.com/developers/faq/security) | 30 days, for auditing | No region promised |
+| Together AI | [Not unless the organization opts in](https://docs.together.ai/docs/administration/privacy) | [Not by default](https://docs.together.ai/docs/zero-data-retention), apart from data computed from it for up to 24 hours | No fixed place named |
+| Fireworks AI | [Not unless you opt in](https://fireworks.ai/privacy-policy) | Not by default for open models, apart from a [cache of up to 24 hours](https://fireworks.ai/security) | One of seven named countries |
+| Cerebras | [No, its terms don't let it](https://www.cerebras.ai/terms-of-service) | [No](https://www.cerebras.ai/privacy-policy), apart from a [cache in memory](https://inference-docs.cerebras.ai/capabilities/prompt-caching) for up to an hour | The United States and other countries |
+| Z.ai | [Only to prevent abuse, for safety or to act on feedback](https://docs.z.ai/legal-agreement/terms-of-use). It may use the text to improve its services | As long as needed. No fixed time given | Generally Singapore |
 | A custom server | "Your Keynest operator set up this server. Keynest can't see what it does with your text." | The same | The name the operator gave it, and whether the network is private. Not its address, which could reveal internal names to every user |
 
 Only two things are ever sent: the website's rule text the user pastes, or the 11 facts of a built-in policy.
@@ -158,7 +169,7 @@ The owner can't test most of these. So a provider and model pair has one of two 
 **What stands in for a real key:**
 
 1. **Contract tests against documented answers.** For each entry, a mock server answers with the examples from the provider's own pages, with page and date recorded: success, reasoning beside the answer, refusal, cut-off answer, wrong key, quota and overload. It also rejects any request field the provider doesn't document.
-2. **One request with a made-up key.** Run by the maintainer once per provider and recorded, as done for Google in #613. It hasn't been sent to OpenAI or to step 3's five providers: the maintainer's computer can't reach their APIs. Anthropic's was, once, on December 31, 2026, as the key check: it answered 401 `authentication_error` with `x-should-retry: false`, as documented. It shows that the address and certificate are right and how a refused key is answered. It doesn't prove that a good key works, or that the header is the right one. It costs nothing and needs no account.
+2. **One request with a made-up key.** Run by the maintainer once per provider and recorded, as done for Google in #613. It hasn't been sent to OpenAI or to the providers of steps 3 and 5: the maintainer's computer can't reach their APIs. Anthropic's was, once, on December 31, 2026, as the key check: it answered 401 `authentication_error` with `x-should-retry: false`, as documented. It shows that the address and certificate are right and how a refused key is answered. It doesn't prove that a good key works, or that the header is the right one. It costs nothing and needs no account.
 3. **A real model in the project's own checks, for the custom path.** A manually started GitHub job runs a small open model in a container beside Keynest's API. It proves the private address binding, the request and a real model's answer, for free and without the owner. The image and the model file are pinned by digest, and the job has no secrets. The 20 texts run too, but a small model's score is recorded, not required. **[needs verification]:** that a small model answers within 60 seconds on such a machine. It also runs on a pull request that changes the setup itself.
 
 **Moving to tried.** Anyone with a key can run the existing script, which step 1 teaches to take any offered provider. The bar stays 16 of 20, the first complete run counts, and the result page names the provider and model. The current 20 texts may be used for each provider as long as the shared instructions and fields haven't changed since run 3, because nothing was tuned on them. A change to those needs 20 new texts. A pair that runs and misses the bar loses the rules suggestion and keeps the explanation.
@@ -189,11 +200,15 @@ The owner can't test most of these. So a provider and model pair has one of two 
 
 **Step 3's models,** confirmed when each entry is built: `kimi-k3.2-flash`, which always thinks; `deepseek-flash` with thinking off; `openai/gpt-oss-20b` on Groq at `low`; and one each for Mistral and OpenRouter, chosen then because their pages read for this design name no clear small default. **Built with** `mistral-small-2603`, a dated version whose thinking can be off, and `openai/gpt-oss-20b` on OpenRouter, an open model that many of its companies run.
 
+**Step 5's models:** `grok-4.3`, the only Grok model that can answer without thinking; `zai-org/GLM-5.2` on Together AI with thinking off; `deepseek-v4p1-flash` on Fireworks AI, asked for little thinking; `gpt-oss-120b` on Cerebras at `low`; and `glm-5.3-flash` on Z.ai at `low`, the least it takes.
+
+**Where step 5's providers differ,** each in code beside the entry: the schema also goes in the instructions for Together AI and Fireworks AI, and only there for Z.ai; Fireworks AI gets no `strict`; Cerebras, Fireworks AI and Grok get "a number or null" written as `anyOf`; Together AI may end a finished answer with `eos`; and Grok answers 400 for a wrong key. The checks on an answer's fields are the same for all.
+
 **Chat Completions.** `POST` to the entry's address with the instruction, one user message, `response_format: json_schema`, and the entry's own fields for the token limit and for thinking. An answer counts only with one choice, `finish_reason: "stop"`, role `assistant`, text content and no tool call. A separate reasoning field is ignored and never logged.
 
-**The key check per entry** uses an address that needs the key. OpenRouter's is [`GET /api/v1/key`](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key.md). Only the status is read. A custom server with a key is saved unchecked.
+**The key check per entry** uses an address that needs the key. OpenRouter's is [`GET /api/v1/key`](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key.md). Only the status is read. A key for a custom server, or for Z.ai, whose pages document no such address, is saved unchecked.
 
-**A provider that needs no key.** `aiProviders` gains `needsKey`, `tried`, `model` and the data notice. For `KEY=none`, a request carries no key, and one that does is refused. The AI limits per user and per server still apply.
+**A provider that needs no key.** `aiProviders` gains `needsKey`, `checksKey`, `tried`, `model` and the data notice. For `KEY=none`, a request carries no key, and one that does is refused. The AI limits per user and per server still apply.
 
 ### 8. What this amends
 
@@ -207,7 +222,7 @@ The owner can't test most of these. So a provider and model pair has one of two 
 | ADR-0038 step 2: one custom destination, so that "no prompt leaves their network" | Up to five, private or public. The promise holds only for a private one that doesn't pass text on, and the page says which it is |
 | ADR-0038 step 2: a key for a custom server is given per request | It may also be saved, under ADR-0041's rules |
 | ADR-0040: a provider is on when its model is set | Still true for OpenAI and Gemini. Others use `KEYNEST_AI_PROVIDERS` |
-| ADR-0041 §4: two key-check addresses | One per entry. None for custom servers, whose keys are saved unchecked |
+| ADR-0041 §4: two key-check addresses | One per entry. None for custom servers and Z.ai, whose keys are saved unchecked |
 | The success test page: used texts are kept only as development cases | Run 3's 20 texts may be used once per provider and model while the shared instructions and fields stay the same (§6) |
 
 ### 9. Trying it
@@ -226,7 +241,7 @@ Each step is its own PR with a review and the owner's yes.
 | 2 | Anthropic, and `x-should-retry: false` for every provider | One new address. One more retried status |
 | 3 | The shared Chat adapter with Kimi, Mistral, Groq and OpenRouter, and DeepSeek on the Responses adapter | Five new addresses, three of whose companies say they may train on text unless the user opts out. A higher token limit for models that always think |
 | 4 | Custom servers, the Compose file and the test with a real small model | **The largest change:** the first address not fixed in code, the first plain `http` and the first request without a key |
-| 5 | More providers from the list, a small PR each | One new address each |
+| 5 | Grok, Together AI, Fireworks AI, Cerebras and Z.ai, in one PR | Five new addresses. Z.ai's answers aren't held to a schema by Z.ai, and a key for it is saved unchecked |
 
 Guides and the threat model change with each step. Turning a step's setting off undoes it, and no step needs a database migration.
 
