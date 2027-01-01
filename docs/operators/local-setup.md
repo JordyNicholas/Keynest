@@ -36,7 +36,7 @@ npm start
 
 Open `http://localhost:4200`. The development web build targets `http://localhost:8080/api/v1`; the Compose API allows that web origin. New accounts need complete [SMTP settings](verification-mail.md) and a matching HTTPS Web origin; local HTTP startup alone does not establish that journey. For local development only, the H2 API's `dev` profile writes verification links to the log instead (see below). Existing owners keep access without mail. See the [Manager user guide](../manager/README.md) for the next steps.
 
-For a separately hosted static frontend, including Vercel, build with its reachable HTTPS API destination using `KEYNEST_API_BASE_URL` and configure the deployed API's exact CORS origins. The local demo Compose must first be adapted to real key/database custody and TLS before exposing it. See [web deployment configuration](web-deployment.md) and [health probe routing](runtime.md). No hosted-provider deployment is claimed by this local rehearsal.
+A hosted Manager Web needs the API on the same HTTPS address, so build it without `KEYNEST_API_BASE_URL` ([deployment](deployment.md)). The local demo Compose must first be adapted to real key/database custody and TLS before exposing it. See [web deployment configuration](web-deployment.md) and [health probe routing](runtime.md). No hosted-provider deployment is claimed by this local rehearsal.
 
 ## Run API with H2
 

@@ -12,7 +12,7 @@ Run production on a dedicated Docker host. Prefer a second Docker host for test.
 | Hosted test | e.g. `https://keynest-test.example.com` | The same address, at `/api/v1` | `keynest-test`, hosted Compose |
 | Production | e.g. `https://keynest.example.com` | The same address, at `/api/v1` | `keynest-production`, hosted Compose |
 
-A Vercel page using `localhost` or `127.0.0.1` contacts the machine running that browser. The browser can apply local-network permission rules even after a command-line CORS check succeeds. A hosted deployment needs an HTTPS address reachable by its users. Keep the existing local [development instructions](../../README.md#run-api) for development on one machine.
+A Vercel page using `localhost` or `127.0.0.1` contacts the machine running that browser. The browser can apply local-network permission rules even after a command-line CORS check succeeds. A hosted deployment needs an HTTPS address reachable by its users. Keep the existing local [development instructions](local-setup.md) for development on one machine.
 
 For local development, choose one API runner. `npm run start-api` starts the standalone Java API, and `npm run start-container` starts the local Compose API with PostgreSQL. Both use port 8080 by default. Use the hosted Compose commands below for production-profile startup.
 
@@ -34,7 +34,7 @@ Use a clean shell and an environment file stored privately on the Docker host. C
 | --- | --- | --- |
 | `KEYNEST_API_IMAGE` | Published digest from the verified CI run, or the tag of an image you built, such as `keynest-manager-api:0.2.0` | The same image you verified in test |
 | `KEYNEST_API_PORT` | e.g. `8081` | e.g. `8082` |
-| `KEYNEST_BROWSER_ORIGIN` | The test address, `https://` without a path or trailing slash | The production address, in the same form |
+| `KEYNEST_BROWSER_ORIGIN` (leave it out for the [local test](#local-test-fallback)) | The test address, `https://` without a path or trailing slash | The production address, in the same form |
 | `KEYNEST_CORS_ALLOWED_ORIGINS` | The same test address | The same production address |
 | `KEYNEST_DB_PASSWORD` | Test PostgreSQL password | Production PostgreSQL password |
 
@@ -62,7 +62,7 @@ The readiness check retries while Spring starts. On Linux, supply the private en
 
 ## Local test fallback
 
-Use Docker Desktop with Linux containers on Windows. Use the same hosted Compose file and test image digest. Set the local test env file's `KEYNEST_API_PORT` to `8080` and `KEYNEST_CORS_ALLOWED_ORIGINS` to `http://localhost:4200`. Use local test credentials. Port 8080 must be available. If the development stack is using it, stop that API from the repository root with `docker compose -p keynest-local -f deploy/docker-compose.yml stop manager-api`.
+Use Docker Desktop with Linux containers on Windows. Use the same hosted Compose file and test image digest. Set the local test env file's `KEYNEST_API_PORT` to `8080` and `KEYNEST_CORS_ALLOWED_ORIGINS` to `http://localhost:4200`. Leave `KEYNEST_BROWSER_ORIGIN` out of this file: it takes only an HTTPS address, and once it is set, a page at `http://localhost:4200` can't sign in. Use local test credentials. Port 8080 must be available. If the development stack is using it, stop that API from the repository root with `docker compose -p keynest-local -f deploy/docker-compose.yml stop manager-api`.
 
 Run the test commands above using `-p keynest-test-local` and the local test env file, and probe port 8080 instead of 8081. From `apps/manager-web`, run `npm ci` and `npm start`, then open `http://localhost:4200`. Record this as local verification.
 
@@ -117,9 +117,9 @@ Use this PowerShell walkthrough when you need to test a Vercel Preview and have 
 
 ## API response headers and HTTPS ingress
 
-For the separately hosted Angular document, see [production Web CSP delivery and proxy configuration](../security/controls/web-csp.md). API response headers alone do not enforce the Web document's policy.
+For Manager Web's document, see [production Web CSP delivery and proxy configuration](../security/controls/web-csp.md). API response headers alone do not enforce the Web document's policy.
 
-Manager API applies the following baseline before its request handlers and rejection filters, including preflight, health, missing-route and servlet error responses. Reset and async dispatches retain the baseline. This policy covers the API server; Manager Web is a separate document origin and requires its own Angular-compatible CSP.
+Manager API applies the following baseline before its request handlers and rejection filters, including preflight, health, missing-route and servlet error responses. Reset and async dispatches retain the baseline. This policy covers the API server; Manager Web's pages need their own Angular-compatible CSP, although they share the address.
 
 | Header | API value |
 | --- | --- |
@@ -130,7 +130,7 @@ Manager API applies the following baseline before its request handlers and rejec
 
 The API serves data, not an embeddable web UI. Its document CSP denies script, style, object, frame, form and base-URL capabilities; it does not block an authorized Angular client from fetching JSON or replace authentication/CORS. Any future API-hosted interactive documentation needs an explicit policy review. Existing content types, CORS, `Cache-Control: no-store`, download headers and rate-limit `Retry-After` remain authoritative. Preserve these response headers through every ingress response path; do not replace them with permissive values or append a conflicting second policy. The application cannot enforce what a downstream proxy sends to a browser. Compare direct loopback responses with actual ingress responses using disposable data.
 
-**HSTS belongs to the HTTPS ingress operator.** The API deliberately does not emit `Strict-Transport-Security` based on request scheme or forwarded headers. On a verified HTTPS hostname, configure exactly one ingress HSTS header, initially with a short test lifetime (for example `max-age=300`), and verify both normal and error responses before increasing retention. Confirm valid certificates and HTTP-to-HTTPS redirects on that hostname. Apply this separately to the Web and API hostnames. Do not enable `includeSubDomains` or `preload` without reviewing every affected subdomain and the long-lived rollback consequences. Local HTTP development must remain usable. Do not trust arbitrary `Forwarded` or `X-Forwarded-Proto` values as proof of TLS.
+**HSTS belongs to the HTTPS ingress operator.** The API deliberately does not emit `Strict-Transport-Security` based on request scheme or forwarded headers. On a verified HTTPS hostname, configure exactly one ingress HSTS header, initially with a short test lifetime (for example `max-age=300`), and verify both normal and error responses before increasing retention. Confirm valid certificates and HTTP-to-HTTPS redirects on that hostname. Manager Web and the API share the hostname, so send the header once for both. Do not enable `includeSubDomains` or `preload` without reviewing every affected subdomain and the long-lived rollback consequences. Local HTTP development must remain usable. Do not trust arbitrary `Forwarded` or `X-Forwarded-Proto` values as proof of TLS.
 
 Use the [opt-in HTTPS ingress checker](https-ingress.md) with the trusted production Web artifact to collect selected certificate, document/deep-link, API and optional redirect evidence. Its disposable loopback tests are not evidence for a public hostname. Keep authenticated browser/proxy checks and HSTS domain-scope review separate.
 

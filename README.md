@@ -177,8 +177,8 @@ CI also runs the Java test suite on **JDK 25** while keeping `--release 21`
 
 ## Quick start
 
-Prerequisites for Manager: Docker Engine with Compose v2, Node.js 22 with npm,
-and free ports **8080**, **5432**, and **4200**. The API image supplies Java and
+Prerequisites for Manager: Docker Engine with Compose v2, Node.js 22.22.3
+or later (or 24.15 or later, or 26) with npm, and free ports **8080**, **5432**, and **4200**. The API image supplies Java and
 Maven. The library example needs **JDK 21** and **Maven 3.9+** on the host.
 
 Use synthetic data. Compose publishes a demo vault key and development database
