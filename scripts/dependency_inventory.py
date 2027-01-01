@@ -14,9 +14,25 @@ MAVEN_PLUGIN = 'org.cyclonedx:cyclonedx-maven-plugin:2.9.3'
 NPM_VERSION = '11.19.1'
 OSV_VERSION = '2.7.1'
 OSV_SHA256 = 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8'
-INPUTS = ['pom.xml', 'libs/keynest-seal/pom.xml', 'libs/keynest-policy/pom.xml',
-          'libs/keynest-generate/pom.xml', 'apps/manager-api/pom.xml',
-          'apps/manager-web/package.json', 'apps/manager-web/package-lock.json']
+NS = {'m': 'http://maven.apache.org/POM/4.0.0'}
+
+
+def module_poms(root):
+  """The Maven modules this source declares, so an older verified source is read with its own list."""
+  modules = [module.text for module in ET.fromstring((root / 'pom.xml').read_bytes()).findall('m:modules/m:module', NS)]
+  if not modules or len(modules) != len(set(modules)) \
+      or not all(re.fullmatch(r'(?:libs|apps)/[a-z0-9-]+', module or '') for module in modules):
+    raise ValueError('unexpected Maven module list')
+  return [module + '/pom.xml' for module in modules]
+
+
+def inputs(root):
+  return ['pom.xml', *module_poms(root), 'apps/manager-web/package.json', 'apps/manager-web/package-lock.json']
+
+
+def module_coordinates(root, version):
+  names = [ET.fromstring((root / pom).read_bytes()).find('m:artifactId', NS).text for pom in module_poms(root)]
+  return {'pkg:maven/dev.keynest/' + name + '@' + version for name in names}
 
 
 def digest(path):
@@ -96,14 +112,12 @@ def main():
   npm_version = subprocess.check_output(['npm', '--version'], text=True).strip()
   if npm_version != NPM_VERSION:
     raise ValueError('inventory generation requires the pinned npm version')
-  ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
-  version = ET.parse('pom.xml').getroot().find('m:version', ns).text
+  version = ET.parse('pom.xml').getroot().find('m:version', NS).text
   web = json.loads(Path('apps/manager-web/package.json').read_text())
   lock = json.loads(Path('apps/manager-web/package-lock.json').read_text())
   if web['version'] != lock['version'] or lock['packages']['']['version'] != web['version']:
     raise ValueError('web source and lock versions disagree')
-  java_required = {'pkg:maven/dev.keynest/' + name + '@' + version for name in
-                   ('keynest-seal', 'keynest-policy', 'keynest-generate', 'manager-api')}
+  java_required = module_coordinates(Path('.'), version)
   summaries = {
     'java.cdx.json': validate_bom(load_bom(OUTPUT / 'java.cdx.json'), 'keynest', version, java_required),
     'web.cdx.json': validate_bom(load_bom(OUTPUT / 'web.cdx.json'), 'manager-web', web['version'], lock_coordinates(lock)),
@@ -117,7 +131,7 @@ def main():
               'osvScannerLinuxAmd64Sha256': OSV_SHA256,
               'node': subprocess.check_output(['node', '--version'], text=True).strip(),
               'npm': npm_version},
-    'inputs': {name: digest(Path(name)) for name in INPUTS},
+    'inputs': {name: digest(Path(name)) for name in inputs(Path('.'))},
     'inventories': {name: {'sha256': digest(OUTPUT / name), **summary} for name, summary in summaries.items()},
     'vulnerabilityStatus': 'not established by inventory generation; inspect the separate OSV step and report',
   }

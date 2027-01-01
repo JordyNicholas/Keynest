@@ -24,6 +24,7 @@
     <module>libs/keynest-generate</module>
     <module>libs/keynest-seal</module>
     <module>apps/manager-api</module>
+    <module>apps/cli</module>
   </modules>
 
   <properties>
@@ -183,6 +184,8 @@
                   <include>libs/*/src/test/java/**/*.java</include>
                   <include>apps/manager-api/src/main/java/**/*.java</include>
                   <include>apps/manager-api/src/test/java/**/*.java</include>
+                  <include>apps/cli/src/main/java/**/*.java</include>
+                  <include>apps/cli/src/test/java/**/*.java</include>
                   <include>examples/external-consumer/src/main/java/**/*.java</include>
                   <include>examples/external-consumer/src/test/java/**/*.java</include>
                 </includes>

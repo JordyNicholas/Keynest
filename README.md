@@ -143,9 +143,10 @@ flowchart TB
   email behind `KEYNEST_AI_BREACH_HELPER_ENABLED` (default `false`), not yet
   tested with a real one. Read-only MCP tools for AI agents
   ([ADR-0044](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md))
-  are off by default and no real agent has tried them yet. Of `keynest run`
-  ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)), the API and
-  the page are built, the command isn't yet.
+  are off by default and no real agent has tried them yet. `keynest run`, which
+  gives a script chosen Vault secrets
+  ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)), is built
+  and off by default, with no release files yet.
 
 Accepted decisions: [architecture index](docs/architecture/README.md).
 Threat register: [threat model](docs/security/threat-model.md).
@@ -407,6 +408,7 @@ credentials. Short version for `main`:
 | [`apps/manager-api`](apps/manager-api/) | Spring Boot Manager API |
 | [`apps/manager-web`](apps/manager-web/) | Angular Manager UI |
 | [`apps/browser-companion`](apps/browser-companion/) | Optional MV3 companion |
+| [`apps/cli`](apps/cli/) | The `keynest run` command |
 | [`deploy`](deploy/) | API image and Compose files |
 | [`examples/external-consumer`](examples/external-consumer/) | Standalone library consumer (no Keynest parent) |
 | [`docs`](docs/README.md) | Guides, ADRs, threat model, API reference |
@@ -481,7 +483,7 @@ Known limits:
 - New signup on `main` needs complete SMTP settings (or the `dev` log
   transport on loopback).
 - Optional AI explanation is operator-gated; live-provider verification is
-  pending. `keynest run` has no command yet, only its API and page; the read-only agent tools
+  pending. `keynest run` has no release files yet; the read-only agent tools
   haven't been tried with a real agent; the Agent Gateway is not implemented.
 - OIDC/SSO, team sharing, password recovery, and external KMS are not in this
   cut.

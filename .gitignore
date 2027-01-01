@@ -7,6 +7,7 @@
 
 # Java / Maven
 target/
+apps/cli/release/
 *.class
 *.jar
 *.war
