@@ -14,7 +14,7 @@ import java.util.List;
 public class AiCatalog implements AiOffer {
   /** The order Manager Web lists them in, before the operator's own servers in the order of their settings. With more than one it chooses none in advance (ADR-0042 §1). */
   private static final List<String> ORDER = List.of("openai", "anthropic", "gemini", "mistral", "groq", "openrouter",
-    "kimi", "deepseek");
+    "kimi", "deepseek", "xai", "together", "fireworks", "cerebras", "zai");
   private static final Logger log = LoggerFactory.getLogger(AiCatalog.class);
   private final AiProperties properties;
   private final List<AiProvider> providers;
@@ -35,7 +35,7 @@ public class AiCatalog implements AiOffer {
     return providers.stream().filter(AiProvider::configured)
       .sorted(Comparator.comparingInt(provider -> position(provider.id())))
       .map(provider -> new Provider(provider.id(), provider.name(), provider.model(), provider.tried(),
-        provider.needsKey(), provider.ownServer(), provider.notice()))
+        provider.needsKey(), provider.checksKey(), provider.ownServer(), provider.notice()))
       .toList();
   }
 

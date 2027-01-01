@@ -331,6 +331,41 @@ class OpenAiProviderTest {
   }
 
   /**
+   * ADR-0042 §7: Grok takes the same shape without an empty tools list, and only {@code grok-4.3} answers without
+   * thinking (https://docs.grok.com/developers/rest-api-reference/inference/responses and
+   * https://docs.grok.com/developers/model-capabilities/text/reasoning.md, read January 1, 2027).
+   */
+  @Test
+  void sendsGrokOnlyTheFieldsItDocuments() throws Exception {
+    handler = exchange -> respond(exchange, 200,
+      output(List.of(message("{\"explanation\":\"The answer.\"}", "final_answer"))));
+    for (String model : List.of("grok-4.3", "grok-4.7")) {
+      boolean off = model.equals("grok-4.3");
+      try (var provider = new OpenAiProvider(HostedProviders.XAI, endpoint, Duration.ofSeconds(2), model);
+        var credential = new ProviderCredential(AiCoreTest.KEY)) {
+        assertThat(provider.id()).isEqualTo("xai");
+        assertThat(provider.explain(facts(), credential)).isEqualTo("The answer.");
+        assertThat(authorization.get()).isEqualTo("Bearer " + AiCoreTest.KEY);
+        var body = AiJson.MAPPER.readTree(requestBody.get());
+        assertThat(body.fieldNames()).toIterable().isSubsetOf("model", "store", "stream", "max_output_tokens",
+          "reasoning", "instructions", "input", "text");
+        assertThat(body.get("store").booleanValue()).isFalse();
+        assertThat(body.at("/reasoning/effort").asText()).isEqualTo(off ? "none" : "");
+        assertThat(body.get("max_output_tokens").intValue()).isEqualTo(off ? 512 : 2048);
+        assertThat(body.at("/text/format/strict").booleanValue()).isTrue();
+      }
+    }
+    handler = exchange -> respond(exchange, 200,
+      output(List.of(message(RulesFieldsFor.json("minlength: 10;"), "final_answer"))));
+    try (var provider = new OpenAiProvider(HostedProviders.XAI, endpoint, Duration.ofSeconds(2), "grok-4.3");
+      var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThat(provider.suggestRules("At least 10 characters.", credential).minLength()).isEqualTo(10);
+      assertThat(AiJson.MAPPER.readTree(requestBody.get()).at("/text/format/schema"))
+        .isEqualTo(AiJson.MAPPER.valueToTree(ChatProviderTest.rulesSchemaWithAnyOf()));
+    }
+  }
+
+  /**
    * OpenAI's text guide (https://developers.openai.com/api/docs/guides/text.md, read December 31, 2026): the output
    * "often has more than one item in it". The phases are those of its Java library's ResponseOutputMessage.Phase.
    */

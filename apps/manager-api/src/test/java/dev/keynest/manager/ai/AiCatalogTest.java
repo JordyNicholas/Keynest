@@ -28,7 +28,9 @@ class AiCatalogTest {
       return new AiCatalog(properties,
         List.of(gemini, openai, anthropic, hosted.kimiAiProvider(properties), hosted.deepseekAiProvider(properties),
           hosted.mistralAiProvider(properties), hosted.groqAiProvider(properties),
-          hosted.openrouterAiProvider(properties)))
+          hosted.openrouterAiProvider(properties), hosted.xaiAiProvider(properties),
+          hosted.togetherAiProvider(properties), hosted.fireworksAiProvider(properties),
+          hosted.cerebrasAiProvider(properties), hosted.zaiAiProvider(properties)))
         .providers();
     }
   }
@@ -90,15 +92,16 @@ class AiCatalogTest {
   void theHostedProvidersAreOfferedOnlyWhenNamedAndTakeTheirOwnModel() {
     assertThat(offered(properties -> properties.setModels(Map.of("groq", "openai/gpt-oss-120b")))).isEmpty();
     var all = offered(properties -> {
-      properties
-        .setProviders(List.of("deepseek", "kimi", "openrouter", "groq", "mistral", "gemini", "anthropic", "openai"));
+      properties.setProviders(List.of("zai", "cerebras", "fireworks", "together", "xai", "deepseek", "kimi",
+        "openrouter", "groq", "mistral", "gemini", "anthropic", "openai"));
       properties.setModels(Map.of("groq", "openai/gpt-oss-120b", "kimi", ""));
     });
     assertThat(all).extracting(AiOffer.Provider::id).containsExactly("openai", "anthropic", "gemini", "mistral", "groq",
-      "openrouter", "kimi", "deepseek");
+      "openrouter", "kimi", "deepseek", "xai", "together", "fireworks", "cerebras", "zai");
     assertThat(all).extracting(AiOffer.Provider::model).containsExactly("gpt-6-luna", "claude-haiku-5-5",
       "gemini-3.5-flash-lite", "mistral-small-2603", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "kimi-k3.2-flash",
-      "deepseek-flash");
+      "deepseek-flash", "grok-4.3", "zai-org/GLM-5.2", "accounts/fireworks/models/deepseek-v4p1-flash", "gpt-oss-120b",
+      "glm-5.3-flash");
     assertThat(all).filteredOn(AiOffer.Provider::tried).extracting(AiOffer.Provider::id).containsExactly("gemini");
     assertThat(offered(properties -> {
       properties.setProviders(List.of("mistral"));
@@ -117,7 +120,9 @@ class AiCatalogTest {
   void everyReviewedProviderHasACompleteDataNotice() {
     for (var entry : List.of(OpenAiProvider.ENTRY, AnthropicProvider.ENTRY, GeminiProvider.ENTRY,
       HostedProviders.KIMI.about(), HostedProviders.DEEPSEEK.about(), HostedProviders.MISTRAL.about(),
-      HostedProviders.GROQ.about(), HostedProviders.OPENROUTER.about())) {
+      HostedProviders.GROQ.about(), HostedProviders.OPENROUTER.about(), HostedProviders.XAI.about(),
+      HostedProviders.TOGETHER.about(), HostedProviders.FIREWORKS.about(), HostedProviders.CEREBRAS.about(),
+      HostedProviders.ZAI.about())) {
       var notice = entry.notice();
       assertThat(AiTransport.validBodyModel(entry.suggestedModel())).isTrue();
       assertThat(entry.name()).hasSizeBetween(1, 40);

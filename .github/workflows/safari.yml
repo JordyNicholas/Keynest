@@ -67,7 +67,7 @@ jobs:
         run: |
           log="$RUNNER_TEMP/api.log"
           # ADR-0041: the AI providers' names lead back to this discarded runner, so the made-up key never leaves it.
-          echo "127.0.0.1 generativelanguage.googleapis.com api.openai.com api.anthropic.com api.moonshot.ai api.deepseek.com api.mistral.ai api.groq.com openrouter.ai" | sudo tee -a /etc/hosts > /dev/null
+          echo "127.0.0.1 generativelanguage.googleapis.com api.openai.com api.anthropic.com api.moonshot.ai api.deepseek.com api.mistral.ai api.groq.com openrouter.ai api.grok.com api.together.ai api.fireworks.ai api.cerebras.ai api.z.ai" | sudo tee -a /etc/hosts > /dev/null
           KEYNEST_AI_ENABLED=true KEYNEST_AI_SAVED_KEYS_ENABLED=true KEYNEST_AI_GEMINI_MODEL=gemini-fixture \
           KEYNEST_BROWSER_ORIGIN=https://localhost:8443 \
           KEYNEST_CORS_ALLOWED_ORIGINS=https://localhost:8443 \

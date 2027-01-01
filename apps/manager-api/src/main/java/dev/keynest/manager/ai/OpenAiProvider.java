@@ -14,8 +14,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The Responses shape: OpenAI itself, and DeepSeek, which copies it (ADR-0042 §3 and §7). {@link Shape} holds what
- * differs.
+ * The Responses shape: OpenAI itself, and DeepSeek and Grok, which copy it (ADR-0042 §3 and §7). {@link Shape} holds
+ * what differs.
  */
 @Component
 public final class OpenAiProvider implements AiProvider, AutoCloseable {
@@ -31,7 +31,8 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
    * refused, and more room instead (ADR-0042 §7).
    */
   private static final Set<String> REASONING_OFF = Set.of("gpt-6-luna", "gpt-6-sol");
-  private static final Shape OPENAI = new Shape(ENTRY, ENDPOINT, null, true, REASONING_OFF);
+  private static final Shape OPENAI = new Shape(ENTRY, ENDPOINT, null, Set.of(Way.STORE, Way.STRICT, Way.TOOLS),
+    REASONING_OFF);
 
   /**
    * One reviewed provider of this shape.
@@ -39,13 +40,31 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
    * @param endpoint     the exact address the text goes to
    * @param keyCheck     a path that needs the key and answers with a list, of which only the status is read, or null to
    *                     ask for the model's details
-   * @param openAiFields whether it documents {@code store}, {@code strict} and an empty tools list
+   * @param ways         what its page documents that not every copy of the shape does
    * @param reasoningOff the models whose page says that reasoning can be off
    */
-  record Shape(AiProviderEntry about, URI endpoint, String keyCheck, boolean openAiFields, Set<String> reasoningOff) {
+  record Shape(AiProviderEntry about, URI endpoint, String keyCheck, Set<Way> ways, Set<String> reasoningOff) {
     Shape {
+      ways = Set.copyOf(ways);
       reasoningOff = Set.copyOf(reasoningOff);
     }
+  }
+
+  /** What differs between the copies of this shape. */
+  enum Way {
+    /** It takes {@code store: false}. */
+    STORE,
+    /** It takes {@code strict: true}. */
+    STRICT,
+    /** It takes an empty list of tools. */
+    TOOLS,
+    /** It documents "a number or null" as {@code anyOf} and not as a list of types. */
+    NULL_AS_ANY_OF,
+    /**
+     * It answers 400 for a wrong key. The key check has no body and a fixed address, so there a 400 can only mean the
+     * key. A request with text can get a 400 for other reasons, so there it stays "unavailable".
+     */
+    WRONG_KEY_IS_400
   }
 
   private final Shape shape;
@@ -182,18 +201,19 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
     boolean reasoningOff = shape.reasoningOff().contains(model);
     var body = new LinkedHashMap<String, Object>();
     body.put("model", model);
-    if (shape.openAiFields())
+    if (shape.ways().contains(Way.STORE))
       body.put("store", false);
     body.put("stream", false);
     body.put("max_output_tokens", reasoningOff ? AiTransport.OUTPUT_TOKENS : AiTransport.OUTPUT_TOKENS_WITH_THINKING);
     if (reasoningOff)
       body.put("reasoning", Map.of("effort", "none"));
-    if (shape.openAiFields())
+    if (shape.ways().contains(Way.TOOLS))
       body.put("tools", List.of());
     body.put("instructions", instructions);
     body.put("input", input);
-    var format = new LinkedHashMap<String, Object>(Map.of("type", "json_schema", "name", schemaName, "schema", schema));
-    if (shape.openAiFields())
+    var format = new LinkedHashMap<String, Object>(Map.of("type", "json_schema", "name", schemaName, "schema",
+      shape.ways().contains(Way.NULL_AS_ANY_OF) ? ChatProvider.nullsAsAnyOf(schema) : schema));
+    if (shape.ways().contains(Way.STRICT))
       format.put("strict", true);
     body.put("text", Map.of("format", format));
     byte[] request;
@@ -213,8 +233,11 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
       return KeyCheck.UNKNOWN;
     try {
       String path = shape.keyCheck() == null ? "/v1/models/" + model : shape.keyCheck();
-      return AiTransport.keyCheck(transport.status(AiTransport.sibling(endpoint, path),
-        Map.of("Authorization", "Bearer " + credential.transportValue())));
+      int status = transport.status(AiTransport.sibling(endpoint, path),
+        Map.of("Authorization", "Bearer " + credential.transportValue()));
+      return status == 400 && shape.ways().contains(Way.WRONG_KEY_IS_400)
+        ? KeyCheck.REFUSED
+        : AiTransport.keyCheck(status);
     } catch (AiFailure unsettled) {
       return KeyCheck.UNKNOWN;
     }

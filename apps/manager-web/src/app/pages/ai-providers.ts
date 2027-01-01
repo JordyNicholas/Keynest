@@ -15,6 +15,8 @@ export type OwnServerNetwork = 'private' | 'public';
  * A server the operator added has a network instead of a notice, and may need no key.
  */
 export type AiProviderOption = { id: string; name: string; model: string; tried: boolean; needsKey: boolean;
+  /** Whether Keynest asks the provider about a key before saving it (ADR-0041 §4). */
+  checksKey: boolean;
   ownServer: OwnServerNetwork | null; notice: AiProviderNotice | null };
 
 const sentence = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 300;
@@ -34,8 +36,9 @@ export function providerList(value: unknown): AiProviderOption[] {
     && /^[a-z0-9-]{1,32}$/.test(entry.id) && typeof entry?.name === 'string' && entry.name.length > 0
     && entry.name.length <= 40).map((entry) => ({ id: entry.id, name: entry.name,
       model: typeof entry.model === 'string' ? entry.model : '', tried: entry.tried === true,
-      // Only an explicit no: an older server doesn't say, and all of its providers need a key.
+      // Only an explicit no: an older server doesn't say, and all of its providers need a key. The same for its check.
       needsKey: (entry as { needsKey?: unknown }).needsKey !== false,
+      checksKey: (entry as { checksKey?: unknown }).checksKey !== false,
       ownServer: entry.ownServer === 'private' || entry.ownServer === 'public' ? entry.ownServer : null, notice: noticeOf(entry.notice) }));
 }
 

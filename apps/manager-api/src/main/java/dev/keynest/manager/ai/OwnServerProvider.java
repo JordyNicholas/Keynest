@@ -74,6 +74,11 @@ final class OwnServerProvider implements AiProvider, AutoCloseable {
   }
 
   @Override
+  public boolean checksKey() {
+    return false;
+  }
+
+  @Override
   public String ownServer() {
     return server == null ? null : server.network() == ServerNetwork.PRIVATE ? "private" : "public";
   }
@@ -103,9 +108,8 @@ final class OwnServerProvider implements AiProvider, AutoCloseable {
     byte[] request;
     try {
       // Some servers ignore response_format, so the schema is in the instructions as well.
-      String withSchema = instructions + "\nAnswer with one JSON object that fits this JSON Schema, and nothing else:\n"
-        + AiJson.MAPPER.writeValueAsString(schema);
-      var body = ChatProvider.body(server.model(), withSchema, input, schemaName, schema);
+      var body = ChatProvider.body(server.model(), ChatProvider.withSchema(instructions, schema), input, schemaName,
+        schema);
       body.put("max_tokens", AiTransport.OUTPUT_TOKENS_WITH_THINKING);
       request = AiJson.MAPPER.writeValueAsBytes(body);
     } catch (Exception ignored) {

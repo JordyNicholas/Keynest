@@ -95,6 +95,8 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Nothing logged | The T11 log canary runs this adapter too, and looks for the server's name as well (`SecretCanaryLoggingHttpContract`) |
 | A real model | A GitHub job runs the Compose setup with `qwen2.5:1.5b` (`own-model.yml`) |
 
+**Step 5** adds five fixed destinations in the same way as step 3: `api.grok.com`, `api.together.ai`, `api.fireworks.ai`, `api.cerebras.ai` and `api.z.ai`. The same tests run over them (`AiCatalogTest`, `AiHostedProvidersIntegrationTest`, `ChatProviderTest`, `OpenAiProviderTest`, `AiKeyCheckTest`). Where a page asks for something the others don't, such as the schema in the instructions, a test shows that only that provider gets it, and every answer passes the same checks. No key is sent to Z.ai before its first use. No live provider was asked.
+
 ## Context and observed source
 
 At `24727e837d771e247230f41e78ab17128f4ee1ec`, [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) governs authenticated, default-off explanation of one built-in policy. [AiExplanationService](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/AiExplanationService.java), [PolicyFacts](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/PolicyFacts.java) and [OpenAiProvider](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/OpenAiProvider.java) implement a scalar projection, request-scoped credential and fixed HTTPS destination. The [backend contract](../../api/policy-explanations.md) records mock tests and remaining live-provider verification. The Account settings explanation UI exists; it is not an agent gateway or policy-editing capability.

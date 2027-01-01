@@ -24,7 +24,7 @@ public final class AdapterLoopbackProvider implements AiProvider, AutoCloseable 
   private final HttpServer server;
   private final AiProvider delegate;
 
-  /** The Responses shape: OpenAI and DeepSeek. */
+  /** The Responses shape: OpenAI, DeepSeek and Grok. */
   public static AdapterLoopbackProvider responses() throws IOException {
     return new AdapterLoopbackProvider("canary-responses", "/v1/responses",
       Map.of("status", "completed", "output",
@@ -33,7 +33,7 @@ public final class AdapterLoopbackProvider implements AiProvider, AutoCloseable 
       address -> new OpenAiProvider(address, Duration.ofSeconds(5), "canary-model"));
   }
 
-  /** The Chat Completions shape: Kimi, Mistral, Groq and OpenRouter. */
+  /** The Chat Completions shape: Kimi, Mistral, Groq, OpenRouter, Together, Fireworks, Cerebras and Z.ai. */
   public static AdapterLoopbackProvider chat() throws IOException {
     return new AdapterLoopbackProvider("canary-chat", HostedProviders.OPENROUTER.endpoint().getPath(),
       Map.of("choices",

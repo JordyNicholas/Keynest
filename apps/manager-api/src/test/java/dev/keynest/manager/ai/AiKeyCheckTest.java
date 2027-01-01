@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -29,9 +30,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AiKeyCheckTest {
   private static final String MODEL = "test-model";
   /** Where each provider's key is checked: the model's details, or a list or key address that needs the key. */
-  private static final Map<String, String> ADDRESS = Map.of("gemini", "/v1beta/models/" + MODEL, "openai",
-    "/v1/models/" + MODEL, "anthropic", "/v1/models/" + MODEL, "deepseek", "/models", "kimi", "/v1/models", "mistral",
-    "/v1/models", "groq", "/openai/v1/models", "openrouter", "/api/v1/key");
+  private static final Map<String, String> ADDRESS = Map.ofEntries(Map.entry("gemini", "/v1beta/models/" + MODEL),
+    Map.entry("openai", "/v1/models/" + MODEL), Map.entry("anthropic", "/v1/models/" + MODEL),
+    Map.entry("deepseek", "/models"), Map.entry("kimi", "/v1/models"), Map.entry("mistral", "/v1/models"),
+    Map.entry("groq", "/openai/v1/models"), Map.entry("openrouter", "/api/v1/key"), Map.entry("xai", "/v1/models"),
+    Map.entry("together", "/v1/models"), Map.entry("fireworks", "/v1/accounts/fireworks/models"),
+    Map.entry("cerebras", "/v1/models"));
 
   private record Seen(String method, String uri, String googleKey, String anthropicKey, String authorization,
     String contentType, int body) {
@@ -70,7 +74,8 @@ class AiKeyCheckTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter"})
+  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter", "xai",
+    "together", "fireworks", "cerebras"})
   void asksOnlyForTheModelsDetailsWithTheKeyInItsHeaderAndNoBody(String id) throws Exception {
     assertThat(check(id, Duration.ofSeconds(2))).isEqualTo(AiProvider.KeyCheck.ACCEPTED);
     assertThat(seen).containsExactly(new Seen("GET", ADDRESS.get(id), id.equals("gemini") ? AiCoreTest.KEY : null,
@@ -87,7 +92,10 @@ class AiKeyCheckTest {
     "anthropic,404,UNKNOWN", "anthropic,429,UNKNOWN", "anthropic,500,UNKNOWN", "anthropic,529,UNKNOWN",
     "deepseek,200,ACCEPTED", "deepseek,401,REFUSED", "deepseek,402,UNKNOWN", "kimi,200,ACCEPTED", "kimi,401,REFUSED",
     "kimi,403,UNKNOWN", "mistral,200,ACCEPTED", "mistral,401,REFUSED", "groq,200,ACCEPTED", "groq,401,REFUSED",
-    "openrouter,200,ACCEPTED", "openrouter,401,REFUSED", "openrouter,500,UNKNOWN"})
+    "openrouter,200,ACCEPTED", "openrouter,401,REFUSED", "openrouter,500,UNKNOWN", "xai,200,ACCEPTED",
+    "xai,401,REFUSED", "xai,400,REFUSED", "xai,403,UNKNOWN", "together,200,ACCEPTED", "together,401,REFUSED",
+    "fireworks,200,ACCEPTED", "fireworks,401,REFUSED", "fireworks,412,UNKNOWN", "cerebras,200,ACCEPTED",
+    "cerebras,401,REFUSED"})
   void readsEachAnswerOnceAsTheDesignSays(String id, int status, AiProvider.KeyCheck expected) throws Exception {
     handler = exchange -> respond(exchange, status, status == 204 ? "" : "{\"echo\":\"" + AiCoreTest.KEY + "\"}");
     assertThat(check(id, Duration.ofSeconds(2))).isEqualTo(expected);
@@ -103,7 +111,8 @@ class AiKeyCheckTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter"})
+  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter", "xai",
+    "together", "fireworks", "cerebras"})
   void neverFollowsARedirect(String id) throws Exception {
     handler = exchange -> {
       if (exchange.getRequestURI().getPath().equals("/leak")) {
@@ -118,7 +127,8 @@ class AiKeyCheckTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter"})
+  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter", "xai",
+    "together", "fireworks", "cerebras"})
   void anAnswerThatNeverComesOrIsTooLargeSettlesNothing(String id) throws Exception {
     var release = new CountDownLatch(1);
     handler = exchange -> {
@@ -141,7 +151,8 @@ class AiKeyCheckTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter"})
+  @ValueSource(strings = {"gemini", "openai", "anthropic", "deepseek", "kimi", "mistral", "groq", "openrouter", "xai",
+    "together", "fireworks", "cerebras"})
   void usesNoProxy(String id) throws Exception {
     var asked = new AtomicBoolean();
     int port = server.getAddress().getPort();
@@ -167,6 +178,13 @@ class AiKeyCheckTest {
     assertThat(asked).isFalse();
   }
 
+  /** Z.ai documents no address that only reads and needs the key, so a key for it is saved unchecked. */
+  @Test
+  void asksZaiNothingAndSaysTheKeyIsUnchecked() {
+    assertThat(check("zai", Duration.ofSeconds(2))).isEqualTo(AiProvider.KeyCheck.UNKNOWN);
+    assertThat(seen).isEmpty();
+  }
+
   private AiProvider.KeyCheck check(String id, Duration timeout) {
     String base = "http://127.0.0.1:" + server.getAddress().getPort();
     try (var credential = new ProviderCredential(AiCoreTest.KEY)) {
@@ -180,6 +198,12 @@ class AiKeyCheckTest {
       if (id.equals("deepseek")) {
         try (var provider = new OpenAiProvider(HostedProviders.DEEPSEEK, URI.create(base + "/responses"), timeout,
           MODEL)) {
+          return provider.check(credential);
+        }
+      }
+      if (id.equals("xai")) {
+        try (
+          var provider = new OpenAiProvider(HostedProviders.XAI, URI.create(base + "/v1/responses"), timeout, MODEL)) {
           return provider.check(credential);
         }
       }
