@@ -46,6 +46,8 @@ describe('Approval page for an AI agent (ADR-0044)', () => {
     fixture.detectChanges();
   }
   async function settle() { await fixture.whenStable();fixture.detectChanges(); }
+  /** For a step that ends with a request still open, which whenStable() would wait for. */
+  async function turn() { fixture.detectChanges();await new Promise((done) => setTimeout(done));fixture.detectChanges(); }
   async function offered(options = {}) { open(options);http.expectOne(METADATA).flush({ resource: 'x' });await settle(); }
   async function ready(answer: object = READY, twoStep = false, passkeyRequired = false) {
     await offered();
@@ -154,7 +156,7 @@ describe('Approval page for an AI agent (ADR-0044)', () => {
     await ready(READY, true);
     press('connect-passkey');expect(check).not.toHaveBeenCalled();expect(text()).toContain('Enter your Keynest password');
     field('connect-password').value = PASSWORD;press('connect-passkey');
-    expect(field('connect-password').value).toBe('');await settle();
+    expect(field('connect-password').value).toBe('');await turn();
     expect(check).toHaveBeenCalledExactlyOnceWith('agent-approve');
     expect(http.expectOne(APPROVE).request.body).toEqual({ query: QUERY, days: '7', password: PASSWORD, passkey: '{"id":"synthetic"}' });
   });
@@ -169,7 +171,7 @@ describe('Approval page for an AI agent (ADR-0044)', () => {
   it('asks for no code where only a passkey is accepted', async () => {
     await ready(READY, true, true);
     expect(host.querySelector('#connect-code')).toBeNull();expect(host.querySelector('#connect-passkey-only')).not.toBeNull();
-    field('connect-password').value = PASSWORD;press('connect-approve');await settle();
+    field('connect-password').value = PASSWORD;press('connect-approve');await turn();
     expect(check).toHaveBeenCalledExactlyOnceWith('agent-approve');
     expect(http.expectOne(APPROVE).request.body).toEqual({ query: QUERY, days: '7', password: PASSWORD, passkey: '{"id":"synthetic"}' });
   });
@@ -227,7 +229,7 @@ describe('Approval page for an AI agent (ADR-0044)', () => {
   it('goes back to signing in when the session ends, and drops what was typed and any late answer', async () => {
     await ready();field('connect-password').value = PASSWORD;press('connect-approve');
     const late = http.expectOne(APPROVE);
-    TestBed.inject(AuthService).clearSession();await settle();
+    TestBed.inject(AuthService).clearSession();await turn();
     expect(late.cancelled).toBe(true);expect(host.querySelector('kn-auth-form')).not.toBeNull();
     expect(host.querySelector('#connect-password')).toBeNull();expect(text()).not.toContain('Claude');
   });
