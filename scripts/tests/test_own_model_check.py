@@ -59,8 +59,18 @@ class OwnModelCheckTest(unittest.TestCase):
       code, output = self.run_check(FakeClient(suggest=(502, {'error': error})))
       self.assertEqual(code, 1)
       self.assertIn(error, output)
-    code, _ = self.run_check(FakeClient(explain=(504, {'error': 'AI_TIMEOUT'})))
+    client = FakeClient(explain=(504, {'error': 'AI_TIMEOUT'}))
+    code, _ = self.run_check(client)
     self.assertEqual(code, 1)
+    self.assertEqual(len([sent for sent in client.sent if sent[0] == '/ai/policy/explain']), 2)
+
+  def test_a_few_slow_answers_pass_only_beside_an_accepted_one(self):
+    found = (200, {'found': True, 'rules': 'minlength: 8;'})
+    for timeouts, accepted, expected in ((3, 1, 0), (4, 1, 1), (3, 0, 1)):
+      answers = iter([(504, {'error': 'AI_TIMEOUT'})] * timeouts + [found] * accepted)
+      code, output = self.run_check(
+        FakeClient(suggest=lambda body: next(answers, (200, {'found': False, 'reason': 'NO_RULES'}))))
+      self.assertEqual(code, expected, output)
 
   def test_fails_when_no_answer_is_accepted(self):
     code, output = self.run_check(FakeClient(suggest=(502, {'error': 'AI_INVALID_OUTPUT'})))

@@ -50,6 +50,7 @@ jobs:
           # It runs and holds the model, so the checks below don't pass on a server that is down.
           docker compose exec -T ollama ollama list | grep -F "$KEYNEST_OLLAMA_MODEL_ID" > /dev/null
           test -z "$(docker compose ps ollama --format '{{range .Publishers}}{{if .PublishedPort}}{{.PublishedPort}}{{end}}{{end}}')"
+          test "$(docker network inspect -f '{{.Internal}}' "${COMPOSE_PROJECT_NAME}_own-model")" = true
           if docker compose exec -T ollama timeout 30 ollama pull qwen2.5:0.5b > /dev/null 2>&1; then
             echo "the model's server reached the internet"; exit 1
           fi

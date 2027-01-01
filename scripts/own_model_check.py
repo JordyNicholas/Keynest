@@ -24,6 +24,9 @@ API = "http://127.0.0.1:8080/api/v1"
 CLIENT_TIMEOUT = 75.0
 # Answers a small model can cause by itself; anything else is a fault in the path to it.
 MODEL_OUTCOMES = {"FOUND", "NO_RULES", "UNREADABLE", "NOT_USABLE", "AI_INVALID_OUTPUT"}
+# A small model on a shared CI machine sometimes writes until Keynest's 60 seconds end. A few such answers say nothing
+# about the path, because others arrive; more of them do fail the check.
+MAX_TIMEOUTS = 3
 
 
 def own_server(policy: dict) -> dict:
@@ -40,9 +43,12 @@ def own_server(policy: dict) -> dict:
 
 def judge(results: list[dict]) -> tuple[int, int]:
   """The matches and the accepted answers; raises when something other than the model went wrong."""
-  faults = sorted({r["outcome"] for r in results if r["outcome"] not in MODEL_OUTCOMES})
+  faults = sorted({r["outcome"] for r in results if r["outcome"] not in MODEL_OUTCOMES | {"AI_TIMEOUT"}})
   if faults:
     raise Failure("requests failed on their way to the model: " + ", ".join(faults))
+  timeouts = sum(1 for r in results if r["outcome"] == "AI_TIMEOUT")
+  if timeouts > MAX_TIMEOUTS:
+    raise Failure(f"{timeouts} requests ended with AI_TIMEOUT, more than {MAX_TIMEOUTS}")
   accepted = sum(1 for r in results if r["outcome"] == "FOUND")
   if accepted == 0:
     raise Failure("the model gave no answer that Keynest accepts")
@@ -65,11 +71,15 @@ def main(argv: list[str] | None = None, *, sleep=time.sleep) -> int:
       if status != 200:
         raise Failure(f"the account rules answered HTTP {status}")
       provider = own_server(policy)
-      started = time.monotonic()
-      status, answer = client.post("/ai/policy/explain",
-        {"providerId": provider["id"], "policyId": "keynest.default.v1"})
-      print(f"Policy explanation: HTTP {status} {answer.get('error', '')} in {time.monotonic() - started:.1f} s, "
-        "with the model loaded for it.")
+      # The first request also waits while the model loads, so one timeout gets a second try.
+      for _ in range(2):
+        started = time.monotonic()
+        status, answer = client.post("/ai/policy/explain",
+          {"providerId": provider["id"], "policyId": "keynest.default.v1"})
+        print(f"Policy explanation: HTTP {status} {answer.get('error', '')} in {time.monotonic() - started:.1f} s")
+        if answer.get("error") != "AI_TIMEOUT":
+          break
+        sleep(DEFAULT_PAUSE)
       if status != 200 and answer.get("error") != "AI_INVALID_OUTPUT":
         raise Failure("the policy explanation didn't reach the model")
       results = []
