@@ -1,6 +1,6 @@
 # Manager Web deployment configuration
 
-Manager Web is a static Angular application and can use any static host or reverse proxy. Production defaults to `/api/v1` on the web origin. Serve the API at that path on the same HTTPS address. A build for a separate API address, with the public build variable `KEYNEST_API_BASE_URL`, is for tests only.
+Manager Web is a static Angular application and can use any static host or reverse proxy. Production defaults to `/api/v1` on the web origin. Split-origin hosting uses the public build variable `KEYNEST_API_BASE_URL`; no cloud-specific hostname or source edit is required.
 
 For separate Docker-backed test and production environments, follow the [Manager deployment workflow](deployment.md).
 
@@ -46,19 +46,19 @@ A build for the same-origin API path uses browser cookie sessions by default (#4
 
 The variable is public configuration: it must never contain a key, bearer, password, user information, query string, or fragment. The API path must end in `/api/v1`; an optional path prefix is supported. Root-relative paths are accepted; protocol-relative URLs are rejected. External APIs require HTTPS. Explicit HTTP loopback URLs using `localhost` or `127.0.0.1` support local production-build rehearsals. The production CSP also constrains the supported hostname forms. Missing means the same-origin default; blank or malformed means a failed build. Validation errors do not print the rejected value.
 
-On a same-origin deployment, route `/api/**` to Manager API before the SPA fallback. The supplied Vercel SPA rewrite does not install an API proxy, so add a [routing rule](test-deployment.md#11-follow-main-automatically) for it. Route health probes privately as described in [operations](runtime.md).
+On a same-origin deployment, route `/api/**` to Manager API before the SPA fallback. The supplied Vercel SPA rewrite does not install an API proxy: set an absolute API URL for that topology unless you deliberately configure a proxy. Route health probes privately as described in [operations](runtime.md).
 
-On Vercel or another build service, keep `npm run build` and leave `KEYNEST_API_BASE_URL` unset. If a test needs it, rebuild and redeploy after changing it, because changing it after the build does not update the browser bundle, and name only an API that you run, because the browser sends session bearers and vault requests there.
+For Vercel or another build service, set `KEYNEST_API_BASE_URL` in that project's build environment and retain `npm run build`. Rebuild/redeploy after changing it; changing an environment variable after build does not update the browser bundle. Vercel web plus Railway API is one supported layout, not a core dependency. Supply only an operator-controlled API destination because the browser sends session bearers and vault requests there.
 
 ### CORS
 
-Run the deployed API with Spring profiles `docker,prod` and set `KEYNEST_CORS_ALLOWED_ORIGINS` to the exact web origin (comma-separated if needed). With the keyring on (the default), a new installation needs no `KEYNEST_VAULT_KEY_HEX`; on a host without a persistent disk, switch the keyring off and supply a randomly generated 32-byte hex `KEYNEST_VAULT_KEY_HEX` and a stable `KEYNEST_VAULT_KEY_ID` ([keyring](keyring.md#hosts-without-a-persistent-disk)). Outside the API image, the `docker` profile also needs `KEYNEST_STATE_DIR` pointing at an existing owner-only directory ([state directory](keyring.md#the-state-directory)). Keep `KEYNEST_ALLOW_DEMO_VAULT_KEY` unset/false. Local default remains `http://localhost:4200` → `http://localhost:8080`. Key requirements and recovery implications are documented in [ADR-0006](../architecture/decisions/ADR-0006-manager-vault-key-and-aad.md).
+For separate web/API origins, run the deployed API with Spring profiles `docker,prod` and set `KEYNEST_CORS_ALLOWED_ORIGINS` to the exact web origin (comma-separated if needed). With the keyring on (the default), a new installation needs no `KEYNEST_VAULT_KEY_HEX`; on a host without a persistent disk, switch the keyring off and supply a randomly generated 32-byte hex `KEYNEST_VAULT_KEY_HEX` and a stable `KEYNEST_VAULT_KEY_ID` ([keyring](keyring.md#hosts-without-a-persistent-disk)). Outside the API image, the `docker` profile also needs `KEYNEST_STATE_DIR` pointing at an existing owner-only directory ([state directory](keyring.md#the-state-directory)). Keep `KEYNEST_ALLOW_DEMO_VAULT_KEY` unset/false. Local default remains `http://localhost:4200` → `http://localhost:8080`. Key requirements and recovery implications are documented in [ADR-0006](../architecture/decisions/ADR-0006-manager-vault-key-and-aad.md).
 
 ### Optional same-host CORS diagnostic
 
 For a browser-reachable test API, follow the [hosted test setup](deployment.md#deploy-and-verify-hosted-test) or the [temporary HTTPS walkthrough](deployment.md#test-vercel-preview-with-a-local-api). The loopback diagnostic below applies to a browser running on the Docker host and depends on that browser's local-network permissions.
 
-Use an isolated test database. Set `KEYNEST_API_BASE_URL=http://127.0.0.1:8080/api/v1` and `KEYNEST_BEARER_BUILD=script-readable-session` for the Preview branch and redeploy. Use the origin of the preview you open, including its scheme and hostname without a path or trailing slash.
+Use an isolated test database. Set `KEYNEST_API_BASE_URL=http://127.0.0.1:8080/api/v1` for the Preview branch and redeploy. Use the origin of the preview you open, including its scheme and hostname without a path or trailing slash.
 
 With the existing test PostgreSQL service running, recreate the API using the preview override. Use the same Compose project name you used to start the test stack.
 
@@ -98,4 +98,4 @@ The built-in limiter keeps its windows in the database, so instances on one data
 1. Start Manager API using the [README commands](../../README.md#run-api). The local H2 configuration listens on port 8080.
 2. `cd apps/manager-web && npm ci && npm start` → `dev.ts` → `http://localhost:8080/api/v1`
 3. Open http://localhost:4200 and hit health / register / vault\
-4. Production check: `npm run test:config` and `npm run test:build-config` verify URL rejection plus custom/default bundle substitution. The last build uses the same-origin default, which is the one to deploy.
+4. Production check: `npm run test:config` and `npm run test:build-config` verify URL rejection plus custom/default bundle substitution. The last build uses the same-origin default. Set your real public API URL and run `npm run build` again for a split-origin deploy.

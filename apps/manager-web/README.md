@@ -1,6 +1,6 @@
 # Develop Manager Web
 
-Use Node.js 22.22.3 or later, 24.15 or later, or 26, with npm. Start the API and web app following [local setup](../../docs/operators/local-setup.md). Run the commands below from `apps/manager-web`.
+Use Node.js 22 and npm. Start the API and web app following [local setup](../../docs/operators/local-setup.md). Run the commands below from `apps/manager-web`.
 
 ## Test
 

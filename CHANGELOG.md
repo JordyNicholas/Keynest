@@ -2,12 +2,6 @@
 
 ## Unreleased
 
-Nothing yet.
-
-## 0.2.0 — 2027-01-01
-
-The first release with new features since 0.1.0. Start with the [release notes](docs/releases/0.2.0.md): what is new, what stops working as before, the upgrade from 0.1.1 and the way back. The entries below are the full record, newest first, as each change was merged, so an early entry can describe something that a later one changed or switched on.
-
 - **A long email address fits on a phone when you connect an agent.** On the page that asks whether to connect an AI agent, a long address made the form wider than a phone's screen. It now wraps.
 - **Fix refused rules: design accepted (ADR-0046, owner decision D47).** Documentation only, nothing is built. When a website refuses a password, [the design](docs/architecture/decisions/ADR-0046-fix-refused-rules.md) lets the owner say what its error said and adds that to the item's own rules, without AI. Optionally, and off by default, an AI provider of the owner's choice fills in that form from the pasted error and gets nothing else. It is built in three steps, and each needs the owner's yes.
 - **Sign-up works again in Manager Web with browser sessions (ADR-0021, ADR-0033; sign-in area).** No migration or API change. Since browser sessions became the default, a production build hid **Start your vault** and **Create an account** and threw account activation links away, so a new account could only be made on `/setup`. They're back: the home page offers **Start your vault** again, and an activation link opens the page where you choose your password. The browser sends these two requests without cookies or other credentials, because the API refuses them with one, so a leftover sign-in cookie no longer gets in the way. Nothing signs you in by itself, and a browser already signed in to another account is told to sign out first. Sign-up still needs [SMTP settings](docs/operators/verification-mail.md). An access proxy in front of Keynest must let the two routes through ([details](docs/operators/browser-sessions.md#manager-web-in-browser-session-mode)).

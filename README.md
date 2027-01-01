@@ -5,7 +5,7 @@
 Java 21 · Spring Boot 4 · Angular 22 · PostgreSQL · AES-256-GCM Seal · Apache-2.0
 
 [![CI](https://github.com/JordyNicholas/Keynest/actions/workflows/ci.yml/badge.svg)](https://github.com/JordyNicholas/Keynest/actions/workflows/ci.yml)
-[![v0.2.0](https://img.shields.io/badge/release-v0.2.0-0A7EA4)](https://github.com/JordyNicholas/Keynest/releases/tag/v0.2.0)
+[![v0.1.1](https://img.shields.io/badge/release-v0.1.1-0A7EA4)](https://github.com/JordyNicholas/Keynest/releases/tag/v0.1.1)
 [![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](https://docs.oracle.com/en/java/javase/21/)
 [![Angular 22](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)](https://angular.dev/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -25,12 +25,12 @@ The server opens saved secrets. That is deliberate: Keynest is
 **server-managed**, not zero knowledge. Trust the machine that runs the API
 and the browser you use. Core Vault and tools work with AI disabled. Optional
 policy explanation uses a request-scoped, user-supplied provider key and is
-off unless an operator turns it on. Google Gemini is the only provider tried
-with a real key.
+off unless an operator turns it on. Live-provider verification is still
+pending.
 
 This README describes **`main`**. The latest published source tag is
-[v0.2.0](https://github.com/JordyNicholas/Keynest/releases/tag/v0.2.0)
-([what changed, and the upgrade from 0.1.1](docs/releases/0.2.0.md)). `main` can also hold
+[v0.1.1](https://github.com/JordyNicholas/Keynest/releases/tag/v0.1.1)
+([setup at that tag](docs/releases/0.1.1.md)). `main` also covers
 [unreleased changes](CHANGELOG.md#unreleased). Distribution is source-based:
 there is no Maven Central artifact, no extension-store listing, and no hosted
 vault service. The [public homepage](https://keynest-manager.vercel.app) is
@@ -57,7 +57,7 @@ there.
   codes, and passkeys. Production Manager Web uses cookie sessions; local
   `ng serve` still uses a bearer against `http://localhost:8080/api/v1`.
 - **Libraries.** `keynest-policy`, `keynest-generate`, and `keynest-seal`
-  (`dev.keynest` 0.2.0). Seal v1 key-ID headers are not authenticated; Seal v2
+  (`dev.keynest` 0.1.1). Seal v1 key-ID headers are not authenticated; Seal v2
   APIs are provisional until first publication.
 
 ## System design
@@ -161,7 +161,7 @@ Verified from the root [`pom.xml`](pom.xml),
 
 | Layer | Technology |
 | --- | --- |
-| Libraries | Java 21 (`maven.compiler.release=21`), Maven 3.9+ (image build: Maven 3.9.9 / Temurin 21). Artifacts `keynest-policy`, `keynest-generate`, `keynest-seal` at `0.2.0` |
+| Libraries | Java 21 (`maven.compiler.release=21`), Maven 3.9+ (image build: Maven 3.9.9 / Temurin 21). Artifacts `keynest-policy`, `keynest-generate`, `keynest-seal` at `0.1.1` |
 | Manager API | Spring Boot **4.0.10**, Spring Web MVC, Spring Security, Spring Data JPA, Spring Boot Actuator (health only), Flyway, embedded Tomcat **11.0.29** |
 | Crypto | AES-256-GCM via `javax.crypto`; Argon2id via `argon2-jvm` **2.11**; WebAuthn via `webauthn4j-core` **0.31.8** |
 | Policy JSON | Jackson Databind **2.21.8**, NetworkNT JSON Schema Validator **1.5.4** |
@@ -177,8 +177,8 @@ CI also runs the Java test suite on **JDK 25** while keeping `--release 21`
 
 ## Quick start
 
-Prerequisites for Manager: Docker Engine with Compose v2, Node.js 22.22.3
-or later (or 24.15 or later, or 26) with npm, and free ports **8080**, **5432**, and **4200**. The API image supplies Java and
+Prerequisites for Manager: Docker Engine with Compose v2, Node.js 22 with npm,
+and free ports **8080**, **5432**, and **4200**. The API image supplies Java and
 Maven. The library example needs **JDK 21** and **Maven 3.9+** on the host.
 
 Use synthetic data. Compose publishes a demo vault key and development database
@@ -316,7 +316,7 @@ unless browser cookie sessions are on. Full catalog:
 | `POST` | `/api/v1/ai/breach/clean`, `/api/v1/ai/breach/read` | Optional; needs `KEYNEST_AI_ENABLED` and `KEYNEST_AI_BREACH_HELPER_ENABLED` |
 | `POST` | `/api/v1/account/password-policy/preview` | Impact counts for draft account rules; saves nothing |
 
-`POST /api/v1/auth/register` is retired (`410 REGISTRATION_REQUIRES_VERIFICATION`).
+`POST /api/v1/auth/register` is retired on `main` (`410 REGISTRATION_REQUIRES_VERIFICATION`).
 
 <a id="run-api"></a>
 
@@ -327,16 +327,12 @@ root:
 
 ```sh
 mvn -pl apps/manager-api -am package -DskipTests
-java -jar apps/manager-api/target/manager-api-0.2.0.jar
+java -jar apps/manager-api/target/manager-api-0.1.1.jar
 ```
 
 The default profile listens on `127.0.0.1:8080` with in-memory H2. Data is
 lost when the process exits. Same Web commands as above. Equivalent root
 scripts: `npm run start-api`, `npm run start-web`, `npm run start-container`.
-
-On Windows, this stops at startup, because the keyring needs file permissions
-that Windows doesn't have. Use Docker, or set `KEYNEST_KEYRING_ENABLED=false`
-for a trial.
 
 ### Browser companion
 
@@ -464,11 +460,13 @@ Index: [`docs/README.md`](docs/README.md).
 | [Architecture decisions](docs/architecture/README.md) | Accepted ADRs |
 | [Roadmap](docs/contributing/project/roadmap.md) | Scope and gates |
 | [Changelog](CHANGELOG.md) | Unreleased work on `main` |
-| [v0.2.0 notes](docs/releases/0.2.0.md) | What changed, upgrade and limits |
+| [v0.1.1 notes](docs/releases/0.1.1.md) | Published source tag |
 
 ## Status and limitations
 
-**v0.2.0** (January 1, 2027) is the latest release. This is an early
+**v0.1.1** (24 November 2026) is the last tagged source release. `main` is
+ahead of that tag (keyring, sealed metadata, two-step sign-in, passkeys,
+Recently deleted, browser companion, and related work). This is an early
 self-host product, not a consumer password-manager substitute and not a SaaS.
 
 Known limits:
@@ -481,11 +479,11 @@ Known limits:
 - Local Compose is demo-keyed and loopback-only.
 - Passkeys in Safari are untested. Authenticator codes stay phishable unless
   the owner turns **Passkey required** on.
-- New signup needs complete SMTP settings (or the `dev` log
+- New signup on `main` needs complete SMTP settings (or the `dev` log
   transport on loopback).
-- Optional AI explanation is operator-gated; only Google Gemini has been tried
-  with a real key. `keynest run` has had no independent security review, and its
-  files aren't signed for Windows or macOS; the read-only agent tools haven't been
+- Optional AI explanation is operator-gated; live-provider verification is
+  pending. `keynest run` has had no independent security review, and its files
+  aren't signed for Windows or macOS; the read-only agent tools haven't been
   tried with a real agent; the Agent Gateway is not implemented.
 - OIDC/SSO, team sharing, password recovery, and external KMS are not in this
   cut.

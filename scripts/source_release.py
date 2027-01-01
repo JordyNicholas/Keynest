@@ -374,14 +374,13 @@ def notes(repo, version, sha, receipt, manifest):
           f'the browser companion `keynest-companion-{version}.zip` built by that CI run (install by hand; not store-reviewed or signed), '
           f'the `keynest` command for Windows, macOS and Linux as `keynest-{version}-<system>.zip`, each with its own Java 21, and as '
           f'`keynest-{version}.jar` for other systems (not signed or notarized) '
-          'and SHA-256 checksums. GitHub keeps a provenance attestation for each file, which shows where it was built; '
-          f'[how to check one]({base}/blob/{sha}/docs/security/release-verification.md). '
+          'and unsigned SHA-256 checksums. '
           'Matching reflects its database/date and does not guarantee absence of vulnerabilities. '
           'Scope excludes OS/base images, the Java runtime in the `keynest` zips (OpenJDK, GPLv2 with the Classpath Exception), '
           'generator/scanner toolchains and the standalone example’s separate graph.\n\n'
-          'Before upgrading, back up PostgreSQL, and separately the vault key/key ID and the state directory if the installation has one. '
+          'Back up PostgreSQL and separately retain its matching vault key/key ID before upgrading. '
           'Existing custody, browser-token, metadata and deployment limits remain in the linked notes. '
-          'No hosted service, registry artifact, new manual-platform verification or independent audit is claimed.\n')
+          'No hosted service, registry artifact, signed provenance, new manual-platform verification or independent audit is claimed.\n')
 
 
 def prepare(root, version, sha, api, output):

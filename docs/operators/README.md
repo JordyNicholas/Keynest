@@ -28,6 +28,6 @@
 
 [Vault backup and restore](../manager/backup-and-restore.md) explains the separate `.keynest` file workflow for moving items between compatible accounts or installations.
 
-- [Account activation transition](account-activation.md): sign-up by mail, retained-owner eligibility, upgrade and compatible rollback.
+- [Account activation transition](account-activation.md): unreleased signup pause, retained-owner eligibility, upgrade and compatible rollback.
 
-The [verified-email journey](../api/account-verification.md) requires complete installation [SMTP settings](verification-mail.md) for onboarding and enables queued delivery after readiness. Existing-owner access remains available without mail.
+The unreleased [verified-email journey](../api/account-verification.md) requires complete installation [SMTP settings](verification-mail.md) for onboarding and enables queued delivery after readiness. Existing-owner access remains available without mail.

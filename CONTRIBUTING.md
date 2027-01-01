@@ -4,7 +4,7 @@ For using the product, start with the [Manager quickstart](README.md#quickstart-
 
 ## Development setup
 
-Use Java 21 and Maven 3.9+ for Java development; CI also tests Java 25 while compiling Java 21 bytecode. Use Node.js 22.22.3 or later (or 24.15 or later, or 26) with npm for Angular. Docker with a usable daemon is required by the full Manager PostgreSQL tests. See [toolchain policy](docs/architecture/decisions/ADR-0005-java-and-toolchain-policy.md). Start the separate web app using the [README commands](README.md#run-manager-ui).
+Use Java 21 and Maven 3.9+ for Java development; CI also tests Java 25 while compiling Java 21 bytecode. Use Node.js 22/npm for Angular. Docker with a usable daemon is required by the full Manager PostgreSQL tests. See [toolchain policy](docs/architecture/decisions/ADR-0005-java-and-toolchain-policy.md). Start the separate web app using the [README commands](README.md#run-manager-ui).
 
 ## Run API
 

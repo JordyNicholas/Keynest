@@ -1,8 +1,8 @@
 # Account activation transition
 
-**In releases since 0.2.0 (#337 / #336), based on accepted [ADR-0021](../architecture/decisions/ADR-0021-verified-email-activation.md).** Release 0.1.1 had direct signup instead. No real mailbox has been tried yet (#338).
+**Unreleased foundation merged through #337 / #336, based on accepted [ADR-0021](../architecture/decisions/ADR-0021-verified-email-activation.md).** This guide does not describe v0.1.1's published behavior or claim a working mail flow.
 
-Direct signup stays retired: `POST /api/v1/auth/register` returns fixed HTTP 410 `REGISTRATION_REQUIRES_VERIFICATION`, without inspecting the submitted address or creating an account/session. #345 supplies the [email-only signup, explicit activation and legacy verification journey](../api/account-verification.md). Fresh onboarding requires a complete valid installation SMTP configuration; missing/invalid mail returns 503 and never creates unverified accounts. The first owner of an empty installation is made with a [one-time setup token](../security/controls/first-owner-bootstrap.md) instead.
+Direct signup stays retired: `POST /api/v1/auth/register` returns fixed HTTP 410 `REGISTRATION_REQUIRES_VERIFICATION`, without inspecting the submitted address or creating an account/session. The unreleased #345 candidate supplies the [email-only signup, explicit activation and legacy verification journey](../api/account-verification.md). Fresh onboarding requires a complete valid installation SMTP configuration; missing/invalid mail returns 503 and never creates unverified accounts. No bootstrap owner endpoint or production fixture API is supplied. This is a signup API compatibility change, not a release/publication decision.
 
 ## Existing owners and upgrade
 

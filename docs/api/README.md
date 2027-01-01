@@ -6,16 +6,16 @@ Paths below use the `/api/v1` base. Start the API using [local setup](../operato
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/auth/register` | Retired since 0.2.0: fixed HTTP 410 `REGISTRATION_REQUIRES_VERIFICATION`, no account or session |
+| POST | `/auth/register` | Retired on unreleased `main`: fixed HTTP 410 `REGISTRATION_REQUIRES_VERIFICATION`, no account or session |
 | GET, POST | `/auth/bootstrap` | [First-owner setup](../security/controls/first-owner-bootstrap.md) of an empty installation with the one-time token from the API log; `{"open":…}` status, then 201/403/400/410 codes (a body above 400 KiB is `413 REQUEST_TOO_LARGE`); no session |
 | POST | `/auth/registrations/request`, `/auth/registrations/activate` | Email-only intent and explicit [verified activation](account-verification.md); no session on activation |
 | POST | `/account/email-verification/request`, `/account/email-verification/confirm` | Fresh-password request and same-session owner confirmation |
 | POST | `/auth/login` | Verify the account password and issue a session. With browser sessions on, a request from a browser page (`Origin` or `Sec-Fetch-Site` present) gets `403 bearer_from_browser` here, on the code step and on every bearer use ([ADR-0033](../architecture/decisions/ADR-0033-open-security-risks.md) §1); scripts and other non-browser clients are not affected. The body is a JSON object with only `email` and `password` strings, at most 400 KiB (`413 REQUEST_TOO_LARGE`); anything else is `400 LOGIN_INVALID_REQUEST`. Absent, null or wrong credentials keep the generic `401` |
 | POST | `/auth/login/second-factor` | The code step of a sign-in with [two-step sign-in](../operators/second-factor.md) on: `/auth/login` then answers a correct password with `{"secondFactorRequired":true,"challenge":…,"expiresAt":…}` and no session, and this route takes `{"challenge","code"}` or `{"challenge","recoveryCode"}` and issues the session. A refused challenge or code is the same generic `401` whatever the reason; a malformed body is `400` and an oversized one `413` ([ADR-0029](../architecture/decisions/ADR-0029-manager-second-factor.md) §3) |
-| POST | `/auth/me` | Check session/identity; owners also get `emailVerified` |
+| POST | `/auth/me` | Check session/identity; unreleased `main` adds owner-only `emailVerified` |
 | POST | `/auth/logout` | End the current session |
-| POST | `/auth/logout-all` | Verify the current password and revoke all account sessions |
-| POST | `/auth/password` | Change the account password and replace its sessions |
+| POST | `/auth/logout-all` | Verify the current password and revoke all account sessions on unreleased `main` |
+| POST | `/auth/password` | Change the account password and replace its sessions on unreleased `main` |
 | POST, GET | `/browser/bootstrap`, `/browser/login`, `/browser/login/second-factor`, `/browser/session`, `/browser/logout`, `/browser/unlock` | Opt-in same-origin [browser cookie sessions](../operators/browser-sessions.md); off by default and absent unless enabled (#413) |
 | GET | `/account/activity` | The signed-in owner's own security events of the last seven days, newest first, at most 50: `{"events":[{"occurredAt","action","outcome"}],"windowDays":7,"reveals":n}`, no-store. Only owner-facing actions (Vault changes, reveals, backups, sign-out, password and second-factor changes; not routine reads, and not sign-ins, which record no account), and only time, action and outcome; no address, item or secret. `reveals` counts the successful reveals of the seven days ([ADR-0033](../architecture/decisions/ADR-0033-open-security-risks.md) §2). Events reach the table after a short buffer |
 | GET, PUT | `/account/password-policy` | Read or update [account password rules](account-password-policy.md) |
@@ -24,7 +24,7 @@ Paths below use the `/api/v1` base. Start the API using [local setup](../operato
 
 See the [session transport decision](../architecture/decisions/ADR-0007-session-token-storage-and-browser-transport.md) and the separate contracts for [owner-wide sign-out](../architecture/decisions/ADR-0017-owner-wide-session-revocation.md) and [password change](../architecture/decisions/ADR-0018-account-password-change.md).
 
-New signup requires a complete valid installation SMTP configuration; missing/invalid mail keeps it unavailable. Existing owners retain access. See the [activation transition guide](../operators/account-activation.md); this signup change came with 0.2.0.
+New signup requires a complete valid installation SMTP configuration on the unreleased candidate; missing/invalid mail keeps it unavailable. Existing owners retain access. See the [activation transition guide](../operators/account-activation.md); this is a signup API compatibility change, not a new published release.
 
 ## Vault
 
