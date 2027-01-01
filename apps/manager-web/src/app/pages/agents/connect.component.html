@@ -1,0 +1,70 @@
+<main class="verification-page" aria-labelledby="connect-heading">
+  <a class="brand" routerLink="/">Keynest</a>
+  <section class="panel">
+    <h1 #heading id="connect-heading" tabindex="-1">{{ stage() === 'ready' && asked() ? 'Connect ' + asked()!.agent + ' to Keynest?' : 'Connect an agent to Keynest' }}</h1>
+    @switch (stage()) {
+      @case ('checking') { <p role="status" id="connect-checking">{{ waiting() || 'Checking this request…' }}</p> }
+      @case ('off') { <p role="status" id="connect-off">This Keynest doesn’t offer agent connections. Whoever runs it can turn them on.</p> }
+      @case ('bearer') { <p role="status" id="connect-bearer">Connecting an agent needs Keynest’s browser sessions, which this Manager Web doesn’t use.</p> }
+      @case ('trouble') {
+        <p role="alert" id="connect-trouble">{{ message() }}</p>
+        <div class="row"><button mat-flat-button type="button" id="connect-retry" (click)="start()">Try again</button></div>
+      }
+      @case ('refused') {
+        <p role="alert" id="connect-refused">{{ message() }}</p>
+        <div class="row"><a mat-stroked-button routerLink="/account">Account settings</a></div>
+      }
+      @case ('sign-in') {
+        <p id="connect-sign-in">An AI agent asks to connect to your Keynest. Sign in to see what it asks for. First check that the address in your browser is your Keynest.</p>
+        <kn-auth-form mode="signin" />
+      }
+      @case ('leaving') { <p role="status" id="connect-leaving">Going back to your agent. If nothing opens, return to it yourself.</p> }
+      @case ('ready') {
+        @if (asked(); as request) {
+          @if (request.onThisComputer) {
+            <p id="connect-who">{{ request.known ? 'An app on this computer says it is ' + request.agent + '. Keynest can’t prove that.' : 'An app on this computer uses the client ID of ' + request.agent + ', which you added. Keynest can’t prove which app it is.' }} Continue only if you just started this, and only if the address in your browser is your Keynest.</p>
+          } @else {
+            <p id="connect-who"><strong class="connect-host">{{ request.returnsTo }}</strong> will be connected{{ request.known ? '' : ', as ' + request.agent + ', which you added' }}. Continue only if you just started this there, and only if the address in your browser is your Keynest.</p>
+          }
+          <ul class="connect-facts">
+            <li><strong>It can</strong> read Keynest’s built-in password rules, look up websites’ published rules, and see what this Keynest offers agents.</li>
+            <li><strong>It can’t</strong> see your Vault: no passwords, names, addresses, usernames or counts.</li>
+            <li>What it reads goes to the company that runs its AI model.</li>
+            <li>Sends you back to: <strong id="connect-returns-to" class="connect-host">{{ request.returnsTo }}</strong></li>
+            @if (request.alreadyConnected) {
+              <li id="connect-already">{{ request.agent }} already has {{ request.alreadyConnected === 1 ? 'one connection' : request.alreadyConnected + ' connections' }}. This adds another.</li>
+            }
+          </ul>
+          <kn-inline-error [(message)]="error" />
+          <form id="connect-form" autocomplete="off" (submit)="approve($event)" [attr.aria-busy]="busy()">
+            <fieldset [disabled]="busy()">
+              <legend>Stay connected for</legend>
+              <div class="choices">
+                @for (day of request.days; track day) {
+                  <label><input type="radio" name="connectDays" [value]="day" [checked]="day === days()" (change)="days.set(day)" />{{ day === 1 ? '1 day' : day + ' days' }}</label>
+                }
+              </div>
+            </fieldset>
+            <p id="connect-account">You’re signed in as {{ auth.email() }}. Confirm it’s you:</p>
+            <label for="connect-password">Keynest password</label>
+            <input #password id="connect-password" type="password" autocomplete="current-password" required maxlength="32768" [disabled]="busy()" />
+            @if (passkeyOnly()) {
+              <p id="connect-passkey-only">{{ passkeys ? 'Passkey required is on for this account, so your browser asks for a passkey next.' : 'Passkey required is on for this account, and this browser can’t use passkeys. Open this page from your agent in a browser that can.' }}</p>
+            } @else if (twoStep()) {
+              <label for="connect-code">Code from your authenticator app</label>
+              <input #code id="connect-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" [disabled]="busy()" />
+              @if (passkeys) {
+                <div class="row"><button mat-stroked-button type="button" id="connect-passkey" [disabled]="busy()" (click)="approveWithPasskey()">Use a passkey instead</button></div>
+              }
+            }
+            <div class="row">
+              <button mat-flat-button type="submit" id="connect-approve" [disabled]="busy() || (passkeyOnly() && !passkeys)">{{ busy() ? 'Connecting…' : 'Connect' }}</button>
+              @if (request.cancel) { <button mat-stroked-button type="button" id="connect-cancel" [disabled]="busy()" (click)="cancel()">Cancel</button> }
+            </div>
+            @if (busy()) { <p role="status">Checking…</p> }
+          </form>
+        }
+      }
+    }
+  </section>
+</main>
