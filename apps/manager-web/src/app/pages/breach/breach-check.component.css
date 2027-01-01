@@ -40,7 +40,7 @@ textarea {
   resize: vertical;
 }
 
-/* All of what is sent is in view where the browser can grow the box; elsewhere it has ten rows and scrolls. */
+/* Grows with the text up to 70% of the window, then scrolls. A browser that can't grow it starts at about ten rows. */
 #breach-send { field-sizing: content; min-block-size: 14rem; max-block-size: 70vh; }
 
 select, input { min-block-size: 2.75rem; }

@@ -15,7 +15,7 @@
                 [attr.maxlength]="maxPaste" [disabled]="busy()"></textarea>
       <button type="button" mat-stroked-button id="breach-clean" [disabled]="busy()" (click)="clean()">Take out private details</button>
     } @else {
-      <label for="breach-send">This is what will be sent. You can delete more.</label>
+      <label for="breach-send">This is what will be sent, down to its last line. You can delete more.</label>
       <textarea #sending id="breach-send" name="cleaned" rows="10" spellcheck="false" autocomplete="off" aria-describedby="breach-removed"
                 [value]="cleaned()!.text" [disabled]="busy()" (input)="typed(sending.value)"></textarea>
       <p id="breach-removed">{{ removed() }} Names, postal addresses, unusual codes and an address spelled out in words can still be there, so read it

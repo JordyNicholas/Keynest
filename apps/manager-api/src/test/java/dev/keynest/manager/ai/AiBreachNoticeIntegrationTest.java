@@ -123,7 +123,7 @@ class AiBreachNoticeIntegrationTest {
     assertThat(fake.breachCalls).isZero();
   }
 
-  /** From the paste to the provider: what the owner is shown is, letter for letter, what goes out. */
+  /** From the paste to the provider's adapter: what the owner is shown is, letter for letter, what is handed over to send. */
   @Test
   void theTextTheOwnerIsShownIsExactlyTheTextThatIsSent() throws Exception {
     save("kestrel_79");

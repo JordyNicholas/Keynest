@@ -183,21 +183,22 @@ describe('Breach check page (ADR-0045)', () => {
     });
 
     it('opens what will be sent at its first line, and sends that text letter for letter when it is not edited', async () => {
-      const long = { ...cleanedNotice, text: 'First line\n' + 'Acme Travel was breached.\n'.repeat(80) + 'Last line' };
+      // The start is what the server answers in AiBreachNoticeIntegrationTest for a made-up email.
+      const long = { ...cleanedNotice, text: 'Dear [name],\n\nFernhollow was breached on March 19, 2026.\n'
+        + 'Your account [username] ([email], [number]) was affected.\nChange it: [link]\n\n' + 'Fernhollow was breached.\n'.repeat(80) + 'Last line' };
       offered(openai);
-      document.body.append(host);
       paste('Acme Travel was breached.', long);
       await fixture.whenStable();
       const box = find<HTMLTextAreaElement>('#breach-send');
       expect(document.activeElement).toBe(box);
       expect([box.selectionStart, box.selectionEnd, box.scrollTop]).toEqual([0, 0, 0]);
       expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
+      const shown = box.value;
+      expect(shown).toBe(long.text);
 
       find<HTMLInputElement>('input[name=aiKey]').value = 'synthetic-provider-key';
       press('#breach-read');
-      const sent = http.expectOne(READ).request.body.text;
-      expect(sent).toBe(box.value);
-      expect(sent).toBe(long.text);
+      expect(http.expectOne(READ).request.body.text).toBe(shown);
     });
 
     it('says why nothing was filled in and puts failures in plain words', () => {
