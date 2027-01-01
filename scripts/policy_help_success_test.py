@@ -9,7 +9,8 @@ Usage, from the repository folder (Windows: ``python`` instead of ``python3``):
 
     python3 scripts/policy_help_success_test.py --api https://your-site.example/api/v1
 
-It asks for your Keynest email, your Keynest password and your AI provider key while it runs. The password and the
+It asks for your Keynest email, your Keynest password and, when the provider needs one, your AI provider key while it
+runs. The password and the
 key are read without showing them, held only in memory, sent only to the server you named (the key in the
 ``X-Keynest-AI-Key`` header, as Manager Web sends it), and never printed, saved or taken as an argument. The results
 file holds the texts' numbers, the answers Keynest wrote, the matches and the times, and nothing secret.
@@ -62,7 +63,7 @@ def check_api(api: str) -> str:
 class Client:
   """JSON over HTTPS to one Keynest API, with the bearer once signed in. Nothing it sends is logged."""
 
-  def __init__(self, api: str, timeout: float = 60.0):
+  def __init__(self, api: str, timeout: float = 75.0):
     self.api = api
     self.timeout = timeout
     self.bearer: str | None = None
@@ -164,7 +165,7 @@ def same_rules(answer: str, expected: str) -> bool:
   return clauses(answer) == clauses(expected)
 
 
-def run_one(client: Client, provider: str, text: dict, key: str) -> dict:
+def run_one(client: Client, provider: str, text: dict, key: str | None) -> dict:
   started = time.monotonic()
   status, answer = client.post("/ai/rules/suggest", {"providerId": provider, "text": text["text"]}, key)
   seconds = time.monotonic() - started
@@ -241,9 +242,12 @@ def main(argv: list[str] | None = None, *, ask=input, ask_secret=getpass.getpass
       model = (offered.get(args.provider) or {}).get("model")
       # Results count for one provider and model, so the record needs both (ADR-0042 §6).
       print(f"Provider: {args.provider}. Model: {model or 'not named by this server'}.")
-      key = ask_secret(f"{args.provider} API key (not shown): ")
-      if not key or any(ord(c) < 33 or ord(c) > 126 for c in key):
-        raise Failure("the key is empty or has spaces or other characters a key can't have")
+      key = None
+      # A server of the operator's own may need none, and then Keynest refuses a request that carries one.
+      if (offered.get(args.provider) or {}).get("needsKey") is not False:
+        key = ask_secret(f"{args.provider} API key (not shown): ")
+        if not key or any(ord(c) < 33 or ord(c) > 126 for c in key):
+          raise Failure("the key is empty or has spaces or other characters a key can't have")
       for index, text in enumerate(texts):
         if index:
           sleep(args.pause)

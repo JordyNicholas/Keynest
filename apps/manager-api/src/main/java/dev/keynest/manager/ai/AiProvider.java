@@ -27,6 +27,16 @@ public interface AiProvider {
     return null;
   }
 
+  /** Whether each user brings a key; false only for the operator's own servers set to need none (ADR-0042 §4). */
+  default boolean needsKey() {
+    return true;
+  }
+
+  /** {@code private} or {@code public} for a server the operator added, or null for a reviewed provider. */
+  default String ownServer() {
+    return null;
+  }
+
   String explain(PolicyFacts facts, ProviderCredential credential);
 
   /**

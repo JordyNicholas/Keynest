@@ -37,7 +37,8 @@ class FakeKeynest(BaseHTTPRequestHandler):
   def do_GET(self):
     FakeKeynest.seen.append(('GET', self.path, dict(self.headers), None))
     self.reply(200, {'mode': 'default', 'aiProviders': [
-      {'id': 'gemini', 'name': 'Google Gemini', 'model': 'gemini-test'}, {'id': 'openai', 'name': 'OpenAI'}]})
+      {'id': 'gemini', 'name': 'Google Gemini', 'model': 'gemini-test'}, {'id': 'openai', 'name': 'OpenAI'},
+      {'id': 'custom-home', 'name': 'Home', 'model': 'small', 'needsKey': False}]})
 
   def do_POST(self):
     body = json.loads(self.rfile.read(int(self.headers['Content-Length'])) or b'{}')
@@ -81,6 +82,13 @@ class SuccessTestScriptTest(unittest.TestCase):
       code = success_test.main(['--api', self.api, '--results', str(results), *args],
         ask=lambda prompt: 'owner@example.test', ask_secret=lambda prompt: secrets.pop(0), sleep=lambda s: None)
     return code, out.getvalue() + err.getvalue(), results
+
+  def test_asks_for_no_key_and_sends_none_to_a_server_that_needs_none(self):
+    code, output, _ = self.run_script('--provider', 'custom-home', '--only', '1', secrets=(PASSWORD,))
+    self.assertEqual(code, 0, output)
+    suggests = [s for s in FakeKeynest.seen if s[1] == '/api/v1/ai/rules/suggest']
+    self.assertEqual(len(suggests), 1)
+    self.assertNotIn('x-keynest-ai-key', {name.lower() for name in suggests[0][2]})
 
   def test_runs_all_twenty_through_the_server_and_counts_matches(self):
     code, output, results = self.run_script()

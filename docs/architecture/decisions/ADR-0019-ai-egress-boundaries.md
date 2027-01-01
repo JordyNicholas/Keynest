@@ -81,6 +81,20 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Nothing logged | The T11 log canary runs both shared adapters, with a normal answer and an error that echoes the text and the key (`SecretCanaryLoggingHttpContract`) |
 | Live provider | None. The owner has no keys, the maintainer's computer can't reach these addresses, so no made-up key was sent, and the page says that nobody has tried them |
 
+**Step 4** adds the first destinations that aren't fixed in code: up to five servers that the operator, and nobody else, sets. This is the separate design that this ADR asks for. Its evidence:
+
+| Scenario | Evidence |
+| --- | --- |
+| Off until set, and only by the operator | None by default. A wrong, missing or repeated setting means that server isn't offered, and the log names the setting without its value (`OwnServerTest`). The page never gets an address (`AiOwnServerIntegrationTest`) |
+| Only the right kind of address | Each allowed and refused range, IPv4 and IPv6, with cloud metadata, mapped, NAT64, 6to4 and Teredo addresses (`ServerNetworkTest`); a name with one good and one bad address, and a public name that points inside, get no request (`OwnServerProviderTest`) |
+| Checked at each request | The name is looked up again before every request and before the second attempt; with `http` the request goes to the checked address (`OwnServerProviderTest`) |
+| The right server | With `https`, a certificate that isn't trusted or doesn't match the name gets nothing, not even the key (`OwnServerProviderTest`) |
+| The key | Never over plain `http` except to this computer, also when `localhost` points elsewhere; a request with a key to a server that needs none is refused before any call (`OwnServerTest`, `OwnServerProviderTest`, `AiOwnServerIntegrationTest`) |
+| What comes back | JSON in a code block, prose, missing or extra fields, an oversized answer and the echoed key are refused; nothing is repaired; a redirect isn't followed (`OwnServerProviderTest`) |
+| Slow servers | 60 seconds at most, one request at a time for all of them, and the other providers keep their place (`OwnServerProviderTest`, `AiCoreTest`) |
+| Nothing logged | The T11 log canary runs this adapter too, and looks for the server's name as well (`SecretCanaryLoggingHttpContract`) |
+| A real model | A GitHub job runs the Compose setup with `qwen2.5:1.5b` (`own-model.yml`) |
+
 ## Context and observed source
 
 At `24727e837d771e247230f41e78ab17128f4ee1ec`, [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) governs authenticated, default-off explanation of one built-in policy. [AiExplanationService](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/AiExplanationService.java), [PolicyFacts](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/PolicyFacts.java) and [OpenAiProvider](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/OpenAiProvider.java) implement a scalar projection, request-scoped credential and fixed HTTPS destination. The [backend contract](../../api/policy-explanations.md) records mock tests and remaining live-provider verification. The Account settings explanation UI exists; it is not an agent gateway or policy-editing capability.

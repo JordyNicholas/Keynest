@@ -59,6 +59,7 @@ class SavedAiKeysTest {
     properties.setSavedKeysEnabled(true);
     when(provider.id()).thenReturn("gemini");
     when(provider.configured()).thenReturn(true);
+    when(provider.needsKey()).thenReturn(true);
     when(proof.readCurrentHash(any())).thenReturn("synthetic-hash");
     when(store.secondFactor(owner)).thenReturn(Optional.of(OffsetDateTime.now()));
     when(confirmations.maySave(browser)).thenReturn(true);
@@ -86,6 +87,13 @@ class SavedAiKeysTest {
       refusesToSave(session, "AI_KEY_SESSION_REQUIRED");
       assertThatThrownBy(() -> saved.open(session, "gemini")).hasMessage("AI_KEY_SESSION_REQUIRED");
     }
+  }
+
+  /** ADR-0042 §4: a server that needs no key is never sent one, so there is nothing to save for it. */
+  @Test
+  void savesNoKeyForAServerThatNeedsNone() {
+    when(provider.needsKey()).thenReturn(false);
+    refusesToSave(browser, "AI_PROVIDER_UNSUPPORTED");
   }
 
   @Test
@@ -119,6 +127,7 @@ class SavedAiKeysTest {
   @Test
   void spentLimitsStopACheckAndAUseBeforeTheProviderAndTheKey() {
     when(admission.acquire(owner)).thenThrow(new AiFailure(AiFailure.Code.AI_RATE_LIMITED));
+    when(admission.acquire(owner, false)).thenThrow(new AiFailure(AiFailure.Code.AI_RATE_LIMITED));
     refusesToSave(browser, "AI_RATE_LIMITED");
     when(store.usable(owner, "gemini")).thenReturn(Optional.of(row()));
     when(confirmations.find(browser))

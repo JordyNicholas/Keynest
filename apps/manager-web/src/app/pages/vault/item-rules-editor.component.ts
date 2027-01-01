@@ -277,7 +277,8 @@ export class ItemRulesEditorComponent {
     if (this.suggesting() || this.savedKeys.asking() || this.disabled()) return;
     const usesSaved = this.savedKey() !== null;
     const keyInput = this.aiKey()?.nativeElement;
-    const key = usesSaved ? null : keyInput?.value ?? '';
+    const needsKey = this.suggestion.provider()?.needsKey !== false;
+    const key = usesSaved ? null : needsKey ? keyInput?.value ?? '' : undefined;
     if (keyInput) keyInput.value = '';
     // What the owner pressed: the text and the provider can change while Keynest asks who it is.
     const provider = this.suggestion.provider()?.id;
@@ -286,7 +287,7 @@ export class ItemRulesEditorComponent {
     const refused = suggestTextError(text, this.secrets()());
     if (refused) { this.suggestError.set(refused);return; }
     if (!provider) { this.suggestError.set('Choose an AI provider first.');return; }
-    if (key !== null && !/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter the ${name} API key without spaces.`);return; }
+    if (typeof key === 'string' && !/^[\x21-\x7e]{1,4096}$/.test(key)) { this.suggestError.set(`Enter the ${name} API key without spaces.`);return; }
     const session = this.auth.token();
     this.suggestError.set(null);
     const send = () => defer(() => {
