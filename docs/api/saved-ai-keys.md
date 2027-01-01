@@ -45,8 +45,9 @@ A confirmation covers using saved keys until the session ends, for 12 hours or 5
 | 403 | `AI_KEY_PASSWORD_INCORRECT`, `AI_KEY_CODE_INCORRECT`, `AI_KEY_PASSKEY_INCORRECT` | Wrong answer; each counts toward five |
 | 403 | `AI_KEY_CODE_ALREADY_USED` | A code works once, also after sign-in; wait for the next one. Not counted |
 | 403 | `AI_KEY_PASSKEY_REQUIRED` | **Passkey required** is on |
-| 403 | `AI_KEY_CONFIRMATION_CLOSED` | Five wrong answers. The route stays closed for this owner until they sign in again with an authenticator code or a passkey; a recovery code doesn't open it |
+| 403 | `AI_KEY_CONFIRMATION_CLOSED` | Five wrong answers, counted together with wrong codes on the other account steps. The route stays closed for this owner until they sign in again with an authenticator code or a passkey; a recovery code doesn't open it |
 | 409 | `AI_KEY_SECOND_FACTOR_OFF`, `AI_SAVED_KEY_MISSING` | Two-step sign-in is off; or, without a password, no key is saved |
+| 429 | `RATE_LIMITED` | Too many wrong passwords in this browser session ([limits](../security/controls/login-throttling.md#passwords-given-again-in-a-browser-session)), or the per-client limit. Wait half a minute |
 | 503 | `AI_KEY_PASSWORD_BUSY`, `AI_KEY_FAILED` | Try again. After `AI_KEY_FAILED` the session may already have been replaced, so ask `/browser/bootstrap` first |
 
 ### Save

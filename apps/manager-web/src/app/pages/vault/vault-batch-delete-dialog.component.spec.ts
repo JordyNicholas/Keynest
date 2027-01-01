@@ -64,7 +64,7 @@ describe('Vault batch delete dialog', () => {
   it('keeps the dialog open with a plain message for each documented refusal, and closes as stale on 404', () => {
     const { fixture, component, http, fill } = open();
     const refusals = [[403, 'DELETE_REAUTH_FAILED', 'verification failed'], [413, 'DELETE_REQUEST_TOO_LARGE', 'at most 500'],
-      [413, 'DELETE_LIMIT_EXCEEDED', 'at most 500'], [429, undefined, 'busy'], [503, 'DELETE_FAILED', 'busy'],
+      [413, 'DELETE_LIMIT_EXCEEDED', 'at most 500'], [429, undefined, 'busy'], [429, 'RATE_LIMITED', 'Too many wrong passwords'], [503, 'DELETE_FAILED', 'busy'],
       [400, 'DELETE_INVALID_REQUEST', 'could not be checked']] as const;
     for (const [status, code, text] of refusals) {
       fill('2', 'Synthetic current credential');component.confirm(new Event('submit'));

@@ -14,6 +14,8 @@ Both Compose files pass this setting. There is no setting that makes two-step si
 
 Codes change every 30 seconds, and the API accepts the current code and the one on either side, using the API server's clock. When the server clock is more than about 30 seconds off, it starts refusing correct codes, and owners with two-step sign-in on can't sign in. Keep the host synchronized with NTP (most cloud hosts and container platforms already are). Each wrong code also counts in the owner's sign-in budget, like a wrong password ([sign-in throttling](../security/controls/login-throttling.md)).
 
+Once signed in, wrong codes are counted per owner instead. After five in a row, on the steps that confirm reveals, add a passkey, make new recovery codes or turn two-step sign-in off, or on the [saved AI key](saved-ai-keys.md) confirmation that shares the count, those steps answer `browser_codes_closed` or `SECOND_FACTOR_CODES_CLOSED` (403) to any code. Signing in with a code or a passkey, or a passkey on one of those steps, starts the count over; a recovery code works but doesn't. A right code that was already used isn't counted.
+
 ## Before owners turn it on
 
 - **Scripts that sign in with a password stop working** for an owner who turns it on, because `POST /api/v1/auth/login` then answers with a challenge instead of a session. Scoped tokens for scripts are a later item (C8).

@@ -117,6 +117,11 @@ describe('Vault encrypted restore dialog', () => {
     component.apply(new Event('submit'));http.expectNone(applyUrl);expect(component.filename()).toBe('');
   });
 
+  it('says nothing was restored after too many wrong passwords', () => {
+    review();apply().flush({ code: 'RATE_LIMITED' }, { status: 429, statusText: 'Too Many Requests' });
+    expect(component.blocked()).toBe(false);expect(component.error()).toContain('Nothing was restored');
+  });
+
   it('does not interrupt an already-sent apply when the idle review deadline passes', async () => {
     vi.useFakeTimers();
     review();const request = apply();await vi.advanceTimersByTimeAsync(300_001);expect(request.cancelled).toBe(false);expect(component.applying()).toBe(true);

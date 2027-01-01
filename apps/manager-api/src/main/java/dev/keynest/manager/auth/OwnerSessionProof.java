@@ -23,13 +23,15 @@ import org.springframework.web.server.ResponseStatusException;
 public final class OwnerSessionProof {
   private final DataSource source;
   private final PasswordHashingService passwords;
+  private final LoginAttemptLimiter attempts;
   private final Clock clock;
   private final TransactionTemplate reads;
 
-  public OwnerSessionProof(DataSource source, PasswordHashingService passwords, PlatformTransactionManager manager,
-    Clock clock) {
+  public OwnerSessionProof(DataSource source, PasswordHashingService passwords, LoginAttemptLimiter attempts,
+    PlatformTransactionManager manager, Clock clock) {
     this.source = source;
     this.passwords = passwords;
+    this.attempts = attempts;
     this.clock = clock;
     reads = new TransactionTemplate(manager);
     reads.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -38,7 +40,11 @@ public final class OwnerSessionProof {
     reads.setTimeout(10);
   }
 
-  /** Synchronous trusted callback only; consumes the password on every exit, including context refusal. */
+  /**
+   * Synchronous trusted callback only; consumes the password on every exit, including context refusal. Wrong passwords
+   * count per session across every route that asks for one, with the sign-in limits: too many answer 429 with
+   * Retry-After, before the password is checked (ADR-0033 §2).
+   */
   public <T> T verify(AuthenticatedSession acting, char[] password, Function<String, T> mutation) {
     try {
       if (TransactionSynchronizationManager.isActualTransactionActive())
@@ -46,8 +52,13 @@ public final class OwnerSessionProof {
       if (password == null || password.length == 0 || password.length > 32768 || mutation == null)
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid request");
       String hash = readCurrentHash(acting);
-      if (!passwords.verifyAndClear(PasswordHashingService.Work.owner(acting.ownerId()), password, hash))
-        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "password verification failed");
+      try (var attempt = attempts.beginSessionPassword(acting.digest())) {
+        if (!passwords.verifyAndClear(PasswordHashingService.Work.owner(acting.ownerId()), password, hash)) {
+          attempt.failed();
+          throw new ResponseStatusException(HttpStatus.FORBIDDEN, "password verification failed");
+        }
+        attempt.succeeded();
+      }
       return mutation.apply(hash);
     } catch (ResponseStatusException fixed) {
       throw fixed;

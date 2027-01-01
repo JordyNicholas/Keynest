@@ -18,13 +18,13 @@ import org.springframework.web.server.ResponseStatusException;
 public class AiKeyConfirmationService {
   /** How a confirmation ended; everything but {@code CONFIRMED} leaves the session as it was. */
   public enum Outcome {
-    CONFIRMED, WRONG_PASSWORD, WRONG_CODE, WRONG_PASSKEY, CODE_ALREADY_USED, PASSKEY_REQUIRED, CLOSED, SECOND_FACTOR_OFF, SESSION_REQUIRED, BUSY, UNAVAILABLE
+    CONFIRMED, WRONG_PASSWORD, WRONG_CODE, WRONG_PASSKEY, CODE_ALREADY_USED, PASSKEY_REQUIRED, CLOSED, SECOND_FACTOR_OFF, SESSION_REQUIRED, BUSY, LIMITED, UNAVAILABLE
   }
 
   /** The replacing session is set only when confirmed; the caller writes its cookie. */
-  public record Result(Outcome outcome, Optional<BrowserSessionGrant> grant) {
+  public record Result(Outcome outcome, Optional<BrowserSessionGrant> grant, String retryAfter) {
     private static Result of(Outcome outcome) {
-      return new Result(outcome, Optional.empty());
+      return new Result(outcome, Optional.empty(), null);
     }
 
     @Override
@@ -72,6 +72,8 @@ public class AiKeyConfirmationService {
         } catch (ResponseStatusException refused) {
           int status = refused.getStatusCode().value();
           takeBack = status != 403;
+          if (status == 429)
+            return new Result(Outcome.LIMITED, Optional.empty(), refused.getHeaders().getFirst("Retry-After"));
           return Result.of(status == 403
             ? Outcome.WRONG_PASSWORD
             : PasswordHashingService.isBusy(refused)
@@ -86,7 +88,7 @@ public class AiKeyConfirmationService {
       return switch (confirmed.orElseThrow().verdict()) {
         case CODE, PASSKEY -> {
           takeBack = false;
-          yield new Result(Outcome.CONFIRMED, confirmed.orElseThrow().grant());
+          yield new Result(Outcome.CONFIRMED, confirmed.orElseThrow().grant(), null);
         }
         case WRONG -> {
           takeBack = false;

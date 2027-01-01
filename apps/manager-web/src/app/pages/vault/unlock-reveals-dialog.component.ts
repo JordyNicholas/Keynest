@@ -2,6 +2,9 @@ import { Component, DestroyRef, ElementRef, HostListener, effect, inject, signal
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HttpClient } from '@angular/common/http';
+import { timeout } from 'rxjs';
+import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { BrowserSessionService } from '../../auth/browser-session.service';
 import { InlineErrorComponent } from '../inline-error.component';
@@ -37,7 +40,7 @@ import { PASSKEY_UNSUPPORTED, Passkeys, checkRefusal } from '../../auth/passkey'
         <input #code id="unlock-reveals-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" [disabled]="busy()" />
       }
       <button mat-stroked-button type="button" [disabled]="busy()" (click)="recovery.set(!recovery())">{{ recovery() ? 'Use the app code instead' : 'Use a recovery code instead' }}</button>
-      @if (passkeys) {
+      @if (offersPasskey()) {
         <button mat-stroked-button type="button" id="unlock-reveals-passkey" [disabled]="busy()" (click)="submitPasskey()">Continue with a passkey</button>
       }
       @if (busy()) { <p role="status">Checking your password…</p> }
@@ -52,19 +55,32 @@ export class UnlockRevealsDialogComponent {
   /** ADR-0039 §1: opened by the impact check, which counts as a reveal; the reveal wording otherwise. */
   readonly impact = inject<{ reason?: string } | null>(MAT_DIALOG_DATA, { optional: true })?.reason === 'impact';
   private readonly auth = inject(AuthService);
+  private readonly http = inject(HttpClient);
+  private readonly api = inject(API_BASE_URL);
   private readonly browser = inject(BrowserSessionService);
   private readonly session = this.auth.token();
   private readonly password = viewChild<ElementRef<HTMLInputElement>>('password');
   private readonly code = viewChild<ElementRef<HTMLInputElement>>('code');
   private attempt = 0;
   readonly visible = signal(false);readonly busy = signal(false);readonly error = signal('');readonly recovery = signal(false);
-  /** ADR-0034: the passkey way in, offered where the browser has WebAuthn; the server says whether the owner has one. */
+  private readonly destroyRef = inject(DestroyRef);
+  /** ADR-0034: the passkey way in, offered where the browser has WebAuthn and the account has a passkey. */
   private readonly passkeyPrompt = inject(Passkeys);
   readonly passkeys = this.passkeyPrompt.supported();
+  readonly offersPasskey = signal(false);
   constructor() {
+    if (this.passkeys) this.findPasskeys();
     this.dialog.beforeClosed().pipe(takeUntilDestroyed()).subscribe(() => this.cancel());
-    inject(DestroyRef).onDestroy(() => this.cancel());
+    this.destroyRef.onDestroy(() => this.cancel());
     effect(() => { if (this.auth.token() !== this.session) { this.cancel();this.dialog.close(false); } });
+  }
+  /** Without an answer the button shows, as the server refuses a passkey step the account can't take. */
+  private findPasskeys(): void {
+    this.http.get<{ passkeysAvailable?: unknown; passkeys?: unknown }>(`${this.api}/account/second-factor`, { headers: this.auth.authHeaders() })
+      .pipe(timeout(10000), takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: status => this.offersPasskey.set(status?.passkeysAvailable === true && typeof status.passkeys === 'number' && status.passkeys > 0),
+        error: () => this.offersPasskey.set(true),
+      });
   }
   async submit(event: Event): Promise<void> {
     event.preventDefault();if (this.busy()) return;
@@ -82,11 +98,14 @@ export class UnlockRevealsDialogComponent {
     this.busy.set(false);
     if (result.outcome === 'done') { this.dialog.close(true);return; }
     if (result.outcome === 'uncertain') { this.error.set('Keynest did not answer. Try again.');return; }
+    // The account has a passkey, whatever the check on opening said.
+    if (result.error === 'browser_passkey_required' && this.passkeys) this.offersPasskey.set(true);
     this.error.set(result.error === 'browser_password_incorrect' ? 'The current password could not be verified.'
       : result.error === 'browser_code_incorrect' ? (recovery ? 'That recovery code is not valid or was already used.' : 'Enter the current code from your authenticator app.')
+      : result.error === 'browser_codes_closed' ? `Too many wrong codes, so codes from your app are not taken here for now. ${this.offersPasskey() ? 'Use a passkey or a recovery code' : 'Use a recovery code'}, or sign out and sign in again with a new code.`
       : result.error === 'browser_passkey_required' ? (this.passkeys ? 'This account needs a passkey or a recovery code. Choose Continue with a passkey, or use a recovery code.'
         : 'This account needs a passkey or a recovery code, and this browser cannot use passkeys. Use a recovery code.')
-      : result.status === 429 ? 'Too many attempts. Wait a few minutes and try again.'
+      : result.status === 429 ? 'Too many attempts. Wait a minute and try again.'
       : result.error === 'browser_password_busy' ? 'Keynest is busy. Wait a moment and try again.'
       : result.status === 400 ? 'Leave the code empty if two-step sign-in is off.'
       : result.status === 401 ? 'This session ended. Sign in again.'
@@ -109,7 +128,7 @@ export class UnlockRevealsDialogComponent {
       this.error.set(checkRefusal(check, this.browser, 'No passkey is set up for this account. Use the code from your authenticator app or a recovery code.'));
       return;
     }
-    const passkey = await this.passkeyPrompt.get(check.options);
+    const passkey = await this.passkeyPrompt.get(check.options, this.destroyRef);
     if (attempt !== this.attempt || this.auth.token() !== this.session) return;
     if (passkey.outcome !== 'done') {
       this.busy.set(false);
@@ -124,7 +143,7 @@ export class UnlockRevealsDialogComponent {
     if (result.outcome === 'uncertain') { this.error.set('Keynest did not answer. Try again.');return; }
     this.error.set(result.error === 'browser_password_incorrect' ? 'The current password could not be verified.'
       : result.error === 'browser_passkey_incorrect' ? 'That passkey was not accepted. Try again.'
-      : result.status === 429 ? 'Too many attempts. Wait a few minutes and try again.'
+      : result.status === 429 ? 'Too many attempts. Wait a minute and try again.'
       : result.status === 401 ? 'This session ended. Sign in again.'
       : 'This request was refused. Reload the page and try again.');
   }

@@ -5,7 +5,7 @@
  * encoder covers the rest. Nothing here is stored: a response is sent once and dropped.
  */
 
-import { Injectable } from '@angular/core';
+import { DestroyRef, Injectable } from '@angular/core';
 
 /** Why no passkey response came back. Only `failed` is worth an error; the owner chose `cancelled`. */
 export type PasskeyOutcome = { outcome: 'done'; credential: string } | { outcome: 'cancelled' }
@@ -37,8 +37,11 @@ export function passkeysSupported(): boolean {
     && typeof navigator !== 'undefined' && !!navigator.credentials;
 }
 
-/** Asks the browser for a passkey for request options from the API (sign-in, unlock, or another step). */
-export async function getPasskey(options: unknown): Promise<PasskeyOutcome> {
+/**
+ * Asks the browser for a passkey for request options from the API (sign-in, unlock, or another step). Aborting `signal`
+ * closes the browser's prompt.
+ */
+export async function getPasskey(options: unknown, signal?: AbortSignal): Promise<PasskeyOutcome> {
   if (!passkeysSupported()) return { outcome: 'unsupported' };
   let publicKey: PublicKeyCredentialRequestOptions;
   try {
@@ -46,11 +49,11 @@ export async function getPasskey(options: unknown): Promise<PasskeyOutcome> {
   } catch {
     return { outcome: 'failed' };
   }
-  return ceremony(() => navigator.credentials.get({ publicKey }));
+  return ceremony(() => navigator.credentials.get({ publicKey, signal }));
 }
 
-/** Asks the browser to make a passkey for creation options from the API. */
-export async function createPasskey(options: unknown): Promise<PasskeyOutcome> {
+/** Asks the browser to make a passkey for creation options from the API. Aborting `signal` closes the prompt. */
+export async function createPasskey(options: unknown, signal?: AbortSignal): Promise<PasskeyOutcome> {
   if (!passkeysSupported()) return { outcome: 'unsupported' };
   let publicKey: PublicKeyCredentialCreationOptions;
   try {
@@ -58,7 +61,7 @@ export async function createPasskey(options: unknown): Promise<PasskeyOutcome> {
   } catch {
     return { outcome: 'failed' };
   }
-  return ceremony(() => navigator.credentials.create({ publicKey }));
+  return ceremony(() => navigator.credentials.create({ publicKey, signal }));
 }
 
 async function ceremony(run: () => Promise<Credential | null>): Promise<PasskeyOutcome> {
@@ -165,10 +168,20 @@ export function encode(value: ArrayBuffer | ArrayBufferView): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** The browser's passkey prompts as a service, so components can be tested with a stand-in authenticator. */
+/**
+ * The browser's passkey prompts as a service, so components can be tested with a stand-in authenticator. The prompt
+ * belongs to the page or dialog that asked for it: when `owner` is destroyed, the prompt closes too.
+ */
 @Injectable({ providedIn: 'root' })
 export class Passkeys {
   supported(): boolean { return passkeysSupported(); }
-  get(options: unknown): Promise<PasskeyOutcome> { return getPasskey(options); }
-  create(options: unknown): Promise<PasskeyOutcome> { return createPasskey(options); }
+  get(options: unknown, owner: DestroyRef): Promise<PasskeyOutcome> { return whileAlive(owner, signal => getPasskey(options, signal)); }
+  create(options: unknown, owner: DestroyRef): Promise<PasskeyOutcome> { return whileAlive(owner, signal => createPasskey(options, signal)); }
+}
+
+async function whileAlive(owner: DestroyRef, run: (signal: AbortSignal) => Promise<PasskeyOutcome>): Promise<PasskeyOutcome> {
+  if (owner.destroyed) return { outcome: 'cancelled' };
+  const prompt = new AbortController();
+  const release = owner.onDestroy(() => prompt.abort());
+  try { return await run(prompt.signal); } finally { if (!owner.destroyed) release(); }
 }

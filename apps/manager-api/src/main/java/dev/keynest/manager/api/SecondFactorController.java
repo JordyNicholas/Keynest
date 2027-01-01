@@ -91,6 +91,7 @@ public class SecondFactorController {
     var completed = signIn.complete(body.get("challenge"), code, recoveryCode, clients.resolve(request));
     if (completed.recoveryCodeUsed())
       request.setAttribute(SecurityEventFilter.RECOVERY_CODE_USED, Boolean.TRUE);
+    request.setAttribute(SecurityEventFilter.ACTOR, completed.session().userId());
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(completed.session());
   }
 
@@ -260,7 +261,9 @@ public class SecondFactorController {
     return headers.getFirst();
   }
 
-  private static SecondFactorFailure mapped(ResponseStatusException refused) {
+  private static RuntimeException mapped(ResponseStatusException refused) {
+    if (PasswordAttemptsLimited.is(refused))
+      return refused;
     return new SecondFactorFailure(switch (refused.getStatusCode().value()) {
       case 401 -> SECOND_FACTOR_SESSION_REQUIRED;
       case 403 -> SECOND_FACTOR_REAUTH_FAILED;
@@ -281,16 +284,13 @@ public class SecondFactorController {
 
   @ExceptionHandler(ResponseStatusException.class)
   ResponseEntity<Map<String, String>> refused(ResponseStatusException failure) {
-    int status = failure.getStatusCode().value();
-    var builder = ResponseEntity.status(failure.getStatusCode()).cacheControl(CacheControl.noStore());
-    String retry = failure.getHeaders().getFirst(HttpHeaders.RETRY_AFTER);
-    if (status == 429 && retry != null && retry.matches("[1-9][0-9]{0,5}"))
-      builder.header(HttpHeaders.RETRY_AFTER, retry);
-    return builder.body(Map.of("code", switch (status) {
-      case 401 -> "INVALID_CREDENTIALS";
-      case 429 -> "RATE_LIMITED";
-      case 503 -> "SECOND_FACTOR_FAILED";
-      default -> "SECOND_FACTOR_REFUSED";
-    }));
+    if (PasswordAttemptsLimited.is(failure))
+      return PasswordAttemptsLimited.answer(failure);
+    return ResponseEntity.status(failure.getStatusCode()).cacheControl(CacheControl.noStore())
+      .body(Map.of("code", switch (failure.getStatusCode().value()) {
+        case 401 -> "INVALID_CREDENTIALS";
+        case 503 -> "SECOND_FACTOR_FAILED";
+        default -> "SECOND_FACTOR_REFUSED";
+      }));
   }
 }

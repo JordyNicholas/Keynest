@@ -286,6 +286,8 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
   private void signedInWith(HttpServletRequest request, HttpServletResponse response, BrowserSessionGrant grant)
     throws IOException {
     var issued = BrowserCookieWriter.session(response, grant);
+    // The sign-in finished, so its event names the account and Recent activity lists it.
+    signedIn(request, issued);
     var masked = csrf.presentation(request, response,
       new BrowserCredentialParser.Candidate(BrowserCredentialParser.Channel.BROWSER_COOKIE, issued.digest()));
     if (masked.isEmpty()) {
@@ -416,6 +418,7 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
     } catch (SecondFactorFailure failure) {
       switch (failure.code()) {
         case SECOND_FACTOR_CODE_INVALID -> write(response, 403, Map.of("error", "browser_code_incorrect"));
+        case SECOND_FACTOR_CODES_CLOSED -> write(response, 403, Map.of("error", "browser_codes_closed"));
         case PASSKEY_INVALID -> write(response, 403, Map.of("error", "browser_passkey_incorrect"));
         case SECOND_FACTOR_PASSKEY_REQUIRED -> write(response, 403, Map.of("error", "browser_passkey_required"));
         case SECOND_FACTOR_INVALID_REQUEST -> refuse(response, 400);
@@ -492,8 +495,8 @@ final class BrowserLifecycleFilter extends OncePerRequestFilter {
   }
 
   /**
-   * ADR-0027 §7: once the cookie session and CSRF check pass, this request is signed in, so its security event names
-   * the session's owner. Central authentication never sees these paths.
+   * ADR-0027 §7: once the cookie session and CSRF check pass, or a sign-in has issued its session, this request is
+   * signed in, so its security event names the session's owner. Central authentication never sees these paths.
    */
   private static void signedIn(HttpServletRequest request, AuthenticatedSession session) {
     request.setAttribute(SecurityEventFilter.ACTOR, session.ownerId());
