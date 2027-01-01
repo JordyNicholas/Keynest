@@ -7,6 +7,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "keynest.ai")
 public class AiProperties {
+  /** ADR-0042 §4: how many servers of their own the operator can add. */
+  public static final int OWN_SERVERS = 5;
   private boolean enabled;
   /** ADR-0042 §3: the reviewed providers the operator names; the ones with a model set below are on without it. */
   private List<String> providers = List.of();
@@ -17,6 +19,8 @@ public class AiProperties {
   private String anthropicModel = "";
   /** ADR-0042 §3: by provider ID, the model that replaces a reviewed one; it doesn't turn a provider on by itself. */
   private Map<String, String> models = Map.of();
+  /** ADR-0042 §4: the operator's own servers, by place; each is checked before it is offered. */
+  private List<OwnServerSettings> ownServers = List.of();
   /** ADR-0039 §2: rules suggested from pasted text; also needs {@link #isEnabled()}. */
   private boolean rulesSuggestEnabled;
   /** ADR-0041 §6: owners may save their own provider key; also needs {@link #isEnabled()} and browser sessions. */
@@ -88,5 +92,58 @@ public class AiProperties {
   /** The operator's own model for a provider, or empty. */
   public String modelFor(String providerId) {
     return models.getOrDefault(providerId, "");
+  }
+  public List<OwnServerSettings> getOwnServers() {
+    return List.copyOf(ownServers);
+  }
+  public void setOwnServers(List<OwnServerSettings> servers) {
+    this.ownServers = servers == null ? List.of() : List.copyOf(servers);
+  }
+  /** The settings of one place, all empty when the operator set none. */
+  public OwnServerSettings ownServer(int place) {
+    return place < ownServers.size() ? ownServers.get(place) : new OwnServerSettings();
+  }
+
+  /** What the operator wrote for one server, unchecked. */
+  public static class OwnServerSettings {
+    private String name = "";
+    private String url = "";
+    private String model = "";
+    private String network = "";
+    private String key = "";
+
+    public boolean empty() {
+      return name.isBlank() && url.isBlank() && model.isBlank() && network.isBlank() && key.isBlank();
+    }
+    public String getName() {
+      return name;
+    }
+    public void setName(String name) {
+      this.name = name == null ? "" : name;
+    }
+    public String getUrl() {
+      return url;
+    }
+    public void setUrl(String url) {
+      this.url = url == null ? "" : url;
+    }
+    public String getModel() {
+      return model;
+    }
+    public void setModel(String model) {
+      this.model = model == null ? "" : model;
+    }
+    public String getNetwork() {
+      return network;
+    }
+    public void setNetwork(String network) {
+      this.network = network == null ? "" : network;
+    }
+    public String getKey() {
+      return key;
+    }
+    public void setKey(String key) {
+      this.key = key == null ? "" : key;
+    }
   }
 }

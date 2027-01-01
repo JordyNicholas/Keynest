@@ -22,14 +22,20 @@ public class AiProviderCalls {
   }
 
   <T> T call(UUID owner, AiProvider provider, AiKeySource source, Function<ProviderCredential, T> call) {
+    boolean ownServer = provider.ownServer() != null;
+    // A key given to a server that needs none is refused, not dropped: its owner thinks it is used.
+    if (!provider.needsKey() && (source.saved() || source.supplied() != null))
+      throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);
     try {
       if (!source.saved()) {
-        try (var credential = new ProviderCredential(source.supplied()); var lease = admission.acquire(owner)) {
+        try (
+          var credential = provider.needsKey() ? new ProviderCredential(source.supplied()) : ProviderCredential.none();
+          var lease = admission.acquire(owner, ownServer)) {
           return call.apply(credential);
         }
       }
       saved.requireReady(source.session(), provider.id());
-      try (var lease = admission.acquire(owner); var opened = saved.open(source.session(), provider.id())) {
+      try (var lease = admission.acquire(owner, ownServer); var opened = saved.open(source.session(), provider.id())) {
         return callWithSaved(owner, opened, call);
       }
     } catch (AiFailure failure) {

@@ -94,6 +94,31 @@ describe('PolicyExplanationComponent', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('asks a server that needs no key without one, and says where it runs (ADR-0042 §4)', () => {
+    const own = { id: 'custom-0123456789abcdef012345678', name: 'Home computer', model: 'qwen3:8b', tried: false, needsKey: false, ownServer: 'private' };
+    const fixture = create([own]);
+    const host: HTMLElement = fixture.nativeElement;
+    expect(host.querySelector('input')).toBeNull();
+    expect(host.textContent).toContain('It needs no key.');
+    expect(host.textContent).not.toContain('charges may apply');
+    expect(host.textContent).toContain('Keynest hasn’t tried Home computer with the model qwen3:8b yet.');
+    expect(host.textContent).toContain('Your Keynest operator set up this server, on a private network. Keynest can’t see what it does with your text');
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    const request = TestBed.inject(HttpTestingController).expectOne(endpoint);
+    expect(request.request.headers.has('X-Keynest-AI-Key')).toBe(false);
+    expect(request.request.body).toEqual({ providerId: own.id, policyId: 'keynest.default.v1' });
+    request.flush({ error: 'AI_TIMEOUT' }, { status: 504, statusText: 'Gateway Timeout' });
+    fixture.detectChanges();
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('Home computer took too long to answer');
+  });
+
+  it('takes a missing or odd needsKey as yes and an unknown network as none', () => {
+    const listed = providerList([{ id: 'a', name: 'A' }, { id: 'b', name: 'B', needsKey: 'no', ownServer: 'office' },
+      { id: 'c', name: 'C', needsKey: false, ownServer: 'public' }]);
+    expect(listed.map(({ needsKey }) => needsKey)).toEqual([true, true, false]);
+    expect(listed.map(({ ownServer }) => ownServer)).toEqual([null, null, 'public']);
+  });
+
   it('chooses none of two in advance, names the chosen one and sends its id (ADR-0040 §3, ADR-0042 §1)', () => {
     const fixture = create([gemini, openai]);
     const host: HTMLElement = fixture.nativeElement;
@@ -158,7 +183,7 @@ describe('PolicyExplanationComponent', () => {
 
 /** #413 slice 8a: browser-cookie builds send the CSRF header and the key header, never a bearer. */
 const KEY = { providerId: 'gemini', providerName: 'Google Gemini', savedAt: '2026-12-31T10:00:00Z', lastUsedAt: null, refusedAt: null };
-const NO_KEYS = { available: true, secondFactor: true, providers: [], keys: [], uses: 0, usesSince: null, confirmation: null };
+const NO_KEYS = { available: true, secondFactor: true, providers: [{ id: 'openai', name: 'OpenAI' }, { id: 'gemini', name: 'Google Gemini' }], keys: [], uses: 0, usesSince: null, confirmation: null };
 const CONFIRMED = { ...NO_KEYS, keys: [KEY], confirmation: { until: '2999-01-01T00:00:00Z', usesLeft: 50, saveUntil: null } };
 
 describe('PolicyExplanationComponent in browser-cookie builds', () => {

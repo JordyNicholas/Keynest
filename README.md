@@ -361,6 +361,7 @@ commit secrets.
 | `KEYNEST_AI_OPENAI_MODEL` | none | Another OpenAI model than the reviewed one; also turns OpenAI on |
 | `KEYNEST_AI_GEMINI_MODEL` | none | Another pinned Google Gemini model than the reviewed one; also turns Gemini on |
 | `KEYNEST_AI_ANTHROPIC_MODEL` | none | Another Anthropic model than the reviewed one; `KEYNEST_AI_PROVIDERS` must still name `anthropic` |
+| `KEYNEST_AI_CUSTOM_0_NAME`, `…_URL`, `…_MODEL`, `…_NETWORK`, `…_KEY` (and `_1_` to `_4_`) | none | Up to five AI servers of your own ([guide](docs/operators/ai-own-server.md)) |
 | `KEYNEST_AI_MISTRAL_MODEL`, `KEYNEST_AI_GROQ_MODEL`, `KEYNEST_AI_OPENROUTER_MODEL`, `KEYNEST_AI_KIMI_MODEL`, `KEYNEST_AI_DEEPSEEK_MODEL` | none | The same for these providers |
 | `KEYNEST_API_BASE_URL` | `/api/v1` in production Web builds | Web → API destination; local `ng serve` uses `http://localhost:8080/api/v1` |
 

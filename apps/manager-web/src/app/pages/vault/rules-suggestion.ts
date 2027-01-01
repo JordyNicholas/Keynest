@@ -113,12 +113,15 @@ export class RulesSuggestion {
     this.ai.choose(id);
   }
 
-  /** One request, with the key given for it, or with the owner's saved key when {@code key} is null (ADR-0041 §5). */
-  suggest(text: string, key: string | null, providerId = this.provider()?.id): Observable<RulesSuggestionAnswer> {
+  /**
+   * One request, with the key given for it, with the owner's saved key when {@code key} is null (ADR-0041 §5), or with
+   * none when it is undefined, for a server that needs none (ADR-0042 §4).
+   */
+  suggest(text: string, key: string | null | undefined, providerId = this.provider()?.id): Observable<RulesSuggestionAnswer> {
     const body = { providerId, text };
     const headers = this.auth.authHeaders();
     return this.http.post<RulesSuggestionAnswer>(`${this.apiBaseUrl}/ai/rules/suggest`,
       key === null ? { ...body, savedKey: true } : body,
-      { headers: key === null ? headers : headers.set('X-Keynest-AI-Key', key) });
+      { headers: key == null ? headers : headers.set('X-Keynest-AI-Key', key) });
   }
 }
