@@ -4,7 +4,7 @@
 
 **Accepted** — January 1, 2027 (America/Sao_Paulo; #636, owner decision D47, [roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Nothing is built yet, and each build step needs the owner's yes before it merges. It is feature 2 of [the ranked AI features](../../design/ai/next-features.md#2-fix-refused-rules); the owner had asked for its design earlier that day ("Start both").
 
-**Owner decision, January 1, 2027 (D47).** The maintainer summarized the design: a form without AI, built first; AI that fills in that form from a pasted error, off by default, with any provider, where only that error leaves the server; a test with Gemini on 20 errors, with a suggested bar of 16 right and no wrong answer that weakens a password; and no help for sites on the shared list. The owner answered: "Accept the design". So all three suggestions at the end of this page are accepted.
+**Owner decision, January 1, 2027 (D47).** The maintainer summarized the design: a form without AI, built first; AI that fills in that form from a pasted error, off by default, with any provider, where only that error leaves the server; a test with Gemini on 20 errors, with a suggested bar of 16 right and no wrong answer that weakens a password; and no help for sites on the shared list. It asked: "Should I accept and merge this design? Each build step still needs your yes." The owner answered: "Accept the design". So all three suggestions at the end of this page are accepted.
 
 It amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](ADR-0019-ai-egress-boundaries.md) for exactly one new kind of AI input and one new kind of answer, described in §4, once step 2 is built. There is no database migration.
 
