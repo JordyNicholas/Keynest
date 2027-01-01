@@ -1,6 +1,6 @@
 # Verification-mail adapter
 
-**Internal implementation merged through #341/#342 under #338 / accepted [ADR-0021](../architecture/decisions/ADR-0021-verified-email-activation.md).** The [verification state](../architecture/verification-state.md) merged through #339/#340. The public API/Web/worker wiring is the unreleased #345 candidate; see the [complete contract](../api/account-verification.md). Direct signup remains HTTP 410. Complete valid SMTP configuration enables email-only requests and automatic queued delivery after readiness. Configuration and health checks never probe or send. Existing owners retain password sign-in and Vault access without mail.
+**Internal implementation merged through #341/#342 under #338 / accepted [ADR-0021](../architecture/decisions/ADR-0021-verified-email-activation.md).** The [verification state](../architecture/verification-state.md) merged through #339/#340. The public API/Web/worker wiring came with #345; see the [complete contract](../api/account-verification.md). Direct signup remains HTTP 410. Complete valid SMTP configuration enables email-only requests and automatic queued delivery after readiness. Configuration and health checks never probe or send. Existing owners retain password sign-in and Vault access without mail.
 
 ## Supported addresses and links
 
