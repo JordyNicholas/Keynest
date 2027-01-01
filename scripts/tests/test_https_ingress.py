@@ -70,7 +70,7 @@ class IngressTest(unittest.TestCase):
           return
         if self.path == '/redirect-trap':
           state['traps'] += 1
-        api = self.path.startswith('/api/v1/')
+        api = self.path.startswith(('/api/v1/', '/.well-known/'))
         self.send_response(state.get('status', 401 if self.path.endswith('/vault/items') else 200))
         headers = {**ingress.BASE_HEADERS,
           'Content-Security-Policy': ingress.API_CSP if api else state.get('web_csp', ingress.WEB_CSP),
@@ -88,8 +88,8 @@ class IngressTest(unittest.TestCase):
         # A Set-Cookie must never become a subsequent Cookie request.
         self.send_header('Set-Cookie', 'synthetic=' + SENTINEL)
         self.end_headers()
-        body = (state.get('health', HEALTH) if self.path == '/api/v1/tools/health' else b'{}') if api \
-          else state.get('html', cls.html)
+        documents = {'/api/v1/tools/health': state.get('health', HEALTH), **state.get('agents', {})}
+        body = documents.get(self.path, b'{}') if api else state.get('html', cls.html)
         if state.get('large'):
           body = b'x' * (ingress.MAX_HTML + 1)
         try:
@@ -176,6 +176,23 @@ class IngressTest(unittest.TestCase):
     with patch.object(ingress, 'connection') as connect:
       self.assertEqual(self.execute(args)[1]['category'], 'BUILD_DESTINATION')
       connect.assert_not_called()
+
+  def test_agent_documents_are_checked_on_request_and_must_name_this_address(self):
+    origin = self.web.rstrip('/')
+    issuer, resource = '/.well-known/oauth-authorization-server', '/api/v1/mcp/metadata'
+    right = {issuer: json.dumps({'issuer': origin}).encode(),
+      resource: json.dumps({'resource': origin + '/api/v1/mcp'}).encode()}
+    self.state['agents'] = right
+    code, report = self.execute(self.args() + ['--agent-tools'])
+    self.assertEqual(code, 0)
+    self.assertEqual([check['check'] for check in report['checks']][-2:], ['AGENT_ISSUER', 'AGENT_RESOURCE'])
+    for path, name in ((issuer, 'AGENT_ISSUER'), (resource, 'AGENT_RESOURCE')):
+      for body, category in ((b'<html>' + SENTINEL.encode(), 'AGENT_DOCUMENT'), (b'[]', 'AGENT_ADDRESS'),
+        (json.dumps({'issuer': SENTINEL, 'resource': SENTINEL}).encode(), 'AGENT_ADDRESS')):
+        self.state['agents'] = {**right, path: body}
+        code, report = self.execute(self.args() + ['--agent-tools'])
+        self.assertEqual(code, 1)
+        self.assertEqual(self.check_named(report, name), {'check': name, 'result': 'FAIL', 'category': category})
 
   def test_untrusted_and_wrong_hostname_certificates_fail(self):
     args = self.args()

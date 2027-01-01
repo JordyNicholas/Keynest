@@ -58,7 +58,9 @@ class CentralAuthenticationHttpIntegrationTest {
       assertThat(mapping.getCustomCondition()).isNull();
       for (var verb : mapping.getMethodsCondition().getMethods())
         for (var path : mapping.getPatternValues()) {
-          assertThat(path).startsWith("/api/");
+          // RFC 8414 fixes the address of the one route outside the API (ADR-0044).
+          if (!path.equals(ApiPaths.AGENT_ISSUER_METADATA))
+            assertThat(path).startsWith("/api/");
           actual
             .add(key(verb.name(), path, ClassUtils.getUserClass(handler.getBeanType()), handler.getMethod().getName()));
           assertThat(catalog.resolve(verb.name(), path, handler)).isNotNull();

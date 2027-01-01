@@ -44,6 +44,7 @@ public class SessionRevocationTransactions {
       sessions.deleteSecondFactorChallenges(acting.ownerId());
       // ADR-0043 §5: signing out everywhere also ends the owner's run tokens.
       runTokens.endAll(acting.ownerId());
+      sessions.endAgentConnections(acting.ownerId(), Instant.now());
       em.flush();
     } catch (ResponseStatusException fixed) {
       throw fixed;
@@ -65,6 +66,7 @@ public class SessionRevocationTransactions {
     sessions.deleteForOwner(owner);
     sessions.deleteSecondFactorChallenges(owner);
     runTokens.endAll(owner);
+    sessions.endAgentConnections(owner, Instant.now());
     em.flush();
   }
 

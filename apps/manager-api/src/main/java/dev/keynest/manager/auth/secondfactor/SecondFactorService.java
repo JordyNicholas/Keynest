@@ -532,6 +532,70 @@ public class SecondFactorService {
     return verdict;
   }
 
+  // ---- approving an AI agent (ADR-0044 §4) -----------------------------------------------------------------------
+
+  /** What the second step of an approval came to. Only {@code WRONG} counts as a wrong answer. */
+  public enum AgentVerdict {
+    /** Two-step sign-in is off, so the password alone was enough. */
+    NOT_NEEDED, CODE, PASSKEY, WRONG,
+    /** Two-step sign-in is on and neither a code nor a passkey was given. */
+    MISSING,
+    /** The code was right but a sign-in or another step already used it. */
+    ALREADY_USED,
+    /** Passkey required is on, so a code is not taken and was not checked. */
+    PASSKEY_REQUIRED;
+
+    public boolean accepted() {
+      return this == NOT_NEEDED || this == CODE || this == PASSKEY;
+    }
+  }
+
+  /** {@code approved} is what the approval stored, only when the verdict is accepted. */
+  public record AgentProof<T>(AgentVerdict verdict, T approved) {
+    @Override
+    public String toString() {
+      return "AgentProof[" + verdict + "]";
+    }
+  }
+
+  /**
+   * Under the owner's lock, checks a code or a passkey made for this step, if two-step sign-in is on, and runs {@code
+   * approve} in the same transaction. The caller has proven the password; {@code authorizationCheck} checks that the
+   * session and that password are still current. A recovery code is never taken. A wrong passkey spends its challenge.
+   */
+  public <T> AgentProof<T> proveForAgent(UUID owner, String sessionDigest, Proof proof, Runnable authorizationCheck,
+    java.util.function.Supplier<T> approve) {
+    if (proof.count() > 1 || proof.recoveryCode() != null || proof.code() != null && !Totp.wellFormed(proof.code()))
+      throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
+    Objects.requireNonNull(sessionDigest, "sessionDigest");
+    return inOwnerTransaction(owner, authorizationCheck, account -> {
+      AgentVerdict verdict = agentVerdict(account, sessionDigest, proof);
+      return new AgentProof<>(verdict, verdict.accepted() ? approve.get() : null);
+    });
+  }
+
+  private AgentVerdict agentVerdict(UserAccount account, String sessionDigest, Proof proof) {
+    UUID owner = account.getId();
+    Optional<SecondFactorStore.Factor> factor = store.find(owner).filter(SecondFactorStore.Factor::active);
+    if (factor.isEmpty())
+      return AgentVerdict.NOT_NEEDED;
+    if (proof.count() == 0)
+      return AgentVerdict.MISSING;
+    if (proof.passkey() != null)
+      return passkeys.enabled() && passkeys.verify(owner, PasskeyStore.Purpose.AGENT_APPROVE,
+        PasskeyCeremonies.sessionBinding(sessionDigest), account.getPasswordHash(), proof.passkey())
+          ? AgentVerdict.PASSKEY
+          : AgentVerdict.WRONG;
+    if (passkeys.required(owner))
+      return AgentVerdict.PASSKEY_REQUIRED;
+    SecondFactorStore.Factor active = factor.orElseThrow();
+    Instant now = clock.instant();
+    long step = match(active, proof.code(), now);
+    if (step < 0)
+      return matchesAnyStep(active, proof.code(), now) ? AgentVerdict.ALREADY_USED : AgentVerdict.WRONG;
+    return store.acceptStep(owner, step) ? AgentVerdict.CODE : AgentVerdict.ALREADY_USED;
+  }
+
   /** ADR-0041 §5: ends the confirmations of all the owner's browser sessions, in the caller's transaction. */
   @Transactional(propagation = Propagation.MANDATORY)
   public void endAiKeyConfirmations(UUID owner) {

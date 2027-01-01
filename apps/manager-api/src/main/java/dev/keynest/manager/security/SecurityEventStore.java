@@ -47,8 +47,9 @@ public final class SecurityEventStore {
   private static final Logger LOG = LoggerFactory.getLogger(SecurityEventStore.class);
   private static final String INSERT = """
     INSERT INTO security_events (event_id, schema_version, occurred_at, action, outcome, http_status, account_id,
-      item_id, mismatch, counts, result, run_token_id)
-    VALUES (?, 1, ?, ?, ?, ?, (SELECT id FROM users WHERE id = ?), ?, ?, ?, ?, ?)
+      item_id, mismatch, counts, result, run_token_id, agent_connection_id, agent_tool)
+    VALUES (?, 1, ?, ?, ?, ?, (SELECT id FROM users WHERE id = ?), ?, ?, ?, ?, ?,
+      (SELECT id FROM agent_connections WHERE id = ?), ?)
     """;
   private static final String DELETE_OLDER = """
     DELETE FROM security_events WHERE event_id IN (
@@ -58,7 +59,7 @@ public final class SecurityEventStore {
     """;
   // No foreign key: its check would lock owner rows that sign-in and password changes lock too.
   private static final String FORGET_DELETED_ACCOUNTS = """
-    UPDATE security_events SET account_id = NULL
+    UPDATE security_events SET account_id = NULL, agent_connection_id = NULL
     WHERE account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users WHERE users.id = security_events.account_id)
     """;
 
@@ -159,6 +160,8 @@ public final class SecurityEventStore {
     insert.setString(9, event.countsText());
     insert.setString(10, event.result());
     insert.setObject(11, event.runTokenId());
+    insert.setObject(12, event.agentConnection());
+    insert.setString(13, event.agentTool());
   }
 
   private int dropQueued() {

@@ -37,6 +37,8 @@ class BuildTest(unittest.TestCase):
   def test_proxy_comes_before_the_spa_fallback_and_build_settings_are_kept(self):
     self.assertEqual(self.config['rewrites'],
                      [{'source': '/api/v1/:path*', 'destination': 'https://api.example.test/api/v1/:path*'},
+                      {'source': '/.well-known/oauth-authorization-server',
+                       'destination': 'https://api.example.test/.well-known/oauth-authorization-server'},
                       *self.base['rewrites']])
     for key in ['installCommand', 'buildCommand', 'outputDirectory', 'framework']:
       self.assertEqual(self.config[key], self.base[key])
@@ -44,23 +46,26 @@ class BuildTest(unittest.TestCase):
   def test_web_headers_are_kept_but_skip_the_api(self):
     web = self.config['headers'][0]
     self.assertEqual(web['headers'], self.base['headers'][0]['headers'])
-    self.assertEqual(web['source'], '/((?!api/v1$|api/v1/).*)')
+    self.assertEqual(web['source'], '/((?!api/v1$|api/v1/|[.]well-known/oauth-authorization-server$).*)')
     # The lookahead, read as a regular expression on the path after the leading slash.
-    pattern = re.compile(r'(?!api/v1$|api/v1/).*')
-    for path in ['', 'index.html', 'vault', 'setup', 'api', 'api/v2/x', 'api/v1x', 'apix/v1/']:
+    pattern = re.compile(web['source'][2:-1])
+    for path in ['', 'index.html', 'vault', 'setup', 'api', 'api/v2/x', 'api/v1x', 'apix/v1/', '.well-known/other',
+                 '.well-known/oauth-authorization-server/x', 'xwell-known/oauth-authorization-server']:
       with self.subTest(path=path):
         self.assertTrue(pattern.fullmatch(path))
-    for path in ['api/v1', 'api/v1/', 'api/v1/tools/health', 'api/v1/auth/sign-in']:
+    for path in ['api/v1', 'api/v1/', 'api/v1/tools/health', 'api/v1/auth/sign-in',
+                 '.well-known/oauth-authorization-server']:
       with self.subTest(path=path):
         self.assertIsNone(pattern.fullmatch(path))
 
   def test_proxied_responses_are_never_cached_and_use_the_rewrite_pattern(self):
-    rule = self.config['headers'][1]
-    self.assertEqual(rule['source'], self.config['rewrites'][0]['source'])
-    values = {header['key']: header['value'] for header in rule['headers']}
-    self.assertEqual(values, {'x-vercel-enable-rewrite-caching': '0', 'CDN-Cache-Control': 'no-store',
-                              'Vercel-CDN-Cache-Control': 'no-store', 'Cache-Control': 'no-store'})
-    self.assertEqual(len(self.config['headers']), 2)
+    for index in [0, 1]:
+      rule = self.config['headers'][index + 1]
+      self.assertEqual(rule['source'], self.config['rewrites'][index]['source'])
+      values = {header['key']: header['value'] for header in rule['headers']}
+      self.assertEqual(values, {'x-vercel-enable-rewrite-caching': '0', 'CDN-Cache-Control': 'no-store',
+                                'Vercel-CDN-Cache-Control': 'no-store', 'Cache-Control': 'no-store'})
+    self.assertEqual(len(self.config['headers']), 3)
 
   def test_the_base_is_not_modified(self):
     before = json.dumps(self.base)
