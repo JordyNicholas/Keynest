@@ -29,7 +29,7 @@ describe('Manager entry routes', () => {
 
   afterEach(() => {
     TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).match('/api/v1/vault/site-rules');
-    TestBed.inject(HttpTestingController).verify();
+    TestBed.inject(HttpTestingController).match('/api/v1/account/agents');TestBed.inject(HttpTestingController).verify();
     TestBed.inject(AuthService).clearSession();
   });
 

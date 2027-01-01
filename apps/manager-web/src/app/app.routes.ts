@@ -6,6 +6,8 @@ import { authGuard, discoverSessionGuard } from './auth/auth.guard';
 
 export const routes: Routes = [
   { path: 'verify-email', canActivate: [discoverSessionGuard], loadComponent: () => import('./pages/account/verify-email.component').then(page => page.VerifyEmailComponent) },
+  // ADR-0044: an AI agent opens this page. It signs people in by itself, so no guard may send them elsewhere first.
+  { path: 'connect', loadComponent: () => import('./pages/agents/connect.component').then(page => page.ConnectPageComponent) },
   { path: 'setup', loadComponent: () => import('./pages/setup/setup.component').then(page => page.SetupComponent) },
   {
     path: '',

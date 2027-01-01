@@ -143,7 +143,8 @@ class AnchorLogTest {
   void aChangedMacIsTampering() throws IOException {
     withCommittedItem();
     byte[] bytes = Files.readAllBytes(file(USER));
-    bytes[bytes.length - 1] ^= 1;
+    // Never a zero: a final frame that ends in one reads as a torn write, not as tampering.
+    bytes[bytes.length - 1] = (byte) (bytes[bytes.length - 1] == 1 ? 2 : bytes[bytes.length - 1] ^ 1);
     Files.write(file(USER), bytes);
 
     assertRefused(() -> log.load(USER), AnchorLogException.Reason.TAMPERED);

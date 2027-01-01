@@ -1,0 +1,99 @@
+@if (state() !== 'hidden') {
+<section class="panel" id="connected-agents" aria-labelledby="connected-agents-heading">
+  <h2 id="connected-agents-heading">Connected agents</h2>
+  <details #setup (toggle)="open.set(setup.open)">
+    <summary>AI agents that can ask this Keynest for public password rules</summary>
+    <div [knPreserveDisclosureSize]="open()">
+      @if (open()) {
+        <div #top tabindex="-1" class="agents-top">
+          @if (notice()) { <p role="status" id="agents-notice">{{ notice() }}</p> }
+        </div>
+        <kn-inline-error [(message)]="error" />
+        @if (state() === 'failed') {
+          <p role="status" id="agents-failed">Keynest couldn’t load your connected agents.</p>
+          <div class="row"><button mat-stroked-button type="button" id="agents-reload" (click)="load()">Try again</button></div>
+        } @else {
+          <p>An agent you approve can read Keynest’s built-in password rules and look up websites’ published ones. It can’t see your Vault.</p>
+          @if (address()) { <p>To connect one, add this address in the agent: <code id="agents-address">{{ address() }}</code></p> }
+          @if (connections().length) {
+            <ul class="agents" id="agents-list">
+              @for (agent of connections(); track agent.id) {
+                <li>
+                  <strong>{{ agent.name }}</strong>
+                  <span class="agent-detail">Approved {{ agent.approvedAt | date: 'medium' }}. Ends {{ agent.expiresAt | date: 'medium' }}.
+                    {{ agent.waiting ? 'Waiting for the agent to finish connecting.' : agent.lastUsedOn ? 'Last used on ' + utcDay(agent.lastUsedOn) + '.' : 'Not used yet.' }}</span>
+                  @if (asks('disconnect', agent.id)) {
+                    <div role="group" aria-labelledby="agent-disconnect-question">
+                      <p id="agent-disconnect-question">Disconnect {{ agent.name }}? It stops working at once.</p>
+                      <div class="row">
+                        <button #confirm mat-flat-button type="button" id="agent-disconnect-confirm" [disabled]="busy()" (click)="disconnect()">Disconnect</button>
+                        <button mat-stroked-button type="button" [disabled]="busy()" (click)="cancel()">Keep it</button>
+                      </div>
+                    </div>
+                  } @else {
+                    <span class="row"><button mat-stroked-button type="button" class="agent-disconnect" [disabled]="busy()" [attr.aria-label]="'Disconnect ' + agent.name + ', approved ' + (agent.approvedAt | date: 'medium')" (click)="ask('disconnect', agent)">Disconnect</button></span>
+                  }
+                </li>
+              }
+            </ul>
+          } @else { <p id="agents-none">No agent is connected.</p> }
+
+          @if (past().length) {
+            <details id="agents-past">
+              <summary>Past connections</summary>
+              <ul class="agents">
+                @for (agent of past(); track agent.id) {
+                  <li><strong>{{ agent.name }}</strong>
+                    <span class="agent-detail">Approved {{ agent.approvedAt | date: 'medium' }}, ended {{ agent.endedAt | date: 'medium' }}. {{ endedBecause(agent.endReason) }}.</span></li>
+                }
+              </ul>
+            </details>
+          }
+
+          <h3>Agents you added</h3>
+          <p>Some agents, such as Claude Code, are on Keynest’s own list and need nothing here. Add any other one with a name and the return address it gives you.</p>
+          @if (added().length) {
+            <ul class="agents" id="agents-added">
+              @for (agent of added(); track agent.id) {
+                <li>
+                  <strong>{{ agent.name }}</strong>
+                  <span class="agent-detail">Client ID: <code class="agent-client-id">{{ agent.clientId }}</code></span>
+                  <span class="agent-detail">Return address: <code>{{ agent.returnAddress }}</code></span>
+                  @if (asks('remove', agent.id)) {
+                    <div role="group" aria-labelledby="agent-remove-question">
+                      <p id="agent-remove-question">Remove {{ agent.name }}? This also ends its connections.</p>
+                      <div class="row">
+                        <button #confirm mat-flat-button type="button" id="agent-remove-confirm" [disabled]="busy()" (click)="remove()">Remove</button>
+                        <button mat-stroked-button type="button" [disabled]="busy()" (click)="cancel()">Keep it</button>
+                      </div>
+                    </div>
+                  } @else if (browserSession) {
+                    <span class="row"><button mat-stroked-button type="button" class="agent-remove" [disabled]="busy()" [attr.aria-label]="'Remove ' + agent.name" (click)="ask('remove', agent)">Remove</button></span>
+                  }
+                </li>
+              }
+            </ul>
+          }
+          @if (!browserSession) {
+            <p id="agents-bearer">Connecting, adding and removing agents needs Keynest’s browser sessions, which this Manager Web doesn’t use. You can still disconnect one here.</p>
+          } @else if (adding()) {
+            <form id="agent-add-form" autocomplete="off" (submit)="add($event)" [attr.aria-busy]="busy()">
+              <label for="agent-name">Name</label>
+              <input #agentName id="agent-name" name="agentName" type="text" required maxlength="64" [disabled]="busy()" />
+              <label for="agent-return-address">Return address</label>
+              <input #returnAddress id="agent-return-address" name="agentReturnAddress" type="url" inputmode="url" spellcheck="false" required maxlength="512" aria-describedby="agent-return-help" [disabled]="busy()" />
+              <p id="agent-return-help" class="agent-detail">Agents call this a redirect or callback URL. It must start with https://, or be on this computer, such as http://localhost:3000/callback.</p>
+              <div class="row">
+                <button mat-flat-button type="submit" id="agent-add-submit" [disabled]="busy()">Add</button>
+                <button mat-stroked-button type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
+              </div>
+            </form>
+          } @else if (added().length < max) {
+            <button mat-stroked-button type="button" id="agent-add" [disabled]="busy()" (click)="begin()">Add an agent</button>
+          }
+        }
+      }
+    </div>
+  </details>
+</section>
+}
