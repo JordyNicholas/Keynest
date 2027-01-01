@@ -19,7 +19,8 @@ import dependency_inventory as inventory
 ASSETS = ('java.cdx.json', 'web.cdx.json', 'manifest.json', 'osv.json')
 REQUIRED_JOBS = {'Maven (Java 21)', 'Maven (Java 25)', 'Angular build', 'Browser companion',
                  'External consumer (Java 21)', 'External consumer (Java 25)',
-                 'Packaged Compose smoke', 'Hosted Compose smoke'}
+                 'Packaged Compose smoke', 'Hosted Compose smoke', 'Command line (linux-x64)',
+                 'Command line (linux-arm64)', 'Command line (windows-x64)', 'Command line (macos-arm64)'}
 MAX_FILE = 32 * 1024 * 1024
 ARTIFACT_LIMIT = 8 * 1024 * 1024
 # The browser companion (ADR-0032 §6): the zip CI built and kept as this artifact on the same-source main run.
@@ -30,15 +31,45 @@ COMPANION_FILES = ('background.js', 'bridge.js', 'companion.css', 'manager-bridg
 COMPANION_STATIC = ('companion.css', 'manifest.json', 'options.html', 'popup.html')
 COMPANION_PERMISSIONS = ['activeTab', 'scripting', 'storage']
 COMPANION_HOSTS = ['https://*/*', 'http://localhost/*']
+# keynest run (ADR-0043 §7): one zip per system with its own Java, and the plain JAR beside the Linux x64 one, each
+# built and tried on that system by the same-source main run.
+CLI_SYSTEMS = ('linux-x64', 'linux-arm64', 'windows-x64', 'macos-arm64')
+CLI_ARTIFACT = 'keynest-cli-'
+CLI_LIMIT = MAX_FILE
+CLI_UNPACKED_LIMIT = 128 * 1024 * 1024
+CLI_MODULES = {'dev.keynest.cli', 'java.base', 'java.net.http', 'jdk.crypto.ec', 'jdk.unsupported'}
 
 
 def companion_zip(version):
   return f'keynest-companion-{version}.zip'
 
 
+def cli_zip(version, system):
+  return f'keynest-{version}-{system}.zip'
+
+
+def cli_jar(version):
+  return f'keynest-{version}.jar'
+
+
+def cli_artifacts(version):
+  """Each CI artifact of the command line with the release files it holds."""
+  return {CLI_ARTIFACT + system: (cli_zip(version, system), *((cli_jar(version),) if system == 'linux-x64' else ()))
+          for system in CLI_SYSTEMS}
+
+
+def cli_files(version):
+  return tuple(name for names in cli_artifacts(version).values() for name in names)
+
+
+def checked_files(version):
+  return (*ASSETS, companion_zip(version), *cli_files(version))
+
+
 def public_files(version):
-  """The release assets, in upload order: the inventories, the companion zip, then the checksums of all of them."""
-  return (*ASSETS, companion_zip(version), 'SHA256SUMS.txt')
+  """The release assets, in upload order: the inventories, the companion zip, the command line, then the checksums of
+  all of them."""
+  return (*checked_files(version), 'SHA256SUMS.txt')
 
 
 def bundle_files(version):
@@ -46,7 +77,7 @@ def bundle_files(version):
 
 
 def checksums(files, version):
-  return ''.join(digest(files[name]) + '  ' + name + '\n' for name in (*ASSETS, companion_zip(version))).encode()
+  return ''.join(digest(files[name]) + '  ' + name + '\n' for name in checked_files(version)).encode()
 
 
 class ReleaseError(ValueError):
@@ -124,7 +155,8 @@ class GitHub:
     headers = {'Authorization': 'Bearer ' + self.token, 'Accept': 'application/vnd.github+json',
                'X-GitHub-Api-Version': '2026-03-10',
                'Content-Type': 'text/plain' if upload and path.endswith('SHA256SUMS.txt')
-               else 'application/zip' if upload and path.endswith('.zip') else 'application/json'}
+               else 'application/zip' if upload and path.endswith('.zip')
+               else 'application/java-archive' if upload and path.endswith('.jar') else 'application/json'}
     body = data if isinstance(data, bytes) else json.dumps(data).encode() if data is not None else None
     request = urllib.request.Request(f'https://{host}/repos/{self.repo}/{path}',
                                      data=body, method=method, headers=headers)
@@ -138,8 +170,8 @@ class GitHub:
     require(len(content) <= MAX_FILE, 'oversized GitHub response')
     return json.loads(content)
 
-  def artifact(self, artifact, names=ASSETS):
-    require(not artifact['expired'] and artifact['size_in_bytes'] <= ARTIFACT_LIMIT,
+  def artifact(self, artifact, names=ASSETS, limit=ARTIFACT_LIMIT):
+    require(not artifact['expired'] and artifact['size_in_bytes'] <= limit,
             'expired or oversized workflow artifact')
     url = f'https://api.github.com/repos/{self.repo}/actions/artifacts/{int(artifact["id"])}/zip'
     request = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + self.token})
@@ -156,8 +188,8 @@ class GitHub:
     require(destination.scheme == 'https' and bool(destination.hostname) and not destination.username
             and not destination.password, 'unsafe artifact destination')
     with self.opener.open(urllib.request.Request(location), timeout=45) as response:
-      data = response.read(ARTIFACT_LIMIT + 1)
-    require(len(data) <= ARTIFACT_LIMIT and artifact['digest'] == 'sha256:' + digest(data),
+      data = response.read(limit + 1)
+    require(len(data) <= limit and artifact['digest'] == 'sha256:' + digest(data),
             'workflow artifact archive digest disagrees')
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
       require(len(archive.infolist()) == len(names) and set(archive.namelist()) == set(names),
@@ -255,16 +287,77 @@ def validate_companion(root, version, data):
           'companion permissions disagree')
 
 
-def companion_from_ci(root, api, version, sha, run_id):
+def from_ci(api, sha, run_id, artifact, names, what, limit=ARTIFACT_LIMIT):
+  """Exactly these files, each with its .sha256, from the one artifact of that name in the verified CI run."""
   artifacts = api.request('GET', f'actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
-  selected = [item for item in artifacts if item['name'] == COMPANION_ARTIFACT]
+  selected = [item for item in artifacts if item['name'] == artifact]
   require(len(selected) == 1 and selected[0]['workflow_run']['id'] == run_id
-          and selected[0]['workflow_run']['head_sha'] == sha, 'companion artifact identity disagrees')
+          and selected[0]['workflow_run']['head_sha'] == sha, what + ' artifact identity disagrees')
+  files = api.artifact(selected[0], tuple(part for name in names for part in (name, name + '.sha256')), limit)
+  require(all(files[name + '.sha256'] == (digest(files[name]) + '  ' + name + '\n').encode() for name in names),
+          what + ' checksum disagrees')
+  return {name: files[name] for name in names}
+
+
+def companion_from_ci(root, api, version, sha, run_id):
   name = companion_zip(version)
-  files = api.artifact(selected[0], (name, name + '.sha256'))
-  require(files[name + '.sha256'] == (digest(files[name]) + '  ' + name + '\n').encode(), 'companion checksum disagrees')
-  validate_companion(root, version, files[name])
-  return files[name]
+  data = from_ci(api, sha, run_id, COMPANION_ARTIFACT, (name,), 'companion')[name]
+  validate_companion(root, version, data)
+  return data
+
+
+def validate_cli_zip(root, version, system, data):
+  """One folder named after the release and system, with the program, its licences and a Java runtime that holds only
+  the modules keynest needs."""
+  folder = f'keynest-{version}-{system}/'
+  windows = system.startswith('windows')
+  with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    entries = archive.infolist()
+    names = [entry.filename for entry in entries]
+    # Windows and macOS would write names that differ only in case over each other.
+    require(len(names) == len({name.lower() for name in names}) and len(names) <= 1000
+            and all(name.startswith(folder) and not {'', '.', '..'} & set(name.split('/')) and '\\' not in name
+                    for name in names), 'unexpected command line zip files')
+    require(all(entry.external_attr >> 16 in (0o100644, 0o100755) for entry in entries)
+            and sum(entry.file_size for entry in entries) <= CLI_UNPACKED_LIMIT, 'unsafe command line zip files')
+    require(archive.testzip() is None, 'damaged command line zip')
+    program = folder + ('keynest.exe' if windows else 'keynest')
+    java = folder + ('runtime/bin/java.exe' if windows else 'runtime/bin/java')
+    runtime = folder + 'runtime/release'
+    require({program, runtime, folder + 'LICENSE', folder + 'README.txt'} <= set(names)
+            and any(name.startswith(folder + 'runtime/legal/java.base/') for name in names)
+            and any(name.startswith(java) for name in names), 'incomplete command line zip')
+    require(windows or all((archive.getinfo(name).external_attr >> 16) & 0o111 for name in (program, java)),
+            'command line zip lost its run permissions')
+    require(archive.read(folder + 'LICENSE') == read(root / 'LICENSE'), 'command line licence differs from the source')
+    release = dict(line.split('=', 1) for line in archive.read(runtime).decode().splitlines() if '=' in line)
+  require(bool(re.fullmatch(r'"21\.[0-9.]+"', release.get('JAVA_VERSION', '')))
+          and set(release.get('MODULES', '').strip('"').split()) == CLI_MODULES, 'unexpected command line runtime')
+
+
+def validate_cli_jar(version, data):
+  with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    names = [name for name in archive.namelist() if not name.endswith('/')]
+    require(sum(entry.file_size for entry in archive.infolist()) <= ARTIFACT_LIMIT, 'oversized command line JAR')
+    require(archive.testzip() is None and len(names) == len(set(names)), 'damaged command line JAR')
+    require('module-info.class' in names and 'dev/keynest/cli/Main.class' in names
+            and all(re.fullmatch(r'dev/keynest/cli/[A-Za-z0-9$]+\.class', name)
+                    or name in ('module-info.class', 'META-INF/MANIFEST.MF')
+                    or name.startswith('META-INF/maven/dev.keynest/keynest-cli/') and '..' not in name for name in names),
+            'unexpected command line JAR files')
+    manifest = archive.read('META-INF/MANIFEST.MF').decode().splitlines()
+  require('Implementation-Version: ' + version in manifest and 'Main-Class: dev.keynest.cli.Main' in manifest,
+          'command line JAR version disagrees')
+
+
+def cli_from_ci(root, api, version, sha, run_id):
+  files = {}
+  for artifact, names in cli_artifacts(version).items():
+    found = from_ci(api, sha, run_id, artifact, names, 'command line', CLI_LIMIT)
+    validate_cli_zip(root, version, artifact.removeprefix(CLI_ARTIFACT), found[names[0]])
+    files.update(found)
+  validate_cli_jar(version, files[cli_jar(version)])
+  return files
 
 
 def notes(repo, version, sha, receipt, manifest):
@@ -273,15 +366,18 @@ def notes(repo, version, sha, receipt, manifest):
           f'[Changes, setup, upgrade and limitations]({base}/blob/{sha}/docs/releases/{version}.md) · '
           f'[Changelog]({base}/blob/{sha}/CHANGELOG.md)\n\n'
           f'Source commit: `{sha}`\n\n'
-          f'[Application CI]({base}/actions/runs/{receipt["ci"]}) passed all eight required jobs. '
+          f'[Application CI]({base}/actions/runs/{receipt["ci"]}) passed all {len(REQUIRED_JOBS)} required jobs. '
           f'[Inventory and OSV]({base}/actions/runs/{receipt["scan"]}) passed on that same source. '
           f'Validated Java {manifest["inventories"]["java.cdx.json"]["components"]} / '
           f'Web {manifest["inventories"]["web.cdx.json"]["components"]} package coordinates; no advisory matches or suppressions.\n\n'
           'Attached: Java/Web CycloneDX inventories, source/input/output manifest, OSV report, '
-          f'the browser companion `keynest-companion-{version}.zip` built by that CI run (install by hand; not store-reviewed or signed) '
+          f'the browser companion `keynest-companion-{version}.zip` built by that CI run (install by hand; not store-reviewed or signed), '
+          f'the `keynest` command for Windows, macOS and Linux as `keynest-{version}-<system>.zip`, each with its own Java 21, and as '
+          f'`keynest-{version}.jar` for other systems (not signed or notarized) '
           'and unsigned SHA-256 checksums. '
           'Matching reflects its database/date and does not guarantee absence of vulnerabilities. '
-          'Scope excludes OS/base images, generator/scanner toolchains and the standalone example’s separate graph.\n\n'
+          'Scope excludes OS/base images, the Java runtime in the `keynest` zips (OpenJDK, GPLv2 with the Classpath Exception), '
+          'generator/scanner toolchains and the standalone example’s separate graph.\n\n'
           'Back up PostgreSQL and separately retain its matching vault key/key ID before upgrading. '
           'Existing custody, browser-token, metadata and deployment limits remain in the linked notes. '
           'No hosted service, registry artifact, signed provenance, new manual-platform verification or independent audit is claimed.\n')
@@ -297,6 +393,7 @@ def prepare(root, version, sha, api, output):
   files = api.artifact(selected[0])
   manifest = validate_inventories(root, version, sha, files)
   files[companion_zip(version)] = companion_from_ci(root, api, version, sha, receipt['ci'])
+  files.update(cli_from_ci(root, api, version, sha, receipt['ci']))
   files['SHA256SUMS.txt'] = checksums(files, version)
   files['release-notes.md'] = notes(api.repo, version, sha, receipt, manifest).encode()
   record = {'schemaVersion': 1, 'repository': api.repo, 'version': version, 'sourceCommit': sha,
@@ -325,6 +422,9 @@ def verify_bundle(root, version, sha, api, directory):
   # The zip must still be the one the verified CI run kept, not only well formed.
   require(files[companion_zip(version)] == companion_from_ci(root, api, version, sha, record['verificationRuns']['ci']),
           'companion zip differs from the verified CI artifact')
+  require({name: files[name] for name in cli_files(version)}
+          == cli_from_ci(root, api, version, sha, record['verificationRuns']['ci']),
+          'command line files differ from the verified CI artifacts')
   require(files['SHA256SUMS.txt'] == checksums(files, version), 'checksum list disagrees')
   return record
 

@@ -1,6 +1,6 @@
 # Checking a release and the Manager API image
 
-Each of the six files uploaded to a GitHub release and each Manager API image that CI publishes comes with an **attestation**. An attestation is a signed statement, made by GitHub Actions and kept by GitHub, that says which workflow run on which commit of this repository built those exact bytes (ADR-0033 §5, T15). Anyone can check one with the GitHub CLI, signed in to any GitHub account; no Keynest account is needed. GitHub's automatic source archives are not attested.
+Each of the eleven files uploaded to a GitHub release and each Manager API image that CI publishes comes with an **attestation**. An attestation is a signed statement, made by GitHub Actions and kept by GitHub, that says which workflow run on which commit of this repository built those exact bytes (ADR-0033 §5, T15). Anyone can check one with the GitHub CLI, signed in to any GitHub account; no Keynest account is needed. GitHub's automatic source archives are not attested.
 
 ## A release asset
 
@@ -10,7 +10,7 @@ Download the asset from the release page, then run:
 gh attestation verify keynest-companion-0.1.2.zip --repo JordyNicholas/Keynest
 ```
 
-The command succeeds only if a valid attestation from this repository covers the file's SHA-256. The six assets attested are `java.cdx.json`, `web.cdx.json`, `manifest.json`, `osv.json`, `keynest-companion-<version>.zip` and `SHA256SUMS.txt`. To also confirm the workflow that made the release, add `--signer-workflow JordyNicholas/Keynest/.github/workflows/source-release.yml`.
+The command succeeds only if a valid attestation from this repository covers the file's SHA-256. The eleven assets attested are `java.cdx.json`, `web.cdx.json`, `manifest.json`, `osv.json`, `keynest-companion-<version>.zip`, the four `keynest-<version>-<system>.zip` files and `keynest-<version>.jar` of the [`keynest` command](../manager/keynest-run.md), and `SHA256SUMS.txt`. To also confirm the workflow that made the release, add `--signer-workflow JordyNicholas/Keynest/.github/workflows/source-release.yml`.
 
 Releases published before this check existed (0.1.0 and 0.1.1) have no attestations.
 

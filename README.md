@@ -143,10 +143,9 @@ flowchart TB
   email behind `KEYNEST_AI_BREACH_HELPER_ENABLED` (default `false`), not yet
   tested with a real one. Read-only MCP tools for AI agents
   ([ADR-0044](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md))
-  are off by default and no real agent has tried them yet. `keynest run`, which
-  gives a script chosen Vault secrets
-  ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)), is built
-  and off by default, with no release files yet.
+  are off by default and no real agent has tried them yet.
+  [`keynest run`](docs/manager/keynest-run.md) gives a script or CI job chosen
+  Vault secrets; `KEYNEST_RUN_TOKENS_ENABLED` defaults to `false`.
 
 Accepted decisions: [architecture index](docs/architecture/README.md).
 Threat register: [threat model](docs/security/threat-model.md).
@@ -483,8 +482,9 @@ Known limits:
 - New signup on `main` needs complete SMTP settings (or the `dev` log
   transport on loopback).
 - Optional AI explanation is operator-gated; live-provider verification is
-  pending. `keynest run` has no release files yet; the read-only agent tools
-  haven't been tried with a real agent; the Agent Gateway is not implemented.
+  pending. `keynest run` has had no independent security review, and its files
+  aren't signed for Windows or macOS; the read-only agent tools haven't been
+  tried with a real agent; the Agent Gateway is not implemented.
 - OIDC/SSO, team sharing, password recovery, and external KMS are not in this
   cut.
 

@@ -17,6 +17,7 @@
 | Let owners save their AI provider keys, and know when those are deleted | [Saved AI provider keys](saved-ai-keys.md) |
 | Add an AI model of your own, at home or on a rented server | [A model of your own](ai-own-server.md) |
 | Let owners connect AI agents that read public password rules, and set the proxy for it | [Agent tools](agent-tools.md) |
+| Let owners make run tokens for scripts and CI, and know when those end | [Run tokens](run-tokens.md) |
 | Check that item details are sealed, restore an older database, or go back to a release before sealed item details | [Sealed item details](metadata-sealing.md) |
 | Change how long deleted Vault items are kept, follow the purge job, or go back to a release before Recently deleted | [Recently deleted](recently-deleted.md) |
 | Know what the bundled site rules list does, or update it | [Site rules list](site-rules.md) |
