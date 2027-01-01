@@ -6,6 +6,8 @@ COPY pom.xml .
 COPY .mvn ./.mvn
 COPY libs ./libs
 COPY apps/manager-api ./apps/manager-api
+# Maven reads every module's description, also of the ones it doesn't build here.
+COPY apps/cli/pom.xml ./apps/cli/pom.xml
 RUN mvn -pl apps/manager-api -am -DskipTests package
 
 FROM eclipse-temurin:21-jre

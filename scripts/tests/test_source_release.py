@@ -81,6 +81,9 @@ class FakeGitHub:
 
 
 class SourceReleaseTest(unittest.TestCase):
+  MODULES = {'libs/keynest-policy': 'keynest-policy', 'libs/keynest-seal': 'keynest-seal', 'apps/manager-api': 'manager-api',
+             'apps/cli': 'keynest-cli'}
+
   def setUp(self):
     self.temp = tempfile.TemporaryDirectory()
     self.addCleanup(self.temp.cleanup)
@@ -90,7 +93,8 @@ class SourceReleaseTest(unittest.TestCase):
     self.output = self.base / 'bundle'
     self.version = '0.1.1'
     ns = 'http://maven.apache.org/POM/4.0.0'
-    files = {'pom.xml': f'<project xmlns="{ns}"><version>0.1.1</version></project>',
+    modules = ''.join(f'<module>{path}</module>' for path in self.MODULES)
+    files = {'pom.xml': f'<project xmlns="{ns}"><version>0.1.1</version><modules>{modules}</modules></project>',
       'examples/external-consumer/pom.xml': f'<project xmlns="{ns}"><version>0.1.1</version>'
         '<properties><keynest.version>0.1.1</keynest.version></properties></project>',
       'package.json': json.dumps({'version': '0.1.1', 'scripts': {
@@ -107,8 +111,9 @@ class SourceReleaseTest(unittest.TestCase):
       'CHANGELOG.md': '## 0.1.1 — 2026-11-24\n', 'docs/releases/0.1.1.md': '# Keynest 0.1.1\n',
       'scripts/dependency_inventory.py': '\n'.join(name + ' = ' + repr(getattr(inventory, name))
         for name in ('MAVEN_PLUGIN', 'NPM_VERSION', 'OSV_VERSION', 'OSV_SHA256'))}
-    for path in inventory.INPUTS[1:5]:
-      files[path] = f'<project xmlns="{ns}"><parent><version>0.1.1</version></parent></project>'
+    for path, name in self.MODULES.items():
+      files[path + '/pom.xml'] = (f'<project xmlns="{ns}"><parent><version>0.1.1</version></parent>'
+        f'<artifactId>{name}</artifactId></project>')
     for name, text in files.items():
       path = self.root / name
       path.parent.mkdir(parents=True, exist_ok=True)
@@ -118,7 +123,7 @@ class SourceReleaseTest(unittest.TestCase):
     self.git('-c', 'user.name=Release fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
     self.sha = self.git('rev-parse', 'HEAD').strip()
     java = ['pkg:maven/dev.keynest/' + name + '@0.1.1' for name in
-            ('keynest-seal', 'keynest-policy', 'keynest-generate', 'manager-api')]
+            self.MODULES.values()]
     web = ['pkg:npm/example@1.0.0']
     def bom(name, coordinates):
       return {'bomFormat': 'CycloneDX', 'specVersion': '1.6',
@@ -128,7 +133,7 @@ class SourceReleaseTest(unittest.TestCase):
     self.files = {'java.cdx.json': json.dumps(bom('keynest', java)).encode(),
                   'web.cdx.json': json.dumps(bom('manager-web', web)).encode()}
     manifest = {'schemaVersion': 1, 'sourceCommit': self.sha,
-      'inputs': {name: release.digest((self.root / name).read_bytes()) for name in inventory.INPUTS},
+      'inputs': {name: release.digest((self.root / name).read_bytes()) for name in inventory.inputs(self.root)},
       'tools': {'mavenPlugin': inventory.MAVEN_PLUGIN, 'npm': inventory.NPM_VERSION,
                 'osvScannerVersion': inventory.OSV_VERSION, 'osvScannerLinuxAmd64Sha256': inventory.OSV_SHA256},
       'inventories': {name: {'sha256': release.digest(value), 'components': len(json.loads(value)['components']),

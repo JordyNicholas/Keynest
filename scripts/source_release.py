@@ -82,9 +82,7 @@ def check_source(root, version, sha):
           'checkout differs from expected source')
   subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--'], cwd=root, check=True)
   ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
-  for path in ('pom.xml', 'libs/keynest-seal/pom.xml', 'libs/keynest-policy/pom.xml',
-               'libs/keynest-generate/pom.xml', 'apps/manager-api/pom.xml',
-               'examples/external-consumer/pom.xml'):
+  for path in ('pom.xml', *inventory.module_poms(root), 'examples/external-consumer/pom.xml'):
     xml = ET.fromstring(read(root / path))
     expression = 'm:version' if path in ('pom.xml', 'examples/external-consumer/pom.xml') else 'm:parent/m:version'
     require(xml.find(expression, ns).text == version, 'Maven release versions disagree')
@@ -191,7 +189,7 @@ def validate_inventories(root, version, sha, files):
   require(set(files) == set(ASSETS), 'unexpected inventory files')
   manifest = json.loads(files['manifest.json'])
   require(manifest['sourceCommit'] == sha and manifest['schemaVersion'] == 1, 'inventory source disagrees')
-  require(set(manifest['inputs']) == set(inventory.INPUTS), 'inventory input coverage disagrees')
+  require(set(manifest['inputs']) == set(inventory.inputs(root)), 'inventory input coverage disagrees')
   for name, expected in manifest['inputs'].items():
     require(digest(read(root / name)) == expected, 'inventory input digest disagrees')
   tools = manifest['tools']
@@ -211,8 +209,7 @@ def validate_inventories(root, version, sha, files):
           'inventory tools disagree with their source revision')
   require(set(manifest['inventories']) == {'java.cdx.json', 'web.cdx.json'}, 'inventory output coverage disagrees')
   lock = json.loads(read(root / 'apps/manager-web/package-lock.json'))
-  required = {'java.cdx.json': {'pkg:maven/dev.keynest/' + name + '@' + version for name in
-                              ('keynest-seal', 'keynest-policy', 'keynest-generate', 'manager-api')},
+  required = {'java.cdx.json': inventory.module_coordinates(root, version),
               'web.cdx.json': inventory.lock_coordinates(lock)}
   packages = {}
   for name, root_name in (('java.cdx.json', 'keynest'), ('web.cdx.json', 'manager-web')):

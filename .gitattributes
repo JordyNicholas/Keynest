@@ -8,5 +8,7 @@ apps/manager-api/src/main/resources/site-rules/*.json -text
 *-known-answers.txt -text
 # Shell scripts run under bash.
 *.sh text eol=lf
+# Every zip of the keynest command, the one built on Windows too, holds these exact bytes.
+LICENSE text eol=lf
 # The formatter gate accepts only LF in Java sources.
 *.java text eol=lf
