@@ -78,14 +78,14 @@ final class BreachNoticeCleaner {
     "(?imu:^([ *]*(?:hi|hello|hey|dear|ol[áa]|oi|prezad[oa]s?|car[oa]s?|hola|"
       + "estimad[oa]|bonjour|cher|chère|hallo|liebe|lieber|sehr geehrter?|guten tag|ciao|gentile|good (?:morning|afternoon|evening)|"
       + "bom dia|boa (?:tarde|noite)|buen(?:os|as) (?:d[íi]as|tardes|noches))(?:[(/][aor]s?\\)?)?,?[ ]+)"
-      + "((?:(?:mr|mrs|ms|mx|miss|dr|sr|sra|srta|dona|and|e|y|&)\\.?[ ]+){0,4}[^\\s,:!]{1,40}(?:[ ]+[^\\s,:!]{1,40}){0,6})(?=[ ]*(?:[,:!]|$)))");
+      + "((?:(?:mr|mrs|ms|mx|miss|dr|sr|sra|srta|dona|and|e|y|&)\\.?[ ]+){0,4}[^\\s,:!]{1,40}(?:[ ]+[^\\s,:!]{1,40}){0,3}(?:[ ]+(?-i:\\p{Lu}[^\\s,:!]{0,39}|d[aeo]s?|del|la|e|y|van|von|der|di)){0,3})(?=[ ]*(?:[,:!]|$)))");
   /** "Dear Acme customer" names no person, and may be where the company is named. */
   private static final Pattern ANYONE = Pattern.compile(
     "(?iu).*(?<!\\p{L})(?:customers?|members?|users?|clients?|subscribers?|all|everyone|there|clientes?|usu[áa]ri[oa]s?|tod[oa]s)");
   private static final String DAY_FIRST = "\\d{1,2}(?<by>[./-])\\d{1,2}\\k<by>(?:\\d{4}|\\d{2})";
   private static final String YEAR_FIRST = "\\d{4}(?<sep>[./-])\\d{1,2}\\k<sep>\\d{1,2}";
-  /** A date with its whole year in digits: it is one even right after another number, as in a table or a list. */
-  private static final String FULL_DATE = "(?:\\d{1,2}[./-]\\d{1,2}[./-]\\d{4}|\\d{4}[./-]\\d{1,2}[./-]\\d{1,2})(?![./-]?\\d)";
+  /** A date in digits with its day, month and year: it is one even right after another number, as in a table or a list. */
+  private static final String FULL_DATE = "(?:\\d{1,2}[./-]\\d{1,2}[./-]\\d{4}|\\d{1,2}/\\d{1,2}/\\d{2}|\\d{4}[./-]\\d{1,2}[./-]\\d{1,2})(?![./-]?\\d)";
   /** A month by its name and the year after it, which a number behind them must not take along. */
   private static final String NAMED_DATE = "(?iu:(?<!\\p{L})(?:jan(?:uary|eiro|uar|vier|ero)?|feb(?:ruary|ruar|rero)?|fev(?:ereiro)?|f\u00e9v(?:rier)?"
     + "|ene(?:ro)?|mar(?:ch|\u00e7o|zo|s)?|m\u00e4rz|apr(?:il|ile)?|abr(?:il)?|avr(?:il)?|may|mai[o]?|mayo|maggio|jun[ei]?|jun(?:ho|io)|juin|jul[yi]?|jul(?:ho|io)"
@@ -94,7 +94,8 @@ final class BreachNoticeCleaner {
     + "(?:\\d{1,2}(?:st|nd|rd|th)?,?[ \\n])?)20\\d{2}(?!\\d)";
   /** A whole date, not a part of a longer number. */
   private static final Pattern DATE = Pattern.compile("(?<![\\d+(])(?<!\\d[./,-])(?:(?<!\\d )|(?=" + FULL_DATE + "))(?:"
-    + YEAR_FIRST + "|" + DAY_FIRST + "|\\d{1,2}/\\d{4}|\\d{4}-\\d{2})(?![./-]?\\d)(?! \\d{5})");
+    + YEAR_FIRST + "|" + DAY_FIRST
+    + "|\\d{1,2}/\\d{4}|\\d{4}-\\d{2})(?![./-]?\\d)(?:(?! \\d{5})|(?<=[./-]\\d{1,2}[./-]\\d{4}|\\d{4}[./-]\\d{1,2}[./-]\\d{1,2}))");
   private static final Pattern NUMBER_RUN = Pattern.compile(
     "[+(]{0,2}\\d++(?:(?:[ ,\\n]|(?<=\\d{3})[,;][ \\n](?=\\d{3})|[:;'=](?=\\d{3})|[ \\n]?[./()*#|_~\\u00b7\\u2022\\u2010-\\u2015\\u2212-]{1,3}[ \\n]?)(?!(?<=[ \\n])"
       + FULL_DATE + ")\\d++)*+");
@@ -104,7 +105,7 @@ final class BreachNoticeCleaner {
       + "(?:ending|ends|terminad[oa]|terminando|final|finais)(?:[ \\n](?:in|with|em|con|en))?"
       + "|(?:last|\u00faltimos|final)[ \\n](?:four|4|quatro|cuatro)(?:[ \\n](?:digits|numbers|d\u00edgitos|n\u00fameros))?"
       + "(?:[ \\n](?:are|is|were|s\u00e3o|son))?):?[ \\n]))(?!" + SOME_DATE
-      + "|\\d{1,3},\\d{3})(\\d{3,5})(?![.\\-/ ]?\\d)");
+      + "|\\d{1,3},\\d{3})(\\d{3,5})(?!\\d|[.\\-/]\\d| (?!" + FULL_DATE + ")\\d{3})");
   private static final Pattern DATE_OR_NUMBER = rule(
     NAMED_DATE + "|(" + DATE.pattern() + ")|(" + NUMBER_RUN.pattern() + ")");
   /** A year at the start or the end of a run, set apart from the rest by a space or a line break. */

@@ -154,7 +154,8 @@ class BreachNoticeCleanerTest {
   @CsvSource(delimiter = '|', value = {"card ending in 4242.|card ending in [number].",
     "SSN XXX-XX-5521|SSN XXX-XX-[number]", "card **** 4242|card **** [number]", "card •••• 4242|card •••• [number]",
     "cartão final 4242|cartão final [number]", "a plan ending in 2026 or later|a plan ending in 2026 or later",
-    "card **** 2024|card **** [number]",
+    "card **** 2024|card **** [number]", "card ending in 4242 03/19/2026|card ending in [number] 03/19/2026",
+    "SSN XXX-XX-5521 2 accounts|SSN XXX-XX-[number] 2 accounts",
     "began on 01/02/2026 and ended 03/19/2026.|began on 01/02/2026 and ended 03/19/2026.",
     "an access ending 19 March 2026|an access ending 19 March 2026", "ending 03/19/2026|ending 03/19/2026",
     "terminado em 19/03/2026|terminado em 19/03/2026", "* 2026-03-01: first access|* 2026-03-01: first access",
@@ -204,7 +205,8 @@ class BreachNoticeCleanerTest {
   @ParameterizedTest
   @ValueSource(strings = {"On March 19, 2026, 350 customers were affected.", "In March 2026, 150,~~ accounts",
     "ended on March 19, 2026. 350 customers", "Em 19 de mar\u00e7o de 2026, 350 clientes",
-    "19 de mayo de 2026 120 personas", "03/01/2026 03/19/2026", "2026-03-01 2026-03-19",
+    "19 de mayo de 2026 120 personas", "03/01/2026 03/19/2026", "03/01/26 03/19/26",
+    "By 03/19/2026 12500 accounts were read", "2026-03-01 2026-03-19",
     "1. 03/01/2026 first access\n2. 03/19/2026 access ended", "1) 2026-03-01 first\n2) 2026-03-19 last",
     "ended at 23:59 03/19/2026", "on September 3rd, 2026\n500 Main Street",
     "2026-03-01T04:10:00Z to 2026-03-19T23:59:00Z"})
@@ -253,7 +255,10 @@ class BreachNoticeCleanerTest {
     "Olá, João,|Olá, [name],", "> Hello Jo|Hello [name]", "Prezado(a) Jo Silva,|Prezado(a) [name],",
     "Prezada Jo Ana Carolina de Souza Lima,|Prezada [name],",
     "Hello, we are writing to you from Acme today.|Hello, we are writing to you from Acme today.",
-    "OL\u00c1 JO\u00c3O,|OL\u00c1 [name],", "Bom dia, Jo,|Bom dia, [name],", "Good morning Jo,|Good morning [name],",
+    "Hello, Acme was breached in March 2026.|Hello, Acme was breached in March 2026.",
+    "Ol\u00e1, a Acme sofreu um vazamento em 19/03/2026.|Ol\u00e1, a Acme sofreu um vazamento em 19/03/2026.",
+    "Hello from the Acme security team,|Hello from the Acme security team,", "OL\u00c1 JO\u00c3O,|OL\u00c1 [name],",
+    "Bom dia, Jo,|Bom dia, [name],", "Good morning Jo,|Good morning [name],",
     "Dear Mr. and Mrs. Jo P. Smith,|Dear [name],", "<p>Dear Jo,</p>|Dear [name],",
     "Dear Acme customer,|Dear Acme customer,", "Hi there,|Hi there,",
     "Hello, we are writing because something happened at Acme.|Hello, we are writing because something happened at Acme."})
