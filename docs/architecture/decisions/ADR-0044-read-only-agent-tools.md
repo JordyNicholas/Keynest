@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — December 31, 2026 (America/Sao_Paulo; #622, owner decision D44). Step 4 of the [AI plan](ADR-0038-ai-plan.md), and the first surface that [ADR-0020](ADR-0020-agent-trust-boundaries.md) allows. Build steps 1, the API, and 2, the approval page and Connected agents, are built and off by default. The guides are step 3. Each build step changes who can reach Keynest, so each needs the owner's yes before it merges, and nothing is on by default before the independent security review that M3 requires.
+**Accepted** — December 31, 2026 (America/Sao_Paulo; #622, owner decision D44). Step 4 of the [AI plan](ADR-0038-ai-plan.md), and the first surface that [ADR-0020](ADR-0020-agent-trust-boundaries.md) allows. All three build steps are built: the API, the approval page with Connected agents, and the guides for [owners](../../manager/account.md#connected-agents), [operators](../../operators/agent-tools.md) and [the API](../../api/agent-tools.md). It is off by default. Each build step changes who can reach Keynest, so each needs the owner's yes before it merges, and nothing is on by default before the independent security review that M3 requires.
 
 It amends [ADR-0020](ADR-0020-agent-trust-boundaries.md), [ADR-0027](ADR-0027-shared-security-state.md) and [ADR-0038](ADR-0038-ai-plan.md) as §9 says.
 
@@ -292,7 +292,7 @@ Not in step 1:
 - **Going back a release and forward again** with a live connection. Tested are the parts: a start with the switch off ends every connection, and the release before this migration starts on the migrated database.
 - **The five wrong answers across two API instances.** The count is one database update, and it is tested across sessions and with eight answers at once on one instance.
 - **The existing suites with the switch on.** They run with it off, the default; the agent, run token and two-instance tests turn it on.
-- **The public page that describes these tests** comes with the guides, step 3, as do proxy examples other than Vercel's.
+- **The public page that describes these tests** came with the guides, step 3: [how the agent tools are tested](../../security/controls/agent-tools-tests.md).
 
 ### What step 2 covers
 
