@@ -143,8 +143,8 @@ class BreachNoticeCleanerTest {
     "03/04/1988", "3.4.88", "98765-4321", "20-45-63 12345678", "٤١١١١١١١", "４１１１ １１１１", "4111\n1111\n1111\n1111",
     "(415) 555-\n0134", "(415)\n555-0134", "4111|1111|1111|1111", "4111:1111:1111:1111", "4111_1111_1111_1111",
     "4111\u00b71111\u00b71111", "4111~1111~1111", "4111\u22121111", "4111, 1111, 1111, 1111", "4111;1111;1111",
-    "4111'1111'1111", "4111=1111=1111", "555 2015", "2024 981", "<b>4111</b> <b>1111</b>", "4111<wbr>1111",
-    "4111\n> 1111\n> 1111"})
+    "4111'1111'1111", "4111=1111=1111", "555 2015", "2024 981", "<b>4111</b> <b>1111</b>", "***.456.789-**",
+    "4111<wbr>1111", "4111\n> 1111\n> 1111"})
   void longNumbersGo(String number) {
     String cleaned = clean("It is " + number + " here").text();
     assertThat(cleaned).contains("[number]").endsWith(" here").doesNotContainPattern("\\d{3}");
@@ -200,6 +200,26 @@ class BreachNoticeCleanerTest {
     assertThat(clean(text.replace('~', '\n')).text()).isEqualTo(cleaned.replace('~', '\n'));
   }
 
+  /** Losing only the last day would make an exposed password look changed since. */
+  @ParameterizedTest
+  @ValueSource(strings = {"On March 19, 2026, 350 customers were affected.", "In March 2026, 150,~~ accounts",
+    "ended on March 19, 2026. 350 customers", "Em 19 de mar\u00e7o de 2026, 350 clientes",
+    "19 de mayo de 2026 120 personas", "03/01/2026 03/19/2026", "2026-03-01 2026-03-19",
+    "1. 03/01/2026 first access\n2. 03/19/2026 access ended", "1) 2026-03-01 first\n2) 2026-03-19 last",
+    "ended at 23:59 03/19/2026", "on September 3rd, 2026\n500 Main Street",
+    "2026-03-01T04:10:00Z to 2026-03-19T23:59:00Z"})
+  void aDateStaysWhateverNumberStandsBesideIt(String text) {
+    String kept = text.replace("150,~~", "150");
+    assertThat(clean(kept).text()).isEqualTo(kept);
+  }
+
+  @Test
+  void aTableKeepsItsDates() {
+    assertThat(clean("<tr><td>03/01/2026</td><td>03/19/2026</td></tr>").text()).isEqualTo("03/01/2026 03/19/2026");
+    assertThat(clean("\u2022 March 24, 2026 \u2013 12,500 customers told, 4111 1111 1111 on May 3, 1988").text())
+      .isEqualTo("\u2022 March 24, 2026 \u2013 12,500 customers told, [number] on May 3, [number]");
+  }
+
   @Test
   void anOldYearGoesBecauseItMayBeADateOfBirth() {
     assertThat(clean("born April 3, 1988, member since 2009").text())
@@ -231,6 +251,8 @@ class BreachNoticeCleanerTest {
   @ParameterizedTest
   @CsvSource(delimiter = '|', value = {"Dear Ana Maria de Souza,|Dear [name],", "Hi Jo!|Hi [name]!",
     "Olá, João,|Olá, [name],", "> Hello Jo|Hello [name]", "Prezado(a) Jo Silva,|Prezado(a) [name],",
+    "Prezada Jo Ana Carolina de Souza Lima,|Prezada [name],",
+    "Hello, we are writing to you from Acme today.|Hello, we are writing to you from Acme today.",
     "OL\u00c1 JO\u00c3O,|OL\u00c1 [name],", "Bom dia, Jo,|Bom dia, [name],", "Good morning Jo,|Good morning [name],",
     "Dear Mr. and Mrs. Jo P. Smith,|Dear [name],", "<p>Dear Jo,</p>|Dear [name],",
     "Dear Acme customer,|Dear Acme customer,", "Hi there,|Hi there,",

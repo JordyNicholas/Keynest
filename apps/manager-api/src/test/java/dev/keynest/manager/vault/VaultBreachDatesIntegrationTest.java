@@ -63,7 +63,8 @@ class VaultBreachDatesIntegrationTest {
   }
 
   private List<VaultBreachService.Affected> check(String site, LocalDate lastDay) {
-    return breaches.check(owner, new VaultBreachService.Search(List.of(site + ".example"), null, lastDay)).affected();
+    return breaches.check(owner, new VaultBreachService.Search(List.of(site + ".example"), List.of(), lastDay))
+      .affected();
   }
 
   @Test

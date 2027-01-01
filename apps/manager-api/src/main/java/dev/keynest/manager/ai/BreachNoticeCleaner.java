@@ -60,7 +60,7 @@ final class BreachNoticeCleaner {
   private static final String SOME_DATE = "(?:\\d{1,2}[./-]\\d{1,2}[./-](?:\\d{4}|\\d{2})|\\d{1,2}[./-]\\d{4}|\\d{4}[./-]\\d{1,2}(?:[./-]\\d{1,2})?)(?![./-]?\\d)";
   /** The rest of a link that a line break cut in two: a next line that starts with more of an address or a long code. */
   private static final String NEXT_LINE = "(?:\\n(?!" + SOME_DATE + "|" + PLACEHOLDER
-    + ")(?=[^\\s=&%/?#_]{0,200}[=&%/?#_]|\\S{20,}+(?:\\n|$)|(?=\\S{0,60}\\d)\\S{8,}+(?:\\n|$))\\S++)*+";
+    + ")(?=[^\\s=&%/?#_]{0,200}[=&%?#_]|\\S{20,}+(?:\\n|$)|(?=\\S{0,60}\\d)\\S{8,}+(?:\\n|$))\\S++)*+";
   private static final Pattern URL = rule("(?:[a-zA-Z][a-zA-Z0-9+.-]{1,20}://|"
     + "(?<![\\p{L}\\p{N}])(?i:mailto|tel|sms):(?=\\S)|(?<![\\p{L}\\p{N}])(?i:www)\\.)\\S++" + NEXT_LINE);
   /** An address in one piece, or with a space or a line break around its @ when a site name follows. */
@@ -78,24 +78,35 @@ final class BreachNoticeCleaner {
     "(?imu:^([ *]*(?:hi|hello|hey|dear|ol[áa]|oi|prezad[oa]s?|car[oa]s?|hola|"
       + "estimad[oa]|bonjour|cher|chère|hallo|liebe|lieber|sehr geehrter?|guten tag|ciao|gentile|good (?:morning|afternoon|evening)|"
       + "bom dia|boa (?:tarde|noite)|buen(?:os|as) (?:d[íi]as|tardes|noches))(?:[(/][aor]s?\\)?)?,?[ ]+)"
-      + "((?:(?:mr|mrs|ms|mx|miss|dr|sr|sra|srta|dona|and|e|y|&)\\.?[ ]+){0,4}[^\\s,:!]{1,40}(?:[ ]+[^\\s,:!]{1,40}){0,3})(?=[ ]*(?:[,:!]|$)))");
+      + "((?:(?:mr|mrs|ms|mx|miss|dr|sr|sra|srta|dona|and|e|y|&)\\.?[ ]+){0,4}[^\\s,:!]{1,40}(?:[ ]+[^\\s,:!]{1,40}){0,6})(?=[ ]*(?:[,:!]|$)))");
   /** "Dear Acme customer" names no person, and may be where the company is named. */
   private static final Pattern ANYONE = Pattern.compile(
     "(?iu).*(?<!\\p{L})(?:customers?|members?|users?|clients?|subscribers?|all|everyone|there|clientes?|usu[áa]ri[oa]s?|tod[oa]s)");
   private static final String DAY_FIRST = "\\d{1,2}(?<by>[./-])\\d{1,2}\\k<by>(?:\\d{4}|\\d{2})";
   private static final String YEAR_FIRST = "\\d{4}(?<sep>[./-])\\d{1,2}\\k<sep>\\d{1,2}";
+  /** A date with its whole year in digits: it is one even right after another number, as in a table or a list. */
+  private static final String FULL_DATE = "(?:\\d{1,2}[./-]\\d{1,2}[./-]\\d{4}|\\d{4}[./-]\\d{1,2}[./-]\\d{1,2})(?![./-]?\\d)";
+  /** A month by its name and the year after it, which a number behind them must not take along. */
+  private static final String NAMED_DATE = "(?iu:(?<!\\p{L})(?:jan(?:uary|eiro|uar|vier|ero)?|feb(?:ruary|ruar|rero)?|fev(?:ereiro)?|f\u00e9v(?:rier)?"
+    + "|ene(?:ro)?|mar(?:ch|\u00e7o|zo|s)?|m\u00e4rz|apr(?:il|ile)?|abr(?:il)?|avr(?:il)?|may|mai[o]?|mayo|maggio|jun[ei]?|jun(?:ho|io)|juin|jul[yi]?|jul(?:ho|io)"
+    + "|juillet|aug(?:ust)?|ago(?:sto)?|ao\u00fbt|sept?(?:ember|iembre|embre)?|set(?:embro|tembre)?|oct(?:ober|ubre|obre)?|out(?:ubro)?|okt(?:ober)?"
+    + "|nov(?:ember|embro|iembre|embre)?|dec(?:ember)?|dez(?:ember|embro)?|dic(?:iembre|embre)?|d\u00e9c(?:embre)?)\\.?(?: del?)?[ \\n]"
+    + "(?:\\d{1,2}(?:st|nd|rd|th)?,?[ \\n])?)20\\d{2}(?!\\d)";
   /** A whole date, not a part of a longer number. */
-  private static final Pattern DATE = Pattern.compile("(?<![\\d+(])(?<!\\d[ ./,-])(?:" + YEAR_FIRST + "|" + DAY_FIRST
-    + "|\\d{1,2}/\\d{4}|\\d{4}-\\d{2})(?![./-]?\\d)(?! \\d{5})");
+  private static final Pattern DATE = Pattern.compile("(?<![\\d+(])(?<!\\d[./,-])(?:(?<!\\d )|(?=" + FULL_DATE + "))(?:"
+    + YEAR_FIRST + "|" + DAY_FIRST + "|\\d{1,2}/\\d{4}|\\d{4}-\\d{2})(?![./-]?\\d)(?! \\d{5})");
   private static final Pattern NUMBER_RUN = Pattern.compile(
-    "[+(]{0,2}\\d++(?:(?:[ ,\\n]|(?<=\\d{3})[,;][ \\n](?=\\d{3})|[:;'=](?=\\d{3})|[ \\n]?[./()*#|_~\\u00b7\\u2022\\u2010-\\u2015\\u2212-]{1,3}[ \\n]?)\\d++)*+");
+    "[+(]{0,2}\\d++(?:(?:[ ,\\n]|(?<=\\d{3})[,;][ \\n](?=\\d{3})|[:;'=](?=\\d{3})|[ \\n]?[./()*#|_~\\u00b7\\u2022\\u2010-\\u2015\\u2212-]{1,3}[ \\n]?)(?!(?<=[ \\n])"
+      + FULL_DATE + ")\\d++)*+");
   /** The last digits of a card or an identity number: "XXX-XX-5521", "**** 4242" or "ending in 4242". */
   private static final Pattern LAST_DIGITS = rule(
     "((?<![\\p{L}\\p{N}])[xX*\\u2022#]{2}[xX*\\u2022# .\\n-]{0,28}|\\.{3}|(?iu:(?<![\\p{L}\\p{N}])(?:"
       + "(?:ending|ends|terminad[oa]|terminando|final|finais)(?:[ \\n](?:in|with|em|con|en))?"
       + "|(?:last|\u00faltimos|final)[ \\n](?:four|4|quatro|cuatro)(?:[ \\n](?:digits|numbers|d\u00edgitos|n\u00fameros))?"
-      + "(?:[ \\n](?:are|is|were|s\u00e3o|son))?):?[ \\n]))(?!" + SOME_DATE + "|\\d{1,3},\\d{3})(\\d{3,5})(?!\\d)");
-  private static final Pattern DATE_OR_NUMBER = rule("(" + DATE.pattern() + ")|(" + NUMBER_RUN.pattern() + ")");
+      + "(?:[ \\n](?:are|is|were|s\u00e3o|son))?):?[ \\n]))(?!" + SOME_DATE
+      + "|\\d{1,3},\\d{3})(\\d{3,5})(?![.\\-/ ]?\\d)");
+  private static final Pattern DATE_OR_NUMBER = rule(
+    NAMED_DATE + "|(" + DATE.pattern() + ")|(" + NUMBER_RUN.pattern() + ")");
   /** A year at the start or the end of a run, set apart from the rest by a space or a line break. */
   private static final Pattern YEAR_FIRST_IN_RUN = Pattern.compile("(?s)(\\d{4})([^\\d]*[ \\n][^\\d]*)(.+)");
   private static final Pattern YEAR_LAST_IN_RUN = Pattern.compile("(?s)(.*\\d[^\\d ]*?)([^\\d]*[ \\n][^\\d]*)(\\d{4})");
@@ -111,7 +122,7 @@ final class BreachNoticeCleaner {
   private static final Pattern WORD = rule("[\\p{L}\\p{N}][\\p{L}\\p{N}_+=~$%^*#-]{5,}");
   /** Dates such as 3-Mar-2026, and hashing and encryption methods: a notice may hold them, and they look like codes. */
   private static final Pattern ORDINARY = Pattern.compile(
-    "(?iu)\\d{1,2}(?:st|nd|rd|th)?-\\p{L}{3,12}-(?:\\d{2}|\\d{4})|(?:hmac-|pbkdf2-?(?:with-?)?)?(?:sha-?\\d(?:-?\\d{3})?|sha-?\\d{3}|md5|aes-?\\d{3}(?:-[a-z]{3})?|"
+    "(?iu)\\d{4}-\\d{2}-\\d{2}T\\d{2}|\\d{1,2}(?:st|nd|rd|th)?-\\p{L}{3,12}-(?:\\d{2}|\\d{4})|(?:hmac-|pbkdf2-?(?:with-?)?)?(?:sha-?\\d(?:-?\\d{3})?|sha-?\\d{3}|md5|aes-?\\d{3}(?:-[a-z]{3})?|"
       + "rsa-?\\d{4}|pbkdf2|argon2id?|bcrypt|scrypt)");
 
   /** The names of the characters from U+00C0 to U+00FF in HTML, in order. */

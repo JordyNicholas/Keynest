@@ -149,7 +149,7 @@ final class BreachMatch {
 
   /** Letters without their accents, because a site's name often leaves them out: "itau" for "Ita\u00fa". */
   private static String unaccented(String text) {
-    return Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+    return Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("(?<=\\p{IsLatin})\\p{M}+", "");
   }
 
   /** The words of a name in lower case, without signs and without what kind of company it is at the end. */
