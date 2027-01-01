@@ -28,11 +28,17 @@ class PasskeyMaintenanceTest {
     UUID orphaned = owner(false);
     passkey(kept);
     passkey(orphaned);
+    // Turned on again under a previous release after its passkey was added.
+    UUID turnedOnAgain = owner(true);
+    passkey(turnedOnAgain);
+    jdbc.update("UPDATE account_second_factor SET confirmed_at = ? WHERE owner_id = ?",
+      Instant.now().plusSeconds(5).atOffset(ZoneOffset.UTC), turnedOnAgain);
     Instant now = Instant.now();
     ceremony(kept, now.minusSeconds(1));
     ceremony(kept, now.plusSeconds(60));
     int removed = store.removeExpired(now);
-    assertThat(removed).isEqualTo(2);
+    assertThat(removed).isEqualTo(3);
+    assertThat(count("SELECT COUNT(*) FROM account_passkeys WHERE owner_id = ?", turnedOnAgain)).isZero();
     assertThat(count("SELECT COUNT(*) FROM account_passkeys WHERE owner_id = ?", kept)).isEqualTo(1);
     assertThat(count("SELECT COUNT(*) FROM account_passkeys WHERE owner_id = ?", orphaned)).isZero();
     assertThat(count("SELECT COUNT(*) FROM passkey_ceremonies WHERE owner_id = ?", kept)).isEqualTo(1);

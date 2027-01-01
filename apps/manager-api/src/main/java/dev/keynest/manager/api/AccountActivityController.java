@@ -32,8 +32,9 @@ public class AccountActivityController {
   static final int LIMIT = 50;
   static final Duration WINDOW = Duration.ofDays(7);
   /**
-   * Only actions an owner would act on: sign-out, Vault changes, reveals, backups and account security. Sign-in actions
-   * are listed too, but their events name no account yet (the filter records one only for signed-in requests).
+   * Only actions an owner would act on: sign-in, sign-out, Vault changes, reveals, backups and account security. Only a
+   * finished sign-in is listed: the event of a refused one, or of a password step that still needs a code, names no
+   * account.
    * Routine reads (lists, identity checks, explanations) stay out, so a flood of them cannot push a reveal off the list.
    */
   static final List<String> SHOWN = List.of("AUTH_LOGIN", "AUTH_SECOND_FACTOR", "AUTH_SECOND_FACTOR_RECOVERY_CODE",

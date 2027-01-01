@@ -41,6 +41,8 @@ abstract class RunTokenHttpContract extends RunTokenHttpSupport {
   RouteAccessCatalog catalog;
   @Autowired
   RunTokens tokens;
+  @Autowired
+  dev.keynest.manager.auth.LoginAttemptLimiter attempts;
 
   // ---- making, using, seeing and revoking ----------------------------------------------------------------------------
 
@@ -220,6 +222,29 @@ abstract class RunTokenHttpContract extends RunTokenHttpSupport {
     assertThat(rows(owner)).isZero();
     Signed again = browserSignIn(owner);
     made(again, wanted("A", item).put("code", nextCode(owner)));
+  }
+
+  /** ADR-0033 §2: wrong passwords on any step of the session pause this one too, without counting as a wrong answer. */
+  @Test
+  void tooManyWrongPasswordsInTheSessionPauseMakingOne() throws Exception {
+    Owner owner = enabledOwner();
+    Signed browser = browserSignIn(owner);
+    UUID item = item(browser, "A", SECRET, null);
+    String digest = jdbc.queryForObject(
+      "SELECT token_digest FROM auth_sessions WHERE user_id = ? AND transport_kind = 'BROWSER_COOKIE'", String.class,
+      owner.id());
+    // These tests raise the limit to 50.
+    for (int i = 0; i < 50; i++)
+      try (var attempt = attempts.beginSessionPassword(digest)) {
+        attempt.failed();
+      }
+    var paused = make(browser, wanted("A", item).put("code", nextCode(owner)));
+    assertThat(paused.getStatus()).isEqualTo(429);
+    assertThat(error(paused)).isEqualTo("RATE_LIMITED");
+    assertThat(Integer.parseInt(paused.getHeader("Retry-After"))).isBetween(1, 30);
+    assertThat(paused.getHeader("Cache-Control")).contains("no-store");
+    assertThat(wrongAnswers(owner)).isZero();
+    assertThat(rows(owner)).isZero();
   }
 
   private org.springframework.mock.web.MockHttpServletResponse confirmAiKey(Signed browser, String code)

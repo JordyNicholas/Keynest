@@ -60,4 +60,4 @@ DELETE FROM account_ai_keys;
 
 ## If an owner can't confirm any more
 
-Five wrong passwords, codes or passkeys close the confirmation for that owner, in every session. A session confirmed before keeps its confirmation. Signing out, then in again with an authenticator code or a passkey, opens it; signing in with a recovery code doesn't. **Use another key once** works all the while.
+Five wrong passwords, codes or passkeys close the confirmation for that owner, in every session. Wrong codes on the other steps that ask a signed-in owner for one count too, and those steps then refuse codes as well ([two-step sign-in](second-factor.md)). A session confirmed before keeps its confirmation. Signing out, then in again with an authenticator code or a passkey, opens it; signing in with a recovery code doesn't. **Use another key once** works all the while.

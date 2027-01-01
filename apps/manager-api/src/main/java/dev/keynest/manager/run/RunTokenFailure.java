@@ -33,6 +33,8 @@ public final class RunTokenFailure extends RuntimeException {
     RUN_TOKEN_DEMO_KEY(409),
     /** The keyring is on but this installation doesn't write with per-user data keys yet. */
     RUN_TOKEN_CUSTODY_NOT_READY(409), RUN_TOKEN_MISSING(404), RUN_TOKEN_FAILED(503),
+    /** Too many wrong passwords in this browser session, over all its password steps (ADR-0033 §2). */
+    RATE_LIMITED(429),
     /** The run route: at least one secret can't be given, so none is. */
     RUN_SECRET_UNAVAILABLE(409),
     /** The run route: the token was used too often. */
@@ -53,19 +55,35 @@ public final class RunTokenFailure extends RuntimeException {
 
   private final Code code;
   private final transient List<String> affected;
+  private final String retryAfter;
 
   public RunTokenFailure(Code code) {
     this(code, List.of());
   }
 
   RunTokenFailure(Code code, List<String> affected) {
+    this(code, affected, null);
+  }
+
+  private RunTokenFailure(Code code, List<String> affected, String retryAfter) {
     super(code.name(), null, false, false);
     this.code = code;
     this.affected = List.copyOf(affected);
+    this.retryAfter = retryAfter;
+  }
+
+  /** Too many wrong passwords; {@code retryAfter} is the limiter's seconds to wait and may be missing. */
+  static RunTokenFailure limited(String retryAfter) {
+    return new RunTokenFailure(Code.RATE_LIMITED, List.of(), retryAfter);
   }
 
   public Code code() {
     return code;
+  }
+
+  /** Seconds to wait, with {@code RATE_LIMITED} only. */
+  public String retryAfter() {
+    return retryAfter;
   }
 
   public List<String> affected() {

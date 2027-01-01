@@ -60,6 +60,45 @@ class LoginAttemptLimiterTest {
     }
   }
 
+  /** ADR-0033 §2: the password steps of a session have the same limits as sign-in, apart from it and from other sessions. */
+  @Test
+  void sessionPasswordsHaveTheirOwnBudgetThatOutsidersCannotUseUp() {
+    var limiter = limiter(2, 1);
+    String session = SessionTokenDigest.digest("one");
+    // An outsider's failed sign-ins fill the only place in the tables; the session is still admitted.
+    fail(limiter, "target");
+    failSession(limiter, session);
+    failSession(limiter, session);
+    assertThatThrownBy(() -> limiter.beginSessionPassword(session))
+      .isInstanceOfSatisfying(ResponseStatusException.class, refused -> {
+        assertThat(refused.getStatusCode().value()).isEqualTo(429);
+        assertThat(refused.getHeaders().getFirst("Retry-After")).isEqualTo("30");
+      });
+    // Signing in and other sessions are not slowed down by it.
+    try (var attempt = limiter.begin("target")) {
+      attempt.succeeded();
+    }
+    failSession(limiter, SessionTokenDigest.digest("two"));
+    advance(30);
+    failSession(limiter, session);
+    // Two checks at once are allowed; one without a verdict counts like a failure.
+    try (var first = limiter.beginSessionPassword(session)) {
+      assertThatThrownBy(() -> limiter.beginSessionPassword(session)).as("one failure and one in flight")
+        .isInstanceOf(ResponseStatusException.class);
+      first.succeeded();
+    }
+    try (var first = limiter.beginSessionPassword(session); var second = limiter.beginSessionPassword(session)) {
+      first.succeeded();
+      second.succeeded();
+    }
+  }
+
+  private static void failSession(LoginAttemptLimiter limiter, String session) {
+    try (var attempt = limiter.beginSessionPassword(session)) {
+      attempt.failed();
+    }
+  }
+
   @Test
   void observationWindowExpiresAndSuccessKeepsTheIdentityCountForUnknownClients() {
     var limiter = limiter(2, 10);

@@ -114,6 +114,8 @@ public class RunTokenService {
       try {
         verified = proof.verify(session, password, hash -> hash);
       } catch (ResponseStatusException refused) {
+        if (refused.getStatusCode().value() == 429)
+          throw RunTokenFailure.limited(refused.getHeaders().getFirst("Retry-After"));
         RunTokenFailure.Code code = passwordRefusal(refused);
         if (code == RUN_TOKEN_PASSWORD_INCORRECT)
           takeBack = false;

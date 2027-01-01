@@ -49,6 +49,7 @@ export class ConfirmAiKeyDialogComponent {
   private readonly injector = inject(Injector);
   private readonly browser = inject(BrowserSessionService);
   private readonly passkeyPrompt = inject(Passkeys);
+  private readonly destroyRef = inject(DestroyRef);
   readonly passkeys = this.passkeyPrompt.supported();
   private readonly session = this.auth.token();
   private readonly password = viewChild<ElementRef<HTMLInputElement>>('password');
@@ -59,7 +60,7 @@ export class ConfirmAiKeyDialogComponent {
 
   constructor() {
     this.dialog.beforeClosed().pipe(takeUntilDestroyed()).subscribe(() => this.cancel());
-    inject(DestroyRef).onDestroy(() => this.cancel());
+    this.destroyRef.onDestroy(() => this.cancel());
     effect(() => { if (this.auth.token() !== this.session) { this.cancel();this.dialog.close(false); } });
   }
 
@@ -93,7 +94,7 @@ export class ConfirmAiKeyDialogComponent {
       this.refuse(checkRefusal(check, this.browser, 'No passkey is set up for this account. Enter the code from your authenticator app.'));
       return;
     }
-    const passkey = await this.passkeyPrompt.get(check.options);
+    const passkey = await this.passkeyPrompt.get(check.options, this.destroyRef);
     if (attempt !== this.attempt || !this.current()) return;
     if (passkey.outcome !== 'done') {
       this.refuse(passkey.outcome === 'cancelled' ? 'The passkey was not used. Try again, or enter a code.'
@@ -147,7 +148,7 @@ export function confirmFailure(status: number, code?: string): string {
     case 'AI_KEY_PASSWORD_BUSY': return 'Keynest is busy. Wait a moment and try again.';
   }
   if (status === 401) return 'This session ended. Sign in again.';
-  if (status === 429) return 'Too many attempts. Wait a few minutes and try again.';
+  if (status === 429) return 'Too many attempts. Wait a minute and try again.';
   if (status === 403) return 'This request was refused because the page was out of date. Try again.';
   return 'Keynest could not check this. Try again.';
 }

@@ -120,7 +120,7 @@ abstract class BrowserLifecycleHttpContract {
       .as("bearer session survives").isEqualTo(200);
   }
 
-  /** ADR-0027 §7: cookie requests name their owner once the session and CSRF check pass; the sign-in names nobody. */
+  /** ADR-0027 §7: a finished sign-in names its owner, and cookie requests do once the session and CSRF check pass. */
   @Test
   void browserSessionEventsNameTheOwnerOnlyOnceSignedIn() throws Exception {
     var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
@@ -133,7 +133,7 @@ abstract class BrowserLifecycleHttpContract {
     context.getBean(dev.keynest.manager.security.SecurityEventStore.class).flush();
     var jdbc = new org.springframework.jdbc.core.JdbcTemplate(data);
     assertThat(jdbc.queryForList("SELECT action FROM security_events WHERE account_id = ? ORDER BY occurred_at",
-      String.class, owner.userId())).containsExactly("VAULT_LIST", "BROWSER_LOGOUT");
+      String.class, owner.userId())).containsExactly("BROWSER_LOGIN", "VAULT_LIST", "BROWSER_LOGOUT");
   }
 
   @Test
@@ -936,6 +936,55 @@ abstract class BrowserLifecycleHttpContract {
     return send(control(post(ApiPaths.BROWSER_LOGIN)).header("Cookie", bootCookie)
       .header(BrowserCsrfComponents.HEADER, body(boot).path("csrf").asText())
       .content(JSON.createObjectNode().put("email", email).put("password", password).toString())).getStatus();
+  }
+
+  /** ADR-0033 §2: guessing the password from a session is slowed down like sign-in, over every route. */
+  @Test
+  void wrongPasswordsInASessionSlowEveryPasswordStepOfThatSessionOnly() throws Exception {
+    var owner = accounts.register(UUID.randomUUID() + "@example.invalid", PASSWORD);
+    var session = signIn(owner.email(), PASSWORD);
+    var sibling = signIn(owner.email(), PASSWORD);
+    String right = JSON.createObjectNode().put("currentPassword", PASSWORD).toString();
+    String wrong = "{\"currentPassword\":\"wrong synthetic password\"}";
+    String delete = "{\"itemIds\":[\"" + UUID.randomUUID() + "\"],\"confirmCount\":1,\"accountPassword\":\"%s\"}";
+    // Failed sign-ins from outside don't use this budget up.
+    for (int i = 0; i < 5; i++)
+      assertThat(loginStatus(owner.email(), "wrong synthetic password")).isEqualTo(401);
+    assertThat(lifecycle(ApiPaths.BROWSER_UNLOCK, session, session.csrf(), ORIGIN, right).getStatus()).isEqualTo(204);
+    for (int i = 0; i < 4; i++)
+      assertThat(lifecycle(ApiPaths.BROWSER_UNLOCK, session, session.csrf(), ORIGIN, wrong).getStatus()).isEqualTo(403);
+    // The right password clears it.
+    assertThat(lifecycle(ApiPaths.BROWSER_UNLOCK, session, session.csrf(), ORIGIN, right).getStatus()).isEqualTo(204);
+    for (int i = 0; i < 2; i++) {
+      assertThat(lifecycle(ApiPaths.BROWSER_UNLOCK, session, session.csrf(), ORIGIN, wrong).getStatus()).isEqualTo(403);
+      assertThat(lifecycle(ApiPaths.BROWSER_LOGOUT_ALL, session, session.csrf(), ORIGIN, wrong).getStatus())
+        .isEqualTo(403);
+    }
+    assertThat(lifecycle(ApiPaths.VAULT_BATCH_DELETE, session, session.csrf(), ORIGIN,
+      delete.formatted("wrong synthetic password")).getStatus()).isEqualTo(403);
+    // Now the right password isn't checked either, on any route.
+    for (var step : List.of(lifecycle(ApiPaths.BROWSER_UNLOCK, session, session.csrf(), ORIGIN, right),
+      lifecycle(ApiPaths.BROWSER_LOGOUT_ALL, session, session.csrf(), ORIGIN, right))) {
+      assertThat(step.getStatus()).isEqualTo(429);
+      assertThat(body(step).path("error").asText()).isEqualTo("browser_rate_limited");
+      assertThat(Integer.parseInt(step.getHeader("Retry-After"))).isBetween(1, 30);
+    }
+    var deletion = lifecycle(ApiPaths.VAULT_BATCH_DELETE, session, session.csrf(), ORIGIN, delete.formatted(PASSWORD));
+    assertThat(deletion.getStatus()).isEqualTo(429);
+    assertThat(body(deletion).path("code").asText()).isEqualTo("RATE_LIMITED");
+    assertThat(Integer.parseInt(deletion.getHeader("Retry-After"))).isBetween(1, 30);
+    // Everything else in the session keeps working.
+    assertThat(discover(session)).isEqualTo(200);
+    // The cooldown ends.
+    new org.springframework.jdbc.core.JdbcTemplate(data)
+      .update("UPDATE login_budgets SET cooldown_until = CURRENT_TIMESTAMP WHERE cooldown_until IS NOT NULL");
+    assertThat(lifecycle(ApiPaths.BROWSER_UNLOCK, session, session.csrf(), ORIGIN, right).getStatus()).isEqualTo(204);
+    // Someone guessing from a stolen session can't keep the owner's other sessions from ending it.
+    for (int i = 0; i < 5; i++)
+      assertThat(lifecycle(ApiPaths.BROWSER_UNLOCK, session, session.csrf(), ORIGIN, wrong).getStatus()).isEqualTo(403);
+    assertThat(lifecycle(ApiPaths.BROWSER_LOGOUT_ALL, sibling, sibling.csrf(), ORIGIN, right).getStatus())
+      .isEqualTo(204);
+    assertThat(discover(session)).isEqualTo(401);
   }
 
   @Test

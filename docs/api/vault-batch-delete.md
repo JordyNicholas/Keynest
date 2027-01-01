@@ -41,6 +41,7 @@ The owner can recover the items from Recently deleted for the installation's ret
 | 404 | `DELETE_SELECTION_UNAVAILABLE` | One or more IDs are not this owner's items. Nothing was moved. |
 | 413 | `DELETE_REQUEST_TOO_LARGE` / `DELETE_LIMIT_EXCEEDED` | The body is over 64 KiB, or more than 500 IDs were sent. |
 | 429 | (rate limiter) | Too many requests from this client; see `Retry-After`. |
+| 429 | `RATE_LIMITED` | Too many wrong passwords in this browser session ([limits](../security/controls/login-throttling.md#passwords-given-again-in-a-browser-session)). Wait for `Retry-After` seconds. |
 | 503 | `DELETE_FAILED` | Retry later. Nothing was moved. |
 
 Single-item delete (`DELETE /api/v1/vault/items/{id}`) also moves the item to Recently deleted and does not ask for the account password.

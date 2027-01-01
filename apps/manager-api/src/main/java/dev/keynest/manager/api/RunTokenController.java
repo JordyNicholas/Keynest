@@ -103,6 +103,9 @@ public class RunTokenController {
     body.put("error", failure.code().name());
     if (failure.code() == RUN_TOKEN_ITEMS_REFUSED)
       body.put("items", failure.affected());
-    return ResponseEntity.status(failure.code().status()).cacheControl(CacheControl.noStore()).body(body);
+    var builder = failure.code() == RATE_LIMITED
+      ? PasswordAttemptsLimited.builder(failure.retryAfter())
+      : ResponseEntity.status(failure.code().status()).cacheControl(CacheControl.noStore());
+    return builder.body(body);
   }
 }

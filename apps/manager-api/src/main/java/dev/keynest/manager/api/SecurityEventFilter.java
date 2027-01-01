@@ -40,8 +40,11 @@ public class SecurityEventFilter extends OncePerRequestFilter {
   private static final Pattern AI_KEY_REMOVE = Pattern.compile(ApiPaths.ACCOUNT_AI_KEYS + "/[a-z0-9-]{1,32}/remove");
   private static final Pattern RUN_TOKEN_REVOKE = Pattern
     .compile(ApiPaths.ACCOUNT_RUN_TOKENS + "/" + UUID_PATH + "/revoke");
-  /** The owner account ID central authentication resolved for this request; set only by that filter. */
-  static final String ACTOR = SecurityEventFilter.class.getName() + ".actor";
+  /**
+   * The owner account ID of a signed-in request: set by central authentication, by the browser session routes, and by a
+   * sign-in once it has issued its session. A refused sign-in never sets it.
+   */
+  static final String ACTOR = SecurityEventLogger.ACTOR;
   /** Set by the code step when a recovery code finished the sign-in, so the event says so (ADR-0029). */
   static final String RECOVERY_CODE_USED = SecurityEventFilter.class.getName() + ".recoveryCodeUsed";
   /**

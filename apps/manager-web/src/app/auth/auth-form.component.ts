@@ -35,6 +35,7 @@ export class AuthFormComponent {
   private readonly auth = inject(AuthService);
   private readonly browserSessions = inject(BrowserSessionService);
   private readonly passkeys = inject(Passkeys);
+  private readonly destroyRef = inject(DestroyRef);
   /** Browser-cookie builds (#413): sign-in uses the cookie session; signup is not available there yet. */
   readonly browserCookie = this.browserSessions.enabled;
   readonly insecureMessage = INSECURE_PAGE;
@@ -81,7 +82,7 @@ export class AuthFormComponent {
       // A browser-cookie sign-in sets the session itself; its attempt counter drops late answers instead.
       if (!this.browserCookie && this.pending() && token !== this.requestToken) untracked(() => this.cancel());
     });
-    inject(DestroyRef).onDestroy(() => this.cancel());
+    this.destroyRef.onDestroy(() => this.cancel());
   }
 
   submit(): void {
@@ -216,7 +217,7 @@ export class AuthFormComponent {
     this.error.set('');
     const attempt = ++this.attempt;
     this.pending.set(true);
-    const passkey = await this.passkeys.get(options);
+    const passkey = await this.passkeys.get(options, this.destroyRef);
     if (attempt !== this.attempt) return;
     if (passkey.outcome !== 'done') {
       this.pending.set(false);

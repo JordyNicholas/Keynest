@@ -105,16 +105,20 @@ public class PasskeyService {
     if (credential == null)
       throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
     return secondFactors.inOwnerTransaction(owner, authorizationCheck, account -> {
-      secondFactors.requireActive(owner);
+      Instant turnedOn = secondFactors.requireActive(owner).confirmedAt();
       if (store.count(owner) >= PasskeyCeremonies.MAX_PASSKEYS)
         throw new SecondFactorFailure(PASSKEY_LIMIT);
       PasskeyVerifier.NewPasskey verified = ceremonies.register(owner, PasskeyCeremonies.sessionBinding(sessionDigest),
         account.getPasswordHash(), credential);
       if (store.credentialTaken(verified.credentialId()))
         throw SecondFactorFailure.spent(PASSKEY_ALREADY_ADDED);
+      // Never before two-step sign-in was turned on, even with a clock that runs behind another instance's: an earlier
+      // passkey doesn't count.
+      Instant now = clock.instant();
+      Instant added = now.isBefore(turnedOn) ? turnedOn : now;
       var passkey = new PasskeyStore.Passkey(UUID.randomUUID(), owner, verified.credentialId(), verified.publicKey(),
         verified.algorithm(), verified.signCount(), verified.transports(), verified.aaguid(), verified.backupEligible(),
-        verified.backedUp(), verified.uvInitialized(), cleanName, clock.instant(), null);
+        verified.backedUp(), verified.uvInitialized(), cleanName, added, null);
       store.insert(passkey);
       secondFactors.endAiKeyConfirmations(owner);
       return summary(passkey);
@@ -125,7 +129,7 @@ public class PasskeyService {
     requireAvailable();
     String cleanName = name(name);
     return secondFactors.inOwnerTransaction(owner, authorizationCheck, account -> {
-      if (!store.rename(owner, id, cleanName))
+      if (store.find(owner, id).isEmpty() || !store.rename(owner, id, cleanName))
         throw new SecondFactorFailure(PASSKEY_NOT_FOUND);
       return summary(store.find(owner, id).orElseThrow());
     });
