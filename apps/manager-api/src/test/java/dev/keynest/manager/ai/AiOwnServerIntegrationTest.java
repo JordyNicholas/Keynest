@@ -150,6 +150,8 @@ class AiOwnServerIntegrationTest {
       .perform(post(ApiPaths.AI_BREACH_READ).header("Authorization", bearer).header("X-Keynest-AI-Key", "synthetic-key")
         .contentType(MediaType.APPLICATION_JSON).content(body))
       .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("AI_INVALID_REQUEST"));
+    mvc.perform(post(ApiPaths.AI_BREACH_READ).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+      .content(body.replace("}", ",\"savedKey\":true}"))).andExpect(status().isBadRequest());
     assertThat(CALLS).hasValue(0);
     mvc
       .perform(post(ApiPaths.AI_BREACH_READ).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)

@@ -90,7 +90,7 @@ Any other field, type or value answers `400 {"code":"VAULT_BREACH_CHECK_INVALID"
 | --- | --- | --- |
 | `KEYNEST_AI_BREACH_HELPER_ENABLED` (`keynest.ai.breach-helper-enabled`) | `false` | Offer reading a pasted breach email. Needs `KEYNEST_AI_ENABLED=true` and at least one provider too. While it is off, both AI routes answer `503 {"error":"AI_DISABLED"}` |
 
-Providers and models are [shared with the other AI features](policy-explanations.md#configuration-and-limits). `GET` and `PUT /api/v1/account/password-policy` answer `aiBreachHelper: true` when it is offered. The local Compose files don't forward AI settings. Going back a release needs no step, because nothing is stored.
+Providers and models are [shared with the other AI features](policy-explanations.md#configuration-and-limits). `GET` and `PUT /api/v1/account/password-policy` answer `aiBreachHelper: true` when it is offered. The local Compose files don't forward this setting, not even the one for a [model of your own](../operators/ai-own-server.md). Going back a release needs no step, because nothing is stored.
 
 ## Whether it helps
 

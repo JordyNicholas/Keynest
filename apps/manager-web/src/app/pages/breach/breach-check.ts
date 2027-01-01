@@ -101,7 +101,7 @@ export function noticeFailure(status: number, code: unknown, provider = 'The AI 
     case 'AI_PROVIDER_UNSUPPORTED': return `${provider} isn’t set up on this Keynest server any more. Reload the page.`;
     case 'AI_INVALID_OUTPUT': return `Keynest couldn’t use ${provider}’s answer. Try again, or enter the company and the date below.`;
     case 'AI_RATE_LIMITED': case 'AI_CAPACITY_LIMITED':
-      return 'Too many AI requests right now, or your key’s quota with the provider is used up. Try again later.';
+      return 'Too many AI requests right now, or the provider’s limit is used up. Try again later.';
     case 'AI_INVALID_REQUEST': case 'AI_REQUEST_TOO_LARGE':
       return 'Keynest can’t use this text. Shorten it, or enter the company and the date below.';
     case 'AI_TIMEOUT': return `${provider} took too long to answer. Try again.`;

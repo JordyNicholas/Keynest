@@ -80,7 +80,7 @@ The last two kinds, old dates and last digits go beyond what the owner was promi
 
 ### 6. Offering it
 
-The account rules answer gains `aiBreachHelper`, `true` when both switches are on and a provider is set up. The page then shows the AI part, with the provider's data notice and "Not tried yet" label of ADR-0042, and a line that says nobody has tested reading breach emails with a real key. That line goes when the success test passes.
+The account rules answer gains `aiBreachHelper`, `true` when both switches are on and a provider is set up. The page then shows the AI part, with the provider's data notice and "Not tried yet" label of ADR-0042, and a line that says nobody has tested reading breach emails with a real key, or on a server like the operator's own. That line goes when the success test passes.
 
 ### 7. Tests
 

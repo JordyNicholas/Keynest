@@ -207,8 +207,8 @@ describe('Breach check page (ADR-0045)', () => {
       paste('Acme Travel was breached.');
       expect(host.querySelector('input[name=aiKey]')).toBeNull();
       expect(text()).toContain('set up this server, on a private network.');
-      expect(text()).toContain('with a real server yet');
-      expect(text()).toContain('Only the text in the box goes to Home computer. It can tell');
+      expect(text()).toContain('Nobody has tested reading breach emails on a server like this one yet');
+      expect(text()).toContain('Only the text in the box goes to Home computer. Whoever runs it can see that you have an account with this company. Nothing from your Vault');
       press('#breach-read');
       const request = http.expectOne(READ);
       expect(request.request.headers.has('X-Keynest-AI-Key')).toBe(false);
@@ -216,6 +216,21 @@ describe('Breach check page (ADR-0045)', () => {
       request.flush(found);
       fixture.detectChanges();
       expect(text()).toContain('Home computer filled these in from the email.');
+    });
+
+    it('drops a typed key when the owner switches to a server that needs none', () => {
+      const own = { id: 'custom-0123456789abcdef012345678', name: 'Home computer', model: 'm', needsKey: false, ownServer: 'private' };
+      offered(openai, own);
+      paste('Acme Travel was breached.');
+      const select = find<HTMLSelectElement>('select[name=aiProvider]');
+      const choose = (value: string) => { select.value = value;select.dispatchEvent(new Event('change'));fixture.detectChanges(); };
+      choose('openai');
+      find<HTMLInputElement>('input[name=aiKey]').value = 'typed-for-openai';
+      choose(own.id);
+      press('#breach-read');
+      const request = http.expectOne(READ);
+      expect(request.request.headers.has('X-Keynest-AI-Key')).toBe(false);
+      expect(request.request.body).toEqual({ providerId: own.id, text: cleanedNotice.text });
     });
 
     it('says why nothing was filled in and puts failures in plain words', () => {
