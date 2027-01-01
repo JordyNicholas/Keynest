@@ -85,6 +85,54 @@ jobs:
             libs/keynest-generate/target/site/jacoco/jacoco.xml
             libs/keynest-seal/target/site/jacoco/jacoco.xml
             apps/manager-api/target/site/jacoco/jacoco.xml
+            apps/cli/target/site/jacoco/jacoco.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  cli:
+    name: Command line (${{ matrix.system }})
+    # ADR-0043 §7: starting programs, quoting arguments and stop signals differ per system, and each system's release
+    # file has to be built there. The Linux x64 tests run in the Maven jobs too, with coverage.
+    timeout-minutes: 20
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: linux-x64, runner: ubuntu-24.04, options: --jar}
+          - {system: linux-arm64, runner: ubuntu-24.04-arm}
+          - {system: windows-x64, runner: windows-2025}
+          - {system: macos-arm64, runner: macos-15}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          # The release files carry this Java, so take its newest security patch and not the runner image's.
+          check-latest: true
+          cache: maven
+          cache-dependency-path: |
+            pom.xml
+            apps/cli/pom.xml
+
+      - name: Test keynest run on this system
+        run: mvn -B -pl apps/cli test
+
+      - name: Build this system's release file
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/build_cli.py ${{ matrix.options }}
+
+      - name: Use the release file with its own Java
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/verify_cli_release.py
+
+      - name: Keep the release file and its SHA-256
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: keynest-cli-${{ matrix.system }}
+          path: apps/cli/release/
           if-no-files-found: error
           retention-days: 7
 

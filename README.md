@@ -137,9 +137,11 @@ flowchart TB
   **Check impact** count that uses no AI, and rules suggested from a site's
   text behind its own switch, `KEYNEST_AI_RULES_SUGGEST_ENABLED` (default
   `false`), whose success test passed narrowly on accuracy (16 of
-  20). Of `keynest run` and the read-only MCP tools
-  ([ADR-0038](docs/architecture/decisions/ADR-0038-ai-plan.md)), only the APIs
-  are built, both off by default.
+  20). `keynest run`, which gives a script chosen
+  Vault secrets ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)),
+  is built and off by default, with no release files yet. Of the read-only MCP
+  tools ([ADR-0038](docs/architecture/decisions/ADR-0038-ai-plan.md)), only the
+  API is built, also off by default.
 
 Accepted decisions: [architecture index](docs/architecture/README.md).
 Threat register: [threat model](docs/security/threat-model.md).
@@ -397,6 +399,7 @@ credentials. Short version for `main`:
 | [`apps/manager-api`](apps/manager-api/) | Spring Boot Manager API |
 | [`apps/manager-web`](apps/manager-web/) | Angular Manager UI |
 | [`apps/browser-companion`](apps/browser-companion/) | Optional MV3 companion |
+| [`apps/cli`](apps/cli/) | The `keynest run` command |
 | [`deploy`](deploy/) | API image and Compose files |
 | [`examples/external-consumer`](examples/external-consumer/) | Standalone library consumer (no Keynest parent) |
 | [`docs`](docs/README.md) | Guides, ADRs, threat model, API reference |
@@ -471,8 +474,8 @@ Known limits:
 - New signup on `main` needs complete SMTP settings (or the `dev` log
   transport on loopback).
 - Optional AI explanation is operator-gated; live-provider verification is
-  pending. `keynest run` and the read-only agent tools have only their APIs so
-  far, off by default; the Agent Gateway is not implemented.
+  pending. `keynest run` has no release files yet. The read-only agent tools have
+  only their API so far, off by default; the Agent Gateway is not implemented.
 - OIDC/SSO, team sharing, password recovery, and external KMS are not in this
   cut.
 
