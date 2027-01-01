@@ -115,6 +115,10 @@ public class ItemRulesCorrectionService {
    */
   public record Correction(String rules, boolean changed, List<PasswordRulesCorrection.GaveWay> gaveWay, Shape item,
     Shape before, Shape after, List<String> notKept) {
+    public Correction {
+      gaveWay = List.copyOf(gaveWay);
+      notKept = List.copyOf(notKept);
+    }
   }
 
   /** Rules in the parts the page shows; a part that says nothing is {@code null}. */

@@ -1368,7 +1368,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.ai.AiRulesSuggestionService",
-    "source_sha256": "1541c6a940d4c93d2d87278ba0259952ca9cbf69483c12c7f70377c0676f4b8c",
+    "source_sha256": "2127a185029f7131ef3d2f1799451831375da5f395b14955e0b76d596c79f95c",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
