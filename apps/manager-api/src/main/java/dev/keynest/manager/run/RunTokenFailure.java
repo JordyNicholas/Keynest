@@ -27,7 +27,7 @@ public final class RunTokenFailure extends RuntimeException {
     RUN_TOKEN_CODE_REQUIRED(403), RUN_TOKEN_CODE_INCORRECT(403), RUN_TOKEN_CODE_ALREADY_USED(403),
     /** Passkey required is on, so a code isn't taken. */
     RUN_TOKEN_PASSKEY_REQUIRED(403), RUN_TOKEN_PASSKEY_INCORRECT(403),
-    /** Five wrong answers: closed until the owner signs in again with a code or a passkey. */
+    /** Five wrong answers: closed until a sign-in with a code or a passkey, or a passkey on another account step. */
     RUN_TOKEN_CONFIRMATION_CLOSED(403),
     /** The key that would protect it is the public demo key. */
     RUN_TOKEN_DEMO_KEY(409),
