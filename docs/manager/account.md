@@ -29,7 +29,7 @@ Owner-wide sign-out and password change are available on unreleased `main`. Vaul
 
 ## Recent activity
 
-**Recent activity** in Account settings lists what happened on your account in the last seven days, newest first: the time, what was done (for example *Revealed a password* or *Changed the password*) and whether it was refused or failed. Above the list it says how many passwords were revealed on the account in those seven days. It shows at most 50 entries and nothing else: no address, item or password. Sign-ins don't appear yet, because Keynest records them before it knows the account. The newest action can take a moment to appear. If you see something you did not do, change your password and use **Sign out all devices**.
+**Recent activity** in Account settings lists what happened on your account in the last seven days, newest first: the time, what was done (for example *Revealed a password* or *Changed the password*) and whether it was refused or failed. Above the list it says how many passwords were revealed on the account in those seven days. It shows at most 50 entries, the newest ones, and nothing else: no address, item or password. Sign-ins take their place in those 50 too. Finished sign-ins are listed too, with how they were finished: the password alone, a code, a recovery code or a passkey. A refused sign-in isn't, because Keynest doesn't tie one to an account. The newest action can take a moment to appear. If you see something you did not do, change your password and use **Sign out all devices**.
 
 ## Two-step sign-in
 
@@ -52,6 +52,10 @@ Turning it on signs out your other devices and browsers; this one stays signed i
 - **Turn off** asks for your password and a code from the app or a recovery code (with **Passkey required** on, a passkey or a recovery code). Your password alone then signs you in, your passkeys are removed from Keynest, and your current sessions stay signed in.
 - **New phone:** while you can still sign in, turn two-step sign-in off and on again with the new phone. If the old phone is gone, sign in with a recovery code first.
 - **Lost both the phone and every recovery code:** you can't turn it off yourself. The operator of your Keynest server can remove it after confirming who you are ([operator steps](../operators/second-factor.md)). Your account, password and Vault are kept, and you then sign in with your password and set it up again.
+
+**Wrong passwords after signing in** are limited too. After five in a minute, every step in that browser session that asks for your password again waits half a minute.
+
+**Wrong codes after signing in** have a limit of their own. After five wrong codes in a row to confirm reveals, add a passkey, make new recovery codes or turn two-step sign-in off, Keynest takes no code from your app for those steps until you sign out and sign in again with a new code or a passkey. Using a passkey for one of them also ends the wait, and recovery codes keep working where they are accepted. A code you already used isn't counted. The count is shared with the confirmation for [saved AI keys](#saved-ai-keys).
 
 Scripts that sign in to the Manager API with your password stop working while two-step sign-in is on.
 
@@ -88,7 +92,7 @@ If your server's operator has turned it on, you can save your own key for OpenAI
 
 Keynest deletes a saved key you haven't used for 90 days, and all of them when you turn two-step sign-in off. Whoever runs your Keynest server could read a saved key, as they could your Vault. If you don't want that, keep pasting a key for each request.
 
-After five wrong answers, Keynest stops asking for this confirmation until you sign out and sign in again with a code from your authenticator app or a passkey. A recovery code isn't enough.
+After five wrong answers, here or to the other steps that ask for [a code](#two-step-sign-in), Keynest stops asking for this confirmation until you sign out and sign in again with a code from your authenticator app or a passkey. A recovery code isn't enough.
 
 ## What the overview means
 

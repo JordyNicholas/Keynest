@@ -55,7 +55,7 @@ describe('Account passkeys (ADR-0034 §7)', () => {
     const options = http.expectOne(`${URL}/options`);
     expect(options.request.body).toEqual({ password: PASSWORD, code: '123456' });
     options.flush({ options: OPTIONS });await settle();
-    expect(prompt.create).toHaveBeenCalledWith(OPTIONS);
+    expect(prompt.create).toHaveBeenCalledWith(OPTIONS, expect.anything());
     const add = http.expectOne(URL);
     expect(add.request.method).toBe('POST');
     expect(add.request.body).toEqual({ name: 'Work laptop', credential: RESPONSE });
@@ -83,7 +83,7 @@ describe('Account passkeys (ADR-0034 §7)', () => {
     component.begin('required-on');component.password.set(PASSWORD);
     prompt.get.mockResolvedValue({ outcome: 'done', credential: RESPONSE });
     const on = component.requireOn();await settle();
-    expect(check).toHaveBeenCalledWith('required');expect(prompt.get).toHaveBeenCalledWith(OPTIONS);
+    expect(check).toHaveBeenCalledWith('required');expect(prompt.get).toHaveBeenCalledWith(OPTIONS, expect.anything());
     const request = http.expectOne(`${URL}/required`);
     expect(request.request.body).toEqual({ required: true, password: PASSWORD, passkey: RESPONSE });
     request.flush({ required: true });await on;

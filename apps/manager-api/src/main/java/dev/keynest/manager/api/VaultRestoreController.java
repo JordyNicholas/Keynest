@@ -108,7 +108,9 @@ public class VaultRestoreController {
     }
   }
 
-  private static VaultRestoreFailure mapped(ResponseStatusException refused) {
+  private static RuntimeException mapped(ResponseStatusException refused) {
+    if (PasswordAttemptsLimited.is(refused))
+      return refused;
     return new VaultRestoreFailure(switch (refused.getStatusCode().value()) {
       case 401 -> RESTORE_SESSION_REQUIRED;
       case 403 -> RESTORE_REAUTH_FAILED;
@@ -138,6 +140,8 @@ public class VaultRestoreController {
   }
   @ExceptionHandler(ResponseStatusException.class)
   ResponseEntity<Map<String, String>> session(ResponseStatusException failure) {
+    if (PasswordAttemptsLimited.is(failure))
+      return PasswordAttemptsLimited.answer(failure);
     return ResponseEntity.status(failure.getStatusCode()).cacheControl(CacheControl.noStore())
       .body(Map.of("code", failure.getStatusCode().value() == 503 ? "RESTORE_BUSY" : "RESTORE_SESSION_REQUIRED"));
   }

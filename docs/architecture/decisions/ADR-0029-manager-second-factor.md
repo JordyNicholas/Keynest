@@ -83,7 +83,7 @@ A new migration adds three tables. None of them holds a usable secret in the cle
 
 ### 6. Events
 
-Fixed actions for ADR-0009 and the `security_events` table (ADR-0027 §7), with the account ID for signed-in requests only (D23) and never a code, challenge, secret or count: `SECOND_FACTOR_SETUP`, `SECOND_FACTOR_ENABLE`, `SECOND_FACTOR_DISABLE`, `SECOND_FACTOR_RECOVERY_CODES`, `AUTH_SECOND_FACTOR` (success or rejected, and whether a recovery code was used).
+Fixed actions for ADR-0009 and the `security_events` table (ADR-0027 §7), with the account ID for signed-in requests and finished sign-ins only (D23, as amended in ADR-0027) and never a code, challenge, secret or count: `SECOND_FACTOR_SETUP`, `SECOND_FACTOR_ENABLE`, `SECOND_FACTOR_DISABLE`, `SECOND_FACTOR_RECOVERY_CODES`, `AUTH_SECOND_FACTOR` (success or rejected, and whether a recovery code was used).
 
 ### 7. Manager Web
 

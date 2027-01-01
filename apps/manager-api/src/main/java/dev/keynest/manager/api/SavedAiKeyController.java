@@ -144,7 +144,7 @@ public class SavedAiKeyController {
         Arrays.fill(secret, '\0');
     }
     if (result.outcome() != AiKeyConfirmationService.Outcome.CONFIRMED)
-      return refused(result.outcome());
+      return refused(result);
     var issued = BrowserCookieWriter.session(response, result.grant().orElseThrow());
     var masked = csrf.presentation(request, response,
       new BrowserCredentialParser.Candidate(BrowserCredentialParser.Channel.BROWSER_COOKIE, issued.digest()));
@@ -182,8 +182,8 @@ public class SavedAiKeyController {
     return value == null ? null : value.toString();
   }
 
-  private static ResponseEntity<Map<String, Object>> refused(AiKeyConfirmationService.Outcome outcome) {
-    return switch (outcome) {
+  private static ResponseEntity<Map<String, Object>> refused(AiKeyConfirmationService.Result result) {
+    return switch (result.outcome()) {
       case WRONG_PASSWORD -> error(403, "AI_KEY_PASSWORD_INCORRECT");
       case WRONG_CODE -> error(403, "AI_KEY_CODE_INCORRECT");
       case WRONG_PASSKEY -> error(403, "AI_KEY_PASSKEY_INCORRECT");
@@ -193,6 +193,7 @@ public class SavedAiKeyController {
       case SECOND_FACTOR_OFF -> error(409, AI_KEY_SECOND_FACTOR_OFF.name());
       case SESSION_REQUIRED -> error(401, AI_KEY_SESSION_ENDED.name());
       case BUSY -> error(503, "AI_KEY_PASSWORD_BUSY");
+      case LIMITED -> PasswordAttemptsLimited.builder(result.retryAfter()).body(Map.of("error", "RATE_LIMITED"));
       case CONFIRMED, UNAVAILABLE -> error(503, AI_KEY_FAILED.name());
     };
   }

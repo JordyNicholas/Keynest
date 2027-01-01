@@ -51,6 +51,14 @@ final class PasskeyStore {
     instant(rs.getObject("created_at", OffsetDateTime.class)),
     instant(rs.getObject("last_used_at", OffsetDateTime.class)));
 
+  /**
+   * Only passkeys added since two-step sign-in was last turned on count (ADR-0034 §9). Turning it on deletes earlier
+   * ones, but a release from before passkeys doesn't know about them, so it can leave some behind.
+   */
+  private static final String CURRENT = " AND EXISTS (SELECT 1 FROM account_second_factor f "
+    + "WHERE f.owner_id = account_passkeys.owner_id AND f.state = '" + SecondFactorStore.ACTIVE
+    + "' AND f.confirmed_at <= account_passkeys.created_at)";
+
   private final JdbcTemplate jdbc;
 
   PasskeyStore(JdbcTemplate jdbc) {
@@ -61,25 +69,26 @@ final class PasskeyStore {
 
   /** The owner's passkeys, oldest first. */
   List<Passkey> list(UUID owner) {
-    return jdbc.query("SELECT " + COLUMNS + " FROM account_passkeys WHERE owner_id = ? ORDER BY created_at, id",
+    return jdbc.query(
+      "SELECT " + COLUMNS + " FROM account_passkeys WHERE owner_id = ?" + CURRENT + " ORDER BY created_at, id",
       PASSKEYS, owner);
   }
 
   int count(UUID owner) {
-    Integer rows = jdbc.queryForObject("SELECT COUNT(*) FROM account_passkeys WHERE owner_id = ?", Integer.class,
-      owner);
+    Integer rows = jdbc.queryForObject("SELECT COUNT(*) FROM account_passkeys WHERE owner_id = ?" + CURRENT,
+      Integer.class, owner);
     return rows == null ? 0 : rows;
   }
 
   Optional<Passkey> find(UUID owner, UUID id) {
-    return jdbc.query("SELECT " + COLUMNS + " FROM account_passkeys WHERE owner_id = ? AND id = ?", PASSKEYS, owner, id)
-      .stream().findFirst();
+    return jdbc.query("SELECT " + COLUMNS + " FROM account_passkeys WHERE owner_id = ? AND id = ?" + CURRENT, PASSKEYS,
+      owner, id).stream().findFirst();
   }
 
   /** The owner's passkey with this credential ID; another owner's is never found. */
   Optional<Passkey> findByCredential(UUID owner, byte[] credentialId) {
-    return jdbc.query("SELECT " + COLUMNS + " FROM account_passkeys WHERE owner_id = ? AND credential_id = ?", PASSKEYS,
-      owner, credentialId).stream().findFirst();
+    return jdbc.query("SELECT " + COLUMNS + " FROM account_passkeys WHERE owner_id = ? AND credential_id = ?" + CURRENT,
+      PASSKEYS, owner, credentialId).stream().findFirst();
   }
 
   /** Whether any account already holds this credential ID. */
@@ -186,13 +195,14 @@ final class PasskeyStore {
   }
 
   /**
-   * Removes expired ceremonies, and passkeys whose owner has no active second factor (ADR-0034 §9: left behind when a
-   * previous release turned two-step sign-in off). Returns how many rows went.
+   * Removes expired ceremonies, and passkeys that don't count: their owner has no active second factor, or turned it on
+   * again after they were added (ADR-0034 §9: left behind by a previous release). Returns how many rows went.
    */
   int removeExpired(Instant now) {
-    return jdbc.update("DELETE FROM passkey_ceremonies WHERE expires_at <= ?", at(now))
-      + jdbc.update("DELETE FROM account_passkeys WHERE NOT EXISTS (SELECT 1 FROM account_second_factor f "
-        + "WHERE f.owner_id = account_passkeys.owner_id AND f.state = ?)", SecondFactorStore.ACTIVE);
+    return jdbc.update("DELETE FROM passkey_ceremonies WHERE expires_at <= ?", at(now)) + jdbc.update(
+      "DELETE FROM account_passkeys WHERE NOT EXISTS (SELECT 1 FROM account_second_factor f "
+        + "WHERE f.owner_id = account_passkeys.owner_id AND f.state = ? AND f.confirmed_at <= account_passkeys.created_at)",
+      SecondFactorStore.ACTIVE);
   }
 
   private static OffsetDateTime at(Instant instant) {

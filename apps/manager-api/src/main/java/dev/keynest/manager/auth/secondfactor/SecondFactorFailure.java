@@ -9,6 +9,8 @@ public final class SecondFactorFailure extends RuntimeException {
       403), SECOND_FACTOR_CODE_INVALID(403), SECOND_FACTOR_UNAVAILABLE(404), SECOND_FACTOR_ALREADY_ON(
         409), SECOND_FACTOR_NOT_ON(
           409), SECOND_FACTOR_SETUP_REQUIRED(409), SECOND_FACTOR_REQUEST_TOO_LARGE(413), SECOND_FACTOR_FAILED(503),
+    /** Too many wrong authenticator codes in a row: codes are not taken here until a sign-in with a code or a passkey. */
+    SECOND_FACTOR_CODES_CLOSED(403),
     /** ADR-0034 §1: Passkey required is on, so an authenticator code is not taken here. */
     SECOND_FACTOR_PASSKEY_REQUIRED(403),
     /** ADR-0034: passkeys are off on this installation (no browser sessions or origin). */
@@ -54,7 +56,7 @@ public final class SecondFactorFailure extends RuntimeException {
 
   /**
    * A refusal after which the account transaction still commits, so a passkey challenge it spent stays spent (ADR-0034
-   * §4: single use, right or wrong). Only raised before the route changes anything else.
+   * §4: single use, right or wrong) and a wrong code stays counted. Only raised before the route changes anything else.
    */
   static SecondFactorFailure spent(Code code) {
     return new SecondFactorFailure(code, true);

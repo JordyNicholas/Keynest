@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import dev.keynest.manager.config.LoginThrottleProperties;
+import dev.keynest.manager.limits.LoginLimiterHarness;
 import dev.keynest.manager.security.PasswordHashingService;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -37,7 +39,7 @@ class OwnerSessionProofTest {
       else
         when(passwords.verifyAndClear(any(), any(), anyString()))
           .thenThrow(new IllegalStateException(UUID.randomUUID().toString()));
-      var proof = new OwnerSessionProof(source, passwords, manager(), Clock.systemUTC());
+      var proof = new OwnerSessionProof(source, passwords, attempts(), manager(), Clock.systemUTC());
       char[] candidate = UUID.randomUUID().toString().toCharArray();
       var session = acting();
       boolean fixed = false;
@@ -61,7 +63,7 @@ class OwnerSessionProofTest {
     var source = mock(DataSource.class);
     when(source.getConnection()).thenThrow(new SQLException(UUID.randomUUID().toString()));
     var passwords = mock(PasswordHashingService.class);
-    var proof = new OwnerSessionProof(source, passwords, manager(), Clock.systemUTC());
+    var proof = new OwnerSessionProof(source, passwords, attempts(), manager(), Clock.systemUTC());
     char[] candidate = UUID.randomUUID().toString().toCharArray();
     var callbacks = new AtomicInteger();
     boolean fixed = false;
@@ -97,7 +99,7 @@ class OwnerSessionProofTest {
       return true;
     });
     var passwords = new PasswordHashingService(hasher, 1);
-    var proof = new OwnerSessionProof(source, passwords, manager(), Clock.systemUTC());
+    var proof = new OwnerSessionProof(source, passwords, attempts(), manager(), Clock.systemUTC());
     try (var worker = Executors.newSingleThreadExecutor()) {
       var occupied = worker
         .submit(() -> passwords.verifyAndClear(dev.keynest.manager.security.PasswordHashingService.Work.startup(),
@@ -121,6 +123,32 @@ class OwnerSessionProofTest {
     }
   }
 
+  /** Too many wrong passwords: refused before the password is checked, and the buffer still cleared. */
+  @Test
+  void aLimitedSessionIsRefusedBeforeThePasswordIsChecked() throws Exception {
+    var passwords = mock(PasswordHashingService.class);
+    var attempts = attempts();
+    var session = acting();
+    for (int i = 0; i < 5; i++)
+      try (var attempt = attempts.beginSessionPassword(session.digest())) {
+        attempt.failed();
+      }
+    var proof = new OwnerSessionProof(readableSource(), passwords, attempts, manager(), Clock.systemUTC());
+    char[] candidate = UUID.randomUUID().toString().toCharArray();
+    int status = 0;
+    try {
+      proof.verify(session, candidate, hash -> hash);
+    } catch (ResponseStatusException refused) {
+      status = refused.getStatusCode().value();
+    }
+    assertThat(status).isEqualTo(429);
+    assertThat(cleared(candidate)).isTrue();
+    org.mockito.Mockito.verifyNoInteractions(passwords);
+  }
+
+  private static LoginAttemptLimiter attempts() {
+    return LoginLimiterHarness.limiter(new LoginThrottleProperties());
+  }
   private static PlatformTransactionManager manager() {
     var manager = mock(PlatformTransactionManager.class);
     when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());

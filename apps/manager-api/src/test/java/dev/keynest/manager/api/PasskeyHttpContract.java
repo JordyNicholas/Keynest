@@ -122,6 +122,10 @@ abstract class PasskeyHttpContract {
     assertThat(signedIn.getStatus()).isEqualTo(200);
     assertThat(cookie(signedIn, BrowserCredentialParser.SESSION_COOKIE)).isNotNull();
     assertThat(events("AUTH_SECOND_FACTOR_PASSKEY", "SUCCESS")).isPositive();
+    org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5))
+      .untilAsserted(() -> assertThat(jdbc.queryForObject(
+        "SELECT COUNT(*) FROM security_events WHERE account_id = ? AND action = " + "'AUTH_SECOND_FACTOR_PASSKEY'",
+        Integer.class, owner.id())).as("the finished sign-in names the account").isEqualTo(1));
     assertThat(
       jdbc.queryForObject("SELECT COUNT(*) FROM account_passkeys WHERE owner_id = ? AND last_used_at IS NOT " + "NULL",
         Integer.class, owner.id()))
@@ -442,6 +446,53 @@ abstract class PasskeyHttpContract {
     assertThat(
       jdbc.queryForObject("SELECT COUNT(*) FROM account_passkeys WHERE owner_id = ?", Integer.class, owner.id()))
       .isZero();
+  }
+
+  @Test
+  void passkeysFromBeforeTwoStepWasTurnedOnAgainUnderAPreviousReleaseDoNotCount() throws Exception {
+    Owner owner = enabledOwner();
+    Signed browser = browserSignIn(owner);
+    var authenticator = addPasskey(owner, browser, "Old");
+    String old = body(send(browserGet(ApiPaths.ACCOUNT_PASSKEYS, browser))).path("passkeys").get(0).path("id").asText();
+    assertThat(browserPassword(owner.email()).json().has("passkey")).isTrue();
+    // A previous release turned two-step sign-in off and on again. It doesn't know the passkeys, so they stay.
+    CLOCK.advance(60);
+    // Its clock ran five seconds ahead of this one's.
+    jdbc.update("UPDATE account_second_factor SET confirmed_at = ? WHERE owner_id = ?",
+      CLOCK.instant().plusSeconds(5).atOffset(ZoneOffset.UTC), owner.id());
+    assertThat(browserPassword(owner.email()).json().has("passkey")).as("not offered").isFalse();
+    assertThat(body(send(browserGet(ApiPaths.ACCOUNT_SECOND_FACTOR, browser))).path("passkeys").asInt()).isZero();
+    assertThat(body(send(browserGet(ApiPaths.ACCOUNT_PASSKEYS, browser))).path("passkeys")).isEmpty();
+    var check = send(control(post(ApiPaths.BROWSER_PASSKEY_CHECK)).header("Cookie", browser.cookie())
+      .header(BrowserCsrfComponents.HEADER, browser.csrf()).content(json().put("purpose", "unlock").toString()));
+    assertThat(check.getStatus()).isEqualTo(409);
+    assertThat(send(browserPost(rename(old), browser, json().put("name", "Mine"))).getStatus()).isEqualTo(404);
+    assertThat(send(browserPost(remove(old), browser, json().put("password", PASSWORD))).getStatus()).isEqualTo(404);
+    // A new passkey counts, alone, though this clock is still behind the time two-step sign-in was turned on.
+    var added = addPasskey(owner, browser, "New");
+    assertThat(browserPassword(owner.email()).json().path("passkey").path("allowCredentials").findValuesAsText("id"))
+      .containsExactly(Base64.getUrlEncoder().withoutPadding().encodeToString(added.credentialId()))
+      .doesNotContain(Base64.getUrlEncoder().withoutPadding().encodeToString(authenticator.credentialId()));
+  }
+
+  @Test
+  void aPasskeyOpensTheCodeOfTheAccountStepsAgain() throws Exception {
+    Owner owner = enabledOwner();
+    Signed browser = browserSignIn(owner);
+    var authenticator = addPasskey(owner, browser, "Laptop");
+    for (int i = 0; i < 5; i++)
+      assertThat(unlock(browser,
+        json().put("currentPassword", PASSWORD).put("code",
+          TotpCodes.at(owner.secret(), CLOCK.instant().plusSeconds(3600))))
+        .getContentAsString()).isEqualTo("{\"error\":\"browser_code_incorrect\"}");
+    assertThat(
+      unlock(browser, json().put("currentPassword", PASSWORD).put("code", nextCode(owner))).getContentAsString())
+      .isEqualTo("{\"error\":\"browser_codes_closed\"}");
+    assertThat(unlock(browser,
+      json().put("currentPassword", PASSWORD).put("passkey", authenticator.sign(check(browser, "unlock")))).getStatus())
+      .isEqualTo(204);
+    assertThat(unlock(browser, json().put("currentPassword", PASSWORD).put("code", nextCode(owner))).getStatus())
+      .isEqualTo(204);
   }
 
   @Test
