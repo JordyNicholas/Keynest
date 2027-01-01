@@ -1,6 +1,7 @@
 <h2 mat-dialog-title id="sign-out-devices-title">Sign out all devices</h2>
 <mat-dialog-content>
   <p>This ends every session for your account on this Keynest instance, including this one. Your saved passwords stay in your Vault. You can sign in again afterward.</p>
+  <kn-run-tokens-ending />
   <kn-inline-error [(message)]="error" />
   <form id="sign-out-devices-form" autocomplete="off" ngNativeValidate (submit)="submit($event)" [attr.aria-busy]="busy()">
     <label for="sign-out-devices-password">Current account password</label>

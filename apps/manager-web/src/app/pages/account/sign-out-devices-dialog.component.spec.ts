@@ -11,12 +11,13 @@ import { BrowserOwnerOperation, BrowserSessionService } from '../../auth/browser
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { SignOutDevicesDialogComponent } from './sign-out-devices-dialog.component';
 import { watchStorageWrites } from '../../../testing/storage-writes';
+import { giveRunTokens, runTokensStub } from '../../../testing/run-tokens';
 
 describe('Sign out all devices dialog', () => {
   let closing: Subject<void>;
   beforeEach(() => {
     closing = new Subject<void>();
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+    TestBed.configureTestingModule({ providers: [runTokensStub(), provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
       { provide: API_BASE_URL, useValue: '/api/v1' },
       { provide: MatDialogRef, useValue: { beforeClosed: () => closing, close: vi.fn(), disableClose: false } },
     ] });
@@ -30,6 +31,11 @@ describe('Sign out all devices dialog', () => {
     const submit = () => { input.value = 'Synthetic current credential';fixture.componentInstance.submit(new Event('submit')); };
     return { fixture, input, component: fixture.componentInstance, http: TestBed.inject(HttpTestingController), submit };
   }
+
+  it('says that it ends the run tokens too', () => {
+    giveRunTokens(2);
+    expect(open().fixture.nativeElement.textContent).toContain('ends your 2 run tokens');
+  });
 
   it('requires explicit confirmation, supports accessible show/hide and cancels without a request', () => {
     const { fixture, input, component, http } = open();http.expectNone('/api/v1/auth/logout-all');
@@ -107,7 +113,7 @@ describe('SignOutDevicesDialogComponent in browser-cookie builds', () => {
   let answer: (result: BrowserOwnerOperation) => void;
   beforeEach(() => {
     operation = vi.fn().mockImplementation(() => new Promise<BrowserOwnerOperation>(resolve => { answer = resolve; }));
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+    TestBed.configureTestingModule({ providers: [runTokensStub(), provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
       { provide: BrowserSessionService, useValue: { signOutEverywhere: operation } },
       { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: vi.fn(), disableClose: false } },

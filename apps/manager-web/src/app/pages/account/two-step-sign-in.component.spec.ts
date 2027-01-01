@@ -6,6 +6,8 @@ import { BrowserSessionService } from '../../auth/browser-session.service';
 import { Passkeys } from '../../auth/passkey';
 import { API_BASE_URL } from '../../injectionTokens';
 import { TwoStepSignInComponent } from './two-step-sign-in.component';
+import { giveRunTokens, runTokensStub } from '../../../testing/run-tokens';
+import { RunTokens } from '../run-tokens/run-tokens';
 
 const URL = '/api/v1/account/second-factor';
 const AI_KEYS = '/api/v1/account/ai-keys';
@@ -20,7 +22,7 @@ describe('Account two-step sign-in (ADR-0029 §7)', () => {
 
   beforeEach(() => {
     sessionStorage.clear();
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), { provide: API_BASE_URL, useValue: '/api/v1' }] });
+    TestBed.configureTestingModule({ providers: [runTokensStub(), provideHttpClient(), provideHttpClientTesting(), { provide: API_BASE_URL, useValue: '/api/v1' }] });
     http = TestBed.inject(HttpTestingController);
     auth = TestBed.inject(AuthService);
     auth.setSession('tab-session', 'owner@example.invalid');
@@ -35,6 +37,17 @@ describe('Account two-step sign-in (ADR-0029 §7)', () => {
     request.flush(status);fixture.detectChanges();
     return { fixture, component: fixture.componentInstance, host: fixture.nativeElement as HTMLElement };
   }
+
+  it('says that turning it on ends the run tokens too, and has them read again', () => {
+    giveRunTokens(2);
+    const { fixture, component, host } = open(OFF);
+    component.begin('password');fixture.detectChanges();
+    expect(host.textContent).toContain('ends your 2 run tokens');
+    const again = vi.mocked(TestBed.inject(RunTokens).load);again.mockClear();
+    component.stage.set('scan');component.code.set('123456');component.confirmSetup();
+    http.expectOne(`${URL}/confirm`).flush({ recoveryCodes: CODES });
+    expect(again).toHaveBeenCalledTimes(1);
+  });
 
   it('turns it on: password, QR code and key, a code, then recovery codes the owner confirms saving', () => {
     const { fixture, component, host } = open(OFF);
@@ -105,11 +118,12 @@ describe('Account two-step sign-in (ADR-0029 §7)', () => {
     const field = host.querySelector<HTMLInputElement>('#two-step-code')!;
     expect(field.getAttribute('autocomplete')).toBe('one-time-code'); // or Edge keeps the code in its form data
     expect(field.form!.getAttribute('autocomplete')).toBe('off'); // or Chrome and Edge write the code to their session files
-    component.password.set('Synthetic account passphrase!42');component.code.set('abcd-efgh-jkmn-pqrs');component.disable();
+    component.password.set('Synthetic account passphrase!42');component.code.set('abcd-efgh-jkmn-pqrs');
+    const again = vi.mocked(TestBed.inject(RunTokens).load);again.mockClear();component.disable();
     const request = http.expectOne(`${URL}/disable`);
     expect(request.request.body).toEqual({ password: 'Synthetic account passphrase!42', recoveryCode: 'abcd-efgh-jkmn-pqrs' });
     request.flush({ enabled: false });
-    expect(component.stage()).toBe('status');expect(component.notice()).toContain('off');
+    expect(component.stage()).toBe('status');expect(component.notice()).toContain('off');expect(again).toHaveBeenCalledTimes(1);
     http.expectOne(URL).flush(OFF);
     http.expectOne(AI_KEYS).flush({ available: true, secondFactor: false, providers: [], keys: [] });
   });

@@ -91,6 +91,7 @@
     @case ('required-on') {
       <form ngNativeValidate (ngSubmit)="requireOn()" [attr.aria-busy]="busy()">
         <p>With Passkey required on, codes from your authenticator app no longer sign in. Keep your recovery codes: they still work if you lose every passkey. Your other sessions will be signed out.</p>
+        <kn-run-tokens-ending />
         <label for="passkey-password">Account password</label>
         <input id="passkey-password" type="password" name="password" autocomplete="current-password" required
                [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
