@@ -6,6 +6,8 @@ import { BrowserSessionService } from '../../auth/browser-session.service';
 import { Passkeys } from '../../auth/passkey';
 import { API_BASE_URL } from '../../injectionTokens';
 import { PasskeysComponent } from './passkeys.component';
+import { giveRunTokens, runTokensStub } from '../../../testing/run-tokens';
+import { RunTokens } from '../run-tokens/run-tokens';
 
 const URL = '/api/v1/account/passkeys';
 const PASSWORD = 'Synthetic account passphrase!42';
@@ -23,7 +25,7 @@ describe('Account passkeys (ADR-0034 §7)', () => {
   beforeEach(() => {
     sessionStorage.clear();
     prompt = { supported: vi.fn(() => true), get: vi.fn(), create: vi.fn() };
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+    TestBed.configureTestingModule({ providers: [runTokensStub(), provideHttpClient(), provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: Passkeys, useValue: prompt }] });
     http = TestBed.inject(HttpTestingController);
     auth = TestBed.inject(AuthService);
@@ -80,7 +82,10 @@ describe('Account passkeys (ADR-0034 §7)', () => {
 
   it('turns Passkey required on with a passkey and off with a recovery code', async () => {
     const { fixture, component, host } = await open({ required: false, passkeys: [LAPTOP] });
-    component.begin('required-on');component.password.set(PASSWORD);
+    giveRunTokens(2);component.begin('required-on');fixture.detectChanges();
+    expect(host.textContent).toContain('ends your 2 run tokens');
+    const again = vi.mocked(TestBed.inject(RunTokens).load);again.mockClear();
+    component.password.set(PASSWORD);
     prompt.get.mockResolvedValue({ outcome: 'done', credential: RESPONSE });
     const on = component.requireOn();await settle();
     expect(check).toHaveBeenCalledWith('required');expect(prompt.get).toHaveBeenCalledWith(OPTIONS, expect.anything());
@@ -88,6 +93,7 @@ describe('Account passkeys (ADR-0034 §7)', () => {
     expect(request.request.body).toEqual({ required: true, password: PASSWORD, passkey: RESPONSE });
     request.flush({ required: true });await on;
     expect(component.notice()).toContain('Passkey required is on');expect(component.busy()).toBe(false);
+    expect(again).toHaveBeenCalledTimes(1);
     http.expectOne(URL).flush({ required: true, passkeys: [LAPTOP] });await settle();fixture.detectChanges();
     expect(host.querySelector('#passkey-required-state')?.textContent).toContain('On');
 

@@ -9,6 +9,8 @@ import { BrowserSessionService } from '../../auth/browser-session.service';
 import { PASSKEY_UNSUPPORTED, PasskeyOutcome, Passkeys, checkRefusal } from '../../auth/passkey';
 import { normalizedCode, normalizedRecoveryCode } from '../../auth/second-factor';
 import { InlineErrorComponent } from '../inline-error.component';
+import { RunTokens } from '../run-tokens/run-tokens';
+import { RunTokensEndingComponent } from '../run-tokens/run-tokens-ending.component';
 
 export interface PasskeySummary { id: string; name: string; createdAt: string; lastUsedAt: string | null; backedUp: boolean }
 interface Listing { required: boolean; passkeys: PasskeySummary[] }
@@ -25,7 +27,7 @@ type Stage = 'list' | 'add' | 'rename' | 'remove' | 'required-on' | 'required-of
  */
 @Component({
   selector: 'kn-passkeys',
-  imports: [FormsModule, MatButtonModule, InlineErrorComponent],
+  imports: [FormsModule, MatButtonModule, InlineErrorComponent, RunTokensEndingComponent],
   styleUrls: ['../page-shared.css', './two-step-sign-in.component.css'],
   templateUrl: './passkeys.component.html',
 })
@@ -42,6 +44,7 @@ export class PasskeysComponent {
   /** Something that changes the two-step status happened (the switch, adding the first passkey). */
   readonly changed = output<void>();
   private readonly passkeys = inject(Passkeys);
+  private readonly runTokens = inject(RunTokens);
   private readonly destroyRef = inject(DestroyRef);
   readonly supported = this.passkeys.supported();
   readonly max = MAX_PASSKEYS;
@@ -153,6 +156,7 @@ export class PasskeysComponent {
       const proof = await this.stepUp('required', attempt);
       if (!proof) return;
       await this.post('/required', { required: true, password, ...proof });
+      this.runTokens.load();
       if (attempt === this.attempt) this.finish('Passkey required is on. Authenticator codes no longer sign in, and your other sessions were signed out.');
     }, 'Account password verification failed, or the passkey was not accepted. Try again.');
   }

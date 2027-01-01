@@ -31,6 +31,7 @@
     @case ('password') {
       <form ngNativeValidate (ngSubmit)="startSetup()" [attr.aria-busy]="busy()">
         <p>Step 1 of 3. Enter your account password to start.</p>
+        <kn-run-tokens-ending />
         <label for="two-step-password">Account password</label>
         <input id="two-step-password" type="password" name="password" autocomplete="current-password" required
                [disabled]="busy()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
