@@ -182,8 +182,6 @@ public class VaultBreachService {
   }
 
   private Searched searched(Search search) {
-    if (search == null)
-      throw new Invalid();
     Set<String> hosts = new LinkedHashSet<>();
     Set<String> companies = new LinkedHashSet<>();
     for (String site : named(search.sites())) {
@@ -208,10 +206,7 @@ public class VaultBreachService {
   }
 
   private static List<String> named(List<String> names) {
-    if (names == null)
-      return List.of();
-    if (names.size() > MAX_NAMED
-      || names.stream().anyMatch(name -> name == null || name.isBlank() || name.length() > MAX_NAME))
+    if (names.size() > MAX_NAMED || names.stream().anyMatch(name -> name.isBlank() || name.length() > MAX_NAME))
       throw new Invalid();
     return names;
   }
@@ -224,6 +219,11 @@ public class VaultBreachService {
    * @param lastDay   the last day the data could have been taken, or {@code null} when nobody knows
    */
   public record Search(List<String> sites, List<String> companies, LocalDate lastDay) {
+    public Search {
+      sites = List.copyOf(sites);
+      companies = List.copyOf(companies);
+    }
+
     /** Debug logging prints no site (T11). */
     @Override
     public String toString() {
@@ -233,6 +233,11 @@ public class VaultBreachService {
 
   /** What was looked for, so the answer never reads as being about anything else. */
   public record Searched(List<String> sites, List<String> companies, LocalDate lastDay) {
+    public Searched {
+      sites = List.copyOf(sites);
+      companies = List.copyOf(companies);
+    }
+
     @Override
     public String toString() {
       return "Searched[redacted]";

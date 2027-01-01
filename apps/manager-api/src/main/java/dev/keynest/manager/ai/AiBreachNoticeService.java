@@ -220,6 +220,11 @@ public class AiBreachNoticeService {
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Reading(boolean sent, Prepared cleaned, boolean found, String reason, List<String> sites,
     List<String> companies, LocalDate lastDay, String precision, BreachFields.Exposed exposed) {
+    public Reading {
+      sites = sites == null ? null : List.copyOf(sites);
+      companies = companies == null ? null : List.copyOf(companies);
+    }
+
     static Reading notSent(Prepared cleaned) {
       return new Reading(false, cleaned, false, null, null, null, null, null, null);
     }
