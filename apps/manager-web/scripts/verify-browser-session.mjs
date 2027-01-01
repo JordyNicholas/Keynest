@@ -6,7 +6,8 @@
  * scripts/fixtures/compose.browser-session.yml (origin set, flag left at its auto default). A real headless
  * browser (Chrome by default; Firefox with KEYNEST_FIXTURE_BROWSER=firefox and FIREFOX_BIN, D20) then checks cookie
  * attributes, no-store, Origin and form refusals, CSRF on every use, cross-tab sign-out, delayed-response ordering,
- * the clear route, two-step sign-in (setup on the Account page, a code and a recovery code at sign-in, ADR-0029),
+ * the clear route, account creation (an activation link, then a signup request, while the browser holds a leftover
+ * cookie; ADR-0021), two-step sign-in (setup on the Account page, a code and a recovery code at sign-in, ADR-0029),
  * a saved AI key (save, a session replaced while another tab holds a half-filled form, use, remove, and no copy of the
  * key in the browser's files; ADR-0041), an AI agent's whole connection (sign in on the approval page, approve, exchange
  * the code, ask its questions while the account holds every kind of secret, disconnect; ADR-0044), passkeys in Chrome with a virtual authenticator (add, unlock, Passkey required,
@@ -24,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
+import { proof } from './csp-verification-lifecycle.mjs';
 import { waitHitTestable } from './hit-test.mjs';
 import { policyFile, staticHeaders, validatePolicy } from './web-security.mjs';
 
@@ -744,7 +746,8 @@ async function main() {
           const headers = {};
           for (const name of FORWARDED) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
           const entry = { path, method: req.method, arrived: Date.now(), done: 0, status: 0, stage,
-            sessionCookieSent: (req.headers.cookie ?? '').includes(SESSION + '=') };
+            sessionCookieSent: (req.headers.cookie ?? '').includes(SESSION + '='),
+            keynestCookieSent: (req.headers.cookie ?? '').includes('__Host-keynest-') };
           timeline.push(entry);
           const delay = path === '/api/v1/browser/login' ? delayLogin : 0;
           if (delay) delayLogin = 0;
@@ -1220,6 +1223,47 @@ async function main() {
       headers: { 'Content-Type': 'application/json', 'X-Keynest-Browser': '1' }, body: '{}' })).status);
     assert.equal(cleared, 204);
     assert.deepEqual(await cookies(), [], 'clear leaves no Keynest cookie');
+
+    // ADR-0021 in this mode: opening the activation link checks for a session, which leaves the five-minute bootstrap
+    // cookie that the API's /auth routes refuse. Both account-creation requests must go out without it. The CI stack has
+    // no mail server, so the proof is seeded by its digest, and the signup request gets the "no mail here" answer.
+    stage = 'SIGN_UP_LINK';
+    const newcomer = `csp-${randomUUID()}@example.invalid`, chosen = synthPassword('Cc7!');
+    const link = remember(proof(newcomer, 'NEW_ACCOUNT'));
+    await bootstrapRoom(1);
+    await a.goto(ORIGIN + '/verify-email#purpose=NEW_ACCOUNT&token=' + link, { waitUntil: 'networkidle0' });
+    await a.waitForSelector('#verification-password', { visible: true });
+    assert.ok(await a.evaluate(value => !location.href.includes(value) && !document.body.textContent.includes(value)
+      && !JSON.stringify([history.state, { ...sessionStorage }, { ...localStorage }]).includes(value), link), 'the link is not kept');
+    assert.ok((await cookies()).some(entry => entry.name === BOOTSTRAP), 'the browser holds a leftover cookie');
+    /** The one answer of an account-creation request, which the browser sent without any Keynest cookie. */
+    const anonymous = async (path, send) => {
+      const answer = a.waitForResponse(response => new URL(response.url()).pathname === path);
+      await send();
+      const status = (await answer).status();
+      const sent = timeline.filter(entry => entry.path === path);
+      assert.equal(sent.length, 1, 'sent once');
+      assert.ok(!sent[0].keynestCookieSent, 'sent without a Keynest cookie');
+      return status;
+    };
+    stage = 'SIGN_UP_ACTIVATE';
+    await fillIn(a, '#verification-password', chosen);await fillIn(a, '#verification-confirmation', chosen);
+    assert.equal(await anonymous('/api/v1/auth/registrations/activate', () => clickOn(a, '#verification-submit')), 204);
+    await a.waitForSelector('#verification-password', { hidden: true });
+    assert.ok(!(await cookies()).some(entry => entry.name === SESSION), 'activation signs nobody in');
+    const first = await call('POST', '/api/v1/auth/login', { body: JSON.stringify({ email: newcomer, password: chosen }),
+      headers: { 'Content-Type': 'application/json' } });
+    assert.equal(first.status, 200, 'the new account signs in with the chosen password');
+    remember(JSON.parse(first.text).token);
+    stage = 'SIGN_UP_REQUEST';
+    await clickOn(a, '.verification-links a[href*="auth=signup"]');
+    await a.waitForSelector('#auth-email', { visible: true });
+    await dialogSettled(a);
+    await fillIn(a, '#auth-email', `csp-${randomUUID()}@example.invalid`);
+    assert.equal(await anonymous('/api/v1/auth/registrations/request', () => clickOn(a, '[role="dialog"] button[type="submit"]')),
+      503, 'no mail server in CI');
+    assert.ok((await cookies()).some(entry => entry.name === BOOTSTRAP), 'the leftover cookie was there all along');
+    await a.goto(ORIGIN + '/', { waitUntil: 'networkidle0' });
 
     // #413 slice 8c: change the password and sign out every device from the Web, with two tabs signed in.
     stage = 'OWNER_PASSWORD';

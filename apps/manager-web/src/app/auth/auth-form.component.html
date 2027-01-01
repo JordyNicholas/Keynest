@@ -46,8 +46,6 @@
            aria-describedby="keynest-password-help"
            [disabled]="pending()" [ngModel]="password()" (ngModelChange)="password.set($event)" />
     <p id="keynest-password-help">Use your account password to sign in to this Keynest instance.</p>
-    } @else if (browserCookie) {
-      <p id="signup-unavailable">Account creation: {{ unavailableMessage }}</p>
     } @else {
       <p>We will email a verification link. Choose your password only after opening it; then sign in normally. Use one ASCII mailbox, without a display name or address list.</p>
     }
@@ -55,8 +53,8 @@
       <p role="status">{{ waiting() ? startingWait : mode() === 'signup' ? 'Requesting a verification link…' : 'Signing in…' }}</p>
     }
     <div class="auth-actions">
-      <button mat-flat-button type="submit" [disabled]="pending() || browserUnsupported || (browserCookie && mode() === 'signup')">{{ mode() === 'signup' ? 'Email verification link' : 'Sign in' }}</button>
-      @if (!browserCookie || mode() === 'signup') {
+      <button mat-flat-button type="submit" [disabled]="pending() || browserUnsupported">{{ mode() === 'signup' ? 'Email verification link' : 'Sign in' }}</button>
+      @if (offerSignup()) {
         <button mat-stroked-button type="button" (click)="switchMode()" [disabled]="pending()">{{ mode() === 'signup' ? 'Sign in instead' : 'Create an account' }}</button>
       }
     </div>

@@ -1560,6 +1560,11 @@ abstract class BrowserLifecycleHttpContract {
     // Anonymous account routes a cookie page uses stay open to it.
     assertThat(send(post(ApiPaths.REGISTRATION_REQUEST).header("Origin", ORIGIN).contentType("application/json")
       .content("{\"email\":\"someone@example.invalid\"}")).getContentAsString()).doesNotContain("bearer_from_browser");
+    var activation = send(post(ApiPaths.REGISTRATION_ACTIVATE).header("Origin", ORIGIN)
+      .header("sec-fetch-site", "same-origin").contentType("application/json")
+      .content("{\"token\":\"" + "A".repeat(43) + "\",\"newPassword\":\"" + PASSWORD + "\"}"));
+    assertThat(activation.getStatus()).as("an unknown activation link, without a cookie").isEqualTo(400);
+    assertThat(activation.getContentAsString()).contains("VERIFICATION_LINK_INVALID");
   }
 
   private java.time.Instant browserExpiry(UUID owner) {

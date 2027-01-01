@@ -16,7 +16,7 @@
       }
       @case ('sign-in') {
         <p id="connect-sign-in">An AI agent asks to connect to your Keynest. Sign in to see what it asks for. First check that the address in your browser is your Keynest.</p>
-        <kn-auth-form mode="signin" />
+        <kn-auth-form mode="signin" [offerSignup]="false" />
       }
       @case ('leaving') { <p role="status" id="connect-leaving">Going back to your agent. If nothing opens, return to it yourself.</p> }
       @case ('ready') {

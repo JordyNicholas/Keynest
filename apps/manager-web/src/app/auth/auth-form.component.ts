@@ -1,13 +1,14 @@
-import { Component, DestroyRef, ElementRef, Injector, afterNextRender, effect, inject, model, output, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, effect, inject, input, model, output, signal, untracked, viewChild } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { Subscription, timeout } from 'rxjs';
 import { API_BASE_URL } from '../injectionTokens';
 import { InlineErrorComponent } from '../pages/inline-error.component';
+import { anonymousRequest } from './anonymous-request';
 import { API_READY_SIGN_IN_AGAIN, API_STARTING_WAIT, API_STILL_STARTING, ApiStarting, apiStarting, untilApiReady } from './api-wake';
 import { AuthService } from './auth.service';
-import { BROWSER_SESSION_UNAVAILABLE, BROWSER_SESSION_UNSUPPORTED, BROWSER_SESSIONS_OFF, BrowserCodeStep, BrowserSessionService } from './browser-session.service';
+import { BROWSER_SESSION_UNSUPPORTED, BROWSER_SESSIONS_OFF, BrowserCodeStep, BrowserSessionService } from './browser-session.service';
 import { SECOND_FACTOR_ATTEMPTS, SecondFactorProof, SecondFactorStep, isSecondFactorAnswer, normalizedCode, normalizedRecoveryCode, secondFactorStep } from './second-factor';
 import { PASSKEY_REQUIRED_UNSUPPORTED, PASSKEY_UNSUPPORTED, Passkeys } from './passkey';
 
@@ -36,17 +37,18 @@ export class AuthFormComponent {
   private readonly browserSessions = inject(BrowserSessionService);
   private readonly passkeys = inject(Passkeys);
   private readonly destroyRef = inject(DestroyRef);
-  /** Browser-cookie builds (#413): sign-in uses the cookie session; signup is not available there yet. */
+  /** Browser-cookie builds (#413): sign-in uses the cookie session; signup sends no credentials at all. */
   readonly browserCookie = this.browserSessions.enabled;
   readonly insecureMessage = INSECURE_PAGE;
   readonly insecure = insecurePage(this.browserCookie, location);
   readonly browserUnsupported = this.browserCookie && !this.browserSessions.supported();
   readonly unsupportedMessage = BROWSER_SESSION_UNSUPPORTED;
-  readonly unavailableMessage = BROWSER_SESSION_UNAVAILABLE;
   private request?: Subscription;
   private attempt = 0;
   private requestToken = '';
   readonly mode = model<AuthMode>('signin');
+  /** Off where the page exists only to finish a sign-in, such as approving an agent. */
+  readonly offerSignup = input(true);
   readonly authenticated = output<void>();
   readonly email = signal('');
   readonly password = signal('');
@@ -80,7 +82,7 @@ export class AuthFormComponent {
     effect(() => {
       const token = this.auth.token();
       // A browser-cookie sign-in sets the session itself; its attempt counter drops late answers instead.
-      if (!this.browserCookie && this.pending() && token !== this.requestToken) untracked(() => this.cancel());
+      if ((!this.browserCookie || this.mode() === 'signup') && this.pending() && token !== this.requestToken) untracked(() => this.cancel());
     });
     this.destroyRef.onDestroy(() => this.cancel());
   }
@@ -95,7 +97,7 @@ export class AuthFormComponent {
       this.error.set('Enter a valid email address, such as name@example.com.');return;
     }
     if (this.mode() === 'signup') {
-      if (this.browserCookie) { this.error.set(BROWSER_SESSION_UNAVAILABLE);return; }
+      if (this.browserUnsupported) { this.error.set(BROWSER_SESSION_UNSUPPORTED);return; }
       this.requestSignup(email);return;
     }
     if (!this.password()) { this.error.set('Enter your Keynest password.');return; }
@@ -326,7 +328,7 @@ export class AuthFormComponent {
   private requestSignup(email: string): void {
     this.password.set('');this.pending.set(true);
     const attempt = ++this.attempt;this.requestToken = this.auth.token();
-    this.request = this.http.post(`${this.api}/auth/registrations/request`, { email }).pipe(timeout(20000)).subscribe({
+    this.request = this.http.post(`${this.api}/auth/registrations/request`, { email }, anonymousRequest(this.browserCookie)).pipe(timeout(20000)).subscribe({
       next: () => {
         if (attempt !== this.attempt || this.auth.token() !== this.requestToken) return;
         this.pending.set(false);this.email.set('');
