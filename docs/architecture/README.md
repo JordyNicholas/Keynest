@@ -78,6 +78,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0046 Fix refused rules](decisions/ADR-0046-fix-refused-rules.md) was **proposed** on January 1, 2027. When a website refuses a password, the owner says what its error said, and Keynest adds that to the item's own rules and shows what changed, without AI. Optionally an AI provider of the owner's choice fills in that form from the pasted error, and gets nothing else.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
