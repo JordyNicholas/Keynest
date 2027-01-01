@@ -106,6 +106,19 @@ async function act(page, selector, action) {
   }
 }
 const clickOn = (page, selector) => act(page, selector, element => element.click());
+
+/**
+ * Opens a section. Its heading's click lands nowhere if the page moves at that moment, for example while a tab comes back
+ * to the front, so the section is read back, and the heading clicked again only while it is still closed.
+ */
+async function unfold(page, details) {
+  const isOpen = () => page.$eval(details, node => node.open).catch(() => false);
+  for (let attempt = 1; !(await isOpen()); attempt++) {
+    assert.ok(attempt <= 3, 'section open');
+    await clickOn(page, `${details} > summary`);
+  }
+}
+
 async function fillIn(page, selector, value) {
   // A dialog can still move focus, or clear its fields, while typing starts; a fill never submits, so retry it once.
   for (let attempt = 1; ; attempt++) {
@@ -392,7 +405,7 @@ async function savedAiKey(a, b, { profile, email, owned, replacement, key, codeS
   stage = 'AI_KEY_DISK';
   await a.bringToFront();
   await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
-  await clickOn(a, '#ai-settings summary');
+  await unfold(a, '#ai-settings details');
   await settled(a, '#saved-key-add');
   await clickOn(a, '#saved-key-add');
   await fillIn(a, '#saved-key-value', aiKey);
@@ -456,10 +469,11 @@ async function savedAiKey(a, b, { profile, email, owned, replacement, key, codeS
 
   stage = 'AI_KEY_USE';
   await a.bringToFront();
-  await clickOn(a, '#ai-settings details + details summary');
+  await unfold(a, '#ai-settings details + details');
   await a.waitForSelector('kn-saved-key-note', { visible: true });
   await settled(a, 'kn-policy-explanation button[type="submit"]');
   assert.equal(await a.$('#provider-key'), null, 'no key field while the saved key is used');
+  stage = 'AI_KEY_USE_ASK';
   const used = answered(a, '/api/v1/ai/policy/explain');
   await clickOn(a, 'kn-policy-explanation button[type="submit"]');
   const usedAnswer = await used;
@@ -475,7 +489,7 @@ async function savedAiKey(a, b, { profile, email, owned, replacement, key, codeS
 /** Removes the saved key again. It stays until the agent has asked its questions, so those ran beside a real key. */
 async function removeAiKey(a, { owned }) {
   stage = 'AI_KEY_REMOVE';
-  await clickOn(a, '#ai-settings summary');
+  await unfold(a, '#ai-settings details');
   await settled(a, '.saved-key-remove');
   await clickOn(a, '.saved-key-remove');
   const removed = a.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/account/ai-keys/gemini/remove');
@@ -654,7 +668,7 @@ async function agentConnection(a, { frames, timeline, email, owned, replacement,
     stage = 'AGENT_DISCONNECT';
     await bootstrapRoom(2);
     await a.goto(ORIGIN + '/account', { waitUntil: 'networkidle0' });
-    await clickOn(a, '#connected-agents summary');
+    await unfold(a, '#connected-agents details');
     await settled(a, '.agent-disconnect');
     assert.ok((await a.$eval('#agents-list', node => node.textContent)).includes('Claude Code'), 'the connection is listed');
     await fitsAPhone(a, ['#agents-list', '.agent-disconnect']);
