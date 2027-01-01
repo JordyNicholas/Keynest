@@ -21,9 +21,5 @@ jobs:
           node-version: "22"
       - run: cd apps/manager-web && npm ci --no-audit --no-fund >/dev/null && npm run build >/dev/null
       - run: node tmp-layout/shots.mjs apps/manager-web/dist/manager-web/browser "$(which google-chrome)"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: shots
-          path: shots
-          retention-days: 3
+      # Made-up data only. Printed, so that they can be read from the job's log.
+      - run: cd shots && for f in *.webp; do base64 -w 6000 "$f" | sed "s|^|PIC $f |"; done
