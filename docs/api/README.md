@@ -50,7 +50,7 @@ See [expiry inputs](../manager/vault.md#additive-api-contract), [native backup a
 
 ## Run tokens
 
-For [`keynest run`](../architecture/decisions/ADR-0043-keynest-run.md). Only the API is built so far. Off unless `KEYNEST_RUN_TOKENS_ENABLED=true`. Every answer is `no-store`, and a refusal is `{"error":"<code>"}`.
+For [`keynest run`](../architecture/decisions/ADR-0043-keynest-run.md). The API and the page are built; the command is not yet. Off unless `KEYNEST_RUN_TOKENS_ENABLED=true`. Every answer is `no-store`, and a refusal is `{"error":"<code>"}`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |

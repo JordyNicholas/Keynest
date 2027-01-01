@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — December 31, 2026 (America/Sao_Paulo; #620, owner decision D43). It is step 3 of the [AI plan](ADR-0038-ai-plan.md) (owner decision D37) and roadmap item C8, and it carries the [ADR-0020](ADR-0020-agent-trust-boundaries.md) amendment that owner decision D4 asks for first. It is a new feature and a security update, so each of the four build steps also needs the owner's yes before it merges. **Build step 1, the API, is built** (migration V34); steps 2 to 4 are not, so there is no page and no command yet.
+**Accepted** — December 31, 2026 (America/Sao_Paulo; #620, owner decision D43). It is step 3 of the [AI plan](ADR-0038-ai-plan.md) (owner decision D37) and roadmap item C8, and it carries the [ADR-0020](ADR-0020-agent-trust-boundaries.md) amendment that owner decision D4 asks for first. It is a new feature and a security update, so each of the four build steps also needs the owner's yes before it merges. **Built:** step 1, the API (migration V34), and step 2, the page in Manager Web. There is no command yet (steps 3 and 4).
 
 **Owner decision, December 31, 2026 (D43).** The maintainer summarized the design: a token reads only the items the owner picks, for at most 90 days; changing the password or signing out everywhere ends every token; someone who steals a token can read its items from anywhere until it expires or is revoked; it goes ahead of milestone 3 and the owner's own AI model in the plan; it stays off until turned on; and each of the four parts still needs the owner's yes. The maintainer suggested accepting it. The owner answered: "Accept the design".
 

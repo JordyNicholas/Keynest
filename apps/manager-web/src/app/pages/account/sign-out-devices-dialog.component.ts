@@ -10,10 +10,11 @@ import { AuthService } from '../../auth/auth.service';
 import { BrowserSessionService } from '../../auth/browser-session.service';
 import { API_BASE_URL } from '../../injectionTokens';
 import { InlineErrorComponent } from '../inline-error.component';
+import { RunTokensEndingComponent } from '../run-tokens/run-tokens-ending.component';
 
 @Component({
   selector: 'kn-sign-out-devices-dialog',
-  imports: [MatButtonModule, MatDialogModule, MatSnackBarModule, InlineErrorComponent],
+  imports: [MatButtonModule, MatDialogModule, MatSnackBarModule, InlineErrorComponent, RunTokensEndingComponent],
   templateUrl: './sign-out-devices-dialog.component.html',
   styleUrls: ['../page-shared.css', './sign-out-devices-dialog.component.css'],
 })

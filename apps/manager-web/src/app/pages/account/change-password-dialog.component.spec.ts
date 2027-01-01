@@ -11,6 +11,7 @@ import { BrowserOwnerOperation, BrowserSessionService } from '../../auth/browser
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ChangePasswordDialogComponent } from './change-password-dialog.component';
 import { watchStorageWrites } from '../../../testing/storage-writes';
+import { giveRunTokens, runTokensStub } from '../../../testing/run-tokens';
 
 describe('Change account password dialog', () => {
   let closing: Subject<void>;
@@ -19,7 +20,7 @@ describe('Change account password dialog', () => {
     email: 'synthetic@example.invalid', expiresAt: new Date(Date.now() + 86400000).toISOString() });
   beforeEach(() => {
     closing = new Subject<void>();
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+    TestBed.configureTestingModule({ providers: [runTokensStub(), provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
       { provide: API_BASE_URL, useValue: '/api/v1' },
       { provide: MatDialogRef, useValue: { beforeClosed: () => closing, close: vi.fn(), disableClose: false } },
     ] });
@@ -34,6 +35,11 @@ describe('Change account password dialog', () => {
     const submit = () => { fill();fixture.componentInstance.submit(new Event('submit')); };
     return { fixture, fields, fill, submit, component: fixture.componentInstance, http: TestBed.inject(HttpTestingController) };
   }
+
+  it('says that it ends the run tokens too', () => {
+    giveRunTokens(2);
+    expect(open().fixture.nativeElement.textContent).toContain('ends your 2 run tokens');
+  });
 
   it('keeps proof hidden with accessible labels and a Show/Hide choice, and cancels without writing', () => {
     const { fixture, fields, fill, http } = open();fill();
@@ -135,7 +141,7 @@ describe('ChangePasswordDialogComponent in browser-cookie builds', () => {
   let answer: (result: BrowserOwnerOperation) => void;
   beforeEach(() => {
     operation = vi.fn().mockImplementation(() => new Promise<BrowserOwnerOperation>(resolve => { answer = resolve; }));
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+    TestBed.configureTestingModule({ providers: [runTokensStub(), provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
       { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' },
       { provide: BrowserSessionService, useValue: { changePassword: operation } },
       { provide: MatDialogRef, useValue: { beforeClosed: () => new Subject<void>(), close: vi.fn(), disableClose: false } },
