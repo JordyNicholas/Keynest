@@ -11,8 +11,6 @@ export const BROWSER_SESSION_CHANNEL = 'keynest.browser-session';
 export const BROWSER_SESSION_LOCK = 'keynest.browser-session';
 type Notice = 'signed-in' | 'signed-out';
 
-/** Message for a feature whose API route does not accept browser-session authority yet (#413). */
-export const BROWSER_SESSION_UNAVAILABLE = 'Not available in browser-session mode yet.';
 /**
  * Shown when the bootstrap is refused without a browser lifecycle code (`off`). The API answers a disabled browser route
  * like any unknown route (`401 authentication_required`, or a plain CORS `403` behind a TLS-terminating proxy), and an

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // Browser-only authority fixture, not mailbox receipt. Raw proofs stay in this process/page, never SQL or logs.
-function proof(email, purpose, session) {
+export function proof(email, purpose, session) {
   const token = randomBytes(32).toString('base64url');
   const args = [fileURLToPath(new URL('../../../scripts/disposable_verification.py', import.meta.url)), '--disposable',
     '--email', email, '--digest', createHash('sha256').update(token).digest('hex'), '--purpose', purpose];

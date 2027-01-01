@@ -90,7 +90,7 @@ describe('Approval page for an AI agent (ADR-0044)', () => {
 
   it('signs in on the page itself, names no agent before that, and then checks the same request', async () => {
     await offered({ signedIn: false });
-    expect(host.querySelector('kn-auth-form')).not.toBeNull();expect(text()).not.toContain('Claude');
+    expect(host.querySelector('kn-auth-form')).not.toBeNull();expect(text()).not.toContain('Claude');expect(text()).not.toContain('Create an account');
     http.expectNone(CHECK);
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'synthetic-csrf');await settle();
     const request = http.expectOne(CHECK);
