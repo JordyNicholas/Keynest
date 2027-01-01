@@ -87,6 +87,8 @@ class SecurityEventTest {
     assertThat(
       SecurityEvent.request(ID, now, Action.AI_POLICY_EXPLAIN, Outcome.ERROR, 502, null, "AI_UNAVAILABLE").result())
       .isEqualTo("AI_UNAVAILABLE");
+    assertThat(SecurityEvent.request(ID, now, Action.AI_BREACH_READ, Outcome.SUCCESS, 200, null, "NOT_USABLE").result())
+      .isEqualTo("NOT_USABLE");
     assertThatThrownBy(() -> SecurityEvent.request(ID, now, Action.VAULT_LIST, Outcome.SUCCESS, 200, null, "FOUND"))
       .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(

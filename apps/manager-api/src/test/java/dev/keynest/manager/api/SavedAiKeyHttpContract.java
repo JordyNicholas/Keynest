@@ -137,6 +137,13 @@ abstract class SavedAiKeyHttpContract {
     }
 
     @Override
+    public dev.keynest.manager.ai.BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
+      calls.incrementAndGet();
+      seen(credential);
+      return null;
+    }
+
+    @Override
     public KeyCheck check(ProviderCredential credential) {
       checks.incrementAndGet();
       seen(credential);

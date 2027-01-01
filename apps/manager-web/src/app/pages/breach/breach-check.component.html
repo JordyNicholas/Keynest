@@ -1,0 +1,136 @@
+<p class="back"><a routerLink="/overview">Back to Overview</a></p>
+<h1 class="page-title">Check a breach</h1>
+<p class="page-lede">Did a company tell you that it was breached? See which of your saved logins it affects.</p>
+<p class="warning" role="note"><strong>Fake breach emails are common.</strong> Don’t use a link or phone number from the email.
+  The links on this page come from Keynest, never from the email.</p>
+
+@if (ai.breachHelper()) {
+  <section class="step" aria-labelledby="breach-email">
+    <h2 id="breach-email">Read the email with AI <span class="optional">(optional)</span></h2>
+    @if (!cleaned()) {
+      <p id="breach-paste-hint">Paste the email’s text. Keynest first takes out private details and shows you what is left. Nothing
+        goes to an AI provider until you press Read.</p>
+      <label for="breach-paste">The breach email</label>
+      <textarea #paste id="breach-paste" name="notice" rows="8" spellcheck="false" autocomplete="off" aria-describedby="breach-paste-hint"
+                [attr.maxlength]="maxPaste" [disabled]="busy()"></textarea>
+      <button type="button" mat-stroked-button id="breach-clean" [disabled]="busy()" (click)="clean()">Take out private details</button>
+    } @else {
+      <label for="breach-send">This is what will be sent. You can delete more.</label>
+      <textarea #sending id="breach-send" name="cleaned" rows="10" spellcheck="false" autocomplete="off" aria-describedby="breach-removed"
+                [value]="cleaned()!.text" [disabled]="busy()" (input)="typed(sending.value)"></textarea>
+      <p id="breach-removed">{{ removed() }} Names, postal addresses and unusual codes can still be there, so read it and delete what you
+        don’t want to send.</p>
+      @if (cleaned()!.unreadItems; as unread) {
+        <p class="caution">Keynest couldn’t open {{ unread === 1 ? '1 saved item' : unread + ' saved items' }}, so {{ unread === 1 ? 'its username' : 'their usernames' }}
+          may still be in the text.</p>
+      }
+      @if (tooLong()) { <p class="caution" role="status">This is {{ length() }} characters long. Shorten it to {{ cleaned()!.sendLimit }}: the
+        part that says what happened is enough.</p> }
+      @if (ai.providers().length > 1) {
+        <label>AI provider
+          <select name="aiProvider" [disabled]="busy()" (change)="chooseProvider($any($event.target).value)">
+            @if (!ai.chosen()) { <option value="" selected disabled>Choose a provider</option> }
+            @for (option of ai.providers(); track option.id) {
+              <option [value]="option.id" [selected]="option.id === ai.chosen()?.id">{{ option.name }}</option>
+            }
+          </select>
+        </label>
+      }
+      @if (ai.chosen(); as provider) {
+        <kn-ai-provider-notice [provider]="provider" />
+        <p class="not-tested">Nobody has tested reading breach emails with a real key yet, so check what it fills in.</p>
+        @if (savedKey(); as key) {
+          <kn-saved-key-note [key]="key" [disabled]="busy()" (another)="useAnotherKey()" />
+        } @else {
+          <form class="key-form" autocomplete="off" (submit)="$event.preventDefault()">
+            <label>Your {{ providerName() }} API key
+              <input #aiKey knProviderKey name="aiKey" aria-describedby="breach-key-hint" [disabled]="busy()" />
+            </label>
+          </form>
+          @if (savedKeys.forChosen()) {
+            <button type="button" mat-stroked-button id="breach-use-saved-key" [disabled]="busy()" (click)="useSavedKey()">Use your saved key</button>
+          }
+          <p id="breach-key-hint" class="hint">Keynest uses your key for this one request and doesn’t keep it.</p>
+        }
+        <p class="what-is-sent">Only the text in the box goes to {{ providerName() }}, with your key. It can tell {{ providerName() }} that you have
+          an account with this company. Nothing from your Vault goes with it.</p>
+      }
+      <div class="row">
+        <button #ask type="button" mat-stroked-button id="breach-read" [disabled]="busy() || tooLong()" (click)="read()">Read the email</button>
+        <button type="button" mat-button id="breach-again" [disabled]="busy()" (click)="startAgain()">Paste another email</button>
+      </div>
+    }
+    <p class="progress" role="status">{{ working() }}</p>
+    @if (noticeError(); as message) { <p class="error" role="alert">{{ message }}</p> }
+  </section>
+}
+
+<section class="step" aria-labelledby="breach-details">
+  <h2 #details id="breach-details" tabindex="-1">Which company, and when?</h2>
+  @if (reading(); as read) {
+    <div class="from-email" role="note">
+      <p>{{ reader() }} filled these in from the email. Compare them with it before you search.</p>
+      @for (line of advice(); track line) { <p>{{ line }}</p> }
+    </div>
+  }
+  <form id="breach-search" (submit)="$event.preventDefault(); search()">
+    <label>Website, such as example.com
+      <input #sites name="sites" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="600" [disabled]="searching()" />
+    </label>
+    <label>Company name
+      <input #companies name="companies" type="text" autocomplete="off" maxlength="600" [disabled]="searching()" />
+    </label>
+    <p class="hint">Either one is enough, and both find more. Separate several with commas.</p>
+    <label>Last day of the breach
+      <input #lastDay name="lastDay" type="date" aria-describedby="breach-date-hint" [max]="today()" [disabled]="searching()" />
+    </label>
+    <p id="breach-date-hint" class="hint">{{ dateHint() || 'The last day that someone could have taken the data. Leave it empty if you don’t know.' }}</p>
+    <button type="submit" mat-flat-button [disabled]="searching()">Find my logins</button>
+  </form>
+  <p class="progress" role="status">{{ searching() ? 'Searching your Vault…' : '' }}</p>
+  @if (searchError(); as message) { <p class="error" role="alert">{{ message }}</p> }
+</section>
+
+@if (report(); as found) {
+  <section class="step" aria-labelledby="breach-result">
+    <h2 #result id="breach-result" tabindex="-1">{{ heading() }}</h2>
+    <p>Searched for {{ searchedFor() }}{{ found.searched.lastDay ? ', with ' + day(found.searched.lastDay) + ' as the last day' : ', with no date' }}.</p>
+    @if (!found.affected.length) {
+      <p>This doesn’t mean that you have no account there. Try another name the company uses, or the address you sign in at.</p>
+    }
+    @for (group of groups(); track group.title) {
+      <h3>{{ group.title }}</h3>
+      @if (group.note) { <p>{{ group.note }}</p> }
+      <ul class="vault-list" [attr.data-match]="group.match">
+        @for (item of group.items; track item.id) {
+          <li [attr.data-status]="item.status">
+            <div><strong>{{ item.label }}</strong>@if (item.username) { <span>{{ item.username }}</span> }
+              @if (kindOf(item.kind) !== 'login') { <span>{{ kindText[kindOf(item.kind)].name }}</span> }</div>
+            <p class="advice">{{ adviceFor(item) }}</p>
+            @if (item.status !== 'CHANGED_SINCE') {
+              <div class="actions">
+                @if (item.changePasswordUrl) { <kn-change-password-link [url]="item.changePasswordUrl" /> }
+                <a [routerLink]="['/vault', 'rotate', item.id]">Save the new one in Keynest<span class="kn-sr-only"> for {{ item.label }}</span></a>
+              </div>
+            }
+            @if (item.sharedWith.length) {
+              <p class="shared-title">{{ item.sharedWith.length === 1 ? 'Another item has' : item.sharedWith.length + ' other items have' }} the same password or secret. Change it there too:</p>
+              <ul class="shared">
+                @for (other of item.sharedWith; track other.id) {
+                  <li><a [routerLink]="['/vault', 'rotate', other.id]">{{ other.label }}</a>@if (other.changePasswordUrl) { <kn-change-password-link [url]="other.changePasswordUrl" /> }</li>
+                }
+              </ul>
+            }
+          </li>
+        }
+      </ul>
+    }
+    @if (found.uncheckedCount) {
+      <p class="caution">Keynest couldn’t read {{ found.uncheckedCount === 1 ? '1 item' : found.uncheckedCount + ' items' }}, so it can’t tell whether the breach affects
+        {{ found.uncheckedCount === 1 ? 'it' : 'them' }}. Ask whoever runs Keynest to check the vault.</p>
+    }
+    @if (found.notComparedCount) {
+      <p class="caution">Keynest couldn’t open {{ found.notComparedCount === 1 ? '1 item' : found.notComparedCount + ' items' }} to look for a shared password.</p>
+    }
+  </section>
+}

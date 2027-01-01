@@ -1,6 +1,7 @@
 package dev.keynest.manager.api;
 
 import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.ai.AiBreachNoticeController;
 import dev.keynest.manager.ai.AiExplanationController;
 import dev.keynest.manager.ai.AiRulesSuggestionController;
 import dev.keynest.manager.auth.AuthController;
@@ -8,6 +9,7 @@ import dev.keynest.manager.auth.BootstrapController;
 import dev.keynest.manager.policy.AccountPasswordPolicyController;
 import dev.keynest.manager.policy.SiteRulesController;
 import dev.keynest.manager.tools.ToolsController;
+import dev.keynest.manager.vault.VaultBreachController;
 import dev.keynest.manager.vault.VaultController;
 import dev.keynest.manager.vault.VaultHealthController;
 import dev.keynest.manager.vault.PolicyImpactController;
@@ -102,6 +104,10 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.VAULT_SITE_RULES, SiteRulesController.class, "lookup", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_RULES_SUGGEST, AiRulesSuggestionController.class, "suggest", Access.AUTHENTICATED),
+    // ADR-0045: a pasted breach notice, and the saved items a breach affects.
+    new Route("POST", ApiPaths.AI_BREACH_CLEAN, AiBreachNoticeController.class, "clean", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.AI_BREACH_READ, AiBreachNoticeController.class, "read", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.VAULT_BREACH_CHECK, VaultBreachController.class, "check", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW, PolicyImpactController.class, "preview",
       Access.AUTHENTICATED),
     // ADR-0029: the code step proves itself with its challenge; the account routes need a signed-in owner.
@@ -168,6 +174,8 @@ public class RouteAccessCatalog {
     "POST " + ApiPaths.ACCOUNT_PASSWORD_POLICY_CONVERT,
     // ADR-0039: the impact preview (counts only, charged to the reveal budget) and rules suggested from pasted text.
     "POST " + ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW, "POST " + ApiPaths.AI_RULES_SUGGEST,
+    // ADR-0045: reading a pasted breach notice, and the breach check, which opens items in memory like the report.
+    "POST " + ApiPaths.AI_BREACH_CLEAN, "POST " + ApiPaths.AI_BREACH_READ, "POST " + ApiPaths.VAULT_BREACH_CHECK,
     // Site rules for an item URL (ADR-0030 §7) read the pinned site list and the account's rules; they store nothing.
     "POST " + ApiPaths.VAULT_SITE_RULES,
     // Owner email verification (slice 8b) uses the typed browser path bound to the initiating session.

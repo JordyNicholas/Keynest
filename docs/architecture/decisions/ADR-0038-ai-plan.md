@@ -18,7 +18,7 @@ This is a plan, not a build. It orders the AI and agent work and fixes the rules
 
 **Amended by [ADR-0044](ADR-0044-read-only-agent-tools.md) (owner decision D44, December 31, 2026).** Step 4 is designed there, on the MCP specification of 2026-07-28, also answering 2025-11-25, and adds websites' published password rules to what an agent may read.
 
-**Order changed (owner decision D45, December 31, 2026).** A helper for breach notices, from [the ranked list](../../design/ai/next-features.md), is built ahead of the accepted order. Work already under way on AI providers and `keynest run` continues beside it. It needs its own ADR.
+**Order changed (owner decision D45, December 31, 2026).** A helper for breach notices, from [the ranked list](../../design/ai/next-features.md), is built ahead of the accepted order. Work already under way on AI providers and `keynest run` continues beside it. It is designed and built in [ADR-0045](ADR-0045-breach-helper.md).
 
 ## Context
 

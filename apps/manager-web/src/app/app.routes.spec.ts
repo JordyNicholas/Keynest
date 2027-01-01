@@ -52,7 +52,7 @@ describe('Manager entry routes', () => {
     TestBed.inject(HttpTestingController).expectNone(() => true);
   });
 
-  for (const path of ['/overview', '/vault', '/vault/new', '/vault/edit/sample', '/vault/rotate/sample',
+  for (const path of ['/overview', '/breach', '/vault', '/vault/new', '/vault/edit/sample', '/vault/rotate/sample',
     '/account', '/account?returnTo=%2Fvault', '/account?ai=policy-explanation#ai-settings',
     '/tools', '/tools?tool=check#check', '/tools/generate', '/tools/check', '/status', '/policy-explanation', '/unknown']) {
     it(`returns anonymous ${path} visits to the landing page without workspace content or requests`, async () => {

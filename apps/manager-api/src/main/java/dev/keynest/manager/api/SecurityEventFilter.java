@@ -116,6 +116,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.VAULT_RECOVER;
       if (ApiPaths.VAULT_HEALTH.equals(path))
         return Action.VAULT_HEALTH_CHECK;
+      if (ApiPaths.VAULT_BREACH_CHECK.equals(path))
+        return Action.VAULT_BREACH_CHECK;
       if (ApiPaths.VAULT_EXPORT_PREVIEW.equals(path))
         return Action.VAULT_EXPORT_PREVIEW;
       if (ApiPaths.VAULT_EXPORT_DOWNLOAD.equals(path))
@@ -124,6 +126,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.AI_POLICY_EXPLAIN;
       if (ApiPaths.AI_RULES_SUGGEST.equals(path))
         return Action.AI_RULES_SUGGEST;
+      if (ApiPaths.AI_BREACH_READ.equals(path))
+        return Action.AI_BREACH_READ;
       if (ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW.equals(path))
         return Action.ACCOUNT_POLICY_PREVIEW;
       if (ApiPaths.REGISTRATION_REQUEST.equals(path))

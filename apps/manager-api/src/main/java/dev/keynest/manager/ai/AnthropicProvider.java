@@ -98,6 +98,12 @@ public final class AnthropicProvider implements AiProvider, AutoCloseable {
       credential);
   }
 
+  @Override
+  public BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
+    return BreachFields.read(
+      call(BreachFields.INSTRUCTIONS, BreachFields.input(cleaned), BreachFields.schema(), credential), credential);
+  }
+
   private JsonNode call(String instructions, String input, Map<String, Object> schema, ProviderCredential credential) {
     if (!configured())
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);

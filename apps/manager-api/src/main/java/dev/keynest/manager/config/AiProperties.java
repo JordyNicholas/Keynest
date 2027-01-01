@@ -16,6 +16,8 @@ public class AiProperties {
   private String anthropicModel = "";
   /** ADR-0039 §2: rules suggested from pasted text; also needs {@link #isEnabled()}. */
   private boolean rulesSuggestEnabled;
+  /** ADR-0045 §6: pasted breach notices read with AI; also needs {@link #isEnabled()}. */
+  private boolean breachHelperEnabled;
   /** ADR-0041 §6: owners may save their own provider key; also needs {@link #isEnabled()} and browser sessions. */
   private boolean savedKeysEnabled;
   public boolean isEnabled() {
@@ -34,6 +36,17 @@ public class AiProperties {
   }
   public void setRulesSuggestEnabled(boolean rulesSuggestEnabled) {
     this.rulesSuggestEnabled = rulesSuggestEnabled;
+  }
+  /** Whether a pasted breach notice can be read with AI: both switches are on (ADR-0045 §6). */
+  public boolean breachHelperOffered() {
+    return enabled && breachHelperEnabled;
+  }
+
+  public boolean isBreachHelperEnabled() {
+    return breachHelperEnabled;
+  }
+  public void setBreachHelperEnabled(boolean breachHelperEnabled) {
+    this.breachHelperEnabled = breachHelperEnabled;
   }
   /** Whether owners may save and use a saved provider key: both switches are on (ADR-0041 §6). */
   public boolean savedKeysOffered() {

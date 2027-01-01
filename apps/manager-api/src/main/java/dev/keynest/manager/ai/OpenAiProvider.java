@@ -137,6 +137,12 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
       credential);
   }
 
+  @Override
+  public BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
+    return BreachFields.read(call(BreachFields.INSTRUCTIONS, BreachFields.input(cleaned), "keynest_breach_notice",
+      BreachFields.schema(), credential), credential);
+  }
+
   /**
    * One bounded Responses call with a strict JSON schema: no tools, no storage, no streaming, reasoning off where the
    * model allows it, bounded output tokens and a 32 KiB body. Answers the single JSON object the schema describes;

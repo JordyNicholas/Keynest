@@ -32,7 +32,8 @@ class CentralAuthenticationFilterTest {
       {"POST", ApiPaths.VAULT_BATCH_DELETE}, {"POST", ApiPaths.VAULT_HEALTH}, {"GET", ApiPaths.ACCOUNT_PASSWORD_POLICY},
       {"PUT", ApiPaths.ACCOUNT_PASSWORD_POLICY}, {"POST", ApiPaths.AI_EXPLAIN}, {"POST", ApiPaths.AI_RULES_SUGGEST},
       {"POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW}, {"POST", ApiPaths.OWNER_VERIFICATION_REQUEST},
-      {"POST", ApiPaths.OWNER_VERIFICATION_CONFIRM}})
+      {"POST", ApiPaths.OWNER_VERIFICATION_CONFIRM}, {"POST", ApiPaths.AI_BREACH_CLEAN},
+      {"POST", ApiPaths.AI_BREACH_READ}, {"POST", ApiPaths.VAULT_BREACH_CHECK}})
       assertThat(
         catalog.cookieAuthority(allowed[0], org.springframework.http.server.PathContainer.parsePath(allowed[1])))
         .as(allowed[0] + " " + allowed[1]).isTrue();
@@ -41,9 +42,10 @@ class CentralAuthenticationFilterTest {
       {"GET", ApiPaths.VAULT_RESTORE_APPLY}, {"PATCH", ApiPaths.VAULT_BATCH_DELETE}, {"GET", ApiPaths.VAULT_HEALTH},
       {"POST", "/api/v1/tools/seal"}, {"POST", "/api/v1/tools/open"}, {"POST", ApiPaths.ACCOUNT_PASSWORD_POLICY},
       {"POST", ApiPaths.AUTH_LOGOUT_ALL}, {"POST", ApiPaths.AUTH_PASSWORD_CHANGE}, {"POST", ApiPaths.AUTH_ME},
-      {"GET", ApiPaths.AI_EXPLAIN}, {"GET", ApiPaths.AI_RULES_SUGGEST},
-      {"GET", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW}, {"GET", ApiPaths.OWNER_VERIFICATION_REQUEST},
-      {"POST", ApiPaths.REGISTRATION_ACTIVATE}, {"GET", "/api/v1/unclassified"}})
+      {"GET", ApiPaths.AI_EXPLAIN}, {"GET", ApiPaths.AI_RULES_SUGGEST}, {"GET", ApiPaths.AI_BREACH_READ},
+      {"GET", ApiPaths.VAULT_BREACH_CHECK}, {"GET", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW},
+      {"GET", ApiPaths.OWNER_VERIFICATION_REQUEST}, {"POST", ApiPaths.REGISTRATION_ACTIVATE},
+      {"GET", "/api/v1/unclassified"}})
       assertThat(
         catalog.cookieAuthority(refused[0], org.springframework.http.server.PathContainer.parsePath(refused[1])))
         .as(refused[0] + " " + refused[1]).isFalse();

@@ -74,6 +74,8 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0044 Read-only agent tools over MCP](decisions/ADR-0044-read-only-agent-tools.md) was **accepted** on December 31, 2026 (#622, step 4 of ADR-0038, following ADR-0020; owner decision D44). An owner approves an AI agent in Manager Web and can disconnect it; the agent reads only public password rules, never the Vault. Off by default. Nothing is built yet.
 
+[0045 Breach helper](decisions/ADR-0045-breach-helper.md) was **built** on December 31, 2026 (owner decision D45). The owner enters a company or website and the day of a breach, and sees which saved logins it affects, whether each changed since and where else its password is used, without AI. Optionally an AI provider fills in that form from a pasted breach email, after Keynest takes private details out and shows what is left. Off by default. Not yet tested with a real provider.
+
 ## Proposed decisions
 
 None is open.
