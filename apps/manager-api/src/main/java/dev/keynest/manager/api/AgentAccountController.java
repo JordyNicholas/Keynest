@@ -131,6 +131,7 @@ public class AgentAccountController {
       case PASSKEY_REQUIRED -> error(403, "AGENT_PASSKEY_REQUIRED");
       case SECOND_STEP_NEEDED -> error(403, "AGENT_SECOND_STEP_NEEDED");
       case CLOSED -> error(403, "AGENT_APPROVAL_CLOSED");
+      case LIMITED -> PasswordAttemptsLimited.builder(result.retryAfter()).body(Map.of("error", "RATE_LIMITED"));
       case TOO_MANY -> error(409, "AGENT_TOO_MANY_CONNECTIONS");
       case SESSION_REQUIRED -> error(401, "AGENT_SESSION_ENDED");
       case INVALID -> error(400, "AGENT_INVALID_REQUEST");

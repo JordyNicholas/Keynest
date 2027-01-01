@@ -97,6 +97,17 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 
 **Step 5** adds five fixed destinations in the same way as step 3: `api.grok.com`, `api.together.ai`, `api.fireworks.ai`, `api.cerebras.ai` and `api.z.ai`. The same tests run over them (`AiCatalogTest`, `AiHostedProvidersIntegrationTest`, `ChatProviderTest`, `OpenAiProviderTest`, `AiKeyCheckTest`). Where a page asks for something the others don't, such as the schema in the instructions, a test shows that only that provider gets it, and every answer passes the same checks. No key is sent to Z.ai before its first use. No live provider was asked.
 
+**Amended by [ADR-0045](ADR-0045-breach-helper.md) (owner decision D45, December 31, 2026).** The scalar-projection rule gains a second free-text field, a breach email the owner pasted with private details taken out, and the answer may hold names that stand in that text. No new destination. Its evidence:
+
+| Scenario | Evidence |
+| --- | --- |
+| Disabled (either switch off), anonymous, invalid body or key, over budget | `AiBreachNoticeIntegrationTest`, `AiRulesSuggestionDisabledIntegrationTest`, and `AiCoreTest` for the shared admission: a fixed error with zero provider calls |
+| Input | Links, email addresses, saved usernames, long numbers, codes and greeting names are gone from twelve made-up emails and from hard inputs, and cleaning again changes nothing (`BreachNoticeCleanerTest`); a text that isn't clean reaches no provider (`AiBreachNoticeIntegrationTest`); each adapter sends exactly the text in a delimited data block (`OpenAiProviderTest`, `GeminiProviderTest`, `AnthropicProviderTest`, `ChatProviderTest`), a server of the operator's own included (`AiOwnServerIntegrationTest`) |
+| Output | Strict fixed fields; a wrong type, value or field, a name over 100 characters or the key is refused (`BreachFieldsTest`); a name, site or year that doesn't stand in the sent text is dropped (`AiBreachNoticeIntegrationTest`) |
+| What the owner sees | The exact text before it goes, in a box that is what is sent, and the search only on the owner's press (`breach-check.component.spec.ts`) |
+| Logs | The T11 canary covers a pasted email, a searched company and a refused answer at TRACE (`SecretCanaryLoggingHttpContract`) |
+| Live provider | None. The [success test](../../design/ai/breach-helper-success-test.md) needs the owner's key, and the page says that nobody has tested it |
+
 ## Context and observed source
 
 At `24727e837d771e247230f41e78ab17128f4ee1ec`, [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) governs authenticated, default-off explanation of one built-in policy. [AiExplanationService](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/AiExplanationService.java), [PolicyFacts](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/PolicyFacts.java) and [OpenAiProvider](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/OpenAiProvider.java) implement a scalar projection, request-scoped credential and fixed HTTPS destination. The [backend contract](../../api/policy-explanations.md) records mock tests and remaining live-provider verification. The Account settings explanation UI exists; it is not an agent gateway or policy-editing capability.

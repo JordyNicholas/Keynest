@@ -13,6 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -29,13 +30,16 @@ public class AgentApprovals {
   static final Duration CODE_LIFETIME = Duration.ofSeconds(60);
 
   public enum Outcome {
-    APPROVED, WRONG_PASSWORD, WRONG_CODE, WRONG_PASSKEY, CODE_ALREADY_USED, PASSKEY_REQUIRED, SECOND_STEP_NEEDED, CLOSED, TOO_MANY, SESSION_REQUIRED, INVALID, BUSY, UNAVAILABLE
+    APPROVED, WRONG_PASSWORD, WRONG_CODE, WRONG_PASSKEY, CODE_ALREADY_USED, PASSKEY_REQUIRED, SECOND_STEP_NEEDED, CLOSED, LIMITED, TOO_MANY, SESSION_REQUIRED, INVALID, BUSY, UNAVAILABLE
   }
 
-  /** The complete address to go back to and the new connection, only when approved. */
-  public record Result(Outcome outcome, String location, UUID connection) {
+  /**
+   * The complete address to go back to and the new connection, only when approved. {@code retryAfter}, in seconds, only
+   * when this session gave too many wrong passwords.
+   */
+  public record Result(Outcome outcome, String location, UUID connection, String retryAfter) {
     private static Result of(Outcome outcome) {
-      return new Result(outcome, null, null);
+      return new Result(outcome, null, null, null);
     }
 
     /** Never the location: it holds the one-time code. */
@@ -87,6 +91,9 @@ public class AgentApprovals {
       } catch (ResponseStatusException refused) {
         int status = refused.getStatusCode().value();
         takeBack = status != 403;
+        // Too many wrong passwords in this session, on any route; this one wasn't looked at (ADR-0033 §2).
+        if (status == 429)
+          return new Result(Outcome.LIMITED, null, null, refused.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
         return Result.of(status == 403
           ? Outcome.WRONG_PASSWORD
           : PasswordHashingService.isBusy(refused)
@@ -106,7 +113,8 @@ public class AgentApprovals {
           Stored stored = step.proven().approved();
           yield stored == null
             ? Result.of(Outcome.TOO_MANY)
-            : new Result(Outcome.APPROVED, requests.approvedLocation(request, stored.code()), stored.connection());
+            : new Result(Outcome.APPROVED, requests.approvedLocation(request, stored.code()), stored.connection(),
+              null);
         }
         case WRONG -> {
           takeBack = false;

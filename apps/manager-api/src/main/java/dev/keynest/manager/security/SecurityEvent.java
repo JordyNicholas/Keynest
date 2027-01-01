@@ -42,7 +42,8 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     "AI_CREDENTIAL_REQUIRED", "AI_CREDENTIAL_INVALID", "AI_RATE_LIMITED", "AI_CAPACITY_LIMITED",
     "AI_PROVIDER_AUTH_FAILED", "AI_TIMEOUT", "AI_UNAVAILABLE", "AI_INVALID_OUTPUT", "AI_SAVED_KEYS_DISABLED",
     "AI_KEY_SESSION_REQUIRED", "AI_KEY_CONFIRMATION_REQUIRED", "AI_SAVED_KEY_MISSING", "AI_SAVED_KEY_UNAVAILABLE");
-  private static final Set<Action> AI = Set.of(Action.AI_RULES_SUGGEST, Action.AI_POLICY_EXPLAIN);
+  private static final Set<Action> AI = Set.of(Action.AI_RULES_SUGGEST, Action.AI_POLICY_EXPLAIN,
+    Action.AI_BREACH_READ);
   /** An AI action's provider call (ADR-0039 §7): the provider's HTTP status, or 0 for no answer, and the attempts. */
   private static final List<String> AI_CALL = List.of("provider_status", "attempts");
   private static final Set<Action> RUN_TOKENS = Set.of(Action.RUN_TOKEN_CREATE, Action.RUN_TOKEN_REVOKE,
@@ -120,7 +121,7 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     List<String> allowed = switch (action) {
       case VAULT_ANCHOR_COMPACTION -> COMPACTION;
       case VAULT_ANCHOR_REANCHOR -> REANCHOR;
-      case AI_RULES_SUGGEST, AI_POLICY_EXPLAIN -> AI_CALL;
+      case AI_RULES_SUGGEST, AI_POLICY_EXPLAIN, AI_BREACH_READ -> AI_CALL;
       default -> List.of();
     };
     if (!allowed.containsAll(counts.keySet()))

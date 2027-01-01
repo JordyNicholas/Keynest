@@ -95,6 +95,12 @@ final class OwnServerProvider implements AiProvider, AutoCloseable {
       "keynest_password_rules", RulesFields.schema(), credential), credential);
   }
 
+  @Override
+  public BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
+    return BreachFields.read(call(BreachFields.INSTRUCTIONS, BreachFields.input(cleaned), "keynest_breach_notice",
+      BreachFields.schema(), credential), credential);
+  }
+
   /** Nothing is asked: these servers have no common address that needs a key, so a key is saved unchecked. */
   @Override
   public KeyCheck check(ProviderCredential credential) {

@@ -48,7 +48,7 @@ describe('Browser-cookie builds', () => {
         codeStepPasskey, spendCodeStepPasskey } },
       { provide: Passkeys, useValue: { supported: () => true, get: getPasskey, create: vi.fn() } }] });
   });
-  afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).match('/api/v1/vault/site-rules');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+  afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).match('/api/v1/vault/site-rules');TestBed.inject(HttpTestingController).match('/api/v1/account/agents');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
   describe('sign-in form', () => {
     function form(mode: 'signin' | 'signup' = 'signin') {
@@ -420,7 +420,7 @@ describe('Browser-cookie Vault editing', () => {
       { provide: BrowserSessionService, useValue: { enabled: true, supported: () => true, discover: () => Promise.resolve(false) } }] });
     TestBed.inject(AuthService).setBrowserSession('owner@example.invalid', 'session-csrf');
   });
-  afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).match('/api/v1/vault/site-rules');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
+  afterEach(() => { TestBed.inject(HttpTestingController).match('/api/v1/account/second-factor');TestBed.inject(HttpTestingController).match('/api/v1/vault/site-rules');TestBed.inject(HttpTestingController).match('/api/v1/account/agents');TestBed.inject(HttpTestingController).verify();TestBed.inject(AuthService).clearSession(); });
 
   it('edits an item with the CSRF header and never a bearer', async () => {
     const harness = await RouterTestingHarness.create('/vault/edit/item-1');

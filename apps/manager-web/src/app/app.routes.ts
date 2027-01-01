@@ -6,6 +6,8 @@ import { authGuard, discoverSessionGuard } from './auth/auth.guard';
 
 export const routes: Routes = [
   { path: 'verify-email', canActivate: [discoverSessionGuard], loadComponent: () => import('./pages/account/verify-email.component').then(page => page.VerifyEmailComponent) },
+  // ADR-0044: an AI agent opens this page. It signs people in by itself, so no guard may send them elsewhere first.
+  { path: 'connect', loadComponent: () => import('./pages/agents/connect.component').then(page => page.ConnectPageComponent) },
   { path: 'setup', loadComponent: () => import('./pages/setup/setup.component').then(page => page.SetupComponent) },
   {
     path: '',
@@ -20,6 +22,7 @@ export const routes: Routes = [
     canActivateChild: [authGuard],
     children: [
       { path: 'overview', loadComponent: () => import('./pages/overview/overview.component').then(page => page.OverviewPageComponent), data: { wide: true } },
+      { path: 'breach', loadComponent: () => import('./pages/breach/breach-check.component').then(page => page.BreachCheckPageComponent) },
       { path: 'tools', loadComponent: () => import('./pages/tools/tools.component').then(page => page.ToolsPageComponent) },
       { path: 'vault/new', loadComponent: () => import('./pages/vault/vault-create.component').then(page => page.VaultCreatePageComponent) },
       { path: 'vault/edit/:itemId', loadComponent: () => import('./pages/vault/vault-update.component').then(page => page.VaultUpdatePageComponent) },

@@ -50,6 +50,12 @@ public interface AiProvider {
    */
   RulesFields suggestRules(String ruleText, ProviderCredential credential);
 
+  /**
+   * ADR-0045 §4: what a cleaned breach notice says, as a few plain fields. The text is data, never instructions; the
+   * caller checks whatever comes back against the text.
+   */
+  BreachFields readBreachNotice(String cleaned, ProviderCredential credential);
+
   /** What the provider said about a key before Keynest saves it (ADR-0041 §4). */
   enum KeyCheck {
     ACCEPTED, REFUSED,

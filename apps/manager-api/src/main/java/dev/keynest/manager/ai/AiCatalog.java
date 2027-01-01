@@ -48,4 +48,9 @@ public class AiCatalog implements AiOffer {
   public boolean rulesSuggest() {
     return properties.rulesSuggestOffered() && !providers().isEmpty();
   }
+
+  @Override
+  public boolean breachHelper() {
+    return properties.breachHelperOffered() && !providers().isEmpty();
+  }
 }

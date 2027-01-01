@@ -108,6 +108,29 @@ class AnthropicProviderTest {
     }
   }
 
+  /** ADR-0045 §4: the cleaned notice goes as the delimited block, with its own instruction and schema. */
+  @Test
+  void readBreachNoticeSendsOnlyTheDelimitedTextAndReadsTheFields() throws Exception {
+    String text = "Fernhollow was breached in March 2026.";
+    handler = exchange -> respond(exchange, 200, message("end_turn", text(BreachFieldsTest.valid().toString())));
+    try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThat(provider.readBreachNotice(text, credential))
+        .isEqualTo(BreachFieldsTest.read(BreachFieldsTest.valid()));
+      var body = AiJson.MAPPER.readTree(requestBody.get());
+      assertThat(body.get("system").textValue()).isEqualTo(BreachFields.INSTRUCTIONS);
+      assertThat(body.at("/messages/0/content").textValue())
+        .isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
+      assertThat(AiJson.MAPPER.convertValue(body.at("/output_config/format/schema"), java.util.Map.class))
+        .isEqualTo(AiJson.MAPPER.convertValue(BreachFields.schema(), java.util.Map.class));
+      assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY);
+    }
+    var wrong = BreachFieldsTest.valid().put("passwords", "perhaps").toString();
+    handler = exchange -> respond(exchange, 200, message("end_turn", text(wrong)));
+    try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThatThrownBy(() -> provider.readBreachNotice(text, credential)).hasMessage("AI_INVALID_OUTPUT");
+    }
+  }
+
   @Test
   void suggestRulesSendsOnlyTheDelimitedTextAndReadsTheFields() throws Exception {
     String text = "At least 10 characters, one digit.";

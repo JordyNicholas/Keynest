@@ -17,7 +17,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.ai.AiCatalog",
-    "source_sha256": "8e830bc4e9361aa4f44eb1838e559450c2d329e3201203e8548240f30029817a",
+    "source_sha256": "46fb565889561204d1e8318052c2cfdf5445de43ae29c04b3dc9b725676ada10",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -406,7 +406,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$Rules",
-    "source_sha256": "b498a6d768ef2a73d00d65d55ec7514f8bbcf4ec8c8efc3a67cd14f6c4dab164",
+    "source_sha256": "a355b36e5a3f894395f630273b31672a0467b9bf01b59be7cbfb0d8f702fcd69",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -445,7 +445,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$CharacterSets",
-    "source_sha256": "b498a6d768ef2a73d00d65d55ec7514f8bbcf4ec8c8efc3a67cd14f6c4dab164",
+    "source_sha256": "a355b36e5a3f894395f630273b31672a0467b9bf01b59be7cbfb0d8f702fcd69",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -484,7 +484,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$Converted",
-    "source_sha256": "b498a6d768ef2a73d00d65d55ec7514f8bbcf4ec8c8efc3a67cd14f6c4dab164",
+    "source_sha256": "a355b36e5a3f894395f630273b31672a0467b9bf01b59be7cbfb0d8f702fcd69",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -571,7 +571,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$Settings",
-    "source_sha256": "b498a6d768ef2a73d00d65d55ec7514f8bbcf4ec8c8efc3a67cd14f6c4dab164",
+    "source_sha256": "a355b36e5a3f894395f630273b31672a0467b9bf01b59be7cbfb0d8f702fcd69",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -1292,7 +1292,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultHealthService",
-    "source_sha256": "603d906626442ecd5eafe4348923d5659098591051a354a6e71533b7f5ce9e4e",
+    "source_sha256": "fb42de3d54b5d7e78612a8ca6c1b8917634bf3e943891148e07285dee782f9b9",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1315,7 +1315,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.security.SecurityEventLogger",
-    "source_sha256": "b64471d5e9ff52233bbb1cd3a64a9a097f4bafcd776687b561d14d42a0156dff",
+    "source_sha256": "39e9bb17fcce1c79058023b86fb96fedb3a243174e511984b6d10e16bc8f38c2",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1383,7 +1383,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultHealthService$Impact",
-    "source_sha256": "603d906626442ecd5eafe4348923d5659098591051a354a6e71533b7f5ce9e4e",
+    "source_sha256": "fb42de3d54b5d7e78612a8ca6c1b8917634bf3e943891148e07285dee782f9b9",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -1406,7 +1406,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.policy.AccountPasswordPolicyService$View",
-    "source_sha256": "b498a6d768ef2a73d00d65d55ec7514f8bbcf4ec8c8efc3a67cd14f6c4dab164",
+    "source_sha256": "a355b36e5a3f894395f630273b31672a0467b9bf01b59be7cbfb0d8f702fcd69",
     "findings": [
       {
         "type": "EI_EXPOSE_REP",
@@ -1474,6 +1474,44 @@
   },
   {
     "module": "apps/manager-api",
+    "class": "dev.keynest.manager.ai.AiBreachNoticeService",
+    "source_sha256": "7d4d94670487c8157f611d50bd199f35ccac07f590fe42fb126754da3a1717bd",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "properties",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.vault.VaultBreachService",
+    "source_sha256": "e7be2732b8908e72a1c805dadcfb5f9cc992e68af31fdd65a0e77df5ee0e5f43",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "anchor",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "vault",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
     "class": "dev.keynest.manager.api.RunTokenController",
     "source_sha256": "6cda115952bd1a545d1cf7884f7c301acfe0e20ad516ba2c72e88821b607e914",
     "findings": [
@@ -1490,7 +1528,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.api.AgentAccountController",
-    "source_sha256": "4d5a33f49b64956247de3b373047022a2a1be666d5a541597983e396b1b7f802",
+    "source_sha256": "8850598dc3fa571750cf287c9ef957fe6b8e6c185f6f535968273d60eca5b167",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

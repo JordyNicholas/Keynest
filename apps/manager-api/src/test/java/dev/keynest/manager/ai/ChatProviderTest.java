@@ -179,13 +179,17 @@ class ChatProviderTest {
 
   /** The same fields, with "or null" written the way the pages of Cerebras, Fireworks AI and Grok document it. */
   static Map<String, Object> rulesSchemaWithAnyOf() {
-    var number = Map.of("anyOf", List.of(Map.of("type", "integer"), Map.of("type", "null")));
-    var text = Map.of("anyOf", List.of(Map.of("type", "string"), Map.of("type", "null")));
-    var properties = new LinkedHashMap<String, Object>(asMap(RulesFields.schema().get("properties")));
-    properties.replaceAll((name, as) -> List.of("min_length", "max_length", "max_consecutive").contains(name)
-      ? number
-      : List.of("symbols_list", "required_symbols_list").contains(name) ? text : as);
-    var schema = new LinkedHashMap<>(RulesFields.schema());
+    return withAnyOf(RulesFields.schema(), List.of("min_length", "max_length", "max_consecutive"),
+      List.of("symbols_list", "required_symbols_list"));
+  }
+
+  private static Map<String, Object> withAnyOf(Map<String, Object> original, List<String> numbers, List<String> texts) {
+    var properties = new LinkedHashMap<String, Object>(asMap(original.get("properties")));
+    numbers.forEach(
+      name -> properties.put(name, Map.of("anyOf", List.of(Map.of("type", "integer"), Map.of("type", "null")))));
+    texts.forEach(
+      name -> properties.put(name, Map.of("anyOf", List.of(Map.of("type", "string"), Map.of("type", "null")))));
+    var schema = new LinkedHashMap<>(original);
     schema.put("properties", properties);
     return schema;
   }
@@ -205,6 +209,28 @@ class ChatProviderTest {
         assertThat(provider.explain(facts(), credential)).isEqualTo("The answer.");
       else
         assertThatThrownBy(() -> provider.explain(facts(), credential)).hasMessage("AI_INVALID_OUTPUT");
+    }
+  }
+
+  /** ADR-0045 §4: the cleaned notice goes as the delimited block, with its own instruction and schema. */
+  @ParameterizedTest
+  @MethodSource("entries")
+  void readBreachNoticeSendsOnlyTheDelimitedTextAndReadsTheFields(ChatProvider.Entry entry) throws Exception {
+    String text = "Fernhollow was breached in March 2026.";
+    handler = exchange -> respond(exchange, 200, answer("stop", message(BreachFieldsTest.valid().toString())));
+    try (var provider = provider(entry); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThat(provider.readBreachNotice(text, credential))
+        .isEqualTo(BreachFieldsTest.read(BreachFieldsTest.valid()));
+      var body = AiJson.MAPPER.readTree(requestBody.get());
+      var schema = entry == HostedProviders.CEREBRAS || entry == HostedProviders.FIREWORKS
+        ? withAnyOf(BreachFields.schema(), List.of("year", "month", "day"), List.of())
+        : BreachFields.schema();
+      assertInstructions(entry, body, BreachFields.INSTRUCTIONS, schema);
+      assertThat(body.at("/messages/1/content").textValue())
+        .isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
+      if (entry != HostedProviders.ZAI)
+        assertThat(body.at("/response_format/json_schema/schema")).isEqualTo(AiJson.MAPPER.valueToTree(schema));
+      assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY);
     }
   }
 

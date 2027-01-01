@@ -111,6 +111,11 @@ public final class AdapterLoopbackProvider implements AiProvider, AutoCloseable 
   }
 
   @Override
+  public BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
+    return delegate.readBreachNotice(cleaned, credential);
+  }
+
+  @Override
   public KeyCheck check(ProviderCredential credential) {
     return delegate.check(credential);
   }
