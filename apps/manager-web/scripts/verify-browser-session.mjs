@@ -483,6 +483,20 @@ async function removeAiKey(a, { owned }) {
   assert.equal(sql(`SELECT COUNT(*) FROM account_ai_keys WHERE ${owned};`), '0', 'no saved key left');
 }
 
+/** At a phone's width nothing reaches past the screen's side, so nobody has to scroll sideways to read or press it. */
+async function fitsAPhone(page, parts) {
+  const before = page.viewport() ?? { width: 1280, height: 900 };
+  await page.setViewport({ width: 390, height: 844 });
+  const wide = await page.evaluate(selectors => [
+    ...(document.documentElement.scrollWidth > innerWidth ? ['the page'] : []),
+    ...selectors.filter(selector => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+      return !box || !box.width || !box.height || box.left < -1 || box.right > innerWidth + 1;
+    })], parts);
+  await page.setViewport(before);
+  assert.deepEqual(wide, [], 'everything fits a phone');
+}
+
 /**
  * ADR-0044, from a signed-out browser: an AI agent opens the approval page, the owner signs in there and approves with
  * the password and a code, and the agent, played by this script, exchanges the one-time code and asks its three
@@ -555,6 +569,9 @@ async function agentConnection(a, { frames, timeline, email, owned, replacement,
     assert.ok(shown.includes('Connect Claude Code to Keynest?') && shown.includes('Keynest can’t prove that'), 'the page says who asks');
     assert.equal(await a.$eval('#connect-returns-to', node => node.textContent), 'localhost', 'the page says where it leads');
     assert.equal(live(), '0', 'asking stores nothing');
+
+    stage = 'AGENT_PAGE_ON_A_PHONE';
+    await fitsAPhone(a, ['h1', '#connect-form', '#connect-password', '#connect-code', '#connect-approve', '#connect-cancel']);
 
     stage = 'AGENT_WRONG_PASSWORD';
     await fillIn(a, '#connect-password', 'Synthetic wrong password!42');await fillIn(a, '#connect-code', '000000');
@@ -629,6 +646,7 @@ async function agentConnection(a, { frames, timeline, email, owned, replacement,
     await clickOn(a, '#connected-agents summary');
     await settled(a, '.agent-disconnect');
     assert.ok((await a.$eval('#agents-list', node => node.textContent)).includes('Claude Code'), 'the connection is listed');
+    await fitsAPhone(a, ['#agents-list', '.agent-disconnect']);
     await clickOn(a, '.agent-disconnect');
     const ended = a.waitForResponse(response => /\/api\/v1\/account\/agents\/[^/]+\/disconnect$/.test(new URL(response.url()).pathname));
     await clickOn(a, '#agent-disconnect-confirm');
