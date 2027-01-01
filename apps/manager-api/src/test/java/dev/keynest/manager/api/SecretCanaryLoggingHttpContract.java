@@ -102,6 +102,13 @@ abstract class SecretCanaryLoggingHttpContract {
         }
 
         @Override
+        public dev.keynest.manager.ai.BreachFields readBreachNotice(String cleaned,
+          dev.keynest.manager.ai.ProviderCredential credential) {
+          var not = dev.keynest.manager.ai.BreachFields.Said.NOT_SAID;
+          return new dev.keynest.manager.ai.BreachFields(true, java.util.List.of("Canary Company"), java.util.List.of(),
+            2026, 3, null, new dev.keynest.manager.ai.BreachFields.Exposed(not, not, not, not));
+        }
+        @Override
         public KeyCheck check(dev.keynest.manager.ai.ProviderCredential credential) {
           return KeyCheck.ACCEPTED;
         }
@@ -257,6 +264,34 @@ abstract class SecretCanaryLoggingHttpContract {
     assertThat(send("POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW, bearer, "{\"mode\":\"default\"}").statusCode())
       .as("impact preview").isEqualTo(200);
 
+    // ADR-0045: a pasted breach email, what is left of it, the names read from it and the search for them. Another
+    // account again, for its own five AI requests.
+    String reader = "canary-" + UUID.randomUUID() + "@example.invalid";
+    accounts.register(reader, master);
+    String readerBearer = JSON.readTree(send("POST", ApiPaths.AUTH_LOGIN, null,
+      JSON.createObjectNode().put("email", reader).put("password", master).toString()).body()).path("token").asText();
+    String notice = canary("Notice");
+    String pastedNotice = notice + " told " + reader + " that Canary Company was breached in March 2026.";
+    var cleanedNotice = send("POST", ApiPaths.AI_BREACH_CLEAN, readerBearer,
+      JSON.createObjectNode().put("text", pastedNotice).toString());
+    assertThat(cleanedNotice.statusCode()).as("breach email cleaned").isEqualTo(200);
+    String left = JSON.readTree(cleanedNotice.body()).path("text").asText();
+    assertThat(left).contains("Canary Company").doesNotContain(reader);
+    var readNotice = send("POST", ApiPaths.AI_BREACH_READ, readerBearer,
+      JSON.createObjectNode().put("providerId", "canary").put("text", left).toString(), "X-Keynest-AI-Key",
+      "synthetic-canary-provider-key");
+    assertThat(readNotice.statusCode()).as("breach email read").isEqualTo(200);
+    assertThat(readNotice.body()).contains("Canary Company");
+    var refusedNotice = send("POST", ApiPaths.AI_BREACH_READ, readerBearer,
+      JSON.createObjectNode().put("providerId", dev.keynest.manager.ai.GeminiLoopbackProvider.ID)
+        .put("text", left + " " + dev.keynest.manager.ai.GeminiLoopbackProvider.FAIL).toString(),
+      "X-Keynest-AI-Key", "synthetic-canary-provider-key");
+    assertThat(refusedNotice.statusCode()).as("refused Gemini answer about a breach email").isEqualTo(502);
+    errorBodies.add(refusedNotice.body());
+    String searchedCompany = canary("Firm");
+    assertThat(send("POST", ApiPaths.VAULT_BREACH_CHECK, readerBearer,
+      "{\"sites\":[],\"companies\":[\"" + searchedCompany + "\"],\"lastDay\":null}").statusCode()).as("breach check")
+      .isEqualTo(200);
     // ADR-0043 §6: a run token, its name and its variable, in a use, in the list and in refusals.
     String tokenName = canary("Token");
     String variable = "CANARY_VARIABLE_"
@@ -277,6 +312,12 @@ abstract class SecretCanaryLoggingHttpContract {
     assertThat(send("POST", ApiPaths.RUN_SECRETS, missing, "").body()).contains("RUN_SECRET_UNAVAILABLE", variable);
 
     // Refused and malformed requests that carry the canaries: the answers must not echo them.
+    error(send("POST", ApiPaths.AI_BREACH_CLEAN, readerBearer, "{\"text\":[\"" + notice + "\"]}"));
+    error(send("POST", ApiPaths.AI_BREACH_READ, readerBearer,
+      JSON.createObjectNode().put("providerId", notice).put("text", left).toString(), "X-Keynest-AI-Key",
+      "synthetic-canary-provider-key"));
+    error(send("POST", ApiPaths.VAULT_BREACH_CHECK, readerBearer,
+      "{\"sites\":[\"" + searchedCompany + "\"],\"companies\":[],\"lastDay\":\"" + notice + "\"}"));
     error(send("POST", ApiPaths.AUTH_LOGIN, null, "{\"email\":\"" + email + "\",\"password\":\"" + master));
     error(send("POST", ApiPaths.AUTH_LOGIN, null, "{\"email\":\"" + email + "\",\"password\":[\"" + master + "\"]}"));
     error(send("POST", ApiPaths.AUTH_LOGIN, null,
@@ -297,6 +338,8 @@ abstract class SecretCanaryLoggingHttpContract {
     canaries.put("suggested rules", rules);
     canaries.put("rules suggested through Gemini", geminiRules);
     canaries.put("rules suggested through Anthropic", anthropicRules);
+    canaries.put("breach email", notice);
+    canaries.put("company searched for", searchedCompany);
     canaries.put("run token", runToken);
     canaries.put("second run token", missing);
     canaries.put("run token name", tokenName);

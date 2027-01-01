@@ -18,8 +18,9 @@ permissions:
 jobs:
   java:
     name: Maven (Java ${{ matrix.java }})
-    # Room for Maven Central rate-limit retries (.mvn/maven.config) on top of a normal 11-13 minute run.
-    timeout-minutes: 25
+    # A normal run takes 15-25 minutes, depending on the machine (January 2027). The rest is room for Maven Central
+    # rate-limit retries (.mvn/maven.config).
+    timeout-minutes: 40
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

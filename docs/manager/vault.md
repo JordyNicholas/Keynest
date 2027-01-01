@@ -1,6 +1,6 @@
 # Vault items and expiry
 
-Open **Vault** to search, filter and manage your saved logins and other secrets. To find weak or shared passwords, use [Password health](#password-health) on the Overview.
+Open **Vault** to search, filter and manage your saved logins and other secrets. To find weak or shared passwords, use [Password health](#password-health) on the Overview. If a company tells you that it was breached, see [Check a breach](#check-a-breach).
 
 ## Add, edit, rotate, or delete
 
@@ -72,7 +72,28 @@ The result lists:
 - **API tokens with no expiry date**: for information only. Add the date the service gives a token so Keynest can remind you.
 - **Couldn't be checked**: items Keynest couldn't open, for example one that differs from the server's records (its name is hidden), one whose kind doesn't match the rules it was saved under, or one below a security floor your operator set. Such an item isn't listed under any other finding, even if its expiry date has passed. Ask whoever runs your Keynest server about it.
 
-Each row links to that item's **Rotate** or **Replace** page, except API tokens with no expiry date, which link to **Edit details**, and **Couldn't be checked**, which has no link. The result stays only in the page's memory: leaving the Overview, refreshing, signing out or switching accounts clears it. Breach exposure is not checked, and the check never calls an AI model. If a check is already running for your account, wait a few seconds and try again. See the [health report API](../api/vault-health.md).
+Each row links to that item's **Rotate** or **Replace** page, except API tokens with no expiry date, which link to **Edit details**, and **Couldn't be checked**, which has no link. The result stays only in the page's memory: leaving the Overview, refreshing, signing out or switching accounts clears it. It doesn't look your passwords up in lists of breaches, and it never calls an AI model. If a check is already running for your account, wait a few seconds and try again. See the [health report API](../api/vault-health.md).
+
+## Check a breach
+
+Did a company write that it was breached? **Check a breach**, linked from the **Password health** card, shows which of your saved logins that affects. **Fake breach emails are common,** so don't use a link or phone number from the email. Every link on this page is Keynest's own.
+
+**Find your logins.** Enter the website, the company's name or both, and the last day of the breach if you know it. Then choose **Find my logins**. This uses no AI. For each item found, Keynest says:
+
+- **Change this password**, when it wasn't changed in Keynest since the breach, or there is no date to compare;
+- that it was already changed after the breach;
+- that you added it after the breach, so Keynest can't tell how old the password is;
+- which other items have the same password, because those need a new one too.
+
+Items at the website itself come first. **Might be the same company** lists the ones where only the name matches, so check those yourself.
+
+"No saved item found" doesn't mean that you have no account there. Companies often use another name or address, so try that too. Items in Recently deleted aren't searched.
+
+**Let AI read the email.** This part shows only if whoever runs your Keynest server turned it on. Paste the email's text and choose **Take out private details**. Keynest removes links, email addresses, your saved usernames, long numbers, codes and the name in the greeting, and shows you what is left. Read it, and delete anything else you don't want to send: names, postal addresses and unusual codes can still be there.
+
+**Read the email** then sends exactly the text in the box to the AI provider you chose, with your key if it needs one. The provider can see that you have an account with that company. Nothing from your Vault goes with it. The answer only fills in the company and the date. Compare them with the email, then search.
+
+Nothing you paste, and no result, is saved. Leaving the page clears it. See the [breach helper API](../api/breach-helper.md).
 
 ## Manager Web browsing
 

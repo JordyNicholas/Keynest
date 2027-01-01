@@ -414,6 +414,29 @@ class GeminiProviderTest {
       .isInstanceOf(IllegalArgumentException.class);
   }
 
+  /** ADR-0045 §4: the cleaned notice goes as the delimited block, with its own instruction and schema. */
+  @Test
+  void readBreachNoticeSendsOnlyTheDelimitedTextAndReadsTheFields() throws Exception {
+    String text = "Fernhollow was breached in March 2026.";
+    handler = exchange -> respond(exchange, 200, part(BreachFieldsTest.valid().toString()));
+    try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThat(provider.readBreachNotice(text, credential))
+        .isEqualTo(BreachFieldsTest.read(BreachFieldsTest.valid()));
+      var body = AiJson.MAPPER.readTree(requestBody.get());
+      assertThat(body.at("/systemInstruction/parts/0/text").textValue()).isEqualTo(BreachFields.INSTRUCTIONS);
+      assertThat(body.at("/contents/0/parts/0/text").textValue())
+        .isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
+      assertThat(AiJson.MAPPER.convertValue(body.at("/generationConfig/responseJsonSchema"), java.util.Map.class))
+        .isEqualTo(AiJson.MAPPER.convertValue(BreachFields.schema(), java.util.Map.class));
+      assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY);
+    }
+    var wrong = BreachFieldsTest.valid().put("passwords", "perhaps").toString();
+    handler = exchange -> respond(exchange, 200, part(wrong));
+    try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThatThrownBy(() -> provider.readBreachNotice(text, credential)).hasMessage("AI_INVALID_OUTPUT");
+    }
+  }
+
   @Test
   void suggestRulesSendsOnlyTheDelimitedTextAndReadsTheFields() throws Exception {
     String text = "At least 10 characters, one digit.";
