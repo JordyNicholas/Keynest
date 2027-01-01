@@ -1,8 +1,8 @@
 name: Own model
 
-# ADR-0042 section 6: Keynest with a small open model beside it, on a network with no route to the internet. It proves the private
+# ADR-0042 section 6: Keynest with each of two open models beside it, on a network with no route to the internet. It proves the private
 # address, the request and a real model's answer. Started by hand, and on pull requests that change the setup itself.
-# Disposable: a synthetic owner, no secrets, and an image and a model fixed by digest.
+# Disposable: a synthetic owner, no secrets, and an image and models fixed by digest.
 on:
   pull_request:
     branches: [main]
@@ -17,15 +17,22 @@ permissions:
 
 jobs:
   own-model:
-    name: Own model
+    name: Own model (${{ matrix.model }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both Apache 2.0. The ID that ollama.com lists for the tag, which is the start of the model file list's SHA-256.
+        include:
+          - { model: "qwen2.5:1.5b", id: 65ec06548149, memory: 6g }
+          - { model: "qwen2.5:7b", id: 845dbda0ea48, memory: 8g }
     timeout-minutes: 45
     env:
       COMPOSE_PROJECT_NAME: keynest-ci-${{ github.run_id }}-${{ github.run_attempt }}
       COMPOSE_FILE: deploy/docker-compose.yml:deploy/docker-compose.ollama.yml
-      KEYNEST_OLLAMA_MODEL: qwen2.5:1.5b
-      # Apache 2.0. The ID that ollama.com lists for the tag, which is the start of the model file list's SHA-256.
-      KEYNEST_OLLAMA_MODEL_ID: 65ec06548149
+      KEYNEST_OLLAMA_MODEL: ${{ matrix.model }}
+      KEYNEST_OLLAMA_MODEL_ID: ${{ matrix.id }}
+      KEYNEST_OLLAMA_MEMORY: ${{ matrix.memory }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

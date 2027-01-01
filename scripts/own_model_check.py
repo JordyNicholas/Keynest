@@ -89,6 +89,9 @@ def main(argv: list[str] | None = None, *, sleep=time.sleep) -> int:
         results.append(result)
         print(f"Text {result['n']:2d}: {'match' if result['match'] else 'miss':5s} {result['seconds']:5.1f} s  "
           f"{result['outcome']}")
+        if not result["match"]:
+          # The texts are written for this test, so the log may show what the model made of them.
+          print(f"         got {result['answer'] or 'nothing'} | expected {text['expected'] or 'nothing'}")
     finally:
       sign_out(client)
     matches, accepted = judge(results)
