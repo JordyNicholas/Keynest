@@ -13,10 +13,11 @@ public interface AiOffer {
    *
    * @param tried     whether this provider and model passed the success test with a real key
    * @param needsKey  whether each user brings a key
+   * @param checksKey whether Keynest asks the provider about a key before saving it (ADR-0041 §4)
    * @param ownServer {@code private} or {@code public} for a server the operator added, which has no notice of its own;
    *                  absent for a reviewed provider. Its address is never told, because it can name internal machines
    */
-  record Provider(String id, String name, String model, boolean tried, boolean needsKey,
+  record Provider(String id, String name, String model, boolean tried, boolean needsKey, boolean checksKey,
     @JsonInclude(JsonInclude.Include.NON_NULL) String ownServer,
     @JsonInclude(JsonInclude.Include.NON_NULL) Notice notice) {
   }

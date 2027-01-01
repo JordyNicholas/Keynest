@@ -75,8 +75,10 @@ class ReleaseHardeningTest(unittest.TestCase):
     attest = position(lines, ATTEST)
     self.assertLess(attest, position(lines, 'scripts/publish_source_release.py'))
     for asset in ('java.cdx.json', 'web.cdx.json', 'manifest.json', 'osv.json', 'keynest-companion-*.zip',
-                  'SHA256SUMS.txt'):
+                  'keynest-*-x64.zip', 'keynest-*-arm64.zip', 'keynest-*.jar', 'SHA256SUMS.txt'):
       self.assertIn('${{ runner.temp }}/source-release-bundle/' + asset, text)
+      # if-no-files-found only notices when every file is missing.
+      self.assertIn('${{ runner.temp }}/source-release-bundle/' + asset, '\n'.join(job('source-release.yml', 'prepare')))
     # The preparation jobs, which also run on pull requests, never get signing rights.
     for name in ('tests', 'prepare'):
       self.assertNotIn('id-token', '\n'.join(job('source-release.yml', name)))

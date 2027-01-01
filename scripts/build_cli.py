@@ -52,7 +52,8 @@ Account settings, Run tokens. Keep this folder together: keynest uses the files 
 Guide: https://github.com/JordyNicholas/Keynest/blob/main/docs/manager/keynest-run.md
 
 Keynest is under the Apache License 2.0 (LICENSE). The Java runtime in the runtime folder is OpenJDK, under the GNU
-General Public License, version 2, with the Classpath Exception; its notices are in runtime/legal.
+General Public License, version 2, with the Classpath Exception; its notices are in runtime/legal. Release files carry
+Eclipse Temurin's build of Java @JAVA@, whose source code is at https://github.com/adoptium/jdk21u.
 '''
 
 
@@ -86,6 +87,10 @@ def windows_launcher(release, source, target):
                     encoding='utf-8')
   run(compiler, '/nologo', '/codepage:65001', '/warnaserror+', '/optimize+', '/platform:x64', '/target:exe',
       f'/out:{target}', source)
+
+
+def java_version(runtime):
+  return re.search(r'^JAVA_VERSION="([0-9.]+)"$', (runtime / 'release').read_text(), re.MULTILINE).group(1)
 
 
 def write_zip(folder, target):
@@ -137,7 +142,7 @@ def main():
       launcher.write_text(LAUNCHER.replace('@OPTIONS@', ' '.join(JAVA_OPTIONS)).replace('@MAIN@', MAIN))
       launcher.chmod(0o755)
     shutil.copyfile(ROOT / 'LICENSE', folder / 'LICENSE')
-    (folder / 'README.txt').write_text(README.replace('@VERSION@', release))
+    (folder / 'README.txt').write_text(README.replace('@VERSION@', release).replace('@JAVA@', java_version(folder / 'runtime')))
     target = output / f'{folder.name}.zip'
     write_zip(folder, target)
   checksum(target)

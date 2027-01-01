@@ -143,10 +143,9 @@ flowchart TB
   email behind `KEYNEST_AI_BREACH_HELPER_ENABLED` (default `false`), not yet
   tested with a real one. Read-only MCP tools for AI agents
   ([ADR-0044](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md))
-  are off by default and no real agent has tried them yet. `keynest run`, which
-  gives a script chosen Vault secrets
-  ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)), is built
-  and off by default, with no release files yet.
+  are off by default and no real agent has tried them yet.
+  [`keynest run`](docs/manager/keynest-run.md) gives a script or CI job chosen
+  Vault secrets; `KEYNEST_RUN_TOKENS_ENABLED` defaults to `false`.
 
 Accepted decisions: [architecture index](docs/architecture/README.md).
 Threat register: [threat model](docs/security/threat-model.md).
@@ -368,12 +367,12 @@ commit secrets.
 | `KEYNEST_AI_BREACH_HELPER_ENABLED` | `false` | Let an AI provider read a pasted breach email, with private details taken out; also needs `KEYNEST_AI_ENABLED` ([guide](docs/api/breach-helper.md)) |
 | `KEYNEST_AI_SAVED_KEYS_ENABLED` | `false` | Owners with two-step sign-in may save their AI key, sealed; also needs `KEYNEST_AI_ENABLED` and browser sessions ([guide](docs/operators/saved-ai-keys.md)) |
 | `KEYNEST_RUN_TOKENS_ENABLED` | `false` | Owners may make run tokens, each of which reads a few chosen Vault secrets for at most 90 days ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)); also needs browser sessions |
-| `KEYNEST_AI_PROVIDERS` | none | Reviewed AI providers to offer, from `openai,anthropic,gemini,mistral,groq,openrouter,kimi,deepseek` ([guide](docs/api/policy-explanations.md#configuration-and-limits)) |
+| `KEYNEST_AI_PROVIDERS` | none | Reviewed AI providers to offer, from `openai,anthropic,gemini,mistral,groq,openrouter,kimi,deepseek,xai,together,fireworks,cerebras,zai` ([guide](docs/api/policy-explanations.md#configuration-and-limits)) |
 | `KEYNEST_AI_OPENAI_MODEL` | none | Another OpenAI model than the reviewed one; also turns OpenAI on |
 | `KEYNEST_AI_GEMINI_MODEL` | none | Another pinned Google Gemini model than the reviewed one; also turns Gemini on |
 | `KEYNEST_AI_ANTHROPIC_MODEL` | none | Another Anthropic model than the reviewed one; `KEYNEST_AI_PROVIDERS` must still name `anthropic` |
 | `KEYNEST_AI_CUSTOM_0_NAME`, `…_URL`, `…_MODEL`, `…_NETWORK`, `…_KEY` (and `_1_` to `_4_`) | none | Up to five AI servers of your own ([guide](docs/operators/ai-own-server.md)) |
-| `KEYNEST_AI_MISTRAL_MODEL`, `KEYNEST_AI_GROQ_MODEL`, `KEYNEST_AI_OPENROUTER_MODEL`, `KEYNEST_AI_KIMI_MODEL`, `KEYNEST_AI_DEEPSEEK_MODEL` | none | The same for these providers |
+| `KEYNEST_AI_MISTRAL_MODEL`, `KEYNEST_AI_GROQ_MODEL`, `KEYNEST_AI_OPENROUTER_MODEL`, `KEYNEST_AI_KIMI_MODEL`, `KEYNEST_AI_DEEPSEEK_MODEL`, `KEYNEST_AI_XAI_MODEL`, `KEYNEST_AI_TOGETHER_MODEL`, `KEYNEST_AI_FIREWORKS_MODEL`, `KEYNEST_AI_CEREBRAS_MODEL`, `KEYNEST_AI_ZAI_MODEL` | none | The same for these providers. `xai` is Grok |
 | `KEYNEST_API_BASE_URL` | `/api/v1` in production Web builds | Web → API destination; local `ng serve` uses `http://localhost:8080/api/v1` |
 
 Operator reference: [runtime](docs/operators/runtime.md),
@@ -483,8 +482,9 @@ Known limits:
 - New signup on `main` needs complete SMTP settings (or the `dev` log
   transport on loopback).
 - Optional AI explanation is operator-gated; live-provider verification is
-  pending. `keynest run` has no release files yet; the read-only agent tools
-  haven't been tried with a real agent; the Agent Gateway is not implemented.
+  pending. `keynest run` has had no independent security review, and its files
+  aren't signed for Windows or macOS; the read-only agent tools haven't been
+  tried with a real agent; the Agent Gateway is not implemented.
 - OIDC/SSO, team sharing, password recovery, and external KMS are not in this
   cut.
 

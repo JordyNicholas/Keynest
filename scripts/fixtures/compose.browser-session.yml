@@ -25,3 +25,8 @@ services:
       - "api.mistral.ai:127.0.0.1"
       - "api.groq.com:127.0.0.1"
       - "openrouter.ai:127.0.0.1"
+      - "api.grok.com:127.0.0.1"
+      - "api.together.ai:127.0.0.1"
+      - "api.fireworks.ai:127.0.0.1"
+      - "api.cerebras.ai:127.0.0.1"
+      - "api.z.ai:127.0.0.1"

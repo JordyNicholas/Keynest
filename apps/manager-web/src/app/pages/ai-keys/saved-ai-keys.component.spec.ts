@@ -196,16 +196,27 @@ describe('Saved AI keys (ADR-0041)', () => {
     });
 
     it('saves a key for the operator’s own server unchecked, and offers none for a server without keys (ADR-0042 §4)', () => {
-      const keyed = { id: 'custom-0123456789abcdef012345678', name: 'Rented server', needsKey: true, ownServer: 'public' };
+      const keyed = { id: 'custom-0123456789abcdef012345678', name: 'Rented server', needsKey: true, checksKey: false, ownServer: 'public' };
       const open1 = open({ ...EMPTY, confirmation: PROVEN, providers: [keyed, { ...keyed, id: 'custom-free', name: 'Home', needsKey: false, ownServer: 'private' }] });
       open1.click('#saved-key-add');
       expect(open1.host.querySelector('#saved-key-provider')).toBeNull();
-      expect(open1.host.querySelector('#saved-key-check')!.textContent).toContain('can’t check a key for this server');
+      expect(open1.host.querySelector('#saved-key-check')!.textContent).toContain('can’t check a key for Rented server before saving it');
       open1.submit(SECRET);
       expect(open1.host.textContent).toContain('Saving the key…');
       http.expectOne({ url: URL, method: 'POST' }).flush({ checked: false });
       listed(EMPTY);open1.fixture.detectChanges();
-      expect(open1.host.querySelector('#saved-keys-notice')!.textContent).toContain('couldn’t check it with Rented server');
+      expect(open1.host.querySelector('#saved-keys-notice')!.textContent).toContain('saved this key for Rented server without checking it');
+    });
+
+    it('doesn’t claim to check a key where the provider has no way to (ADR-0042 §7)', () => {
+      const { host, click, submit, fixture } = open({ ...EMPTY, confirmation: PROVEN, providers: [{ id: 'zai', name: 'Z.ai', needsKey: true, checksKey: false }] });
+      click('#saved-key-add');
+      expect(host.querySelector('#saved-key-check')!.textContent).toContain('can’t check a key for Z.ai before saving it');
+      submit(SECRET);
+      expect(host.textContent).not.toContain('Checking the key');
+      http.expectOne({ url: URL, method: 'POST' }).flush({ checked: false });
+      listed(EMPTY);fixture.detectChanges();
+      expect(host.querySelector('#saved-keys-notice')!.textContent).toContain('saved this key for Z.ai without checking it');
     });
 
     it('lists a key for a server that is gone without its ID, to remove only (ADR-0042 §4)', () => {

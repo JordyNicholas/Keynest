@@ -30,18 +30,30 @@ import org.junit.jupiter.params.provider.MethodSource;
  * in the shapes of the providers' own pages, read on December 31, 2026:
  * https://platform.kimi.ai/docs/api/chat, https://docs.mistral.ai/api/endpoint/chat,
  * https://console.groq.com/docs/api-reference and
- * https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request. No real key has been tried.
+ * https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request; and, read on January 1, 2027:
+ * https://docs.together.ai/reference/chat-completions, https://docs.fireworks.ai/api-reference/post-chatcompletions,
+ * https://inference-docs.cerebras.ai/api-reference/chat-completions and
+ * https://docs.z.ai/api-reference/llm/chat-completion. No real key has been tried.
  */
 class ChatProviderTest {
   static final List<ChatProvider.Entry> ENTRIES = List.of(HostedProviders.KIMI, HostedProviders.MISTRAL,
-    HostedProviders.GROQ, HostedProviders.OPENROUTER);
+    HostedProviders.GROQ, HostedProviders.OPENROUTER, HostedProviders.TOGETHER, HostedProviders.FIREWORKS,
+    HostedProviders.CEREBRAS, HostedProviders.ZAI);
   /** The request fields each provider's page documents, of those Keynest may send. */
   private static final Map<String, List<String>> DOCUMENTED = Map.of("kimi",
     List.of("model", "messages", "max_completion_tokens", "reasoning_effort", "response_format", "stream"), "mistral",
     List.of("model", "messages", "max_tokens", "reasoning_effort", "response_format", "stream"), "groq",
     List.of("model", "messages", "max_completion_tokens", "reasoning_effort", "include_reasoning", "response_format",
       "stream"),
-    "openrouter", List.of("model", "messages", "max_tokens", "reasoning", "provider", "response_format", "stream"));
+    "openrouter", List.of("model", "messages", "max_tokens", "reasoning", "provider", "response_format", "stream"),
+    "together", List.of("model", "messages", "max_tokens", "reasoning", "response_format", "stream"), "fireworks",
+    List.of("model", "messages", "max_tokens", "reasoning_effort", "response_format", "stream"), "cerebras",
+    List.of("model", "messages", "max_completion_tokens", "reasoning_effort", "reasoning_format", "response_format",
+      "stream"),
+    "zai", List.of("model", "messages", "max_tokens", "reasoning_effort", "response_format", "stream"));
+  private static final String IN_WORDS = "\nAnswer with one JSON object that fits this JSON Schema, and nothing else:\n";
+  /** The providers whose page asks for the schema in the instructions. */
+  private static final List<String> SCHEMA_IN_WORDS = List.of("together", "fireworks", "zai");
   private final AtomicInteger calls = new AtomicInteger();
   private final AtomicReference<String> requestBody = new AtomicReference<>();
   private final AtomicReference<String> authorization = new AtomicReference<>();
@@ -108,15 +120,21 @@ class ChatProviderTest {
       assertThat(body.get("stream").booleanValue()).isFalse();
       assertThat(body.get("messages").size()).isEqualTo(2);
       assertThat(body.at("/messages/0/role").textValue()).isEqualTo("system");
-      assertThat(body.at("/messages/0/content").textValue()).isEqualTo(OpenAiProvider.EXPLAIN_INSTRUCTIONS);
+      assertInstructions(entry, body, OpenAiProvider.EXPLAIN_INSTRUCTIONS, AiExplanation.schema());
       assertThat(body.at("/messages/1/role").textValue()).isEqualTo("user");
       assertThat(AiJson.MAPPER.readTree(body.at("/messages/1/content").textValue()))
         .isEqualTo(AiJson.MAPPER.valueToTree(facts()));
-      assertThat(body.at("/response_format/type").textValue()).isEqualTo("json_schema");
-      assertThat(body.at("/response_format/json_schema").fieldNames()).toIterable().containsExactlyInAnyOrder("name",
-        "strict", "schema");
-      assertThat(body.at("/response_format/json_schema/strict").booleanValue()).isTrue();
-      assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY, "description", "metadata", "user_id");
+      if (entry == HostedProviders.ZAI) {
+        assertThat(body.get("response_format")).isEqualTo(AiJson.MAPPER.readTree("{\"type\":\"json_object\"}"));
+      } else {
+        assertThat(body.at("/response_format/type").textValue()).isEqualTo("json_schema");
+        assertThat(body.at("/response_format/json_schema").fieldNames()).toIterable()
+          .containsExactlyInAnyOrderElementsOf(
+            entry == HostedProviders.FIREWORKS ? List.of("name", "schema") : List.of("name", "strict", "schema"));
+        assertThat(body.at("/response_format/json_schema/strict").asBoolean())
+          .isEqualTo(entry != HostedProviders.FIREWORKS);
+      }
+      assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY, "metadata", "user_id");
       try (var next = new ProviderCredential("different-synthetic-credential")) {
         provider.explain(facts(), next);
         assertThat(authorization.get()).isEqualTo("Bearer different-synthetic-credential");
@@ -136,11 +154,61 @@ class ChatProviderTest {
       assertThat(fields.minLength()).isEqualTo(10);
       assertThat(fields.digit()).isEqualTo(RulesFields.Use.REQUIRED);
       var body = AiJson.MAPPER.readTree(requestBody.get());
-      assertThat(body.at("/messages/0/content").textValue()).isEqualTo(OpenAiProvider.RULES_INSTRUCTIONS);
+      var schema = entry == HostedProviders.CEREBRAS || entry == HostedProviders.FIREWORKS
+        ? rulesSchemaWithAnyOf()
+        : RulesFields.schema();
+      assertInstructions(entry, body, OpenAiProvider.RULES_INSTRUCTIONS, schema);
       assertThat(body.at("/messages/1/content").textValue())
         .isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
-      assertThat(AiJson.MAPPER.convertValue(body.at("/response_format/json_schema/schema"), Map.class))
-        .isEqualTo(AiJson.MAPPER.convertValue(RulesFields.schema(), Map.class));
+      if (entry != HostedProviders.ZAI)
+        assertThat(body.at("/response_format/json_schema/schema")).isEqualTo(AiJson.MAPPER.valueToTree(schema));
+    }
+  }
+
+  private static void assertInstructions(ChatProvider.Entry entry, JsonNode body, String instructions,
+    Map<String, Object> schema) throws Exception {
+    String sent = body.at("/messages/0/content").textValue();
+    if (!SCHEMA_IN_WORDS.contains(entry.about().id())) {
+      assertThat(sent).isEqualTo(instructions);
+      return;
+    }
+    assertThat(sent).startsWith(instructions + IN_WORDS);
+    assertThat(AiJson.MAPPER.readTree(sent.substring((instructions + IN_WORDS).length())))
+      .isEqualTo(AiJson.MAPPER.valueToTree(schema));
+  }
+
+  /** The same fields, with "or null" written the way the pages of Cerebras, Fireworks AI and Grok document it. */
+  static Map<String, Object> rulesSchemaWithAnyOf() {
+    return withAnyOf(RulesFields.schema(), List.of("min_length", "max_length", "max_consecutive"),
+      List.of("symbols_list", "required_symbols_list"));
+  }
+
+  private static Map<String, Object> withAnyOf(Map<String, Object> original, List<String> numbers, List<String> texts) {
+    var properties = new LinkedHashMap<String, Object>(asMap(original.get("properties")));
+    numbers.forEach(
+      name -> properties.put(name, Map.of("anyOf", List.of(Map.of("type", "integer"), Map.of("type", "null")))));
+    texts.forEach(
+      name -> properties.put(name, Map.of("anyOf", List.of(Map.of("type", "string"), Map.of("type", "null")))));
+    var schema = new LinkedHashMap<>(original);
+    schema.put("properties", properties);
+    return schema;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> asMap(Object value) {
+    return (Map<String, Object>) value;
+  }
+
+  /** Together's page lists {@code eos} as a finished answer; nobody else's does. */
+  @ParameterizedTest
+  @MethodSource("entries")
+  void takesEosAsFinishedOnlyFromTogether(ChatProvider.Entry entry) {
+    handler = exchange -> respond(exchange, 200, answer("eos", message("{\"explanation\":\"The answer.\"}")));
+    try (var provider = provider(entry); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      if (entry == HostedProviders.TOGETHER)
+        assertThat(provider.explain(facts(), credential)).isEqualTo("The answer.");
+      else
+        assertThatThrownBy(() -> provider.explain(facts(), credential)).hasMessage("AI_INVALID_OUTPUT");
     }
   }
 
@@ -154,11 +222,14 @@ class ChatProviderTest {
       assertThat(provider.readBreachNotice(text, credential))
         .isEqualTo(BreachFieldsTest.read(BreachFieldsTest.valid()));
       var body = AiJson.MAPPER.readTree(requestBody.get());
-      assertThat(body.at("/messages/0/content").textValue()).isEqualTo(BreachFields.INSTRUCTIONS);
+      var schema = entry == HostedProviders.CEREBRAS || entry == HostedProviders.FIREWORKS
+        ? withAnyOf(BreachFields.schema(), List.of("year", "month", "day"), List.of())
+        : BreachFields.schema();
+      assertInstructions(entry, body, BreachFields.INSTRUCTIONS, schema);
       assertThat(body.at("/messages/1/content").textValue())
         .isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
-      assertThat(AiJson.MAPPER.convertValue(body.at("/response_format/json_schema/schema"), Map.class))
-        .isEqualTo(AiJson.MAPPER.convertValue(BreachFields.schema(), Map.class));
+      if (entry != HostedProviders.ZAI)
+        assertThat(body.at("/response_format/json_schema/schema")).isEqualTo(AiJson.MAPPER.valueToTree(schema));
       assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY);
     }
   }
@@ -237,8 +308,8 @@ class ChatProviderTest {
     var echo = message("{\"explanation\":\"The answer.\"}");
     echo.put("reasoning_content", "The key is " + AiCoreTest.KEY);
     var bodies = new ArrayList<byte[]>(List.of(answer("length", good), answer("tool_calls", good),
-      answer("content_filter", good), answer("model_length", good), answer("error", good), answer(null, good),
-      answer("stop"), answer("stop", good, good), answer("stop", tool), answer("stop", function),
+      answer("content_filter", good), answer("model_length", good), answer("sensitive", good), answer("error", good),
+      answer(null, good), answer("stop"), answer("stop", good, good), answer("stop", tool), answer("stop", function),
       answer("stop", refusal), answer("stop", chunks), answer("stop", empty), answer("stop", user),
       answer("stop", echo), answer("stop", message("{\"explanation\":\"Text\",\"apply\":true}")),
       answer("stop", message("```json\n{\"explanation\":\"Text\"}\n```")), answer("stop", message("[]")),
@@ -284,9 +355,13 @@ class ChatProviderTest {
     }
     assertThat(calls.get()).isZero();
     assertThat(entry.endpoint().getScheme()).isEqualTo("https");
-    assertThat(entry.keyCheck().getScheme()).isEqualTo("https");
-    assertThat(entry.keyCheck().getAuthority()).as("the key goes to one server only")
-      .isEqualTo(entry.endpoint().getAuthority());
+    if (entry == HostedProviders.ZAI)
+      assertThat(entry.keyCheck()).as("its pages document no address for it").isNull();
+    else {
+      assertThat(entry.keyCheck().getScheme()).isEqualTo("https");
+      assertThat(entry.keyCheck().getAuthority()).as("the key goes to one server only")
+        .isEqualTo(entry.endpoint().getAuthority());
+    }
     String reviewed = entry.endpoint().getPath();
     for (String address : List.of("http://169.254.169.254" + reviewed, "https://example.com" + reviewed,
       entry.endpoint() + "/other", entry.endpoint() + "?x=1", "http://127.0.0.1:1/other"))
