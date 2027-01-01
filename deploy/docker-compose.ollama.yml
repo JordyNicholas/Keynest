@@ -1,0 +1,65 @@
+# Keynest with a model of your own beside it (ADR-0042 section 4, docs/operators/ai-own-server.md). Used together with
+# another Compose file, from the repository folder:
+#
+#   docker compose -p keynest-local -f deploy/docker-compose.yml -f deploy/docker-compose.ollama.yml run --rm ollama-pull
+#   docker compose -p keynest-local -f deploy/docker-compose.yml -f deploy/docker-compose.ollama.yml up --build -d
+#
+# The first command downloads the model, once. The model's server then runs on a network with no route to the
+# internet and publishes no port.
+services:
+  manager-api:
+    networks: [default, own-model]
+    environment:
+      KEYNEST_AI_ENABLED: "true"
+      # Off: the small models tried so far get most rules wrong (docs/operators/ai-own-server.md).
+      KEYNEST_AI_RULES_SUGGEST_ENABLED: ${KEYNEST_AI_RULES_SUGGEST_ENABLED:-false}
+      KEYNEST_AI_CUSTOM_0_NAME: ${KEYNEST_OLLAMA_NAME:-Local model}
+      KEYNEST_AI_CUSTOM_0_URL: http://ollama:11434/v1
+      KEYNEST_AI_CUSTOM_0_MODEL: ${KEYNEST_OLLAMA_MODEL:-qwen2.5:1.5b}
+      KEYNEST_AI_CUSTOM_0_NETWORK: private
+      KEYNEST_AI_CUSTOM_0_KEY: none
+
+  ollama: &ollama
+    # 0.40.26, by digest: the same bytes every time.
+    image: ollama/ollama@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:mode=1777,nosuid,nodev
+    mem_limit: ${KEYNEST_OLLAMA_MEMORY:-6g}
+    pids_limit: 512
+    # No published port, and no route to the internet.
+    networks: [own-model]
+    volumes:
+      - keynest_ollama:/root/.ollama
+    environment:
+      # Ollama's cloud models would send the text to Ollama's own servers.
+      OLLAMA_NO_CLOUD: "1"
+      # One request at a time is all Keynest sends, and a loaded model answers much sooner.
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_KEEP_ALIVE: ${KEYNEST_OLLAMA_KEEP_ALIVE:-30m}
+      OLLAMA_CONTEXT_LENGTH: "8192"
+
+  ollama-pull:
+    <<: *ollama
+    profiles: [setup]
+    restart: "no"
+    networks: [default]
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      KEYNEST_OLLAMA_MODEL: ${KEYNEST_OLLAMA_MODEL:-qwen2.5:1.5b}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama serve > /dev/null 2>&1 &
+        for attempt in $$(seq 1 30); do ollama list > /dev/null 2>&1 && break; sleep 1; done
+        ollama pull "$$KEYNEST_OLLAMA_MODEL" && ollama list
+
+networks:
+  own-model:
+    internal: true
+
+volumes:
+  keynest_ollama:

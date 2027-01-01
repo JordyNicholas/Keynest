@@ -146,7 +146,7 @@ public class SavedAiKeys {
     if (session == null || session.transport() != SessionTransport.BROWSER_COOKIE)
       throw new SavedAiKeyFailure(AI_KEY_SESSION_REQUIRED);
     AiProvider provider = providerId == null ? null : providers.get(providerId);
-    if (provider == null || !provider.configured())
+    if (provider == null || !provider.configured() || !provider.needsKey())
       throw new AiFailure(AiFailure.Code.AI_PROVIDER_UNSUPPORTED);
     try (var credential = new ProviderCredential(suppliedKey)) {
       String verified = currentHash(session);

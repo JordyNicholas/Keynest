@@ -16,11 +16,11 @@
       </select>
     }
     @if (ai.chosen(); as provider) {
-      <p id="provider-disclosure">{{ providerName() }} receives selected built-in policy rules and instructions to explain them. @if (!savedKey()) {Your API key is used once, and provider}@else {Provider} charges may apply.</p>
+      <p id="provider-disclosure">{{ providerName() }} receives selected built-in policy rules and instructions to explain them. @if (!provider.needsKey) {It needs no key.}@else if (!savedKey()) {Your API key is used once, and provider charges may apply.}@else {Provider charges may apply.}</p>
       <kn-ai-provider-notice [provider]="provider" />
       @if (savedKey(); as key) {
         <kn-saved-key-note [key]="key" [disabled]="pending()" (another)="useAnotherKey()" />
-      } @else {
+      } @else if (provider.needsKey) {
         <label for="provider-key">{{ providerName() }} API key</label>
         <input #providerKey knProviderKey id="provider-key" aria-describedby="provider-disclosure" required [disabled]="pending()" />
         @if (saved.forChosen()) {
