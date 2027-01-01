@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.2.0 — 2027-01-02
+
+The first release with new features since 0.1.0. Start with the [release notes](docs/releases/0.2.0.md): what is new, what stops working as before, the upgrade from 0.1.1 and the way back. The entries below are the full record, newest first, as each change was merged, so an early entry can describe something that a later one changed or switched on.
+
 - **Guides for connecting an AI agent (ADR-0044 build step 3).** Documentation only. For [owners](docs/manager/account.md#connected-agents), [operators](docs/operators/agent-tools.md), with the one address a proxy must pass on, and [the API](docs/api/agent-tools.md), plus [which security tests stand behind it](docs/security/controls/agent-tools-tests.md) and what they don't show. No real agent has been tried yet.
 - **Breach helper: see which saved logins a breach affects (ADR-0045, D45, new feature and security update).** The **Password health** card links to a new page, **Check a breach**. Enter the company or website and the last day of the breach, and Keynest lists your logins there, says whether each was changed since, names other items with the same password and links to the change-password page. That part uses no AI and is always on. With the new setting `KEYNEST_AI_BREACH_HELPER_ENABLED` (off by default; it also needs `KEYNEST_AI_ENABLED`), you can paste the company's email instead. Keynest takes out links, email addresses, your saved usernames, long numbers, codes and the greeting name, shows what is left, and sends only that text, with your key, to the AI provider you choose. A name or a postal address can remain. The answer only fills in the form. New routes: `POST /api/v1/vault/breach-check`, `/api/v1/ai/breach/clean` and `/api/v1/ai/breach/read`. Nobody has tried it with a real provider yet, and the page says so. No migration.
 - **Connect an AI agent from Manager Web (ADR-0044 build step 2, new feature).** With `KEYNEST_AGENT_TOOLS_ENABLED=true`, an agent such as Claude Code can now open Keynest's approval page, `/connect`. It shows which agent asks, what it can and can't read and where it returns to, and takes your password plus a code or passkey before it connects anything, for 1, 7 or 30 days. Account gets **Connected agents**: what is connected and until when, Disconnect, past connections, and agents you add by hand. Recent activity names the three new events. With the switch off, which is the default, Account shows nothing new and the page says that this Keynest doesn't offer it.

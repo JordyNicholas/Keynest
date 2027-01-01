@@ -7,7 +7,7 @@ Each of the six files uploaded to a GitHub release and each Manager API image th
 Download the asset from the release page, then run:
 
 ```
-gh attestation verify keynest-companion-0.1.2.zip --repo JordyNicholas/Keynest
+gh attestation verify keynest-companion-0.2.0.zip --repo JordyNicholas/Keynest
 ```
 
 The command succeeds only if a valid attestation from this repository covers the file's SHA-256. The six assets attested are `java.cdx.json`, `web.cdx.json`, `manifest.json`, `osv.json`, `keynest-companion-<version>.zip` and `SHA256SUMS.txt`. To also confirm the workflow that made the release, add `--signer-workflow JordyNicholas/Keynest/.github/workflows/source-release.yml`.
