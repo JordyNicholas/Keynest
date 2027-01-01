@@ -39,7 +39,7 @@ If a mutation's connection fails, it may already have committed. Do not automati
 
 ## Current limits
 
-AI is optional and disabled by default. The limited authenticated policy-explanation workflow uses an ephemeral supplied provider key and explicit operator/provider configuration; enabling it involves third-party processing. Its Account settings UI exists, with mocked HTTP tests; only Google Gemini has been tried with a real key, as [the AI backend contract](../api/policy-explanations.md). Provider credentials are distinct from vault encryption keys. Core Vault/tools need no AI key. No raw Vault password is an input to that built-in policy explanation.
+AI is optional and disabled by default. The limited authenticated policy-explanation workflow uses an ephemeral supplied provider key and explicit operator/provider configuration; enabling it involves third-party processing. Its Account settings UI exists, with mocked HTTP tests; only Google Gemini has been tried with a real key, as [the AI backend contract](../api/policy-explanations.md) says. Provider credentials are distinct from vault encryption keys. Core Vault/tools need no AI key. No raw Vault password is an input to that built-in policy explanation.
 
 External reminder delivery, OIDC/SSO, password recovery, team sharing and external key services (KMS) are not built. Read-only agent tools, run tokens and saved AI keys are built and off by default. Source distribution does not imply Maven registry availability or a hosted service.
 

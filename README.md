@@ -334,6 +334,10 @@ The default profile listens on `127.0.0.1:8080` with in-memory H2. Data is
 lost when the process exits. Same Web commands as above. Equivalent root
 scripts: `npm run start-api`, `npm run start-web`, `npm run start-container`.
 
+On Windows, this stops at startup, because the keyring needs file permissions
+that Windows doesn't have. Use Docker, or set `KEYNEST_KEYRING_ENABLED=false`
+for a trial.
+
 ### Browser companion
 
 Optional Manifest V3 extension

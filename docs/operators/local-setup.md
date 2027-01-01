@@ -6,7 +6,7 @@ For a PostgreSQL-backed trial, the supplied Compose file runs **Manager API and 
 
 - Docker Engine/Desktop with the Compose v2 plugin and network access to Maven Central/container registries.
 - Free host ports 8080 (API) and 5432 (PostgreSQL).
-- Node.js 22 and npm if you also run Manager Web; Java/Maven are supplied inside the API build stage.
+- Node.js 22.22.3 or later, 24.15 or later, or 26, and npm if you also run Manager Web; Java/Maven are supplied inside the API build stage.
 - Python 3 if running the HTTP smoke test.
 
 From the repository root:
@@ -48,6 +48,8 @@ java -jar apps/manager-api/target/manager-api-0.2.0.jar
 ```
 
 The standalone profile listens on `127.0.0.1:8080` and uses H2 in memory. Accounts and Vault items are lost when the process exits. Start the web application using the same commands as above.
+
+On Windows, this stops at startup, because the keyring needs file permissions that Windows doesn't have. Use Docker, or set `KEYNEST_KEYRING_ENABLED=false` for a trial, in PowerShell with `$env:KEYNEST_KEYRING_ENABLED = "false"`.
 
 ### Try signup without SMTP (development only)
 
