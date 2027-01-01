@@ -42,6 +42,7 @@ export class PasskeysComponent {
   /** Something that changes the two-step status happened (the switch, adding the first passkey). */
   readonly changed = output<void>();
   private readonly passkeys = inject(Passkeys);
+  private readonly destroyRef = inject(DestroyRef);
   readonly supported = this.passkeys.supported();
   readonly max = MAX_PASSKEYS;
   readonly listing = signal<Listing | null>(null);
@@ -61,7 +62,7 @@ export class PasskeysComponent {
       ++this.attempt;++this.loadAttempt;this.clearTyped();this.listing.set(null);this.stage.set('list');this.busy.set(false);
       this.error.set('Your session changed. Close this section and open it again.');
     });
-    inject(DestroyRef).onDestroy(() => { ++this.attempt;++this.loadAttempt;this.clearTyped(); });
+    this.destroyRef.onDestroy(() => { ++this.attempt;++this.loadAttempt;this.clearTyped(); });
     void this.load();
   }
 
@@ -114,7 +115,7 @@ export class PasskeysComponent {
       if (!proof) return;
       const answer = await this.post<{ options: unknown }>('/options', { password, ...proof });
       if (attempt !== this.attempt) return;
-      const created = await this.passkeys.create(answer.options);
+      const created = await this.passkeys.create(answer.options, this.destroyRef);
       if (attempt !== this.attempt) return;
       if (created.outcome !== 'done') { this.ceremonyFailed(created, 'The passkey was not added.');return; }
       await this.post('', { name, credential: created.credential });
@@ -189,7 +190,7 @@ export class PasskeysComponent {
       this.error.set(checkRefusal(check, this.browserSessions, 'Add a passkey first.'));
       return null;
     }
-    const passkey = await this.passkeys.get(check.options);
+    const passkey = await this.passkeys.get(check.options, this.destroyRef);
     if (attempt !== this.attempt) return null;
     if (passkey.outcome !== 'done') { this.ceremonyFailed(passkey, 'Nothing was changed.');return null; }
     return { passkey: passkey.credential };
@@ -258,6 +259,7 @@ export class PasskeysComponent {
       case 'SECOND_FACTOR_NOT_ON': return 'Turn on two-step sign-in first.';
       case 'SECOND_FACTOR_INVALID_REQUEST': return 'Check what you entered and try again.';
       case 'SECOND_FACTOR_CODE_INVALID': return refused;
+      case 'SECOND_FACTOR_CODES_CLOSED': return 'Too many wrong codes, so codes are not taken here for now. Sign out and sign in again with a new code, then try again.';
     }
     if (status === 429) return 'Too many attempts. Wait a minute and try again.';
     if (status === 503) return 'Password operations are busy. Wait a moment and try again.';

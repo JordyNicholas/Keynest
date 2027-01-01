@@ -1,5 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { MatDialogRef } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
@@ -29,8 +29,9 @@ describe('Confirming the password to reveal more (ADR-0033)', () => {
     TestBed.inject(AuthService).setSession('synthetic-session', 'owner@example.invalid');
   });
   afterEach(() => TestBed.inject(AuthService).clearSession());
-  function open() {
+  function open(status: object | null = { enabled: true, passkeysAvailable: true, passkeys: 1 }) {
     const fixture = TestBed.createComponent(UnlockRevealsDialogComponent);fixture.detectChanges();
+    if (prompt.supported() && status) { TestBed.inject(HttpTestingController).expectOne('/api/v1/account/second-factor').flush(status);fixture.detectChanges(); }
     const [password, code] = Array.from(fixture.nativeElement.querySelectorAll('input')) as HTMLInputElement[];
     return { fixture, password, code, component: fixture.componentInstance };
   }
@@ -65,6 +66,7 @@ describe('Confirming the password to reveal more (ADR-0033)', () => {
   for (const [refusal, message] of [
     [{ outcome: 'refused', status: 403, error: 'browser_password_incorrect' }, 'could not be verified'],
     [{ outcome: 'refused', status: 403, error: 'browser_code_incorrect' }, 'authenticator app'],
+    [{ outcome: 'refused', status: 403, error: 'browser_codes_closed' }, 'Use a passkey or a recovery code, or sign out'],
     [{ outcome: 'refused', status: 401 }, 'Sign in again'],
     [{ outcome: 'uncertain' }, 'did not answer'],
   ] as [BrowserOwnerOperation, string][]) {
@@ -76,13 +78,33 @@ describe('Confirming the password to reveal more (ADR-0033)', () => {
     });
   }
 
+  it('offers a passkey only to an account that has one, or when Keynest did not say', () => {
+    const button = (fixture: { nativeElement: HTMLElement }) => fixture.nativeElement.querySelector('#unlock-reveals-passkey');
+    expect(button(open().fixture)).not.toBeNull();
+    expect(button(open({ enabled: true, passkeysAvailable: true, passkeys: 0 }).fixture)).toBeNull();
+    expect(button(open({ enabled: false, passkeysAvailable: false, passkeys: 0 }).fixture)).toBeNull();
+    const { fixture } = open(null);
+    expect(button(fixture)).toBeNull();
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/account/second-factor').flush(null, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();expect(button(fixture)).not.toBeNull();
+  });
+
+  it('offers the passkey once Keynest says the account needs one', async () => {
+    unlock.mockResolvedValueOnce({ outcome: 'refused', status: 403, error: 'browser_passkey_required' });
+    const { fixture, password, component } = open({ enabled: true, passkeysAvailable: true, passkeys: 0 });
+    expect(fixture.nativeElement.querySelector('#unlock-reveals-passkey')).toBeNull();
+    password.value = 'Synthetic current credential';await component.submit(new Event('submit'));fixture.detectChanges();
+    expect(component.error()).toContain('Choose Continue with a passkey');
+    expect(fixture.nativeElement.querySelector('#unlock-reveals-passkey')).not.toBeNull();
+  });
+
   it('continues with a passkey from the unlock check and sends no code (ADR-0034)', async () => {
     const { fixture, password, component } = open();
     const button = fixture.nativeElement.querySelector('#unlock-reveals-passkey') as HTMLButtonElement;
     expect(button.textContent).toContain('Continue with a passkey');
     await component.submitPasskey();expect(component.error()).toContain('password');expect(check).not.toHaveBeenCalled();
     password.value = 'Synthetic current credential';await component.submitPasskey();
-    expect(check).toHaveBeenCalledWith('unlock');expect(prompt.get).toHaveBeenCalledWith({ challenge: 'c3ludGhldGlj' });
+    expect(check).toHaveBeenCalledWith('unlock');expect(prompt.get).toHaveBeenCalledWith({ challenge: 'c3ludGhldGlj' }, expect.anything());
     expect(unlock).toHaveBeenCalledWith('Synthetic current credential', { passkey: '{"id":"synthetic"}' });
     expect(password.value).toBe('');expect(close).toHaveBeenCalledWith(true);
   });

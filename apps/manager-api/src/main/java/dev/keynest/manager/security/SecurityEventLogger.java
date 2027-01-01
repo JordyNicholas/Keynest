@@ -59,6 +59,8 @@ public class SecurityEventLogger {
     VAULT_ANCHOR_COMPACTION
   }
 
+  /** Request attribute with the account ID (a UUID) of a signed-in request or of a sign-in that issued its session. */
+  public static final String ACTOR = SecurityEventLogger.class.getName() + ".actor";
   /**
    * The request attribute an AI controller sets to its fixed result (ADR-0010, ADR-0039), which the HTTP event then
    * carries. Only values in {@link SecurityEvent#AI_RESULTS} are kept.

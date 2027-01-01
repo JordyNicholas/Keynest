@@ -46,6 +46,7 @@ export class TwoStepSignInComponent {
   readonly savedAiKeys = inject(SavedAiKeys);
   readonly lowCodes = LOW_RECOVERY_CODES;
   private readonly passkeys = inject(Passkeys);
+  private readonly destroyRef = inject(DestroyRef);
   readonly passkeysSupported = this.passkeys.supported();
   private attempt = 0;
   readonly status = signal<Status | null>(null);
@@ -69,7 +70,7 @@ export class TwoStepSignInComponent {
       ++this.attempt;this.clearSecrets();this.request?.unsubscribe();this.status.set(null);this.stage.set('status');this.busy.set(false);
       this.error.set('Your session changed. Close this section and open it again.');
     });
-    inject(DestroyRef).onDestroy(() => { this.request?.unsubscribe();this.clearSecrets(); });
+    this.destroyRef.onDestroy(() => { this.request?.unsubscribe();this.clearSecrets(); });
     this.load();
   }
 
@@ -220,7 +221,7 @@ export class TwoStepSignInComponent {
         this.error.set(checkRefusal(check, this.browserSessions, 'This account has no passkeys. Use a recovery code.'));
         return null;
       }
-      const passkey = await this.passkeys.get(check.options);
+      const passkey = await this.passkeys.get(check.options, this.destroyRef);
       if (attempt !== this.attempt || !this.current()) return null;
       if (passkey.outcome === 'done') return { passkey: passkey.credential };
       this.error.set(passkey.outcome === 'cancelled' ? "Nothing was changed. The browser's passkey prompt was closed."
@@ -271,6 +272,7 @@ export class TwoStepSignInComponent {
     switch (code) {
       case 'SECOND_FACTOR_REAUTH_FAILED': return 'Account password verification failed. Try again.';
       case 'SECOND_FACTOR_CODE_INVALID': return refused;
+      case 'SECOND_FACTOR_CODES_CLOSED': return 'Too many wrong codes, so codes are not taken here for now. Sign out and sign in again with a new code, then try again.';
       case 'SECOND_FACTOR_UNAVAILABLE': return 'Turning on two-step sign-in is switched off on this Keynest server.';
       case 'SECOND_FACTOR_ALREADY_ON': return 'Two-step sign-in is already on.';
       case 'SECOND_FACTOR_NOT_ON': return 'Two-step sign-in is already off.';

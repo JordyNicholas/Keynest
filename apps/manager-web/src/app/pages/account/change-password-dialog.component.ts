@@ -91,7 +91,8 @@ export class ChangePasswordDialogComponent {
     this.busy.set(false);this.dialog.disableClose = false;
     this.error.set(result.status === 403 && result.error === 'browser_password_incorrect' ? 'Current password verification failed. Try again.'
       : result.status === 403 || result.status === 409 ? 'This request was refused. Close this dialog, reload the page and try again.'
-      : result.status === 429 || result.error === 'browser_password_busy' ? 'Password operations are busy. Wait before trying again.'
+      : result.status === 429 ? 'Too many attempts. Wait a minute and try again.'
+      : result.error === 'browser_password_busy' ? 'Password operations are busy. Wait before trying again.'
       : 'Enter your current password and matching, nonblank new passwords of at least 15 characters.');
   }
 

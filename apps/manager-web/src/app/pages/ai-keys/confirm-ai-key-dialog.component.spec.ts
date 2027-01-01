@@ -98,7 +98,7 @@ describe('Confirming a session for saved AI keys (ADR-0041 §5)', () => {
       [403, 'AI_KEY_PASSKEY_INCORRECT', 'not accepted'], [403, 'AI_KEY_PASSKEY_REQUIRED', 'use a passkey'],
       [403, 'AI_KEY_CONFIRMATION_CLOSED', 'sign in again'], [409, 'AI_KEY_SECOND_FACTOR_OFF', 'two-step'],
       [409, 'AI_SAVED_KEY_MISSING', 'no saved key'], [503, 'AI_SAVED_KEYS_DISABLED', 'turned off'],
-      [503, 'AI_KEY_PASSWORD_BUSY', 'busy'], [401, 'AI_KEY_SESSION_ENDED', 'Sign in again'], [429, undefined, 'few minutes'],
+      [503, 'AI_KEY_PASSWORD_BUSY', 'busy'], [401, 'AI_KEY_SESSION_ENDED', 'Sign in again'], [429, undefined, 'Wait a minute'],
       [403, 'browser_csrf_invalid', 'out of date'], [503, 'AI_KEY_FAILED', 'Try again'],
     ] as [number, string | undefined, string][]) expect(confirmFailure(status, code)).toContain(words);
   });

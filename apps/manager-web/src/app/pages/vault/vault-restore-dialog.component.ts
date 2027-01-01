@@ -216,7 +216,7 @@ export class VaultRestoreDialogComponent {
   private fail(response: HttpErrorResponse, applying: boolean): void {
     if (response.status === 401) { this.reset();this.auth.clearSession();this.dialog.close();return; }
     const codes: Record<string, number> = { RESTORE_INVALID_REQUEST: 400, RESTORE_SELECTION_INVALID: 400, RESTORE_INVALID_FILE: 400, RESTORE_REAUTH_FAILED: 403,
-      RESTORE_PLAN_INVALID: 409, RESTORE_CHANGED: 409, RESTORE_REQUEST_TOO_LARGE: 413, RESTORE_LIMIT_EXCEEDED: 413, RESTORE_COMPARISON_LIMIT: 413, RESTORE_EMPTY: 422, RESTORE_BUSY: 503 };
+      RESTORE_PLAN_INVALID: 409, RESTORE_CHANGED: 409, RESTORE_REQUEST_TOO_LARGE: 413, RESTORE_LIMIT_EXCEEDED: 413, RESTORE_COMPARISON_LIMIT: 413, RESTORE_EMPTY: 422, RATE_LIMITED: 429, RESTORE_BUSY: 503 };
     const code = response.error?.code;
     if (applying && (typeof code !== 'string' || !Object.hasOwn(codes, code) || codes[code] !== response.status)) { this.uncertain();return; }
     const stale = this.failures.stale(response);
@@ -227,6 +227,7 @@ export class VaultRestoreDialogComponent {
       : code === 'RESTORE_COMPARISON_LIMIT' ? 'Too many similar entries to check safely. Restore a smaller selection.'
       : response.status === 413 ? 'This file exceeds the restore limits. Use a smaller backup.'
       : response.status === 422 ? 'There are no items in this backup.'
+      : code === 'RATE_LIMITED' ? 'Too many wrong passwords. Nothing was restored. Wait a minute, then choose your file and review again.'
       : response.status === 429 || response.status === 503 ? 'Restore is busy or unavailable. Wait before reviewing again.'
       : 'The file or passphrase could not be verified. Choose your file and review again.');
   }

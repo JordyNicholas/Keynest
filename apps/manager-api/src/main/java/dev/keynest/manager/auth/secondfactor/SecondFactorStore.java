@@ -121,23 +121,25 @@ final class SecondFactorStore {
     jdbc.update("DELETE FROM browser_session_ai_confirmations WHERE owner_id = ?", owner);
   }
 
+  // The column's name is older than its second use: the account steps' wrong codes are counted in it too.
+
   /**
    * Counts an answer as wrong before it is checked, so answers sent at once cannot get past the limit. False when the
    * owner has no active second factor or {@code limit} wrong answers already.
    */
-  boolean reserveAiKeyAnswer(UUID owner, int limit) {
+  boolean reserveAnswer(UUID owner, int limit) {
     return jdbc.update("UPDATE account_second_factor SET ai_key_wrong_answers = ai_key_wrong_answers + 1 "
       + "WHERE owner_id = ? AND state = ? AND ai_key_wrong_answers < ?", owner, ACTIVE, limit) == 1;
   }
 
   /** Takes back a counted answer that turned out not to be a wrong one. */
-  void releaseAiKeyAnswer(UUID owner) {
+  void releaseAnswer(UUID owner) {
     jdbc.update("UPDATE account_second_factor SET ai_key_wrong_answers = ai_key_wrong_answers - 1 "
       + "WHERE owner_id = ? AND ai_key_wrong_answers > 0", owner);
   }
 
-  /** A right code or passkey opens the confirmation again. */
-  void clearAiKeyAnswers(UUID owner) {
+  /** A right code or passkey opens the confirmation and the account steps again. */
+  void clearWrongAnswers(UUID owner) {
     jdbc.update(
       "UPDATE account_second_factor SET ai_key_wrong_answers = 0 WHERE owner_id = ? AND ai_key_wrong_answers > 0",
       owner);

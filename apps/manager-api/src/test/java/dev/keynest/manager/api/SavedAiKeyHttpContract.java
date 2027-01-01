@@ -180,6 +180,8 @@ abstract class SavedAiKeyHttpContract {
   @Autowired
   PasswordHashingService passwords;
   @Autowired
+  dev.keynest.manager.auth.LoginAttemptLimiter attempts;
+  @Autowired
   SavedAiKeys savedKeys;
   @Autowired
   FakeProvider first;
@@ -442,6 +444,30 @@ abstract class SavedAiKeyHttpContract {
     assertThat(list(again).path("confirmation").isNull()).isTrue();
     assertThat(error(explain(again, "fake-one"))).isEqualTo("AI_KEY_CONFIRMATION_REQUIRED");
     assertThat(first.calls).hasValue(2);
+  }
+
+  /** ADR-0033 §2: wrong passwords on another step pause this one and the two-step and passkey steps too. */
+  @Test
+  void tooManyWrongPasswordsElsewherePauseTheConfirmationWithoutCountingAgainstIt() throws Exception {
+    Owner owner = enabledOwner();
+    Signed browser = browserSignIn(owner);
+    // These tests raise the limit to 50.
+    String digest = jdbc.queryForObject(
+      "SELECT token_digest FROM auth_sessions WHERE user_id = ? AND transport_kind = 'BROWSER_COOKIE'", String.class,
+      owner.id());
+    for (int i = 0; i < 50; i++)
+      try (var attempt = attempts.beginSessionPassword(digest)) {
+        attempt.failed();
+      }
+    ObjectNode right = json().put("password", PASSWORD).put("code", nextCode(owner));
+    for (String path : List.of(ApiPaths.ACCOUNT_AI_KEYS_CONFIRM, ApiPaths.ACCOUNT_PASSKEYS_OPTIONS,
+      ApiPaths.ACCOUNT_SECOND_FACTOR_RECOVERY_CODES)) {
+      var paused = send(browserPost(path, browser, right));
+      assertThat(paused.getStatus()).as(path).isEqualTo(429);
+      assertThat(paused.getContentAsString()).as(path).contains("RATE_LIMITED");
+      assertThat(Integer.parseInt(paused.getHeader("Retry-After"))).as(path).isBetween(1, 30);
+    }
+    assertThat(wrongAnswers(owner)).isZero();
   }
 
   @Test
