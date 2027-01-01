@@ -2,9 +2,11 @@
 
 ## Status
 
-**Proposed** — January 1, 2027 (America/Sao_Paulo). It authorizes no implementation. It is feature 2 of [the ranked AI features](../../design/ai/next-features.md#2-fix-refused-rules). On January 1 the owner asked for this design to start ("Start both"); accepting it, and merging each build step, need the owner's yes.
+**Accepted** — January 1, 2027 (America/Sao_Paulo; #636, owner decision D47, [roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Nothing is built yet, and each build step needs the owner's yes before it merges. It is feature 2 of [the ranked AI features](../../design/ai/next-features.md#2-fix-refused-rules); the owner had asked for its design earlier that day ("Start both").
 
-If accepted, it amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](ADR-0019-ai-egress-boundaries.md) for exactly one new kind of AI input and one new kind of answer, described in §4, once step 2 is built. There is no database migration.
+**Owner decision, January 1, 2027 (D47).** The maintainer summarized the design: a form without AI, built first; AI that fills in that form from a pasted error, off by default, with any provider, where only that error leaves the server; a test with Gemini on 20 errors, with a suggested bar of 16 right and no wrong answer that weakens a password; and no help for sites on the shared list. The owner answered: "Accept the design". So all three suggestions at the end of this page are accepted.
+
+It amends [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) and [ADR-0019](ADR-0019-ai-egress-boundaries.md) for exactly one new kind of AI input and one new kind of answer, described in §4, once step 2 is built. There is no database migration.
 
 **The owner's requirement, January 1, 2027:** "We will use the Gemini API Key to test all AI features implemented, but they should work regardless of which provider is defined."
 
@@ -159,7 +161,7 @@ It asks whether reading errors with AI is good enough to turn on. The form doesn
 - **The errors and the answers are in `main` before the instruction is written.** In run 3 of the rules suggestion, both were written in the same days. Other errors, kept apart, are for developing, and a test checks that no part of a test error stands in the instruction. The same maintainer still writes both, which the result page says.
 - **With the owner's Gemini key,** on the free tier, through the existing script, which gains a mode for errors. About five minutes, at no cost. The first complete run counts, and an error without an answer, such as when Google is overloaded, is a miss, as in run 3.
 
-**The bar, a suggestion for the owner to change before the run: at least 16 of 20 right, and no wrong answer that weakens a password.** Weakening means a maximum length below the website's, or not accepting a whole kind (lowercase letters, uppercase letters, numbers or all symbols) that the website accepts. A wrong list of symbols is an ordinary miss. Below the bar, the AI part stays off and the form stays.
+**The bar, accepted with this design; the owner can still change it before the run: at least 16 of 20 right, and no wrong answer that weakens a password.** Weakening means a maximum length below the website's, or not accepting a whole kind (lowercase letters, uppercase letters, numbers or all symbols) that the website accepts. A wrong list of symbols is an ordinary miss. Below the bar, the AI part stays off and the form stays.
 
 A pass counts for that provider and model only. The same twenty may be used once for each other pair while the instruction and the fields stay the same.
 
@@ -203,7 +205,9 @@ Step 1 is useful by itself to everyone, and is most of the work. If step 2 disap
 - **Reading the error from the page with the companion.** That widens what the extension may read, and belongs to feature 4 of the list.
 - **Letting a correction win over the shared list.** A refusal does show that the listed rules are wrong or old, so this would help. But the accepted rule is that the reviewed list wins (ADR-0032 §4), and a pasted text shouldn't change that on the side. It is worth its own decision if owners run into it.
 
-## Choices for the owner, with the maintainer's suggestions
+## Choices the owner made (D47), with the maintainer's suggestions
+
+The owner accepted all three suggestions.
 
 1. **May the error you paste go to the AI provider you pick,** behind its own switch, off by default? Nothing else goes: not the rules in use, the item or the password. Suggestion: yes.
 2. **Is the bar 16 of 20, with no wrong answer that weakens a password** (§6)? Suggestion: yes.

@@ -76,8 +76,10 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0045 Breach helper](decisions/ADR-0045-breach-helper.md) was **built** on December 31, 2026 (owner decision D45). The owner enters a company or website and the day of a breach, and sees which saved logins it affects, whether each changed since and where else its password is used, without AI. Optionally an AI provider fills in that form from a pasted breach email, after Keynest takes private details out and shows what is left. Off by default. Not yet tested with a real provider.
 
+[0046 Fix refused rules](decisions/ADR-0046-fix-refused-rules.md) was **accepted** on January 1, 2027 (#636, owner decision D47). When a website refuses a password, the owner says what its error said, and Keynest adds that to the item's own rules and shows what changed, without AI. Optionally an AI provider of the owner's choice fills in that form from the pasted error, and gets nothing else. Not built yet.
+
 ## Proposed decisions
 
-[0046 Fix refused rules](decisions/ADR-0046-fix-refused-rules.md) was **proposed** on January 1, 2027. When a website refuses a password, the owner says what its error said, and Keynest adds that to the item's own rules and shows what changed, without AI. Optionally an AI provider of the owner's choice fills in that form from the pasted error, and gets nothing else.
+None is open.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
