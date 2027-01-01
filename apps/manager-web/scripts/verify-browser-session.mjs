@@ -488,7 +488,8 @@ async function fitsAPhone(page, parts) {
   const before = page.viewport() ?? { width: 1280, height: 900 };
   await page.setViewport({ width: 390, height: 844 });
   const wide = await page.evaluate(selectors => [
-    ...(document.documentElement.scrollWidth > innerWidth ? ['the page'] : []),
+    ...(innerWidth !== 390 ? ['the width'] : []),
+    ...(document.documentElement.scrollWidth > document.documentElement.clientWidth ? ['the page'] : []),
     ...selectors.filter(selector => {
       const box = document.querySelector(selector)?.getBoundingClientRect();
       return !box || !box.width || !box.height || box.left < -1 || box.right > innerWidth + 1;

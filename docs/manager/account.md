@@ -94,6 +94,30 @@ Keynest deletes a saved key you haven't used for 90 days, and all of them when y
 
 After five wrong answers, here or to the other steps that ask for [a code](#two-step-sign-in), Keynest stops asking for this confirmation until you sign out and sign in again with a code from your authenticator app or a passkey. A recovery code isn't enough.
 
+## Connected agents
+
+If your server's operator has turned it on, you can let an AI agent, such as Claude Code, ask your Keynest about password rules. It can read Keynest's built-in rules, look up the rules websites publish, and see what your Keynest offers agents. **It can't see your Vault:** no passwords, names, addresses, usernames or counts. What it reads goes to the company that runs its AI model.
+
+**Connect Claude Code:**
+
+1. Under **Account settings → Connected agents**, open **AI agents that can ask this Keynest for public password rules** and copy the address shown there.
+2. In a terminal, run `claude mcp add --transport http --scope user keynest <the address>`. Without `--scope user`, Claude Code finds it only in the folder you are in.
+3. In Claude Code, run `/mcp`, choose **keynest** and sign in. Your browser opens Keynest's page.
+4. **Before you type anything, check that the address in your browser is your own Keynest.** Then sign in if it asks. Check who is asking and where you will be sent back to, which is `localhost` or `127.0.0.1` for an agent on your own computer.
+5. Choose 1, 7 or 30 days, give your password, plus a code or a passkey with [two-step sign-in](#two-step-sign-in) on, and choose **Connect**.
+
+**Continue only if you just started this yourself.** Any program on your computer can say that it is Claude Code, and Keynest can't prove that it is. If you're unsure, choose **Cancel**.
+
+**Beware of a copy of this page.** A false agent could open a page that looks like Keynest's. The password and code you type there would open your whole account, your Vault included. Turning on [**Passkey required**](#passkeys) stops that, as long as you never type a recovery code there.
+
+**Connect another agent.** Under **Agents you added**, choose **Add an agent** and give it a name and the return address the agent shows you, often called a redirect or callback URL. Keynest gives you a client ID to paste into the agent. You can add 10. **Remove** takes one off the list and ends its connections.
+
+**Disconnect** an agent in the same place. It stops working at once and needs no password. A connection also ends at its date, and when you change your password or sign out everywhere. **Past connections** says why each one ended. You can have 10 at a time.
+
+After five wrong passwords, codes or passkeys in a row, Keynest stops approving agents until you sign out and sign in again. Only approving stops; agents that are already connected carry on.
+
+No real agent has been tried with Keynest yet, so these steps follow Claude Code's own documentation as of January 1, 2027.
+
 ## What the overview means
 
 | Element | What it shows |

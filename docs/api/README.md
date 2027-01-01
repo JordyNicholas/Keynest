@@ -61,6 +61,16 @@ For [`keynest run`](../architecture/decisions/ADR-0043-keynest-run.md). The API 
 - **Make one:** `{"password": "…", "code": "123456", "name": "Website deploy", "expiresInDays": 30, "variables": [{"name": "DATABASE_PASSWORD", "itemId": "…"}]}`, with `"passkey"` in place of `"code"`, or neither with two-step sign-in off. `expiresInDays` is 1, 7, 30 or 90, and there are 1 to 25 variables, each item once. The passkey answers a check from `POST /browser/passkey-check` with the purpose `run-token`.
 - **Read secrets:** `401` means that the token is unknown, expired, revoked or unreadable, without saying which. `409 RUN_SECRET_UNAVAILABLE` lists in `variables` the names that couldn't be filled. `429` carries `Retry-After`. `503 RUN_UNAVAILABLE` means that trying later can help. A request from a web page is refused with `403`, and `404 RUN_TOKENS_DISABLED` means that the switch is off.
 
+## Connected agents
+
+For AI agents that an owner connects. Off unless `KEYNEST_AGENT_TOOLS_ENABLED=true`; while off, every route answers `404`. They read public password rules, never the Vault.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/mcp` | [The three tools](agent-tools.md#tools), for an agent's token only |
+| GET, POST | `/mcp/metadata`, `/agents/token`, `/agents/revoke`, and `/.well-known/oauth-authorization-server` at the root of the site | [Connecting](agent-tools.md#connecting) and signing out |
+| GET, POST | `/account/agents`, `/account/agents/check`, `/account/agents/approve`, `/account/agents/{id}/disconnect`, `/account/agents/added`, `/account/agents/added/{id}/remove` | [The owner's side](agent-tools.md#for-the-owner): list, approve, disconnect, add by hand |
+
 ## Password tools
 
 | Method | Path | Purpose |
