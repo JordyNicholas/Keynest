@@ -805,7 +805,8 @@ async function main() {
   let browser;
   try {
     stage = 'SEED';
-    const email = `csp-${randomUUID()}@example.invalid`;
+    // One long word, so a page that can't wrap an address fails every time and not only when a hyphen happens to help.
+    const email = `csp-${randomUUID().replaceAll('-', '').padEnd(36, '0')}@example.invalid`;
     execFileSync('python3', [join(REPO, 'scripts/disposable_accounts.py'), '--disposable', email],
       { cwd: REPO, stdio: 'ignore', timeout: 20000 });
     // Bearer fixture data: one Vault item with a known synthetic secret (the cookie Web adds its own later).
