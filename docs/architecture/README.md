@@ -72,7 +72,7 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 [0043 `keynest run`: a command that starts with chosen Vault secrets](decisions/ADR-0043-keynest-run.md) was **accepted** on December 31, 2026 (#620, step 3 of ADR-0038, roadmap C8 and D4; owner decision D43). A token limited to chosen items and at most 90 days, for one route, and a command that starts a program with those secrets in its environment. Off by default. It amends ADR-0020 to allow that one kind of token. Its API is built (step 1 of 4); the page, the command and the guides are not yet.
 
-[0044 Read-only agent tools over MCP](decisions/ADR-0044-read-only-agent-tools.md) was **accepted** on December 31, 2026 (#622, step 4 of ADR-0038, following ADR-0020; owner decision D44). An owner approves an AI agent in Manager Web and can disconnect it; the agent reads only public password rules, never the Vault. Off by default. Its API is built (step 1 of 3); the page to approve an agent and the guides are not yet.
+[0044 Read-only agent tools over MCP](decisions/ADR-0044-read-only-agent-tools.md) was **accepted** on December 31, 2026 (#622, step 4 of ADR-0038, following ADR-0020; owner decision D44). An owner approves an AI agent in Manager Web and can disconnect it; the agent reads only public password rules, never the Vault. Off by default. Its API and the approval page are built (steps 1 and 2 of 3); the guides are not yet.
 
 ## Proposed decisions
 

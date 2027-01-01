@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — December 31, 2026 (America/Sao_Paulo; #622, owner decision D44). Step 4 of the [AI plan](ADR-0038-ai-plan.md), and the first surface that [ADR-0020](ADR-0020-agent-trust-boundaries.md) allows. Build step 1, the API, is built and off by default; the page to approve an agent is step 2, so nobody can connect one yet. Each build step changes who can reach Keynest, so each needs the owner's yes before it merges, and nothing is on by default before the independent security review that M3 requires.
+**Accepted** — December 31, 2026 (America/Sao_Paulo; #622, owner decision D44). Step 4 of the [AI plan](ADR-0038-ai-plan.md), and the first surface that [ADR-0020](ADR-0020-agent-trust-boundaries.md) allows. Build steps 1, the API, and 2, the approval page and Connected agents, are built and off by default. The guides are step 3. Each build step changes who can reach Keynest, so each needs the owner's yes before it merges, and nothing is on by default before the independent security review that M3 requires.
 
 It amends [ADR-0020](ADR-0020-agent-trust-boundaries.md), [ADR-0027](ADR-0027-shared-security-state.md) and [ADR-0038](ADR-0038-ai-plan.md) as §9 says.
 
@@ -157,7 +157,7 @@ Step by step:
 
 **There is no refresh token.** The token lasts as long as the connection. The MCP specification says short-lived tokens *should* be used. The usual reason is that a stolen token can't be recalled, and here it can be, at once. It also reads nothing private. The alternative, an hourly token plus a rotating refresh token, adds a second long-lived credential in the same file on the same computer. Step 5 decides this again for tokens that can use a login, and must not inherit it.
 
-**Signing in on the way.** Today Manager Web returns only to the Vault, the Overview and one Account address after sign-in, which protects against being sent elsewhere. `/connect` becomes one more fixed destination, with only the expected parameters and a length limit.
+**Signing in on the way.** Manager Web returns only to the Vault, the Overview and one Account address after sign-in, which protects against being sent elsewhere. The design made `/connect` one more such destination. **As built, it isn't needed:** the sign-in form is part of the approval page, so the owner never leaves it and the list of destinations stays as it was. The page names no agent before the sign-in, and it reads its own query once, when it opens.
 
 ### 4. What the owner sees
 
@@ -259,7 +259,7 @@ Step 5, a login for one task with the owner's approval, needs its own ADR. This 
 | Step | What | What changes for security |
 | --- | --- | --- |
 | 1 | **API:** the agent kind of access, the routes in §2 with their tools, limits and refusals, storage, events, the switch, the proxy tools and the public tests | The first credential that isn't a person's session, and a new public exchange route. One migration. Off by default |
-| 2 | **Manager Web:** the approval page, Connected agents and adding an agent by hand | A new page that sends the browser to another address, and one more place to return to after sign-in |
+| 2 | **Manager Web:** the approval page, Connected agents and adding an agent by hand | A new page that sends the browser to another address, and a second place where the sign-in form shows |
 | 3 | **Guides:** connecting an agent, the operator page with proxy examples, the API reference, the threat model | None |
 
 It comes after `keynest run` in the plan's order, and nothing in it depends on that work. Turning the switch off undoes it. A release without it ignores the two tables, and so wouldn't end connections on a password change. Before going back to one, the operator starts once with the switch off, which ends every connection. If that was skipped, the operator starts the newer release once with the switch off before turning it on again; the older one has no agent routes, so nothing can use a token meanwhile. The rollback guide says so.
@@ -292,9 +292,15 @@ Not in step 1:
 - **Going back a release and forward again** with a live connection. Tested are the parts: a start with the switch off ends every connection, and the release before this migration starts on the migrated database.
 - **The five wrong answers across two API instances.** The count is one database update, and it is tested across sessions and with eight answers at once on one instance.
 - **The existing suites with the switch on.** They run with it off, the default; the agent, run token and two-instance tests turn it on.
-- **The page's cases:** the page inside a frame, the return to `/connect` after sign-in, an approval opened by an attacker's link, and agent names shown as text. They come with step 2.
-- **A saved AI key in the marked account.** The tools have no way to reach one; the case comes with step 2, when the whole journey runs in a browser.
 - **The public page that describes these tests** comes with the guides, step 3, as do proxy examples other than Vercel's.
+
+### What step 2 covers
+
+The browser journey in CI runs a whole connection in Chrome and Firefox, with the switch on: a signed-out owner opens the page an agent made, signs in there with two-step sign-in, gives a wrong password once, approves for one day, and lands at the agent's address on the same computer. The script plays the agent: it exchanges the code and asks all three questions while the account holds Vault passwords, a saved AI key, an authenticator key and recovery codes, and no answer may hold any of them. Then Cancel, a link that wants to return to another address, the page inside another site's frame, and Disconnect.
+
+The page's own tests cover the rest: nothing is asked while the feature is off; agent names with markup show as text; an address no agent can have is never opened, even if the API named it; a passkey is asked for this step only; and a late answer after a sign-out is dropped.
+
+Not in step 2: Safari's run has the switch off, so the page isn't tried there; a passkey approval runs only in the page's tests and the API's, not in a real browser; and no real agent has connected yet, which is the check by hand below the build order.
 
 ## What risk is left
 

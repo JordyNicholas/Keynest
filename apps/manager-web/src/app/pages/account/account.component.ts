@@ -11,6 +11,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { API_BASE_URL } from '../../injectionTokens';
 import { AuthService } from '../../auth/auth.service';
 import { PreserveDisclosureSizeDirective } from '../../ui/preserve-disclosure-size.directive';
+import { ConnectedAgentsComponent } from '../agents/connected-agents.component';
 import { SavedAiKeysComponent } from '../ai-keys/saved-ai-keys.component';
 import { PolicyExplanationComponent } from '../policy-explanation/policy-explanation.component';
 import { PasswordPolicySettingsComponent } from './password-policy-settings.component';
@@ -23,7 +24,7 @@ import { BROWSER_SIGN_OUT_UNCERTAIN, BrowserSessionService } from '../../auth/br
 import { RecentActivityComponent } from './recent-activity.component';
 @Component({
   selector: 'kn-account-page',
-  imports: [InlineErrorComponent, MatButtonModule, MatDialogModule, PreserveDisclosureSizeDirective, PolicyExplanationComponent, SavedAiKeysComponent, PasswordPolicySettingsComponent, TwoStepSignInComponent, ApiHealthPageComponent, RecentActivityComponent],
+  imports: [InlineErrorComponent, MatButtonModule, MatDialogModule, PreserveDisclosureSizeDirective, PolicyExplanationComponent, SavedAiKeysComponent, ConnectedAgentsComponent, PasswordPolicySettingsComponent, TwoStepSignInComponent, ApiHealthPageComponent, RecentActivityComponent],
   templateUrl: './account.component.html',
   styleUrls: ['../page-shared.css', './account.component.css'],
 })

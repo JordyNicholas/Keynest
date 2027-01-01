@@ -137,9 +137,11 @@ flowchart TB
   **Check impact** count that uses no AI, and rules suggested from a site's
   text behind its own switch, `KEYNEST_AI_RULES_SUGGEST_ENABLED` (default
   `false`), whose success test passed narrowly on accuracy (16 of
-  20). Of `keynest run` and the read-only MCP tools
-  ([ADR-0038](docs/architecture/decisions/ADR-0038-ai-plan.md)), only the APIs
-  are built, both off by default.
+  20). Read-only MCP tools for AI agents
+  ([ADR-0044](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md))
+  are off by default and no real agent has tried them yet. Of `keynest run`
+  ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)), only the
+  API is built.
 
 Accepted decisions: [architecture index](docs/architecture/README.md).
 Threat register: [threat model](docs/security/threat-model.md).
@@ -352,7 +354,7 @@ commit secrets.
 | `KEYNEST_PUBLIC_TOOLS` | `on` | Who may call generate/validate/hash (`on`, `signed-in`, `off`) |
 | `KEYNEST_BROWSER_SESSION_ENABLED` | `auto` | Cookie sessions when `KEYNEST_BROWSER_ORIGIN` is set |
 | `KEYNEST_CORS_ALLOWED_ORIGINS` | `http://localhost:4200` | Exact browser origins, no trailing slash |
-| `KEYNEST_AGENT_TOOLS_ENABLED` | `false` | AI agents an owner connects may read public password rules, never the Vault; needs browser sessions ([design](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md)). The page to approve an agent isn't built yet |
+| `KEYNEST_AGENT_TOOLS_ENABLED` | `false` | AI agents an owner connects may read public password rules, never the Vault; needs browser sessions ([design](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md)). The owner approves an agent at `/connect` in Manager Web; the guides follow |
 | `KEYNEST_AI_ENABLED` | `false` | Optional BYOK policy explanation |
 | `KEYNEST_AI_RULES_SUGGEST_ENABLED` | `false` | Rules suggested from pasted text; also needs `KEYNEST_AI_ENABLED` |
 | `KEYNEST_AI_SAVED_KEYS_ENABLED` | `false` | Owners with two-step sign-in may save their AI key, sealed; also needs `KEYNEST_AI_ENABLED` and browser sessions ([guide](docs/operators/saved-ai-keys.md)) |
@@ -471,8 +473,8 @@ Known limits:
 - New signup on `main` needs complete SMTP settings (or the `dev` log
   transport on loopback).
 - Optional AI explanation is operator-gated; live-provider verification is
-  pending. `keynest run` and the read-only agent tools have only their APIs so
-  far, off by default; the Agent Gateway is not implemented.
+  pending. `keynest run` has only its API so far; the read-only agent tools
+  haven't been tried with a real agent; the Agent Gateway is not implemented.
 - OIDC/SSO, team sharing, password recovery, and external KMS are not in this
   cut.
 

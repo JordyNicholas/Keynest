@@ -230,6 +230,7 @@ The Packaged Compose smoke job runs `apps/manager-web/scripts/verify-browser-ses
 - signing out in one tab returns the other tab to the home page, and the old cookie is refused by the server;
 - with a sign-in answer held back for three seconds after the API committed it, a second tab opened while it is held sends no discovery until that answer is delivered, then adopts the newer session;
 - two-step sign-in (ADR-0029): the Account page turns it on over the session (password, the QR code and key, a code from the key, the ten recovery codes); the next sign-in answers the password with a challenge and no session while the bootstrap stays; a wrong code gets `401` and no session; the right code issues one session cookie and consumes the bootstrap and the challenge; a recovery code signs in once; the key and the recovery codes are never in browser storage or the API log;
+- an AI agent's whole connection (ADR-0044): the owner signs in on the approval page, approves with the password and a code, and the agent exchanges its one-time code, asks its three questions and gets nothing of the account in any answer; Cancel, a request that wants to return elsewhere, the page inside another site's frame, and Disconnect, after which the token is refused at once;
 - 250 expired bootstrap rows are removed by maintenance in batches of at most 200;
 - the API log contains no cookie, CSRF, bearer or Vault secret value from the run.
 
