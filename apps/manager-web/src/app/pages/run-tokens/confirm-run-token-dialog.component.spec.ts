@@ -76,7 +76,9 @@ describe('Confirming a run token (ADR-0043 §5)', () => {
     const { fixture, host, field, sent } = open(true);
     field('password').value = 'synthetic password';
     host.querySelector<HTMLButtonElement>('#confirm-run-token-passkey')!.click();
-    await vi.waitFor(() => expect(get).toHaveBeenCalledWith(expect.anything(), expect.anything()));await fixture.whenStable();
+    // Not whenStable: the request it sends keeps the app busy until it is answered below.
+    await vi.waitFor(() => expect(fixture.componentInstance.sending()).toBe(true));
+    expect(get).toHaveBeenCalledWith({ challenge: 'x' }, expect.anything());
     expect(check).toHaveBeenCalledWith('run-token');
     const request = sent();
     expect(request.request.body).toEqual({ ...REQUEST, password: 'synthetic password', passkey: '{"id":"key"}' });
