@@ -23,8 +23,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -214,7 +217,8 @@ class VaultSealMigrationIntegrationTest {
   }
 
   @Test
-  void rowsWithoutARecordedFormatAreClassifiedFromTheirBytes() {
+  @ExtendWith(OutputCaptureExtension.class)
+  void rowsWithoutARecordedFormatAreClassifiedFromTheirBytes(CapturedOutput output) {
     UUID v2 = current("recorded-Secret-1!");
     jdbc.update("update vault_items set seal_version = null where id = ?", v2);
     assertThat(items.countSealMigrationPending()).isEqualTo(1);
@@ -226,6 +230,9 @@ class VaultSealMigrationIntegrationTest {
     // Already v2 on item AAD v2: recorded, not re-encrypted.
     assertThat(row.getEnvelopeBytes()).isEqualTo(before);
     assertThat(items.countSealMigrationPending()).isZero();
+    // The line step 5 of the local smoke run (docs/operators/seal-format.md) waits for: a fresh start reports its first
+    // pass even when it re-encrypted nothing.
+    assertThat(output).contains("Seal v2 migration complete: 0 rows migrated in the last pass, none pending.");
   }
 
   @Test

@@ -41,7 +41,7 @@ def require(condition, category):
 def analyze(worktree):
   # Compile the disposable fixture; the normal candidate's full test run is separate and retained.
   result = run(['mvn', '-B', '-Pstatic-analysis', '-pl', MODULE, '-am',
-                'clean', 'compile', 'spotbugs:spotbugs'], worktree)
+                'clean', 'compile', 'com.github.spotbugs:spotbugs-maven-plugin:spotbugs'], worktree)
   if result.returncode != 0:
     if '429' in result.stdout and 'Too Many Requests' in result.stdout:
       raise RuntimeError('disposable dependency service throttled')
