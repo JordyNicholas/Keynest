@@ -25,7 +25,7 @@ RUN groupadd --gid 10001 keynest \
   && useradd --uid 10001 --gid keynest --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin keynest \
   && install -d -o 10001 -g 10001 -m 0700 /var/lib/keynest/state
 WORKDIR /app
-COPY --from=build /src/apps/manager-api/target/manager-api-0.2.0.jar app.jar
+COPY --from=build /src/apps/manager-api/target/manager-api-0.1.1.jar app.jar
 # Keynest state directory (ADR-0025 part 2): owner-only; Compose mounts the keynest_state volume here.
 ENV KEYNEST_STATE_DIR=/var/lib/keynest/state
 ENV JAVA_TOOL_OPTIONS="-XX:-HeapDumpOnOutOfMemoryError -XX:-CreateCoredumpOnCrash -XX:+DisableAttachMechanism -XX:ErrorFile=/dev/null"

@@ -1,6 +1,6 @@
 {
   "name": "keynest-browser-companion",
-  "version": "0.2.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Keynest browser companion: reads the password rules a page declares, on a button press, and hands them to Manager Web (ADR-0032).",
   "type": "module",
