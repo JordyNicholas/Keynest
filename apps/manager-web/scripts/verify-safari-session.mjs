@@ -36,8 +36,8 @@ assert.ok(Number.isInteger(budget) && budget >= 1 && budget <= 5, 'a small revea
 let stage = 'START';
 /** API paths and statuses the front forwarded, for failure reports (no bodies, headers or values). */
 const forwarded = [];
-const { command, elements, find, arrives, click, type, textOf, waitText, waitTextStarts, gone, path, keynestCookies, start, end, where } =
-  webDriver(DRIVER, forwarded);
+const { command, elements, find, arrives, click, unfold, type, textOf, waitText, waitTextStarts, gone, path, keynestCookies, start, end,
+  where } = webDriver(DRIVER, forwarded);
 
 async function reveal(secret) {
   await click('.reveal-action');
@@ -162,7 +162,7 @@ async function main() {
     stage = 'AI_KEY_SAVE';
     const aiKey = `AIza-fixture-${randomUUID()}`;
     const cookieBefore = (await keynestCookies()).find(entry => entry.name === SESSION).value;
-    await click('#ai-settings summary');
+    await unfold('#ai-settings details');
     await click('#saved-key-add');
     await type('#saved-key-value', aiKey);
     await click('#saved-key-save');
@@ -174,7 +174,7 @@ async function main() {
     assert.ok(cookieBefore !== cookieAfter, 'the confirmation replaced the session cookie');
 
     stage = 'AI_KEY_USE';
-    await click('#ai-settings details + details summary');
+    await unfold('#ai-settings details + details');
     await find('kn-saved-key-note');
     assert.equal((await elements('#provider-key')).length, 0, 'no key field while the saved key is used');
     await click('kn-policy-explanation button[type="submit"]');
