@@ -137,9 +137,9 @@ flowchart TB
   **Check impact** count that uses no AI, and rules suggested from a site's
   text behind its own switch, `KEYNEST_AI_RULES_SUGGEST_ENABLED` (default
   `false`), whose success test passed narrowly on accuracy (16 of
-  20). `keynest run` and MCP tools are
-  accepted plans ([ADR-0038](docs/architecture/decisions/ADR-0038-ai-plan.md)),
-  not shipped code.
+  20). Of `keynest run` and the read-only MCP tools
+  ([ADR-0038](docs/architecture/decisions/ADR-0038-ai-plan.md)), only the APIs
+  are built, both off by default.
 
 Accepted decisions: [architecture index](docs/architecture/README.md).
 Threat register: [threat model](docs/security/threat-model.md).
@@ -470,7 +470,8 @@ Known limits:
 - New signup on `main` needs complete SMTP settings (or the `dev` log
   transport on loopback).
 - Optional AI explanation is operator-gated; live-provider verification is
-  pending. Agent Gateway / MCP / `keynest run` are not implemented.
+  pending. `keynest run` and the read-only agent tools have only their APIs so
+  far, off by default; the Agent Gateway is not implemented.
 - OIDC/SSO, team sharing, password recovery, and external KMS are not in this
   cut.
 
