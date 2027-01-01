@@ -487,15 +487,23 @@ async function removeAiKey(a, { owned }) {
 async function fitsAPhone(page, parts) {
   const before = page.viewport() ?? { width: 1280, height: 900 };
   await page.setViewport({ width: 390, height: 844 });
-  const wide = await page.evaluate(selectors => [
-    ...(innerWidth !== 390 ? ['the width'] : []),
-    ...(document.documentElement.scrollWidth > document.documentElement.clientWidth ? ['the page'] : []),
-    ...selectors.filter(selector => {
-      const box = document.querySelector(selector)?.getBoundingClientRect();
-      return !box || !box.width || !box.height || box.left < -1 || box.right > innerWidth + 1;
-    })], parts);
+  // The browser's answer can come before the page is laid out again. Measured once, so a real fault still fails.
+  await page.waitForFunction(() => innerWidth === 390);
+  const wide = await page.evaluate(async selectors => {
+    for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+    const root = document.documentElement;
+    return [
+      ...(innerWidth !== 390 ? [`width ${innerWidth}`] : []),
+      ...(root.scrollWidth > root.clientWidth ? [`page ${root.scrollWidth} in ${root.clientWidth}`] : []),
+      ...selectors.flatMap(selector => {
+        const box = document.querySelector(selector)?.getBoundingClientRect();
+        if (!box || !box.width || !box.height) return [`${selector.replace(/^[#.]/, '')} missing`];
+        return box.left < -1 || box.right > innerWidth + 1 ? [`${selector.replace(/^[#.]/, '')} ${Math.round(box.left)} to ${Math.round(box.right)}`] : [];
+      })];
+  }, parts);
   await page.setViewport(before);
-  assert.deepEqual(wide, [], 'everything fits a phone');
+  // Short and plain, or the report leaves the message out.
+  assert.equal(wide.length, 0, `too wide for a phone: ${wide.join(', ')}`.slice(0, 120));
 }
 
 /**
