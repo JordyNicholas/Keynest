@@ -2,6 +2,7 @@ package dev.keynest.manager.config;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "keynest.ai")
@@ -14,6 +15,8 @@ public class AiProperties {
   private String geminiModel = "";
   /** ADR-0042 §3: replaces Anthropic's reviewed model; it doesn't turn Anthropic on by itself. */
   private String anthropicModel = "";
+  /** ADR-0042 §3: by provider ID, the model that replaces a reviewed one; it doesn't turn a provider on by itself. */
+  private Map<String, String> models = Map.of();
   /** ADR-0039 §2: rules suggested from pasted text; also needs {@link #isEnabled()}. */
   private boolean rulesSuggestEnabled;
   /** ADR-0045 §6: pasted breach notices read with AI; also needs {@link #isEnabled()}. */
@@ -88,5 +91,15 @@ public class AiProperties {
   }
   public void setAnthropicModel(String model) {
     this.anthropicModel = model == null ? "" : model;
+  }
+  public Map<String, String> getModels() {
+    return Map.copyOf(models);
+  }
+  public void setModels(Map<String, String> models) {
+    this.models = models == null ? Map.of() : Map.copyOf(models);
+  }
+  /** The operator's own model for a provider, or empty. */
+  public String modelFor(String providerId) {
+    return models.getOrDefault(providerId, "");
   }
 }

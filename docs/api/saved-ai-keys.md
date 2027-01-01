@@ -55,10 +55,10 @@ A confirmation covers using saved keys until the session ends, for 12 hours or 5
 Takes `{"providerId": "gemini"}` with the key in `X-Keynest-AI-Key`. Keynest makes one read-only call to the provider for the model's details, which sends the key and nothing of the owner's, then seals the key. The answer is the key's list entry in `key`, and `checked`.
 
 - **`checked: true`:** the provider accepted the key.
-- **`checked: false`:** the provider gave no clear answer, for example a timeout, so the key is saved and its first use will tell. A restricted OpenAI or Anthropic key can end up here, because it may not be allowed to read model details.
+- **`checked: false`:** the provider gave no clear answer, for example a timeout, so the key is saved and its first use will tell. A restricted key can end up here with OpenAI, Anthropic and others, because it may not be allowed to read model details.
 - **`400 AI_KEY_NOT_ACCEPTED`:** the provider refused the key, so it isn't saved.
 
-Checked against Google itself on December 31, 2026: it refuses a made-up key, and it accepted a working key when saving, which then served policy explanations. Anthropic refuses a made-up key too, checked the same day. How Google answers a restricted key, how Anthropic answers a working one, and all of OpenAI's answers are **not yet verified**.
+Checked against Google itself on December 31, 2026: it refuses a made-up key, and it accepted a working key when saving, which then served policy explanations. Anthropic refuses a made-up key too, checked the same day. How Google answers a restricted key, how Anthropic answers a working one, and all answers from OpenAI and the other providers are **not yet verified**.
 
 Other refusals: `403 AI_KEY_PROOF_REQUIRED` (no password confirmation in the last 5 minutes), `409 AI_KEY_SECOND_FACTOR_OFF`, `409 AI_KEY_DEMO_KEY` and `409 AI_KEY_CUSTODY_NOT_READY` ([operator page](../operators/saved-ai-keys.md#before-you-turn-it-on)), `429 AI_RATE_LIMITED` or `AI_CAPACITY_LIMITED`, `401 AI_KEY_SESSION_ENDED` when the session or password changed meanwhile, `503 AI_KEY_FAILED`, and the AI routes' key and provider codes.
 

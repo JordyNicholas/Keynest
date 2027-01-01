@@ -36,7 +36,7 @@ assert.ok(Number.isInteger(budget) && budget >= 1 && budget <= 5, 'a small revea
 let stage = 'START';
 /** API paths and statuses the front forwarded, for failure reports (no bodies, headers or values). */
 const forwarded = [];
-const { command, elements, find, click, type, textOf, waitText, waitTextStarts, gone, path, keynestCookies, start, end, where } =
+const { command, elements, find, arrives, click, type, textOf, waitText, waitTextStarts, gone, path, keynestCookies, start, end, where } =
   webDriver(DRIVER, forwarded);
 
 async function reveal(secret) {
@@ -68,7 +68,7 @@ async function main() {
     await type('#auth-password', PASSWORD);
     await click('[role="dialog"] button[type="submit"]');
     stage = 'SIGN_IN_SHELL';
-    await find('.shell.authenticated');
+    await arrives('.shell.authenticated');
 
     stage = 'COOKIE_FLAGS';
     const jar = await keynestCookies();

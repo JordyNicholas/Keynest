@@ -317,6 +317,43 @@ class OpenAiProviderTest {
   }
 
   /**
+   * ADR-0042 §7: DeepSeek takes the same shape without the fields its page doesn't document
+   * (https://api-docs.deepseek.com/api/create-response.md, read December 31, 2026).
+   */
+  @Test
+  void sendsDeepSeekOnlyTheFieldsItDocuments() throws Exception {
+    server.createContext("/responses", exchange -> {
+      authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+      requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+      try {
+        respond(exchange, 200, output(List.of(message("{\"explanation\":\"The answer.\"}", "final_answer"))));
+      } catch (Exception ignored) {
+        exchange.close();
+      }
+    });
+    for (String model : List.of("deepseek-flash", "deepseek-other")) {
+      boolean off = model.equals("deepseek-flash");
+      try (
+        var provider = new OpenAiProvider(HostedProviders.DEEPSEEK, endpoint.resolve("/responses"),
+          Duration.ofSeconds(2), model);
+        var credential = new ProviderCredential(AiCoreTest.KEY)) {
+        assertThat(provider.id()).isEqualTo("deepseek");
+        assertThat(provider.explain(facts(), credential)).isEqualTo("The answer.");
+        assertThat(authorization.get()).isEqualTo("Bearer " + AiCoreTest.KEY);
+        var body = AiJson.MAPPER.readTree(requestBody.get());
+        assertThat(body.fieldNames()).toIterable().isSubsetOf("model", "stream", "max_output_tokens", "reasoning",
+          "instructions", "input", "text");
+        assertThat(body.at("/reasoning/effort").asText()).isEqualTo(off ? "none" : "");
+        assertThat(body.get("max_output_tokens").intValue()).isEqualTo(off ? 512 : 2048);
+        assertThat(body.at("/text/format").fieldNames()).toIterable().containsExactlyInAnyOrder("type", "name",
+          "schema");
+      }
+    }
+    assertThatThrownBy(() -> new OpenAiProvider(HostedProviders.DEEPSEEK, endpoint, Duration.ofSeconds(2), "test"))
+      .as("another provider's path").isInstanceOf(IllegalArgumentException.class);
+  }
+
+  /**
    * OpenAI's text guide (https://developers.openai.com/api/docs/guides/text.md, read December 31, 2026): the output
    * "often has more than one item in it". The phases are those of its Java library's ResponseOutputMessage.Phase.
    */

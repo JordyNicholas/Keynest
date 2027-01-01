@@ -68,12 +68,25 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Key check | One read-only request without a body, never sent again, with no redirect or proxy (`AiKeyCheckTest`) |
 | Live provider | No answer from a model: the owner has no key, and the page says that nobody has tried it. The key check's request with a made-up key was answered 401 on December 31, 2026 |
 
+**Step 3** adds five fixed destinations, each with one address on the same host to check a key: `api.mistral.ai`, `api.groq.com`, `openrouter.ai`, `api.moonshot.ai` and `api.deepseek.com`. Its evidence:
+
+| Scenario | Evidence |
+| --- | --- |
+| Off until named | None is offered by default or by its model setting alone, and an operator's settings reach the page in one order (`AiCatalogTest`, `AiHostedProvidersIntegrationTest`) |
+| Only the fixed address | Each entry's test seam takes no other host, path or query; the key check stays on the same server; a wrong model name makes no request (`ChatProviderTest`, `OpenAiProviderTest`) |
+| What they receive | The 11 policy facts or the delimited text, the fixed instruction and Keynest's schema, in fields the provider documents; the key only in `Authorization` (`ChatProviderTest`, `OpenAiProviderTest`) |
+| OpenRouter's companies | Every request asks for zero data retention, no data collection and support for every field (`ChatProviderTest`) |
+| What comes back | Any other `finish_reason`, no choice or two, a tool call, a refusal, content that isn't text, extra fields, an oversized answer or the echoed key is refused; reasoning is passed over unread (`ChatProviderTest`) |
+| Key check | One read-only request without a body, of which only the status is read, so a long list of models doesn't matter (`AiKeyCheckTest`) |
+| Nothing logged | The T11 log canary runs both shared adapters, with a normal answer and an error that echoes the text and the key (`SecretCanaryLoggingHttpContract`) |
+| Live provider | None. The owner has no keys, the maintainer's computer can't reach these addresses, so no made-up key was sent, and the page says that nobody has tried them |
+
 **Amended by [ADR-0045](ADR-0045-breach-helper.md) (owner decision D45, December 31, 2026).** The scalar-projection rule gains a second free-text field, a breach email the owner pasted with private details taken out, and the answer may hold names that stand in that text. No new destination. Its evidence:
 
 | Scenario | Evidence |
 | --- | --- |
 | Disabled (either switch off), anonymous, invalid body or key, over budget | `AiBreachNoticeIntegrationTest`, `AiRulesSuggestionDisabledIntegrationTest`, and `AiCoreTest` for the shared admission: a fixed error with zero provider calls |
-| Input | Links, email addresses, saved usernames, long numbers, codes and greeting names are gone from twelve made-up emails and from hard inputs, and cleaning again changes nothing (`BreachNoticeCleanerTest`); a text that isn't clean reaches no provider (`AiBreachNoticeIntegrationTest`); each adapter sends exactly the text in a delimited data block (`OpenAiProviderTest`, `GeminiProviderTest`, `AnthropicProviderTest`) |
+| Input | Links, email addresses, saved usernames, long numbers, codes and greeting names are gone from twelve made-up emails and from hard inputs, and cleaning again changes nothing (`BreachNoticeCleanerTest`); a text that isn't clean reaches no provider (`AiBreachNoticeIntegrationTest`); each adapter sends exactly the text in a delimited data block (`OpenAiProviderTest`, `GeminiProviderTest`, `AnthropicProviderTest`, `ChatProviderTest`) |
 | Output | Strict fixed fields; a wrong type, value or field, a name over 100 characters or the key is refused (`BreachFieldsTest`); a name, site or year that doesn't stand in the sent text is dropped (`AiBreachNoticeIntegrationTest`) |
 | What the owner sees | The exact text before it goes, in a box that is what is sent, and the search only on the owner's press (`breach-check.component.spec.ts`) |
 | Logs | The T11 canary covers a pasted email, a searched company and a refused answer at TRACE (`SecretCanaryLoggingHttpContract`) |
