@@ -6,7 +6,7 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 
 **Amended by [ADR-0043](ADR-0043-keynest-run.md) (owner decision D43, December 31, 2026), as D4 asked.** One kind of scoped token is allowed before MCP and OAuth: the run token, for one route that returns the secrets of the items its owner picked, for at most 90 days. It isn't an agent grant, and no MCP or later agent surface may accept it. Agents still get no reveal. Everything else here stands. Nothing is built yet.
 
-**Amended by [ADR-0044](ADR-0044-read-only-agent-tools.md) (owner decision D44, December 31, 2026).** The first read-only surface is designed there. Keynest may use its own small approval code in place of the maintained authorization server asked for below, and it must pass an independent security review before it guards a login. Agents may also look up websites' published password rules from the pinned list, by a domain they name. Everything else here stands. Nothing is built yet.
+**Amended by [ADR-0044](ADR-0044-read-only-agent-tools.md) (owner decision D44, December 31, 2026).** The first read-only surface is designed there. Keynest may use its own small approval code in place of the maintained authorization server asked for below, and it must pass an independent security review before it guards a login. Agents may also look up websites' published password rules from the pinned list, by a domain they name; the owner's question didn't spell that part out, as ADR-0044's Status says. Everything else here stands. The API part is built and off by default.
 
 ## Context and observed source
 

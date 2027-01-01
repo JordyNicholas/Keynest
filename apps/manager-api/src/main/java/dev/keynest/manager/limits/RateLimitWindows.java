@@ -101,10 +101,25 @@ public final class RateLimitWindows {
   /** Counts one request on {@code route} from {@code resolvedClient} and says whether it may go on. */
   public Outcome hit(String route, String resolvedClient) {
     Objects.requireNonNull(route, "route");
-    int limit = properties.getLimit();
-    long window = properties.getWindowSeconds();
+    return hit(route + "\n" + ClientBucket.of(resolvedClient), properties.getLimit(), properties.getWindowSeconds());
+  }
+
+  /**
+   * Counts one request against a limit of its own (ADR-0044 §2), a minute long: {@code purpose} names the limit, and
+   * {@code value} is what it counts, such as an account ID. Everything else is as for a route.
+   */
+  public Outcome hit(String purpose, String value, int limitPerMinute) {
+    Objects.requireNonNull(purpose, "purpose");
+    Objects.requireNonNull(value, "value");
+    // A route starts with "/", so a purpose can never share a key with one.
+    if (purpose.startsWith("/") || purpose.indexOf('\n') >= 0 || limitPerMinute < 1)
+      throw new IllegalArgumentException("invalid limit");
+    return hit(purpose + "\n" + value, limitPerMinute, 60);
+  }
+
+  private Outcome hit(String subject, int limit, long window) {
     try {
-      byte[] key = limitsKey.digest(PURPOSE, route + "\n" + ClientBucket.of(resolvedClient));
+      byte[] key = limitsKey.digest(PURPOSE, subject);
       refreshIfStale();
       if (!full)
         return judge(count(key, limit, window), limit);

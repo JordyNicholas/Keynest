@@ -177,7 +177,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.BrowserSessionTransactions",
-    "source_sha256": "d32d970ad21d0e766c9e88d6af4cac330cd920b1c1f4437af3ea244a94b509a9",
+    "source_sha256": "161817b2a54580066b621bd3c2e47084cbbca00df9ac02d1ebe2eb138833e91f",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -291,7 +291,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.PasswordChangeTransactions",
-    "source_sha256": "1904cf26bde4d65e816a29fdc975258b46ee6f1dc17f8d0c27e67edbcf4d69d0",
+    "source_sha256": "fe54c9c0187613a23d53f6a5e448826a3b3deef0dfc68621f454c2270da09b72",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -314,7 +314,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.SessionRevocationTransactions",
-    "source_sha256": "efa1247d02230bfc6aba8f368e737deab656c905524125032c60335ba83fe0d3",
+    "source_sha256": "4e4a10470e39091826b18e6e90b6adba2a9dc25020afee784c06798e4e468d8a",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1283,7 +1283,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.security.SecurityEventLogger",
-    "source_sha256": "80ca15fee90c196f7ab89228fe7ec39c32244ff38eb1ac9fea93761b48a6a404",
+    "source_sha256": "7db3b91cffa1a249e2289091006b441fd2a16228c81e0755e3a33672fa50d45c",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1435,6 +1435,82 @@
         "priority": 2,
         "method": "<init>",
         "field": "secondFactors",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.AgentAccountController",
+    "source_sha256": "4d5a33f49b64956247de3b373047022a2a1be666d5a541597983e396b1b7f802",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "connections",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.AgentGateFilter",
+    "source_sha256": "87d90cf7756b95d5c1054ee99484c3f2a80f91cf558a1bd2c0d10044bb58adb6",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "connections",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "limits",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "windows",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.AgentMcpController",
+    "source_sha256": "48865401cb1df13c9bce2be195271329739296aca7048f8f568beff47800182d",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "connections",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.AgentOAuthController",
+    "source_sha256": "c6fec17862d58db0b3cd3595422876b57e5df4c1ebe7e666209c6296e3eadd4b",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "connections",
         "count": 1,
         "reason": "managed-dependency"
       }

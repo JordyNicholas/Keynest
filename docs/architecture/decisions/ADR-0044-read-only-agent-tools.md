@@ -2,11 +2,11 @@
 
 ## Status
 
-**Accepted** — December 31, 2026 (America/Sao_Paulo; #622, owner decision D44). Step 4 of the [AI plan](ADR-0038-ai-plan.md), and the first surface that [ADR-0020](ADR-0020-agent-trust-boundaries.md) allows. Nothing is built yet. Each build step changes who can reach Keynest, so each needs the owner's yes before it merges, and nothing is on by default before the independent security review that M3 requires.
+**Accepted** — December 31, 2026 (America/Sao_Paulo; #622, owner decision D44). Step 4 of the [AI plan](ADR-0038-ai-plan.md), and the first surface that [ADR-0020](ADR-0020-agent-trust-boundaries.md) allows. Build step 1, the API, is built and off by default; the page to approve an agent is step 2, so nobody can connect one yet. Each build step changes who can reach Keynest, so each needs the owner's yes before it merges, and nothing is on by default before the independent security review that M3 requires.
 
 It amends [ADR-0020](ADR-0020-agent-trust-boundaries.md), [ADR-0027](ADR-0027-shared-security-state.md) and [ADR-0038](ADR-0038-ai-plan.md) as §9 says.
 
-**Owner decision, December 31, 2026 (D44).** The maintainer put three numbered decisions to the owner. The second was to accept and merge this design: an agent could ask Keynest for password rules, never for anything in the Vault, and Keynest would use its own small approval code, with an independent security review before it guards a login. The owner answered: "Yes to all three". That short question didn't spell out that agents may look up websites' published rules (§1). The design and the task's report did, and the owner is told again in the next report.
+**Owner decision, December 31, 2026 (D44).** The maintainer put three numbered decisions to the owner. The second was to accept and merge this design: an agent could ask Keynest for password rules, never for anything in the Vault, and Keynest would use its own small approval code, with an independent security review before it guards a login. The owner answered: "Yes to all three". That short question didn't spell out that agents may look up websites' published rules (§1). The design did, and the owner was told so in a message of its own right after the answer. The owner can still take that part out.
 
 ## Summary
 
@@ -91,16 +91,16 @@ Agents are in between. Claude Code [uses 2026-07-28](https://code.claude.com/doc
 | Network address, before the token is checked | 300 a minute |
 | Connection | 60 a minute |
 | Owner, all connections together | 120 a minute |
-| API instance | 10 calls at once |
+| API instance | 10 calls at once, counted once a request has arrived whole, so an agent that sends slowly holds no place |
 | Network address, at the exchange and revoke routes and each owner route that changes or checks something | 30 a minute, as today |
 | Owner, wrong answers when approving | 5, then closed (§4) |
 
-**Refusals.** Each is fixed text, with nothing from the request in it:
+**Refusals.** Each is fixed text, with nothing from the request in it. The protocol asks for two exceptions: the request's own ID, and for an unknown version the version asked for, which Keynest repeats only when it looks like a date:
 
 | When | Answer |
 | --- | --- |
 | Feature off | `404` on every new route, decided before the token check. Unknown `/api` addresses answer `401` today, so this is a rule of its own |
-| Too large | `413` |
+| Too large | `413`; a wrong content type at the MCP address is `415` |
 | From a web page | `403` |
 | A cookie and a token together | `400`, as today |
 | No token, or one that is wrong, expired or disconnected | `401` with `WWW-Authenticate`, naming the metadata address and the scope. All look the same |
@@ -108,7 +108,7 @@ Agents are in between. Claude Code [uses 2026-07-28](https://code.claude.com/doc
 | Already 10 connections, or 10 agents added by hand | `409`; the page says to remove one first |
 | Approving closed after five wrong answers | `403` with a code of its own; the page says to sign in again |
 | Over a limit | `429` with `Retry-After`; `503` if the limits can't be checked |
-| 2026-07-28: missing or mismatched headers; unknown version; unknown method | `400` with `-32020`; `400` with `-32022` and the supported versions; `404` with `-32601` |
+| 2026-07-28: missing or mismatched headers; unknown version; unknown method | `400` with `-32020`; `400` with `-32022` and the supported versions; `404` with `-32601`. A request without the protocol's required `_meta` fields is `400` with `-32602` |
 | 2025-11-25: unknown method | `200` with `-32601` |
 | Unknown tool, or a request that isn't a tool call | `400` with `-32602` for 2026-07-28, `200` with `-32602` for 2025-11-25. **[needs verification]** against the conformance suite |
 | Input that a tool refuses, such as an extra field or a domain that isn't a plain host name | A tool answer marked as an error, as both versions ask, so the agent can correct itself |
@@ -140,7 +140,7 @@ Step by step:
 
 - **The request:** a repeated parameter is refused, an unknown one is ignored, and a missing scope means the one scope there is.
 - **PKCE with SHA-256 (`S256`), always.** A request without it, or with `plain`, is refused.
-- **The return address must match** one listed for that agent exactly. For `localhost`, `127.0.0.1` and `[::1]` only the port may differ, as [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) allows and Claude Code needs. Otherwise it must be `https`. Until the agent and the address are both known to be right, errors stay on the page and never redirect. After that, `invalid_request`, `invalid_scope`, `invalid_target`, `unsupported_response_type` and `access_denied` go back to the agent, with `state` and the issuer. **The API builds every such address,** for refusals too, so the page never makes one from its own URL.
+- **The return address must match** one listed for that agent exactly. For `localhost`, `127.0.0.1` and `[::1]` only the port may differ, as [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) allows and Claude Code needs. Otherwise it must be `https`. Until the agent and the address are both known to be right, errors stay on the page and never redirect. After that, `invalid_request`, `invalid_scope`, `invalid_target`, `unsupported_response_type` and `access_denied` go back to the agent, with `state` and the issuer. A `state` of more than 1,024 characters is itself an `invalid_request`, and is left out of the answer. **The API builds every such address,** for refusals too, so the page never makes one from its own URL.
 - **The resource must be exactly this Keynest's MCP address,** at approval and at the exchange. It is stored with the connection. When the API starts with another address, it ends connections made for the old one.
 - **At the exchange,** the agent's ID, the PKCE secret and, if sent, the return address must be right. A wrong one is refused and doesn't spend the code, so someone who only sees the code can't use it up.
 - **The code works once.** The exchange claims it in one database update, so two API instances can't both accept it. Its digest is kept while the connection lives. A second exchange with the right secret ends the connection, because the code and the secret were both copied. The cost: an agent that lost the answer and tries again has to be approved again.
@@ -178,7 +178,7 @@ Step by step:
 - **Cancel** returns `access_denied`, with `state` and the issuer, to the agent.
 - The page can't be shown inside another site, as for all of Manager Web (`frame-ancestors 'none'`).
 
-**Account → Connected agents** lists each connection: the name, when it was approved, when it ends and the day it was last used, with **Disconnect**. Disconnecting needs no password, because it only takes access away.
+**Account → Connected agents** lists each connection: the name, when it was approved, when it ends and the day it was last used, with **Disconnect**. Disconnecting needs no password, because it only takes access away. Past connections are listed too, the newest 50.
 
 **A connection also ends** at its end date, on a password change, on "sign out everywhere", when a hand-added agent is removed or a known one leaves the list, when the agent signs out, when its code is used twice, and when Keynest moves to another address. The script for a restored database, `invalidate-restored-authority.sql`, deletes all of them. Turning the feature off refuses every call and ends all connections at the next start, as turning browser sessions off does today.
 
@@ -282,6 +282,20 @@ The security tests live together under one name, run in CI and are described in 
 - **Interoperability:** an older agent's whole first conversation, with a version Keynest doesn't know; the conformance suite's server scenarios for both versions, and the official Java client, connecting for real. **[needs verification]** which of the suite's scenarios apply to a server with only tools.
 - **Core unaffected:** the existing suites pass with the switch on and off.
 
+### What step 1 covers, and what waits
+
+Built and tested with step 1, on H2 and PostgreSQL: equal answers for two owners with every item field marked; every signed-in route against an agent's token; the approval, exchange, ending and refusal cases above that need no page, but for those listed below; two approvals at once, and one code sent to two API instances at once. On H2 only: each limit, and the search of logs and events at TRACE.
+
+Not in step 1:
+
+- **The conformance suite and the official Java client.** They are packages that Keynest doesn't use yet, so adding them needs the owner's yes. Until then, only Keynest's own tests say that it speaks both versions correctly.
+- **Going back a release and forward again** with a live connection. Tested are the parts: a start with the switch off ends every connection, and the release before this migration starts on the migrated database.
+- **The five wrong answers across two API instances.** The count is one database update, and it is tested across sessions and with eight answers at once on one instance.
+- **The existing suites with the switch on.** They run with it off, the default; the agent and two-instance tests turn it on.
+- **The page's cases:** the page inside a frame, the return to `/connect` after sign-in, an approval opened by an attacker's link, and agent names shown as text. They come with step 2.
+- **A saved AI key in the marked account.** The tools have no way to reach one; the case comes with step 2, when the whole journey runs in a browser.
+- **The public page that describes these tests** comes with the guides, step 3, as do proxy examples other than Vercel's.
+
 ## What risk is left
 
 - **A program can pretend to be Claude Code** on the owner's computer. Keynest says it can't tell. It would get public rules.
@@ -304,7 +318,7 @@ The security tests live together under one name, run in CI and are described in 
 
 ## Choices the owner made (D44), with the maintainer's suggestions
 
-The owner accepted the design as written. The question named 1 and 3. It didn't spell out 2, which the design includes; see Status.
+The owner accepted the design as written. The question named 1 and accepting the design. It didn't spell out 2 or the three build steps, which the design includes; see Status.
 
 1. **May Keynest use its own small approval code** (§6), with the independent review required before it ever guards a login? Suggestion: yes.
 2. **May agents look up websites' published rules** (§1)? Suggestion: yes. It is what makes the tools useful now, and the answer says nothing about you.

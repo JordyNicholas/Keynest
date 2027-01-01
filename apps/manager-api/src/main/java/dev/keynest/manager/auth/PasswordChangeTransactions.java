@@ -34,6 +34,7 @@ public class PasswordChangeTransactions {
     current.replacePasswordHash(newHash);
     sessions.deleteForOwner(owner);
     sessions.deleteSecondFactorChallenges(owner);
+    sessions.endAgentConnections(owner, Instant.now());
     var replacement = AuthSessionIssuer.issue(current, sessions);
     em.flush();
     return replacement;

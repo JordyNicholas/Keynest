@@ -89,7 +89,7 @@ flowchart TB
   end
 
   subgraph store [Persistence]
-    PG["PostgreSQL 16<br/>Flyway V1–V33"]
+    PG["PostgreSQL 16<br/>Flyway V1–V34"]
     STATE["State directory<br/>keyring + rollback anchor"]
   end
 
@@ -352,6 +352,7 @@ commit secrets.
 | `KEYNEST_PUBLIC_TOOLS` | `on` | Who may call generate/validate/hash (`on`, `signed-in`, `off`) |
 | `KEYNEST_BROWSER_SESSION_ENABLED` | `auto` | Cookie sessions when `KEYNEST_BROWSER_ORIGIN` is set |
 | `KEYNEST_CORS_ALLOWED_ORIGINS` | `http://localhost:4200` | Exact browser origins, no trailing slash |
+| `KEYNEST_AGENT_TOOLS_ENABLED` | `false` | AI agents an owner connects may read public password rules, never the Vault; needs browser sessions ([design](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md)). The page to approve an agent isn't built yet |
 | `KEYNEST_AI_ENABLED` | `false` | Optional BYOK policy explanation |
 | `KEYNEST_AI_RULES_SUGGEST_ENABLED` | `false` | Rules suggested from pasted text; also needs `KEYNEST_AI_ENABLED` |
 | `KEYNEST_AI_SAVED_KEYS_ENABLED` | `false` | Owners with two-step sign-in may save their AI key, sealed; also needs `KEYNEST_AI_ENABLED` and browser sessions ([guide](docs/operators/saved-ai-keys.md)) |

@@ -12,10 +12,12 @@ re-includes the default policy JSON through a chain of negations. The Vercel CLI
 that chain (#469), so the staged copy excludes every library folder except `keynest-policy` by name instead.
 
 Starting from the reviewed root `vercel.json` (build commands, SPA fallback, security headers), the tool:
-- adds a rewrite of `/api/v1/:path*` to `<api-origin>/api/v1/:path*`, before the SPA fallback;
-- narrows the Web security-header rule to every path except `/api/v1` and below, so proxied API responses keep the
-  API's own headers (its stricter Content-Security-Policy) instead of receiving the Web's;
-- for `/api/v1/:path*`, adds headers that keep Vercel's CDN from caching any proxied response
+- adds a rewrite of `/api/v1/:path*` to `<api-origin>/api/v1/:path*`, before the SPA fallback, and one of
+  `/.well-known/oauth-authorization-server`, the only API address outside `/api/v1`: AI agents look for it at the root
+  of the site (ADR-0044). The API answers 404 there while agent tools are off;
+- narrows the Web security-header rule to every other path, so proxied API responses keep the API's own headers (its
+  stricter Content-Security-Policy) instead of receiving the Web's;
+- for both proxied addresses, adds headers that keep Vercel's CDN from caching any proxied response
   (`x-vercel-enable-rewrite-caching: 0`, `CDN-Cache-Control: no-store`, `Vercel-CDN-Cache-Control: no-store`),
   and `Cache-Control: no-store` for browsers where the API sets none itself.
 
@@ -34,10 +36,11 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 API_PREFIX = '/api/v1'
 API_SOURCE = f'{API_PREFIX}/:path*'
+AGENT_SOURCE = '/.well-known/oauth-authorization-server'
 SPA_FALLBACK = [{'source': '/(.*)', 'destination': '/index.html'}]
 WEB_SOURCE = '/(.*)'
-# Every path except /api/v1 and /api/v1/..., the paths API_SOURCE matches.
-WEB_ONLY_SOURCE = '/((?!api/v1$|api/v1/).*)'
+# Every path except those API_SOURCE and AGENT_SOURCE match.
+WEB_ONLY_SOURCE = '/((?!api/v1$|api/v1/|[.]well-known/oauth-authorization-server$).*)'
 NO_CACHE = [
   {'key': 'x-vercel-enable-rewrite-caching', 'value': '0'},
   {'key': 'CDN-Cache-Control', 'value': 'no-store'},
@@ -92,8 +95,10 @@ def build(base: dict, origin: str) -> dict:
   headers = config.get('headers')
   if not isinstance(headers, list) or len(headers) != 1 or headers[0].get('source') != WEB_SOURCE:
     raise ValueError('vercel.json no longer has the single reviewed header rule; review this tool before using it')
-  config['rewrites'] = [{'source': API_SOURCE, 'destination': f'{origin}{API_SOURCE}'}, *SPA_FALLBACK]
-  config['headers'] = [{**headers[0], 'source': WEB_ONLY_SOURCE}, {'source': API_SOURCE, 'headers': NO_CACHE}]
+  proxied = [API_SOURCE, AGENT_SOURCE]
+  config['rewrites'] = [*({'source': source, 'destination': f'{origin}{source}'} for source in proxied), *SPA_FALLBACK]
+  config['headers'] = [{**headers[0], 'source': WEB_ONLY_SOURCE},
+                       *({'source': source, 'headers': NO_CACHE} for source in proxied)]
   return config
 
 

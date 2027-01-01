@@ -39,6 +39,7 @@ public class SessionRevocationTransactions {
         throw denied();
       sessions.deleteForOwner(acting.ownerId());
       sessions.deleteSecondFactorChallenges(acting.ownerId());
+      sessions.endAgentConnections(acting.ownerId(), Instant.now());
       em.flush();
     } catch (ResponseStatusException fixed) {
       throw fixed;
@@ -59,6 +60,7 @@ public class SessionRevocationTransactions {
       throw denied();
     sessions.deleteForOwner(owner);
     sessions.deleteSecondFactorChallenges(owner);
+    sessions.endAgentConnections(owner, Instant.now());
     em.flush();
   }
 

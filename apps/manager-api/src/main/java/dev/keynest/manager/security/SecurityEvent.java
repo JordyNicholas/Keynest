@@ -20,9 +20,12 @@ import java.util.UUID;
  * @param counts    the named counts, in the log line's order: an anchor job's counts, or an AI action's provider call
  *                  ({@code provider_status} and {@code attempts}); empty for every other action
  * @param result    a fixed AI result (ADR-0010, ADR-0039), only for the two AI actions, or {@code null}
+ * @param agentConnection the connected agent an agent event is about (ADR-0044 §7), only together with its owner
+ * @param agentTool one of the three tools, only for a call of one
  */
 public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
-  UUID accountId, UUID itemId, String mismatch, Map<String, Long> counts, String result) {
+  UUID accountId, UUID itemId, String mismatch, Map<String, Long> counts, String result, UUID agentConnection,
+  String agentTool) {
 
   /** The only kinds of anchor mismatch (ADR-0025), as the log line names them. */
   static final Set<String> MISMATCHES = Set.of("older", "newer", "changed", "unknown", "missing");
@@ -41,6 +44,10 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
   private static final Set<Action> AI = Set.of(Action.AI_RULES_SUGGEST, Action.AI_POLICY_EXPLAIN);
   /** An AI action's provider call (ADR-0039 §7): the provider's HTTP status, or 0 for no answer, and the attempts. */
   private static final List<String> AI_CALL = List.of("provider_status", "attempts");
+  /** ADR-0044 §7: the only agent tools, and the actions that may name a connection. */
+  static final Set<String> AGENT_TOOLS = Set.of("keynest_builtin_rules", "keynest_website_rules", "keynest_status");
+  private static final Set<Action> AGENT = Set.of(Action.AGENT_APPROVE, Action.AGENT_CONNECT, Action.AGENT_END,
+    Action.AGENT_CALL);
   private static final Set<Action> JOBS = Set.of(Action.KEYRING_ROTATION_SCHEDULED, Action.VAULT_ANCHOR_MISMATCH,
     Action.VAULT_ANCHOR_REANCHOR, Action.VAULT_ANCHOR_COMPACTION);
 
@@ -50,7 +57,9 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     Objects.requireNonNull(action, "action");
     Objects.requireNonNull(outcome, "outcome");
     boolean job = JOBS.contains(action);
-    if (job ? httpStatus != 0 : httpStatus < 100 || httpStatus > 599)
+    // Keynest itself ends some agent connections: no HTTP status, but an owner and a connection.
+    boolean ownEnding = action == Action.AGENT_END && httpStatus == 0;
+    if (!ownEnding && (job ? httpStatus != 0 : httpStatus < 100 || httpStatus > 599))
       throw new IllegalArgumentException("HTTP status does not fit the action");
     if (job && accountId != null)
       throw new IllegalArgumentException("background jobs have no account");
@@ -62,6 +71,11 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     counts = checkedCounts(action, counts == null ? Map.of() : counts);
     if (result != null && (!AI.contains(action) || !AI_RESULTS.contains(result)))
       throw new IllegalArgumentException("only an AI action has a result, from a fixed list");
+    if (agentConnection != null && (!AGENT.contains(action) || accountId == null)
+      || ownEnding && agentConnection == null)
+      throw new IllegalArgumentException("only an agent event names a connection, together with its owner");
+    if (agentTool != null && (action != Action.AGENT_CALL || !AGENT_TOOLS.contains(agentTool)))
+      throw new IllegalArgumentException("only an agent's call names a tool, from a fixed list");
   }
 
   /** An HTTP request's event, with the account that made it if it was signed in. */
@@ -73,13 +87,21 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
   /** An HTTP request's event with an AI result, or {@code null} for none. */
   static SecurityEvent request(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
     UUID accountId, String result) {
-    return new SecurityEvent(eventId, occurredAt, action, outcome, httpStatus, accountId, null, null, Map.of(), result);
+    return new SecurityEvent(eventId, occurredAt, action, outcome, httpStatus, accountId, null, null, Map.of(), result,
+      null, null);
+  }
+
+  /** An agent's event (ADR-0044 §7); status 0 when Keynest itself ended the connection. */
+  static SecurityEvent agent(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
+    UUID accountId, UUID connection, String tool) {
+    return new SecurityEvent(eventId, occurredAt, action, outcome, httpStatus, accountId, null, null, Map.of(), null,
+      connection, tool);
   }
 
   /** A background job's event: no HTTP status, no account. */
   static SecurityEvent job(UUID eventId, Instant occurredAt, Action action, Outcome outcome, UUID itemId,
     String mismatch, Map<String, Long> counts) {
-    return new SecurityEvent(eventId, occurredAt, action, outcome, 0, null, itemId, mismatch, counts, null);
+    return new SecurityEvent(eventId, occurredAt, action, outcome, 0, null, itemId, mismatch, counts, null, null, null);
   }
 
   private static Map<String, Long> checkedCounts(Action action, Map<String, Long> counts) {

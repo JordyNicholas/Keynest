@@ -130,6 +130,22 @@ public final class SiteRulesCatalog {
     return page != null ? page : "https://" + host + "/.well-known/change-password";
   }
 
+  /**
+   * Whether this text is one plain lower-case host name (ADR-0044 §1): at least two labels, at most 253 characters, no
+   * scheme, path, port or IP address.
+   */
+  public static boolean isPlainHost(String text) {
+    return text != null && text.length() <= 253 && DOMAIN.matcher(text).matches()
+      && java.util.Arrays.stream(text.split("\\.")).allMatch(label -> label.length() <= 63)
+      && text.equals(httpsHost("https://" + text));
+  }
+
+  /** The change-password page the copy lists for this host, or {@code null}; unlike the item link, never a guess. */
+  public String listedChangePasswordPage(String host) {
+    String page = changePasswordUrls.get(host);
+    return page != null || !host.startsWith("www.") ? page : changePasswordUrls.get(host.substring(4));
+  }
+
   /** The policy ID an item saved under a site's rules records: {@code keynest.site.<domain>.<dataset date>}. */
   public String policyId(Site site) {
     return POLICY_ID_PREFIX + site.domain() + "." + dataset;

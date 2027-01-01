@@ -77,6 +77,12 @@ The inventory is generated here for readability from the committed entries; the 
 | `dev.keynest.manager.ai.AiExplanationService` | `EI_EXPOSE_REP2`: `constructor (properties)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.ai.AiCatalog` | `EI_EXPOSE_REP2`: `constructor (properties)` | 1 | `operator-configuration-binding` |
 | `dev.keynest.manager.ai.AiProviderCalls` | `EI_EXPOSE_REP2`: `constructor (saved)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.api.AgentAccountController` | `EI_EXPOSE_REP2`: `constructor (connections)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.api.AgentGateFilter` | `EI_EXPOSE_REP2`: `constructor (connections)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.api.AgentGateFilter` | `EI_EXPOSE_REP2`: `constructor (limits)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.api.AgentGateFilter` | `EI_EXPOSE_REP2`: `constructor (windows)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.api.AgentMcpController` | `EI_EXPOSE_REP2`: `constructor (connections)` | 1 | `managed-dependency` |
+| `dev.keynest.manager.api.AgentOAuthController` | `EI_EXPOSE_REP2`: `constructor (connections)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.api.RateLimitFilter` | `CT_CONSTRUCTOR_THROW`: `constructor` | 1 | `startup-validation` |
 | `dev.keynest.manager.api.RateLimitFilter` | `EI_EXPOSE_REP2`: `constructor (properties)` | 1 | `managed-dependency` |
 | `dev.keynest.manager.api.SavedAiKeyController` | `EI_EXPOSE_REP2`: `constructor (confirmations)` | 1 | `managed-dependency` |
@@ -228,3 +234,7 @@ The two `AccountVerificationTransactions` constructor findings retain the Spring
 ## Saved AI provider keys source review (ADR-0041 build step 1)
 
 `AiProviderCalls`, `SavedAiKeyController`, `VaultDataKeyReseal` and `VaultSealMigrator` keep container-owned services (`SavedAiKeys`, and for the controller also `AiKeyConfirmations` and `SecondFactorService`) in private final constructor fields. None is returned, serialized or chosen by an HTTP caller, so their six new `EI_EXPOSE_REP2` findings use `managed-dependency`. `SavedAiKeyStore`, `SavedAiKeySecrets` and `AiKeyConfirmations` are `final` and report nothing. `AuthService`, `BrowserSessionTransactions`, `SecurityEventLogger`, `AiExplanationService` and `AiRulesSuggestionService` keep their findings; their source digests were refreshed after reviewing the saved-key changes in them.
+
+## Read-only agent tools source review (ADR-0044 build step 1)
+
+`AgentAccountController`, `AgentGateFilter`, `AgentMcpController` and `AgentOAuthController` keep container-owned services (`AgentConnections`, and for the filter also `RateLimitProperties` and `RateLimitWindows`) in private final constructor fields. None is returned, serialized or chosen by an HTTP caller, so their six new `EI_EXPOSE_REP2` findings use `managed-dependency`. `AgentConnectionStore` and `AgentAddresses` are `final` and report nothing. `BrowserSessionTransactions`, `PasswordChangeTransactions`, `SessionRevocationTransactions` and `SecurityEventLogger` keep their findings; their source digests were refreshed after reviewing the changes in them that end or record an agent's connection.

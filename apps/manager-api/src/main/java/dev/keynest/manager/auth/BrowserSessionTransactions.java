@@ -85,6 +85,7 @@ public final class BrowserSessionTransactions {
       }
       if (!csrf.consumeBootstrap(ownerId, bootstrapDigest))
         return Optional.empty();
+      sessions.reopenAgentApproval(ownerId);
       return Optional.of(create(ownerId, generateNonce, pending));
     });
     if (challenge.get() != null)
@@ -149,6 +150,7 @@ public final class BrowserSessionTransactions {
       // The bootstrap went away since the code step was admitted: roll the spent challenge back, refuse generically.
       if (!csrf.consumeBootstrap(ownerId, bootstrapDigest))
         throw new BootstrapSpent();
+      sessions.reopenAgentApproval(ownerId);
       return Optional.of(create(ownerId, generateNonce, pending));
     });
     return new CodeStep(verdict.get(), issued);
@@ -180,6 +182,7 @@ public final class BrowserSessionTransactions {
       owner.replacePasswordHash(newHash);
       sessions.deleteForOwner(acting.ownerId());
       sessions.deleteSecondFactorChallenges(acting.ownerId());
+      sessions.endAgentConnections(acting.ownerId(), clock.instant());
       em.flush();
       return Optional.of(create(acting.ownerId(), generateNonce, pending));
     });
