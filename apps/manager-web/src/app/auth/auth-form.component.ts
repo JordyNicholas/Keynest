@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, Injector, afterNextRender, effect, inject, model, output, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, effect, inject, input, model, output, signal, untracked, viewChild } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -47,6 +47,8 @@ export class AuthFormComponent {
   private attempt = 0;
   private requestToken = '';
   readonly mode = model<AuthMode>('signin');
+  /** Off where the page exists only to finish a sign-in, such as approving an agent. */
+  readonly offerSignup = input(true);
   readonly authenticated = output<void>();
   readonly email = signal('');
   readonly password = signal('');

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, HostListener, NgZone, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, NgZone, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -8,6 +8,8 @@ import { AuthService } from '../../auth/auth.service';
 import { onVerificationLink, takeVerificationLink } from '../../auth/verification-fragment';
 import { API_BASE_URL } from '../../injectionTokens';
 import { InlineErrorComponent } from '../inline-error.component';
+
+const ACTIVATION_UNCERTAIN = 'Activation may have completed. Try ordinary sign-in with your chosen password before requesting another link. It will not be retried automatically.';
 
 @Component({
   selector: 'kn-verify-email',
@@ -19,7 +21,8 @@ export class VerifyEmailComponent {
   readonly auth = inject(AuthService);
   private readonly http = inject(HttpClient);
   private readonly api = inject(API_BASE_URL);
-  private readonly session = this.auth.token();
+  /** The session this page's link was opened in; a browser session can end or change in another tab. */
+  private session = '';
   private readonly next = viewChild<ElementRef<HTMLInputElement>>('next');
   private readonly confirmation = viewChild<ElementRef<HTMLInputElement>>('confirmation');
   private request?: Subscription;
@@ -38,13 +41,20 @@ export class VerifyEmailComponent {
     const zone = inject(NgZone);
     const unsubscribe = onVerificationLink(() => zone.run(() => this.acceptLink()));
     effect(() => {
-      if (this.auth.token() !== this.session) this.discard('Your session changed. Request a new verification link from the current session.');
+      if (this.auth.token() === this.session) return;
+      untracked(() => {
+        // Without a held link there is nothing to drop, and the outcome already shown stays true.
+        if (!this.token) return;
+        this.discard(this.purpose() === 'EXISTING_OWNER' ? 'Your session changed. Request a new verification link from the current session.'
+          : this.busy() ? ACTIVATION_UNCERTAIN
+          : 'The sign-in in this browser changed. Open the link from your mailbox again to activate the account.');
+      });
     });
     inject(DestroyRef).onDestroy(() => { unsubscribe();this.discard(); });
   }
 
   private acceptLink(): void {
-    this.discard();this.purpose.set(null);this.error.set('');
+    this.discard();this.session = this.auth.token();this.purpose.set(null);this.error.set('');
     this.notice.set('Open a verification link from your mailbox. Links can expire or be replaced; request another link if needed.');
     const link = takeVerificationLink();
     if (link) {
@@ -98,7 +108,7 @@ export class VerifyEmailComponent {
           }
           this.discard(status === 400 || status === 401 ? 'This link cannot confirm this request. It may be expired, used, replaced or bound to another session. Request a new link.'
             : owner ? 'Confirmation may have completed. Check Account settings before requesting another link. It will not be retried automatically.'
-            : 'Activation may have completed. Try ordinary sign-in with your chosen password before requesting another link. It will not be retried automatically.');
+            : ACTIVATION_UNCERTAIN);
         },
       });
   }

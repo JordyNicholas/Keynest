@@ -140,9 +140,33 @@ describe('Explicit verification landing in browser-cookie builds', () => {
   });
   it('activates a new account beside a signed-in one, leaves that session alone and says to sign out first', () => {
     const { component, auth, request } = activate(true);const session = auth.token();
-    expect(request.request.headers.has(BROWSER_CSRF_HEADER)).toBe(false);
+    expect(request.request.credentials).toBe('omit');expect(request.request.headers.has(BROWSER_CSRF_HEADER)).toBe(false);
     request.flush(null, { status: 204, statusText: 'No Content' });
     expect(auth.token()).toBe(session);expect(auth.email()).toBe('owner@example.invalid');expect(component.notice()).toContain('sign out first');
+  });
+  it('keeps the outcome when another tab then signs out, and can take a second link afterwards', () => {
+    const { fixture, component, http, auth, request } = activate(true);
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    auth.clearSession();fixture.detectChanges();
+    expect(component.notice()).toContain('The new account is activated');
+    captureVerificationFragment({ pathname: '/verify-email', search: '', hash: '#purpose=NEW_ACCOUNT&token=' + proofToken() }, { replaceState: () => {} });
+    fixture.detectChanges();expect(component.available()).toBe(true);
+    for (const id of ['#verification-password', '#verification-confirmation'])
+      fixture.nativeElement.querySelector(id).value = 'New chosen password!42';
+    component.submit(new Event('submit'));
+    http.expectOne('/api/v1/auth/registrations/activate').flush(null, { status: 204, statusText: 'No Content' });
+    expect(component.busy()).toBe(false);expect(component.notice()).toContain('Sign in normally');
+  });
+  it('says an activation may have completed when the session changes before the answer', () => {
+    const { fixture, component, auth, request } = activate(true);
+    auth.clearSession();fixture.detectChanges();
+    expect(request.cancelled).toBe(true);expect(component.busy()).toBe(false);expect(component.notice()).toContain('may have completed');
+  });
+  it('drops an unsent activation link when the session changes, and says how to go on', () => {
+    const { fixture, component, http, auth } = open('NEW_ACCOUNT', true);
+    auth.clearSession();fixture.detectChanges();
+    expect(component.available()).toBe(false);expect(component.notice()).toContain('Open the link from your mailbox again');
+    component.submit(new Event('submit'));http.expectNone(() => true);
   });
   it('discards a used or expired activation link', () => {
     const { component, http, request } = activate(false);

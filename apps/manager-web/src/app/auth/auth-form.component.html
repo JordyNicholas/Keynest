@@ -54,7 +54,9 @@
     }
     <div class="auth-actions">
       <button mat-flat-button type="submit" [disabled]="pending() || browserUnsupported">{{ mode() === 'signup' ? 'Email verification link' : 'Sign in' }}</button>
-      <button mat-stroked-button type="button" (click)="switchMode()" [disabled]="pending()">{{ mode() === 'signup' ? 'Sign in instead' : 'Create an account' }}</button>
+      @if (offerSignup()) {
+        <button mat-stroked-button type="button" (click)="switchMode()" [disabled]="pending()">{{ mode() === 'signup' ? 'Sign in instead' : 'Create an account' }}</button>
+      }
     </div>
   }
 </form>
