@@ -21,12 +21,13 @@ The first command downloads the model, once. After that the model's server runs 
 | --- | --- | --- |
 | `KEYNEST_OLLAMA_MODEL` | `qwen2.5:1.5b` | The model. Set it for both commands |
 | `KEYNEST_OLLAMA_NAME` | `Local model` | What users see |
+| `KEYNEST_AI_RULES_SUGGEST_ENABLED` | `false` | Whether users can ask for rules from a website's text. Read "Choosing a model" first |
 | `KEYNEST_OLLAMA_MEMORY` | `6g` | The most memory the model's container may use |
 | `KEYNEST_OLLAMA_KEEP_ALIVE` | `30m` | How long the model stays loaded after a request |
 
 The local Compose file is a demo with public passwords ([local setup](local-setup.md)). For a real installation, use the same second file with your own.
 
-**Choosing a model.** The default is small so that it runs on an ordinary computer. It makes mistakes, so check each suggestion. With a graphics card or a fast computer, a larger one such as `qwen2.5:7b` should do better. Pick one that doesn't think before it answers: thinking uses up the 2,048 tokens and the minute that Keynest allows. Read the model's license before you use it.
+**Choosing a model.** The default is small so that it runs on an ordinary computer, and its policy explanation passed Keynest's checks each time it was asked. It is not good enough to suggest rules from a website's text, so the quick way leaves that off. In the [success test](../design/ai/policy-help-success-test.md) of 20 texts, run on GitHub's computers on January 1, 2027, Keynest and the models worked together, but the models misread most texts: `qwen2.5:1.5b` got 2 and then 3 right, and `qwen2.5:7b`, run with 8 GB for its container, got 4. Google Gemini got 16. A much larger model may do better, and nobody has tried one yet. Every suggestion still goes through Keynest's own checks and waits for the user to apply it. Pick one that doesn't think before it answers: thinking uses up the 2,048 tokens and the minute that Keynest allows. Read the model's license before you use it.
 
 ## A server you already have
 

@@ -214,6 +214,7 @@ The owner can't test most of these. So a provider and model pair has one of two 
 
 - **On the test site:** hosted providers work there once the operator turns them on. A model on a computer at home doesn't, because that site's API runs in Render's cloud and can't reach a home network. A hosted model server with `https` and a key does.
 - **At home:** a Compose file added in step 4 runs Keynest with Ollama beside it on a private network. On Docker Desktop, a model server already running on the computer is reached at [`host.docker.internal`](https://docs.docker.com/desktop/features/networking/networking-how-tos/). **[needs verification]** on Windows, where Ollama [listens only on the computer itself](https://docs.ollama.com/faq.md) by default.
+- **Measured on January 1, 2027, in CI:** `qwen2.5:1.5b` got 2 and then 3 of run 3's 20 texts right, and `qwen2.5:7b` got 4, where Gemini got 16. The requests, the limits and the checks worked; the models misread the texts. So the Compose file leaves the rules suggestion off, and the guide gives the scores.
 
 ## Build order
 
