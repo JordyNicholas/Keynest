@@ -100,8 +100,17 @@ public final class RateLimitWindows {
 
   /** Counts one request on {@code route} from {@code resolvedClient} and says whether it may go on. */
   public Outcome hit(String route, String resolvedClient) {
+    return hitKey(route, ClientBucket.of(resolvedClient));
+  }
+
+  /**
+   * Counts one request on {@code route} from whatever {@code counted} names instead of a client, such as a run token's ID
+   * (ADR-0043 §4). The table holds only a keyed digest of it.
+   */
+  public Outcome hitKey(String route, String counted) {
     Objects.requireNonNull(route, "route");
-    return hit(route + "\n" + ClientBucket.of(resolvedClient), properties.getLimit(), properties.getWindowSeconds());
+    Objects.requireNonNull(counted, "key");
+    return hit(route + "\n" + counted, properties.getLimit(), properties.getWindowSeconds());
   }
 
   /**

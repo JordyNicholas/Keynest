@@ -173,7 +173,7 @@ Step by step:
 - The name comes from Keynest's own list, or is the one the owner typed, never one the agent sends. The return address's host is always shown.
 - For an address on this computer, the page adds the warning above, because any program can claim to be Claude Code. For a website it says "claude.ai will be connected".
 - **Fresh proof** is the password, plus a code or passkey when two-step sign-in is on. Recovery codes aren't taken. With **Passkey required** on, neither are authenticator codes. A passkey challenge gets a purpose of its own, so one made to unlock or to save an AI key can't approve an agent.
-- **Five wrong answers in a row** close approving for that owner, in every session and on every API instance. Once closed, no answer is checked until the owner signs in again, with the second step when two-step is on. Before that, a right answer sets the count back to zero. A password change doesn't. Each answer is counted before it is checked, as for saved AI keys (ADR-0041 §5), in a place that also works without two-step sign-in. The reveal unlock can't be the model: today it has only the per-address limit.
+- **Five wrong answers in a row** close approving for that owner, in every session and on every API instance. Once closed, no answer is checked until the owner signs in again, with the second step when two-step is on. Before that, a right answer sets the count back to zero. A password change doesn't. Each answer is counted before it is checked, as for saved AI keys (ADR-0041 §5), in a place that also works without two-step sign-in. It is a count of its own, because the one that the account steps and saved AI keys share lives on the second factor.
 - The proof is more than public data needs. It makes a stolen session unable to connect an agent, and it is the ceremony step 5 will rely on.
 - **Cancel** returns `access_denied`, with `state` and the issuer, to the agent.
 - The page can't be shown inside another site, as for all of Manager Web (`frame-ancestors 'none'`).
@@ -291,7 +291,7 @@ Not in step 1:
 - **The conformance suite and the official Java client.** They are packages that Keynest doesn't use yet, so adding them needs the owner's yes. Until then, only Keynest's own tests say that it speaks both versions correctly.
 - **Going back a release and forward again** with a live connection. Tested are the parts: a start with the switch off ends every connection, and the release before this migration starts on the migrated database.
 - **The five wrong answers across two API instances.** The count is one database update, and it is tested across sessions and with eight answers at once on one instance.
-- **The existing suites with the switch on.** They run with it off, the default; the agent and two-instance tests turn it on.
+- **The existing suites with the switch on.** They run with it off, the default; the agent, run token and two-instance tests turn it on.
 - **The page's cases:** the page inside a frame, the return to `/connect` after sign-in, an approval opened by an attacker's link, and agent names shown as text. They come with step 2.
 - **A saved AI key in the marked account.** The tools have no way to reach one; the case comes with step 2, when the whole journey runs in a browser.
 - **The public page that describes these tests** comes with the guides, step 3, as do proxy examples other than Vercel's.

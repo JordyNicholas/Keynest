@@ -3,6 +3,7 @@ package dev.keynest.manager.auth.secondfactor;
 import dev.keynest.manager.auth.SessionTransport;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.auth.UserAccountRepository;
+import dev.keynest.manager.runtoken.RunTokens;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.net.URLEncoder;
@@ -139,10 +140,12 @@ public class SecondFactorService {
   private final SecureRandom random = new SecureRandom();
   private final TransactionTemplate transaction;
   private final PasskeyCeremonies passkeys;
+  private final RunTokens runTokens;
 
   SecondFactorService(SecondFactorStore store, SecondFactorSecrets secrets, UserAccountRepository users,
     EntityManager em, JdbcTemplate jdbc, Clock clock, PlatformTransactionManager transactions,
-    PasskeyCeremonies passkeys) {
+    PasskeyCeremonies passkeys, RunTokens runTokens) {
+    this.runTokens = runTokens;
     this.passkeys = passkeys;
     this.store = store;
     this.secrets = secrets;
@@ -221,6 +224,8 @@ public class SecondFactorService {
       // ADR-0041 §4: so do saved AI provider keys, which work only with the second factor they were saved under.
       jdbc.update("DELETE FROM account_ai_keys WHERE owner_id = ?", owner);
       jdbc.update("DELETE FROM auth_sessions WHERE user_id = ? AND token_digest <> ?", owner, keepSessionDigest);
+      // ADR-0043 §5: and so do run tokens, as with everything that signs the owner out elsewhere.
+      runTokens.endAll(owner);
       return new RecoveryCodesIssued(codes);
     });
   }
@@ -418,9 +423,10 @@ public class SecondFactorService {
     }
     if (right) {
       store.deleteChallenge(digest);
-      // ADR-0041 §5: a code or a passkey at sign-in, not a recovery code, opens the saved-key confirmation again.
+      // ADR-0041 §5: a code or a passkey at sign-in, not a recovery code, opens the saved-key confirmation and the code
+      // of the account steps again.
       if (accepted != Verdict.ACCEPTED_RECOVERY)
-        store.clearAiKeyAnswers(owner.getId());
+        store.clearWrongAnswers(owner.getId());
       return accepted;
     }
     if (challenge.attemptsLeft() <= 1)
@@ -432,8 +438,11 @@ public class SecondFactorService {
 
   // ---- saved AI provider keys (ADR-0041 §5) ----------------------------------------------------------------------
 
-  /** Wrong answers after which the confirmation closes for the owner, in every session. */
-  public static final int AI_KEY_WRONG_ANSWERS = 5;
+  /**
+   * Wrong answers after which the saved-key confirmation, making a run token, and the authenticator code of every account step (unlocking
+   * reveals, adding a passkey, new recovery codes, turning two-step sign-in off), close for the owner in every session.
+   */
+  public static final int MAX_WRONG_ANSWERS = 5;
 
   /** What an answer to the saved-key confirmation came to. Only {@code WRONG} counts as a wrong answer. */
   public enum AiKeyVerdict {
@@ -462,12 +471,12 @@ public class SecondFactorService {
    */
   @Transactional(propagation = Propagation.REQUIRES_NEW, timeout = 10)
   public boolean reserveAiKeyAnswer(UUID owner) {
-    return store.reserveAiKeyAnswer(owner, AI_KEY_WRONG_ANSWERS);
+    return store.reserveAnswer(owner, MAX_WRONG_ANSWERS);
   }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW, timeout = 10)
   public void releaseAiKeyAnswer(UUID owner) {
-    store.releaseAiKeyAnswer(owner);
+    store.releaseAnswer(owner);
   }
 
   /**
@@ -477,6 +486,24 @@ public class SecondFactorService {
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public AiKeyVerdict proveForAiKeys(UserAccount account, String sessionDigest, Proof proof, boolean saving) {
+    AiKeyVerdict verdict = prove(account, sessionDigest, proof,
+      saving ? PasskeyStore.Purpose.AI_KEY_SAVE : PasskeyStore.Purpose.AI_KEY_USE);
+    if (verdict.accepted())
+      passkeys.endSession(account.getId(), sessionDigest);
+    return verdict;
+  }
+
+  /**
+   * ADR-0043 §5: checks an authenticator code or a passkey made for this step, inside the transaction that then makes a
+   * run token. The answers share the count of the saved-key confirmation and the account steps: a right one clears it. The session stays. A wrong
+   * passkey spends its challenge, so the caller commits after {@code WRONG} too.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public AiKeyVerdict proveForRunToken(UserAccount account, String sessionDigest, Proof proof) {
+    return prove(account, sessionDigest, proof, PasskeyStore.Purpose.RUN_TOKEN);
+  }
+
+  private AiKeyVerdict prove(UserAccount account, String sessionDigest, Proof proof, PasskeyStore.Purpose purpose) {
     if (proof.count() != 1 || proof.recoveryCode() != null)
       throw new IllegalArgumentException("one code or passkey");
     UUID owner = account.getId();
@@ -485,7 +512,6 @@ public class SecondFactorService {
       return AiKeyVerdict.NOT_ON;
     AiKeyVerdict verdict;
     if (proof.passkey() != null) {
-      PasskeyStore.Purpose purpose = saving ? PasskeyStore.Purpose.AI_KEY_SAVE : PasskeyStore.Purpose.AI_KEY_USE;
       if (!passkeys.verify(owner, purpose, PasskeyCeremonies.sessionBinding(sessionDigest), account.getPasswordHash(),
         proof.passkey()))
         return AiKeyVerdict.WRONG;
@@ -502,8 +528,7 @@ public class SecondFactorService {
         return AiKeyVerdict.ALREADY_USED;
       verdict = AiKeyVerdict.CODE;
     }
-    store.clearAiKeyAnswers(owner);
-    passkeys.endSession(owner, sessionDigest);
+    store.clearWrongAnswers(owner);
     return verdict;
   }
 
@@ -602,7 +627,7 @@ public class SecondFactorService {
         } catch (SecondFactorFailure failure) {
           if (!failure.keepsSpentChallenge())
             throw failure;
-          // Commit the spent passkey challenge, then refuse.
+          // Commit the spent passkey challenge or the counted wrong code, then refuse.
           refused.set(failure);
           return null;
         }
@@ -625,7 +650,10 @@ public class SecondFactorService {
 
   /**
    * The step-up proof of an account route (ADR-0034 §1): a current authenticator code, refused while Passkey required
-   * is on, or a passkey from this browser session for this step.
+   * is on, or a passkey from this browser session for this step. Wrong codes are counted per account, together with the
+   * wrong answers to the saved-key confirmation (ADR-0041 §5): after {@value #MAX_WRONG_ANSWERS}, no code is taken here
+   * until a right passkey, or a sign-in with a code or a passkey. Someone who has the password and a session therefore
+   * can't go on guessing codes from many addresses.
    */
   Method proveStepUp(SecondFactorStore.Factor factor, UserAccount account, Proof proof, String sessionDigest,
     PasskeyStore.Purpose purpose) {
@@ -635,6 +663,7 @@ public class SecondFactorService {
       if (!passkeys.verify(account.getId(), purpose, PasskeyCeremonies.sessionBinding(sessionDigest),
         account.getPasswordHash(), proof.passkey()))
         throw SecondFactorFailure.spent(PASSKEY_INVALID);
+      store.clearWrongAnswers(account.getId());
       return Method.PASSKEY;
     }
     if (proof.code() == null)
@@ -659,10 +688,21 @@ public class SecondFactorService {
     return normalized;
   }
 
+  /** The caller holds the owner lock, so answers sent at once are counted one after another. */
   private void acceptCode(SecondFactorStore.Factor factor, String code) {
-    long step = match(factor, code, clock.instant());
-    if (step < 0 || !store.acceptStep(factor.ownerId(), step))
+    UUID owner = factor.ownerId();
+    if (!store.reserveAnswer(owner, MAX_WRONG_ANSWERS))
+      throw new SecondFactorFailure(SECOND_FACTOR_CODES_CLOSED);
+    Instant now = clock.instant();
+    long step = match(factor, code, now);
+    if (step >= 0 && store.acceptStep(owner, step)) {
+      store.clearWrongAnswers(owner);
+      return;
+    }
+    // A right code that a sign-in or another step already used is not a guess.
+    if (step >= 0 || matchesAnyStep(factor, code, now))
       throw new SecondFactorFailure(SECOND_FACTOR_CODE_INVALID);
+    throw SecondFactorFailure.spent(SECOND_FACTOR_CODE_INVALID);
   }
 
   private long match(SecondFactorStore.Factor factor, String code, Instant now) {

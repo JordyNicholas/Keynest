@@ -28,6 +28,8 @@ DELETE FROM account_passkeys WHERE owner_id = (SELECT id FROM second_factor_rese
 DELETE FROM account_ai_keys WHERE owner_id = (SELECT id FROM second_factor_reset);
 DELETE FROM account_recovery_codes WHERE owner_id = (SELECT id FROM second_factor_reset);
 DELETE FROM account_second_factor WHERE owner_id = (SELECT id FROM second_factor_reset);
+-- ADR-0043 §5: what signs the owner out everywhere also ends their run tokens.
+DELETE FROM run_tokens WHERE owner_id = (SELECT id FROM second_factor_reset);
 -- Bearer and browser sessions; browser CSRF bindings follow by cascade.
 DELETE FROM auth_sessions WHERE user_id = (SELECT id FROM second_factor_reset);
 COMMIT;

@@ -56,10 +56,11 @@ CREATE INDEX agent_connections_owner_id ON agent_connections (owner_id);
 ALTER TABLE users ADD COLUMN agent_wrong_answers SMALLINT DEFAULT 0 NOT NULL;
 ALTER TABLE users ADD CONSTRAINT users_agent_wrong_answers CHECK (agent_wrong_answers BETWEEN 0 AND 5);
 
--- One more step a passkey challenge can be for (V33).
+-- One more step a passkey challenge can be for (V34).
 ALTER TABLE passkey_ceremonies DROP CONSTRAINT passkey_ceremonies_purpose;
 ALTER TABLE passkey_ceremonies ADD CONSTRAINT passkey_ceremonies_purpose CHECK (purpose IN ('REGISTER', 'SIGN_IN',
-  'UNLOCK', 'ADD', 'REQUIRED', 'RECOVERY_CODES', 'DISABLE', 'AI_KEY_SAVE', 'AI_KEY_USE', 'AGENT_APPROVE'));
+  'UNLOCK', 'ADD', 'REQUIRED', 'RECOVERY_CODES', 'DISABLE', 'AI_KEY_SAVE', 'AI_KEY_USE', 'RUN_TOKEN',
+  'AGENT_APPROVE'));
 
 -- Which connection an agent's event is about, and which tool a call used. Never the agent's input or answer. Like
 -- account_id, the ID has no foreign key and is removed with the account.

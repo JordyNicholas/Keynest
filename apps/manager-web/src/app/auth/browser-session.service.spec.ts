@@ -26,7 +26,7 @@ describe('BrowserSessionService (#413 slice 4)', () => {
 
   /** Lifecycle requests start after the Web Lock is granted, so wait for them rather than expecting them at once. */
   async function next(url: string): Promise<TestRequest> {
-    for (let i = 0; i < 200; i++) {
+    for (const end = Date.now() + 2000; Date.now() < end;) {
       const found = http.match(url);
       if (found.length > 1) expect.fail(`more than one ${url} request`);
       if (found.length === 1) return found[0];
@@ -526,7 +526,9 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       expect(await result).toEqual({ outcome: 'done', confirmation });
       expect(auth.token()).toBe(marker);expect(auth.emailVerified()).toBe(true);
       expect(auth.authHeaders().get(BROWSER_CSRF_HEADER)).toBe('new-csrf');
-      await heard(() => expect(told).toEqual(['signed-in']));channel.close();
+      await heard(() => expect(told).toEqual(['signed-in']));
+      // And only once.
+      await new Promise(resolve => setTimeout(resolve, 20));expect(told).toEqual(['signed-in']);channel.close();
     });
 
     it('changes nothing on a wrong answer', async () => {
@@ -595,7 +597,8 @@ describe('BrowserSessionService (#413 slice 4)', () => {
       request.flush(null, { status: 204, statusText: 'No Content' });
       expect(await result).toEqual({ outcome: 'done' });
       expect(auth.signedIn()).toBe(false);
-      await heard(() => expect(told.length).toBe(1));channel.close();
+      await heard(() => expect(told.length).toBe(1));
+      await new Promise(resolve => setTimeout(resolve, 20));expect(told.length).toBe(1);channel.close();
     });
 
     it('keeps the tab signed in on a wrong password and reports the fixed error', async () => {

@@ -14,7 +14,7 @@ import org.springframework.context.annotation.Configuration;
 @EnableConfigurationProperties({VaultKeyProperties.class, CorsProperties.class, ToolsDemoProperties.class,
   PublicToolsProperties.class, RateLimitProperties.class, LoginThrottleProperties.class, SessionCleanupProperties.class,
   AiProperties.class, BrowserSessionProperties.class, KeyringProperties.class, StateDirectoryProperties.class,
-  AgentToolsProperties.class})
+  RunTokenProperties.class, AgentToolsProperties.class})
 public class KeynestConfig {
 
   @Bean

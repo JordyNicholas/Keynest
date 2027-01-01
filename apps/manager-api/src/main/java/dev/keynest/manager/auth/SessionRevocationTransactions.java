@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth;
 
+import dev.keynest.manager.runtoken.RunTokens;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
@@ -17,9 +18,11 @@ public class SessionRevocationTransactions {
   private final AuthSessionRepository sessions;
   private final EntityManager em;
   private final OwnerSessionProof proof;
+  private final RunTokens runTokens;
 
   public SessionRevocationTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
-    OwnerSessionProof proof) {
+    OwnerSessionProof proof, RunTokens runTokens) {
+    this.runTokens = runTokens;
     this.users = users;
     this.sessions = sessions;
     this.em = em;
@@ -39,6 +42,8 @@ public class SessionRevocationTransactions {
         throw denied();
       sessions.deleteForOwner(acting.ownerId());
       sessions.deleteSecondFactorChallenges(acting.ownerId());
+      // ADR-0043 §5: signing out everywhere also ends the owner's run tokens.
+      runTokens.endAll(acting.ownerId());
       sessions.endAgentConnections(acting.ownerId(), Instant.now());
       em.flush();
     } catch (ResponseStatusException fixed) {
@@ -60,6 +65,7 @@ public class SessionRevocationTransactions {
       throw denied();
     sessions.deleteForOwner(owner);
     sessions.deleteSecondFactorChallenges(owner);
+    runTokens.endAll(owner);
     sessions.endAgentConnections(owner, Instant.now());
     em.flush();
   }

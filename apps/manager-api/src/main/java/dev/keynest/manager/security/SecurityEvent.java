@@ -19,13 +19,14 @@ import java.util.UUID;
  * @param accountId the owner account central authentication resolved for this request, or {@code null}
  * @param counts    the named counts, in the log line's order: an anchor job's counts, or an AI action's provider call
  *                  ({@code provider_status} and {@code attempts}); empty for every other action
+ * @param runTokenId the run token's ID (ADR-0043 §6), only for a run token event stored with its step, or {@code null}
  * @param result    a fixed AI result (ADR-0010, ADR-0039), only for the two AI actions, or {@code null}
  * @param agentConnection the connected agent an agent event is about (ADR-0044 §7), only together with its owner
  * @param agentTool one of the three tools, only for a call of one
  */
 public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
-  UUID accountId, UUID itemId, String mismatch, Map<String, Long> counts, String result, UUID agentConnection,
-  String agentTool) {
+  UUID accountId, UUID itemId, String mismatch, Map<String, Long> counts, String result, UUID runTokenId,
+  UUID agentConnection, String agentTool) {
 
   /** The only kinds of anchor mismatch (ADR-0025), as the log line names them. */
   static final Set<String> MISMATCHES = Set.of("older", "newer", "changed", "unknown", "missing");
@@ -44,6 +45,8 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
   private static final Set<Action> AI = Set.of(Action.AI_RULES_SUGGEST, Action.AI_POLICY_EXPLAIN);
   /** An AI action's provider call (ADR-0039 §7): the provider's HTTP status, or 0 for no answer, and the attempts. */
   private static final List<String> AI_CALL = List.of("provider_status", "attempts");
+  private static final Set<Action> RUN_TOKENS = Set.of(Action.RUN_TOKEN_CREATE, Action.RUN_TOKEN_REVOKE,
+    Action.RUN_TOKEN_USE);
   /** ADR-0044 §7: the only agent tools, and the actions that may name a connection. */
   static final Set<String> AGENT_TOOLS = Set.of("keynest_builtin_rules", "keynest_website_rules", "keynest_status");
   private static final Set<Action> AGENT = Set.of(Action.AGENT_APPROVE, Action.AGENT_CONNECT, Action.AGENT_END,
@@ -71,6 +74,8 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     counts = checkedCounts(action, counts == null ? Map.of() : counts);
     if (result != null && (!AI.contains(action) || !AI_RESULTS.contains(result)))
       throw new IllegalArgumentException("only an AI action has a result, from a fixed list");
+    if (runTokenId != null && !RUN_TOKENS.contains(action))
+      throw new IllegalArgumentException("only a run token event has a run token ID");
     if (agentConnection != null && (!AGENT.contains(action) || accountId == null)
       || ownEnding && agentConnection == null)
       throw new IllegalArgumentException("only an agent event names a connection, together with its owner");
@@ -88,20 +93,27 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
   static SecurityEvent request(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
     UUID accountId, String result) {
     return new SecurityEvent(eventId, occurredAt, action, outcome, httpStatus, accountId, null, null, Map.of(), result,
-      null, null);
+      null, null, null);
   }
 
   /** An agent's event (ADR-0044 §7); status 0 when Keynest itself ended the connection. */
   static SecurityEvent agent(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
     UUID accountId, UUID connection, String tool) {
     return new SecurityEvent(eventId, occurredAt, action, outcome, httpStatus, accountId, null, null, Map.of(), null,
-      connection, tool);
+      null, connection, tool);
+  }
+
+  /** A run token made, ended or used, with its ID (ADR-0043 §6). */
+  static SecurityEvent runToken(UUID eventId, Instant occurredAt, Action action, UUID accountId, UUID runTokenId) {
+    return new SecurityEvent(eventId, occurredAt, action, Outcome.SUCCESS, 200, accountId, null, null, Map.of(), null,
+      Objects.requireNonNull(runTokenId, "run token ID"), null, null);
   }
 
   /** A background job's event: no HTTP status, no account. */
   static SecurityEvent job(UUID eventId, Instant occurredAt, Action action, Outcome outcome, UUID itemId,
     String mismatch, Map<String, Long> counts) {
-    return new SecurityEvent(eventId, occurredAt, action, outcome, 0, null, itemId, mismatch, counts, null, null, null);
+    return new SecurityEvent(eventId, occurredAt, action, outcome, 0, null, itemId, mismatch, counts, null, null, null,
+      null);
   }
 
   private static Map<String, Long> checkedCounts(Action action, Map<String, Long> counts) {

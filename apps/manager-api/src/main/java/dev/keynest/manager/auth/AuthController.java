@@ -3,6 +3,7 @@ package dev.keynest.manager.auth;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.http.BoundedJsonBody;
 import dev.keynest.manager.http.ClientIpResolver;
+import dev.keynest.manager.security.SecurityEventLogger;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -52,6 +53,9 @@ public class AuthController {
     // Absent or null fields keep the generic 401 from AuthService.
     String email = body.get("email");
     var result = authService.signIn(email == null ? null : email.trim(), body.get("password"), clients.resolve(http));
+    // The sign-in finished, so its event names the account; a step that still needs a code does not.
+    if (result instanceof AuthService.AuthResponse session)
+      http.setAttribute(SecurityEventLogger.ACTOR, session.userId());
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(switch (result) {
       case AuthService.AuthResponse session -> session;
       case AuthService.SecondFactorRequired challenge -> Map.of("secondFactorRequired", true, "challenge",

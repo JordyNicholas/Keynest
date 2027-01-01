@@ -104,6 +104,11 @@ final class UserDataKeyStore {
     return jdbc.update("DELETE FROM account_ai_keys");
   }
 
+  /** ADR-0043 §5: deletes every run token, for the compromise procedure; returns how many there were. */
+  int deleteRunTokens() {
+    return jdbc.update("DELETE FROM run_tokens");
+  }
+
   /** Users with at least one retiring data key, in ID order after {@code after} ({@code null} for the first page). */
   List<UUID> usersWithRetiringKeys(UUID after, int limit) {
     return after == null

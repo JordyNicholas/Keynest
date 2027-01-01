@@ -18,3 +18,8 @@ services:
       - "generativelanguage.googleapis.com:127.0.0.1"
       - "api.openai.com:127.0.0.1"
       - "api.anthropic.com:127.0.0.1"
+      - "api.moonshot.ai:127.0.0.1"
+      - "api.deepseek.com:127.0.0.1"
+      - "api.mistral.ai:127.0.0.1"
+      - "api.groq.com:127.0.0.1"
+      - "openrouter.ai:127.0.0.1"

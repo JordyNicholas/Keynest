@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth.secondfactor;
 
+import dev.keynest.manager.runtoken.RunTokens;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -37,9 +38,11 @@ public class PasskeyService {
   private final PasskeySettings settings;
   private final JdbcTemplate jdbc;
   private final Clock clock;
+  private final RunTokens runTokens;
 
   PasskeyService(SecondFactorService secondFactors, PasskeyCeremonies ceremonies, PasskeyStore store,
-    PasskeySettings settings, JdbcTemplate jdbc, Clock clock) {
+    PasskeySettings settings, JdbcTemplate jdbc, Clock clock, RunTokens runTokens) {
+    this.runTokens = runTokens;
     this.secondFactors = secondFactors;
     this.ceremonies = ceremonies;
     this.store = store;
@@ -61,8 +64,8 @@ public class PasskeyService {
 
   /**
    * Request options for one later step from this session: unlock, adding a passkey, the switch, new recovery codes,
-   * turning two-step sign-in off, saving or using an AI provider key (ADR-0041 §5), or approving an AI agent (ADR-0044
-   * §4). The challenge works only for that step, this session and the current password.
+   * turning two-step sign-in off, saving or using an AI provider key (ADR-0041 §5), making a run token (ADR-0043 §5), or
+   * approving an AI agent (ADR-0044 §4). The challenge works only for that step, this session and the current password.
    */
   public Map<String, Object> check(UUID owner, String sessionDigest, String purpose, Runnable authorizationCheck) {
     requireAvailable();
@@ -102,16 +105,20 @@ public class PasskeyService {
     if (credential == null)
       throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
     return secondFactors.inOwnerTransaction(owner, authorizationCheck, account -> {
-      secondFactors.requireActive(owner);
+      Instant turnedOn = secondFactors.requireActive(owner).confirmedAt();
       if (store.count(owner) >= PasskeyCeremonies.MAX_PASSKEYS)
         throw new SecondFactorFailure(PASSKEY_LIMIT);
       PasskeyVerifier.NewPasskey verified = ceremonies.register(owner, PasskeyCeremonies.sessionBinding(sessionDigest),
         account.getPasswordHash(), credential);
       if (store.credentialTaken(verified.credentialId()))
         throw SecondFactorFailure.spent(PASSKEY_ALREADY_ADDED);
+      // Never before two-step sign-in was turned on, even with a clock that runs behind another instance's: an earlier
+      // passkey doesn't count.
+      Instant now = clock.instant();
+      Instant added = now.isBefore(turnedOn) ? turnedOn : now;
       var passkey = new PasskeyStore.Passkey(UUID.randomUUID(), owner, verified.credentialId(), verified.publicKey(),
         verified.algorithm(), verified.signCount(), verified.transports(), verified.aaguid(), verified.backupEligible(),
-        verified.backedUp(), verified.uvInitialized(), cleanName, clock.instant(), null);
+        verified.backedUp(), verified.uvInitialized(), cleanName, added, null);
       store.insert(passkey);
       secondFactors.endAiKeyConfirmations(owner);
       return summary(passkey);
@@ -122,7 +129,7 @@ public class PasskeyService {
     requireAvailable();
     String cleanName = name(name);
     return secondFactors.inOwnerTransaction(owner, authorizationCheck, account -> {
-      if (!store.rename(owner, id, cleanName))
+      if (store.find(owner, id).isEmpty() || !store.rename(owner, id, cleanName))
         throw new SecondFactorFailure(PASSKEY_NOT_FOUND);
       return summary(store.find(owner, id).orElseThrow());
     });
@@ -169,6 +176,8 @@ public class PasskeyService {
         // Challenges issued before the switch, such as adding a passkey after a code, end with it.
         jdbc.update("DELETE FROM passkey_ceremonies WHERE owner_id = ?", owner);
         jdbc.update("DELETE FROM auth_sessions WHERE user_id = ? AND token_digest <> ?", owner, sessionDigest);
+        // ADR-0043 §5: and the owner's run tokens.
+        runTokens.endAll(owner);
       }
       // After the sessions, the order in which the cleanup of expired sessions reaches both tables.
       secondFactors.endAiKeyConfirmations(owner);
@@ -192,6 +201,7 @@ public class PasskeyService {
       case "disable" -> PasskeyStore.Purpose.DISABLE;
       case "ai-key-save" -> PasskeyStore.Purpose.AI_KEY_SAVE;
       case "ai-key-use" -> PasskeyStore.Purpose.AI_KEY_USE;
+      case "run-token" -> PasskeyStore.Purpose.RUN_TOKEN;
       case "agent-approve" -> PasskeyStore.Purpose.AGENT_APPROVE;
       default -> throw new SecondFactorFailure(SECOND_FACTOR_INVALID_REQUEST);
     };

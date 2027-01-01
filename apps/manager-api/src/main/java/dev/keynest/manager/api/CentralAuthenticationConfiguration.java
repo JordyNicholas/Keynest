@@ -1,6 +1,7 @@
 package dev.keynest.manager.api;
 
 import dev.keynest.manager.auth.AuthService;
+import dev.keynest.manager.config.RunTokenProperties;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -30,9 +31,9 @@ public class CentralAuthenticationConfiguration {
 
   @Bean
   FilterRegistrationBean<CentralAuthenticationFilter> centralAuthentication(AuthService auth,
-    RouteAccessCatalog catalog, ObjectProvider<BrowserCookieAuthority> cookies) {
+    RouteAccessCatalog catalog, ObjectProvider<BrowserCookieAuthority> cookies, RunTokenProperties runTokens) {
     var registration = new FilterRegistrationBean<>(
-      new CentralAuthenticationFilter(auth, catalog, cookies.getIfAvailable()));
+      new CentralAuthenticationFilter(auth, catalog, cookies.getIfAvailable(), new RunTokenGate(runTokens)));
     registration.addUrlPatterns("/*");
     registration.setAsyncSupported(true);
     registration.setDispatcherTypes(DispatcherType.REQUEST, DispatcherType.ASYNC);

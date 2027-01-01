@@ -36,7 +36,7 @@ If passkeys become off (browser sessions off, no `KEYNEST_BROWSER_ORIGIN`, or an
 
 - **Scripts that sign in with a password and a code stop working** for an owner who turns **Passkey required** on, because the bearer sign-in then takes only a recovery code. Scoped tokens for scripts are a later item (C8).
 - **Turning Passkey required on signs out every other session of that owner.** Adding a passkey doesn't.
-- **Recovery codes keep working** with the switch on, as the way back when every passkey is lost. A fake site could still ask for one. A recovery code used to sign in is not listed in the owner's Recent activity today, because sign-in events don't name the account yet; one used to reveal more or to change two-step settings is.
+- **Recovery codes keep working** with the switch on, as the way back when every passkey is lost. A fake site could still ask for one. Every use of one is listed in the owner's Recent activity.
 - **Backups.** Passkeys are public keys, so they are stored as they are, not sealed. They are in the database and are backed up and restored with it, not with a Vault export. A database restored from an older backup brings back the passkeys and the switch of its time.
 - **More than one instance.** Passkey challenges are in the database, so any instance can finish a ceremony that another started.
 
@@ -50,7 +50,7 @@ Releases before passkeys ignore the passkey tables (`account_passkeys`, `passkey
 
 - an owner with passkeys signs in with an authenticator code or a recovery code; two-step sign-in stays on, so the password alone never signs in;
 - **Passkey required is not enforced**, so those accounts lose their protection against phishing until this release is back;
-- if an owner turns two-step sign-in off under the older release, their passkeys stay in the database; when this release returns they count for nothing and its cleanup removes them, unless the owner turned two-step sign-in on again under the older release, in which case the old passkeys count again.
+- if an owner turns two-step sign-in off under the older release, their passkeys stay in the database; when this release returns they count for nothing and its cleanup removes them, also if the owner turned two-step sign-in on again under the older release: only passkeys added since it was last turned on count. A passkey added before the December 31, 2026 fixes, while the server's clock was set back to before that time, doesn't count either; its owner adds it again.
 
 Moving back to this release needs nothing: the passkeys and the switch apply again.
 

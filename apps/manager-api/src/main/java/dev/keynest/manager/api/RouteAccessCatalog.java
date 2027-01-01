@@ -29,6 +29,8 @@ import org.springframework.web.util.pattern.PathPatternParser;
 public class RouteAccessCatalog {
   public enum Access {
     PUBLIC, OPTIONAL_BEARER, AUTHENTICATED,
+    /** ADR-0043 §4: a run token and nothing else; never a session, a cookie or a browser page. */
+    RUN_TOKEN,
     /** ADR-0044: a connected agent's token and nothing else, proven by {@link AgentGateFilter}. */
     AGENT
   }
@@ -131,6 +133,12 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.ACCOUNT_AI_KEYS, SavedAiKeyController.class, "save", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_AI_KEYS_CONFIRM, SavedAiKeyController.class, "confirm", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_AI_KEY_REMOVE, SavedAiKeyController.class, "remove", Access.AUTHENTICATED),
+    // ADR-0043: the owner's run tokens (the controller refuses a bearer session for making one), and the one route that
+    // takes a run token.
+    new Route("GET", ApiPaths.ACCOUNT_RUN_TOKENS, RunTokenController.class, "list", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_RUN_TOKENS, RunTokenController.class, "create", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_RUN_TOKEN_REVOKE, RunTokenController.class, "revoke", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.RUN_SECRETS, RunSecretsController.class, "secrets", Access.RUN_TOKEN),
     // ADR-0044 §2: connected AI agents. AgentGateFilter answers 404 on all of these while agent tools are off.
     new Route("POST", ApiPaths.MCP, AgentMcpController.class, "answer", Access.AGENT),
     new Route("GET", ApiPaths.MCP_METADATA, AgentOAuthController.class, "resource", Access.PUBLIC),
@@ -201,6 +209,9 @@ public class RouteAccessCatalog {
     // Saved AI provider keys (ADR-0041 §5): no route returns a key; confirming replaces this exact session.
     "GET " + ApiPaths.ACCOUNT_AI_KEYS, "POST " + ApiPaths.ACCOUNT_AI_KEYS, "POST " + ApiPaths.ACCOUNT_AI_KEYS_CONFIRM,
     "POST " + ApiPaths.ACCOUNT_AI_KEY_REMOVE,
+    // Run tokens (ADR-0043 §5): making one proves the password again and checks this exact session in its transaction.
+    "GET " + ApiPaths.ACCOUNT_RUN_TOKENS, "POST " + ApiPaths.ACCOUNT_RUN_TOKENS,
+    "POST " + ApiPaths.ACCOUNT_RUN_TOKEN_REVOKE,
     // Connected AI agents (ADR-0044 §2): approving takes fresh proof; no route returns a token to a browser.
     "GET " + ApiPaths.ACCOUNT_AGENTS, "POST " + ApiPaths.ACCOUNT_AGENTS_CHECK,
     "POST " + ApiPaths.ACCOUNT_AGENTS_APPROVE, "POST " + ApiPaths.ACCOUNT_AGENT_DISCONNECT,

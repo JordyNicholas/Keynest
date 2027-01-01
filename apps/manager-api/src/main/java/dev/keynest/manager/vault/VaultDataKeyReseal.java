@@ -1,6 +1,7 @@
 package dev.keynest.manager.vault;
 
 import dev.keynest.manager.ai.SavedAiKeys;
+import dev.keynest.manager.runtoken.RunTokens;
 import dev.keynest.manager.auth.secondfactor.SecondFactorKeys;
 
 import dev.keynest.manager.config.VaultKeyProperties;
@@ -36,6 +37,7 @@ public class VaultDataKeyReseal {
   private final VaultKeys keys;
   private final SecondFactorKeys secondFactors;
   private final SavedAiKeys savedAiKeys;
+  private final RunTokens runTokens;
   private final int batchSize;
   private UUID cursor;
   /** Items that failed in this pass, skipped until the next pass so they cannot hold one user's batch forever. */
@@ -58,7 +60,8 @@ public class VaultDataKeyReseal {
   }
 
   public VaultDataKeyReseal(VaultItemRepository items, VaultSealMigrator migrator, VaultKeys keys,
-    VaultKeyProperties properties, SecondFactorKeys secondFactors, SavedAiKeys savedAiKeys) {
+    VaultKeyProperties properties, SecondFactorKeys secondFactors, SavedAiKeys savedAiKeys, RunTokens runTokens) {
+    this.runTokens = runTokens;
     this.savedAiKeys = savedAiKeys;
     this.secondFactors = secondFactors;
     this.items = items;
@@ -129,6 +132,14 @@ public class VaultDataKeyReseal {
         SavedAiKeys.Resealed saved = savedAiKeys.resealRetiring(user);
         resealed += saved.moved();
         failed += saved.failed();
+      } catch (RuntimeException failure) {
+        failed++;
+      }
+      try {
+        // And what the owner's run tokens cover (ADR-0043 §3).
+        RunTokens.Resealed tokens = runTokens.resealRetiring(user);
+        resealed += tokens.moved();
+        failed += tokens.failed();
       } catch (RuntimeException failure) {
         failed++;
       }

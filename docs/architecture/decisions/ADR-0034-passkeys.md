@@ -12,6 +12,8 @@
 3. webauthn4j-core is the one new runtime dependency, pinned and reviewed in build step 1.
 4. It is built now in the four steps of §11; each build PR still needs the owner's yes before it merges.
 
+**Amended by [ADR-0043](ADR-0043-keynest-run.md) (owner decision D43, December 31, 2026).** §5 gains one more purpose, making a run token.
+
 ## Context
 
 ADR-0029 gave Keynest an optional second factor: a six-digit authenticator code (TOTP) and ten recovery codes. It stops a stolen or guessed password. It does not stop phishing: a page that looks like Manager Web can ask for the password and the current code and pass both to the real API within the code's 90 seconds. ADR-0029 left passkeys out as "a larger design: public keys (D11), origin binding with split-origin installs, and recovery", and ADR-0033 named them as the next ADR for T01 and T25.
@@ -126,7 +128,7 @@ Passkeys use public-key signatures. There is no interoperable post-quantum WebAu
 
 ### 9. Rollback
 
-The previous release ignores both tables, the column and the user handle. An account with passkeys then signs in with its authenticator code or a recovery code, because two-step sign-in stays on (§1); it never falls back to the password alone. **Passkey required** is not enforced by the previous release, so the account loses its phishing resistance until this release is back. If an owner turns two-step off under the previous release, its row goes and the passkeys stay behind; when this release returns, those passkeys count for nothing (they need two-step on) and the cleanup removes them. The operator page states all of this.
+The previous release ignores both tables, the column and the user handle. An account with passkeys then signs in with its authenticator code or a recovery code, because two-step sign-in stays on (§1); it never falls back to the password alone. **Passkey required** is not enforced by the previous release, so the account loses its phishing resistance until this release is back. If an owner turns two-step off under the previous release, its row goes and the passkeys stay behind; when this release returns, those passkeys count for nothing (they need two-step on) and the cleanup removes them. If the owner also turned it on again there, they count for nothing either: only passkeys added since two-step sign-in was last turned on count (added after build step 4). The operator page states all of this.
 
 ### 10. Not in this ADR
 
@@ -161,6 +163,8 @@ What build step 1 settled where this ADR left room, or changed on review:
 - **The counter rule** is checked only after the signature, so a forged response never records `PASSKEY_COUNTER_REFUSED`.
 - **User handle** is kept in `account_passkey_handles`, made the first time the owner adds a passkey.
 - **Tests** use a software authenticator written for the tests (ES256), not webauthn4j's test module, so every field a phishing page, a frame or a cloned key could bend is bent: `PasskeyVerifierTest` and `PasskeyHttpContract` (H2 and PostgreSQL), with `PasskeysOffHttpIntegrationTest` and `PasskeyMaintenanceTest`.
+
+**Later fixes (December 31, 2026).** A finished sign-in's event names its account, so a sign-in with a passkey or a recovery code shows in Recent activity as §1 promised; this amends D23's "signed-in requests only" (recorded in ADR-0027). Wrong authenticator codes on the step-up routes are counted per account and close them for codes after five, sharing the count of ADR-0041 §5. The browser's prompt closes with the page or dialog that opened it, and the unlock dialog offers a passkey only to an owner who has one.
 
 ### 14. Build steps 2 and 3 notes (Manager Web and browsers, December 21 and 22, 2026)
 

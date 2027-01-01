@@ -8,13 +8,13 @@ import org.springframework.stereotype.Component;
 
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 
 /** ADR-0040 §2: a provider is offered only when AI is on and the operator has set that provider up. */
 @Component
 public class AiCatalog implements AiOffer {
   /** The order Manager Web lists them in. With more than one it chooses none in advance (ADR-0042 §1). */
-  private static final Map<String, Integer> ORDER = Map.of("openai", 0, "anthropic", 1, "gemini", 2);
+  private static final List<String> ORDER = List.of("openai", "anthropic", "gemini", "mistral", "groq", "openrouter",
+    "kimi", "deepseek");
   private static final Logger log = LoggerFactory.getLogger(AiCatalog.class);
   private final AiProperties properties;
   private final List<AiProvider> providers;
@@ -35,9 +35,13 @@ public class AiCatalog implements AiOffer {
     return providers.stream().filter(AiProvider::configured)
       .map(
         provider -> new Provider(provider.id(), provider.name(), provider.model(), provider.tried(), provider.notice()))
-      .sorted(Comparator.comparing((Provider provider) -> ORDER.getOrDefault(provider.id(), ORDER.size()))
-        .thenComparing(Provider::id))
+      .sorted(Comparator.comparingInt((Provider provider) -> position(provider.id())).thenComparing(Provider::id))
       .toList();
+  }
+
+  private static int position(String id) {
+    int known = ORDER.indexOf(id);
+    return known < 0 ? ORDER.size() : known;
   }
 
   @Override

@@ -55,7 +55,7 @@ class SecurityEventTest {
       Map.of("users", 1L))).isInstanceOf(IllegalArgumentException.class);
     // Background jobs have no account and no HTTP status; requests always have a status.
     assertThatThrownBy(() -> new SecurityEvent(ID, now, Action.VAULT_ANCHOR_COMPACTION, Outcome.SUCCESS, 0, ID, null,
-      null, Map.of(), null, null, null)).isInstanceOf(IllegalArgumentException.class);
+      null, Map.of(), null, null, null, null)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> SecurityEvent.request(ID, now, Action.AUTH_LOGIN, Outcome.OTHER, 0, null))
       .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(

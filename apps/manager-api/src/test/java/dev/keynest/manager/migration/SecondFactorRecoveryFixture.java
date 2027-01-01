@@ -85,6 +85,15 @@ final class SecondFactorRecoveryFixture {
         sql.executeUpdate();
       }
     }
+    // ADR-0043: a run token, which ends with the owner's sessions, whether two-step sign-in is on or not.
+    try (var sql = db.prepareStatement("INSERT INTO run_tokens (token_id,owner_id,token_digest,sealed_details,"
+      + "row_version,created_at,expires_at,uses) VALUES (?,?,?,?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '1' DAY,0)")) {
+      sql.setObject(1, UUID.randomUUID());
+      sql.setObject(2, owner);
+      sql.setBytes(3, bytes(32));
+      sql.setBytes(4, bytes(64));
+      sql.executeUpdate();
+    }
     for (String transport : new String[]{"BEARER", "BROWSER_COOKIE"}) {
       String digest = SessionTokenDigest.digest(UUID.randomUUID().toString());
       try (var sql = db.prepareStatement("INSERT INTO auth_sessions (id,user_id,token_digest,created_at,expires_at,"
@@ -117,7 +126,7 @@ final class SecondFactorRecoveryFixture {
 
   /**
    * Rows that belong to the owner: second factor, recovery codes, challenges, sessions, browser CSRF bindings, passkeys,
-   * passkey challenges, saved AI provider keys and their confirmations.
+   * passkey challenges, saved AI provider keys and their confirmations, run tokens.
    */
   static int[] rows(Connection db, UUID owner) throws SQLException {
     return new int[]{count(db, "SELECT COUNT(*) FROM account_second_factor WHERE owner_id = ?", owner),
@@ -128,7 +137,8 @@ final class SecondFactorRecoveryFixture {
       count(db, "SELECT COUNT(*) FROM account_passkeys WHERE owner_id = ?", owner),
       count(db, "SELECT COUNT(*) FROM passkey_ceremonies WHERE owner_id = ?", owner),
       count(db, "SELECT COUNT(*) FROM account_ai_keys WHERE owner_id = ?", owner),
-      count(db, "SELECT COUNT(*) FROM browser_session_ai_confirmations WHERE owner_id = ?", owner)};
+      count(db, "SELECT COUNT(*) FROM browser_session_ai_confirmations WHERE owner_id = ?", owner),
+      count(db, "SELECT COUNT(*) FROM run_tokens WHERE owner_id = ?", owner)};
   }
 
   /** Marks the owner's CSRF binding without a join through auth_sessions, so the count shows whether the cascade ran. */
@@ -137,11 +147,11 @@ final class SecondFactorRecoveryFixture {
   }
 
   static int[] seeded() {
-    return new int[]{1, 3, 1, 2, 1, 1, 1, 1, 1};
+    return new int[]{1, 3, 1, 2, 1, 1, 1, 1, 1, 1};
   }
 
   static int[] removed() {
-    return new int[]{0, 0, 0, 0, 0, 0, 0, 0, 0};
+    return new int[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   }
 
   static int users(Connection db) throws SQLException {

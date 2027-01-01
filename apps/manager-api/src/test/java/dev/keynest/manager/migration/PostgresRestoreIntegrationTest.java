@@ -97,7 +97,7 @@ class PostgresRestoreIntegrationTest {
       try (ConfigurableApplicationContext restored = startManager(RESTORED_DB, keyHex)) {
         JdbcTemplate jdbc = restored.getBean(JdbcTemplate.class);
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class)).isEqualTo(RESTORED_DB);
-        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("34");
+        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("35");
         restored.getBean(Flyway.class).validate();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isEqualTo(1L);
@@ -158,6 +158,17 @@ class PostgresRestoreIntegrationTest {
           saved.setBytes(3, new byte[64]);
           assertThat(saved.executeUpdate()).isOne();
         }
+        // Nor may a run token its owner may have revoked since (ADR-0043 §5).
+        try (var token = db.prepareStatement("""
+          INSERT INTO run_tokens (token_id, owner_id, token_digest, sealed_details, row_version, created_at, expires_at,
+            uses) VALUES (?, ?, ?, ?, 1, now(), now() + interval '30 days', 0)
+          """)) {
+          token.setObject(1, UUID.randomUUID());
+          token.setObject(2, session.userId());
+          token.setBytes(3, new byte[32]);
+          token.setBytes(4, new byte[64]);
+          assertThat(token.executeUpdate()).isOne();
+        }
       }
       String recovery;
       try (var input = getClass().getResourceAsStream("/recovery/invalidate-restored-authority.sql")) {
@@ -174,6 +185,7 @@ class PostgresRestoreIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM second_factor_challenges", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_ai_keys", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM run_tokens", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_bootstraps", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_sessions", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_clients", Long.class)).isEqualTo(1L);

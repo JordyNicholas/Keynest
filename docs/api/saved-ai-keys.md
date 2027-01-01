@@ -45,8 +45,9 @@ A confirmation covers using saved keys until the session ends, for 12 hours or 5
 | 403 | `AI_KEY_PASSWORD_INCORRECT`, `AI_KEY_CODE_INCORRECT`, `AI_KEY_PASSKEY_INCORRECT` | Wrong answer; each counts toward five |
 | 403 | `AI_KEY_CODE_ALREADY_USED` | A code works once, also after sign-in; wait for the next one. Not counted |
 | 403 | `AI_KEY_PASSKEY_REQUIRED` | **Passkey required** is on |
-| 403 | `AI_KEY_CONFIRMATION_CLOSED` | Five wrong answers. The route stays closed for this owner until they sign in again with an authenticator code or a passkey; a recovery code doesn't open it |
+| 403 | `AI_KEY_CONFIRMATION_CLOSED` | Five wrong answers, counted together with wrong codes on the other account steps. The route stays closed for this owner until they sign in again with an authenticator code or a passkey; a recovery code doesn't open it |
 | 409 | `AI_KEY_SECOND_FACTOR_OFF`, `AI_SAVED_KEY_MISSING` | Two-step sign-in is off; or, without a password, no key is saved |
+| 429 | `RATE_LIMITED` | Too many wrong passwords in this browser session ([limits](../security/controls/login-throttling.md#passwords-given-again-in-a-browser-session)), or the per-client limit. Wait half a minute |
 | 503 | `AI_KEY_PASSWORD_BUSY`, `AI_KEY_FAILED` | Try again. After `AI_KEY_FAILED` the session may already have been replaced, so ask `/browser/bootstrap` first |
 
 ### Save
@@ -54,10 +55,10 @@ A confirmation covers using saved keys until the session ends, for 12 hours or 5
 Takes `{"providerId": "gemini"}` with the key in `X-Keynest-AI-Key`. Keynest makes one read-only call to the provider for the model's details, which sends the key and nothing of the owner's, then seals the key. The answer is the key's list entry in `key`, and `checked`.
 
 - **`checked: true`:** the provider accepted the key.
-- **`checked: false`:** the provider gave no clear answer, for example a timeout, so the key is saved and its first use will tell. A restricted OpenAI or Anthropic key can end up here, because it may not be allowed to read model details.
+- **`checked: false`:** the provider gave no clear answer, for example a timeout, so the key is saved and its first use will tell. A restricted key can end up here with OpenAI, Anthropic and others, because it may not be allowed to read model details.
 - **`400 AI_KEY_NOT_ACCEPTED`:** the provider refused the key, so it isn't saved.
 
-Checked against Google itself on December 31, 2026: it refuses a made-up key, and it accepted a working key when saving, which then served policy explanations. Anthropic refuses a made-up key too, checked the same day. How Google answers a restricted key, how Anthropic answers a working one, and all of OpenAI's answers are **not yet verified**.
+Checked against Google itself on December 31, 2026: it refuses a made-up key, and it accepted a working key when saving, which then served policy explanations. Anthropic refuses a made-up key too, checked the same day. How Google answers a restricted key, how Anthropic answers a working one, and all answers from OpenAI and the other providers are **not yet verified**.
 
 Other refusals: `403 AI_KEY_PROOF_REQUIRED` (no password confirmation in the last 5 minutes), `409 AI_KEY_SECOND_FACTOR_OFF`, `409 AI_KEY_DEMO_KEY` and `409 AI_KEY_CUSTODY_NOT_READY` ([operator page](../operators/saved-ai-keys.md#before-you-turn-it-on)), `429 AI_RATE_LIMITED` or `AI_CAPACITY_LIMITED`, `401 AI_KEY_SESSION_ENDED` when the session or password changed meanwhile, `503 AI_KEY_FAILED`, and the AI routes' key and provider codes.
 

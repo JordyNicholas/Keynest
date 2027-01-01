@@ -255,6 +255,7 @@ abstract class SecondFactorHttpContract {
     var signedIn = secondStep(challenge(owner), "recoveryCode", typed);
     assertThat(signedIn.getStatus()).isEqualTo(200);
     assertThat(events("AUTH_SECOND_FACTOR_RECOVERY_CODE", "SUCCESS")).isPositive();
+    assertThat(ownEvents(owner, "AUTH_SECOND_FACTOR_RECOVERY_CODE")).containsExactly("SUCCESS");
     String token = body(signedIn).path("token").asText();
     assertThat(body(send(get(ApiPaths.ACCOUNT_SECOND_FACTOR).header("Authorization", bearer(token))))
       .path("recoveryCodesLeft").asInt()).isEqualTo(9);
@@ -636,6 +637,133 @@ abstract class SecondFactorHttpContract {
     assertThat(unlock
       .apply(JSON.createObjectNode().put("currentPassword", PASSWORD).put("recoveryCode", owner.recovery().get(1)))
       .getStatus()).as("a used recovery code").isEqualTo(403);
+  }
+
+  /** Only a finished sign-in names the account: not the password step that still needs a code, and not a refused one. */
+  @Test
+  void finishedSignInsNameTheirAccountAndOthersDoNot() throws Exception {
+    Owner owner = enabledOwner();
+    // Turning it on signed in with the password alone first.
+    assertThat(ownEvents(owner, "AUTH_LOGIN")).containsExactly("SUCCESS");
+    CLOCK.advance(30);
+    var start = browserPassword(owner.email());
+    assertThat(send(browserCode(start, "code", wrongCode(owner))).getStatus()).isEqualTo(401);
+    assertThat(login(owner.email(), "wrong passphrase").getStatus()).isEqualTo(401);
+    assertThat(send(browserCode(start, "code", code(owner.secret()))).getStatus()).isEqualTo(200);
+    CLOCK.advance(30);
+    assertThat(secondStep(challenge(owner), "code", code(owner.secret())).getStatus()).isEqualTo(200);
+    assertThat(ownEvents(owner, "AUTH_SECOND_FACTOR", 2)).containsExactly("SUCCESS", "SUCCESS");
+    assertThat(ownEvents(owner, "AUTH_LOGIN")).containsExactly("SUCCESS");
+    assertThat(ownEvents(owner, "BROWSER_LOGIN", 0)).isEmpty();
+    Owner single = owner();
+    browserSignIn(single.email());
+    assertThat(ownEvents(single, "BROWSER_LOGIN")).containsExactly("SUCCESS");
+    String token = bearerLogin(single.email());
+    assertThat(ownEvents(single, "AUTH_LOGIN")).containsExactly("SUCCESS");
+    var listed = send(get(ApiPaths.ACCOUNT_ACTIVITY).header("Authorization", bearer(token)));
+    assertThat(body(listed).path("events").findValuesAsText("action")).contains("BROWSER_LOGIN", "AUTH_LOGIN");
+  }
+
+  /** Five wrong codes close the code of every account step for the owner until a sign-in with a code. */
+  @Test
+  void fiveWrongCodesCloseTheAccountStepsUntilACodeSignIn() throws Exception {
+    Owner owner = enabledOwner();
+    CLOCK.advance(30);
+    var signedIn = send(browserCode(browserPassword(owner.email()), "code", code(owner.secret())));
+    assertThat(signedIn.getStatus()).isEqualTo(200);
+    Signed browser = new Signed(
+      BrowserCredentialParser.SESSION_COOKIE + "=" + cookie(signedIn, BrowserCredentialParser.SESSION_COOKIE),
+      body(signedIn).path("csrf").asText());
+    CLOCK.advance(30);
+    assertThat(unlockWithCode(browser, code(owner.secret()))).isEqualTo("");
+    // The code that just worked is right but used: refused, and not counted as a guess.
+    for (int i = 0; i < 6; i++)
+      assertThat(disableWithCode(owner, code(owner.secret()))).isEqualTo("SECOND_FACTOR_CODE_INVALID");
+    // Wrong codes count across routes and sessions, and stay counted though the request changed nothing.
+    assertThat(disableWithCode(owner, wrongCode(owner))).isEqualTo("SECOND_FACTOR_CODE_INVALID");
+    assertThat(unlockWithCode(browser, wrongCode(owner))).isEqualTo("browser_code_incorrect");
+    var codes = send(bearerPost(ApiPaths.ACCOUNT_SECOND_FACTOR_RECOVERY_CODES, owner.token(),
+      "{\"password\":\"" + PASSWORD + "\",\"code\":\"" + wrongCode(owner) + "\"}"));
+    assertThat(body(codes).path("code").asText()).isEqualTo("SECOND_FACTOR_CODE_INVALID");
+    // A wrong password is not a wrong code.
+    assertThat(send(bearerPost(ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE, owner.token(),
+      "{\"password\":\"wrong passphrase\",\"code\":\"" + wrongCode(owner) + "\"}")).getStatus()).isEqualTo(403);
+    assertThat(disableWithCode(owner, wrongCode(owner))).isEqualTo("SECOND_FACTOR_CODE_INVALID");
+    assertThat(disableWithCode(owner, wrongCode(owner))).isEqualTo("SECOND_FACTOR_CODE_INVALID");
+    CLOCK.advance(30);
+    assertThat(disableWithCode(owner, code(owner.secret()))).as("even the right one")
+      .isEqualTo("SECOND_FACTOR_CODES_CLOSED");
+    assertThat(unlockWithCode(browser, code(owner.secret()))).isEqualTo("browser_codes_closed");
+    // A recovery code still works, there and at sign-in, but opens nothing.
+    assertThat(secondStep(challenge(owner), "recoveryCode", owner.recovery().get(0)).getStatus()).isEqualTo(200);
+    assertThat(disableWithCode(owner, code(owner.secret()))).isEqualTo("SECOND_FACTOR_CODES_CLOSED");
+    assertThat(secondStep(challenge(owner), "code", code(owner.secret())).getStatus()).isEqualTo(200);
+    CLOCK.advance(30);
+    assertThat(disableWithCode(owner, code(owner.secret()))).isEqualTo("");
+  }
+
+  /** Guesses sent at once cannot get past the limit. */
+  @Test
+  void wrongCodesSentAtOnceAreAllCounted() throws Exception {
+    Owner owner = enabledOwner();
+    CLOCK.advance(30);
+    String wrong = wrongCode(owner);
+    List<String> answers = new java.util.ArrayList<>();
+    try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+      List<java.util.concurrent.Future<String>> sent = new java.util.ArrayList<>();
+      for (int i = 0; i < 9; i++)
+        sent.add(pool.submit(() -> {
+          String answer = disableWithCode(owner, wrong);
+          // Password checks have a few slots; a request that found none never got to its code.
+          for (int retry = 0; retry < 50 && "SECOND_FACTOR_FAILED".equals(answer); retry++) {
+            Thread.sleep(50);
+            answer = disableWithCode(owner, wrong);
+          }
+          return answer;
+        }));
+      for (var answer : sent)
+        answers.add(answer.get());
+    }
+    assertThat(answers).containsOnly("SECOND_FACTOR_CODE_INVALID", "SECOND_FACTOR_CODES_CLOSED");
+    assertThat(answers.stream().filter("SECOND_FACTOR_CODE_INVALID"::equals)).hasSize(5);
+    assertThat(jdbc.queryForObject("SELECT ai_key_wrong_answers FROM account_second_factor WHERE owner_id = ?",
+      Integer.class, owner.id())).isEqualTo(5);
+  }
+
+  private static String wrongCode(Owner owner) {
+    return TotpCodes.at(owner.secret(), CLOCK.instant().plusSeconds(3600));
+  }
+
+  private String disableWithCode(Owner owner, String code) throws Exception {
+    var answer = send(bearerPost(ApiPaths.ACCOUNT_SECOND_FACTOR_DISABLE, owner.token(),
+      "{\"password\":\"" + PASSWORD + "\",\"code\":\"" + code + "\"}"));
+    return answer.getStatus() == 200 ? "" : body(answer).path("code").asText();
+  }
+
+  private String unlockWithCode(Signed browser, String code) throws Exception {
+    var answer = send(control(post(ApiPaths.BROWSER_UNLOCK)).header("Cookie", browser.cookie())
+      .header(BrowserCsrfComponents.HEADER, browser.csrf())
+      .content(JSON.createObjectNode().put("currentPassword", PASSWORD).put("code", code).toString()));
+    return answer.getStatus() == 204 ? "" : body(answer).path("error").asText();
+  }
+
+  private List<String> ownEvents(Owner owner, String action) throws InterruptedException {
+    return ownEvents(owner, action, 1);
+  }
+
+  /** The outcomes of the owner's own events with this action, once at least {@code expected} have been stored. */
+  private List<String> ownEvents(Owner owner, String action, int expected) throws InterruptedException {
+    List<String> found = List.of();
+    for (int i = 0; i < 50; i++) {
+      found = jdbc.queryForList("SELECT outcome FROM security_events WHERE account_id = ? AND action = ?", String.class,
+        owner.id(), action);
+      if (found.size() >= expected && expected > 0)
+        return found;
+      if (expected == 0 && i >= 5)
+        return found;
+      Thread.sleep(100);
+    }
+    return found;
   }
 
   record Owner(UUID id, String email, String secret, String token, List<String> recovery) {

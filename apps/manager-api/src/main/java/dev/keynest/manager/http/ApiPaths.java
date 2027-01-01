@@ -94,6 +94,12 @@ public final class ApiPaths {
   public static final String ACCOUNT_AI_KEYS_CONFIRM = ACCOUNT_AI_KEYS + "/confirm";
   public static final String ACCOUNT_AI_KEY_REMOVE = ACCOUNT_AI_KEYS + "/{providerId}/remove";
 
+  /** ADR-0043 §5: the owner's run tokens; making one on browser sessions only. */
+  public static final String ACCOUNT_RUN_TOKENS = API_V1 + "/account/run-tokens";
+  public static final String ACCOUNT_RUN_TOKEN_REVOKE = ACCOUNT_RUN_TOKENS + "/{id}/revoke";
+  /** ADR-0043 §4: the one route a run token works on. */
+  public static final String RUN_SECRETS = API_V1 + "/run/secrets";
+
   /** ADR-0044: read-only tools for connected AI agents, their two metadata documents, and the token exchange. */
   public static final String MCP = API_V1 + "/mcp";
   public static final String MCP_METADATA = MCP + "/metadata";
@@ -124,8 +130,8 @@ public final class ApiPaths {
     ACCOUNT_SECOND_FACTOR_DISABLE, ACCOUNT_PASSWORD_POLICY_CONVERT, BROWSER_PASSKEY_CHECK, ACCOUNT_PASSKEYS,
     ACCOUNT_PASSKEYS_OPTIONS, ACCOUNT_PASSKEYS_REQUIRED, ACCOUNT_PASSKEY_RENAME, ACCOUNT_PASSKEY_REMOVE,
     ACCOUNT_PASSWORD_POLICY_PREVIEW, AI_RULES_SUGGEST, ACCOUNT_AI_KEYS, ACCOUNT_AI_KEYS_CONFIRM, ACCOUNT_AI_KEY_REMOVE,
-    AGENTS_TOKEN, AGENTS_REVOKE, ACCOUNT_AGENTS_CHECK, ACCOUNT_AGENTS_APPROVE, ACCOUNT_AGENT_DISCONNECT,
-    ACCOUNT_AGENTS_ADDED, ACCOUNT_AGENT_ADDED_REMOVE);
+    ACCOUNT_RUN_TOKENS, RUN_SECRETS, AGENTS_TOKEN, AGENTS_REVOKE, ACCOUNT_AGENTS_CHECK, ACCOUNT_AGENTS_APPROVE,
+    ACCOUNT_AGENT_DISCONNECT, ACCOUNT_AGENTS_ADDED, ACCOUNT_AGENT_ADDED_REMOVE);
 
   private ApiPaths() {
   }

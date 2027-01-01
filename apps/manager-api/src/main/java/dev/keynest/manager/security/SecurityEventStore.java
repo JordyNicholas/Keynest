@@ -1,6 +1,8 @@
 package dev.keynest.manager.security;
 
 import jakarta.annotation.PreDestroy;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -45,8 +47,8 @@ public final class SecurityEventStore {
   private static final Logger LOG = LoggerFactory.getLogger(SecurityEventStore.class);
   private static final String INSERT = """
     INSERT INTO security_events (event_id, schema_version, occurred_at, action, outcome, http_status, account_id,
-      item_id, mismatch, counts, result, agent_connection_id, agent_tool)
-    VALUES (?, 1, ?, ?, ?, ?, (SELECT id FROM users WHERE id = ?), ?, ?, ?, ?,
+      item_id, mismatch, counts, result, run_token_id, agent_connection_id, agent_tool)
+    VALUES (?, 1, ?, ?, ?, ?, (SELECT id FROM users WHERE id = ?), ?, ?, ?, ?, ?,
       (SELECT id FROM agent_connections WHERE id = ?), ?)
     """;
   private static final String DELETE_OLDER = """
@@ -123,20 +125,8 @@ public final class SecurityEventStore {
     List<SecurityEvent> batch = new ArrayList<>(BATCH);
     while (queue.drainTo(batch, BATCH) > 0) {
       try {
-        transactions.executeWithoutResult(status -> jdbc.batchUpdate(INSERT, batch, batch.size(), (insert, event) -> {
-          insert.setObject(1, event.eventId());
-          insert.setObject(2, OffsetDateTime.ofInstant(event.occurredAt(), ZoneOffset.UTC));
-          insert.setString(3, event.action().name());
-          insert.setString(4, event.outcome().name());
-          insert.setInt(5, event.httpStatus());
-          insert.setObject(6, event.accountId());
-          insert.setObject(7, event.itemId());
-          insert.setString(8, event.mismatch());
-          insert.setString(9, event.countsText());
-          insert.setString(10, event.result());
-          insert.setObject(11, event.agentConnection());
-          insert.setString(12, event.agentTool());
-        }));
+        transactions
+          .executeWithoutResult(status -> jdbc.batchUpdate(INSERT, batch, batch.size(), SecurityEventStore::bind));
         written += batch.size();
       } catch (RuntimeException failure) {
         // Never log the exception: it may carry statements or connection details.
@@ -147,6 +137,31 @@ public final class SecurityEventStore {
       }
     }
     return written;
+  }
+
+  /**
+   * ADR-0043 §6: writes one event at once, in the caller's transaction, and lets a failure reach the caller. Only for the
+   * run token events, whose step must not happen without its record.
+   */
+  void writeNow(SecurityEvent event) {
+    if (jdbc.update(INSERT, insert -> bind(insert, event)) != 1)
+      throw new IllegalStateException("security event not stored");
+  }
+
+  private static void bind(PreparedStatement insert, SecurityEvent event) throws SQLException {
+    insert.setObject(1, event.eventId());
+    insert.setObject(2, OffsetDateTime.ofInstant(event.occurredAt(), ZoneOffset.UTC));
+    insert.setString(3, event.action().name());
+    insert.setString(4, event.outcome().name());
+    insert.setInt(5, event.httpStatus());
+    insert.setObject(6, event.accountId());
+    insert.setObject(7, event.itemId());
+    insert.setString(8, event.mismatch());
+    insert.setString(9, event.countsText());
+    insert.setString(10, event.result());
+    insert.setObject(11, event.runTokenId());
+    insert.setObject(12, event.agentConnection());
+    insert.setString(13, event.agentTool());
   }
 
   private int dropQueued() {

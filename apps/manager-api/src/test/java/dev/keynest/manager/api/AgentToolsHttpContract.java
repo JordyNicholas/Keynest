@@ -53,7 +53,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @SpringBootTest(properties = {"keynest.rate-limit.enabled=false", "keynest.second-factor.setup-enabled=true",
   "keynest.login-throttle.failure-limit=50", "keynest.browser-session.enabled=true",
   "keynest.browser-session.origin=https://keynest.example", "keynest.browser-session.lifetime=7d",
-  "keynest.browser-session.idle-timeout=8h", "keynest.agent-tools.enabled=true"})
+  "keynest.browser-session.idle-timeout=8h", "keynest.agent-tools.enabled=true", "keynest.run-tokens.enabled=true"})
 @AutoConfigureMockMvc
 abstract class AgentToolsHttpContract {
   private static final String ORIGIN = "https://keynest.example";
@@ -364,7 +364,8 @@ abstract class AgentToolsHttpContract {
     String token = connected(owner);
     int refused = 0;
     for (var route : catalog.routes()) {
-      if (route.access() != RouteAccessCatalog.Access.AUTHENTICATED)
+      if (route.access() != RouteAccessCatalog.Access.AUTHENTICATED
+        && route.access() != RouteAccessCatalog.Access.RUN_TOKEN)
         continue;
       String path = route.pattern().replaceAll("\\{[^}]+}", UUID.randomUUID().toString());
       var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders

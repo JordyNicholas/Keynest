@@ -1,6 +1,6 @@
 # Saved AI provider keys
 
-With this feature on, an owner can save their own OpenAI, Anthropic or Google Gemini key in Keynest instead of pasting it for every request. This page is the operator side of [ADR-0041](../architecture/decisions/ADR-0041-saved-ai-keys.md); see also the [API reference](../api/saved-ai-keys.md) and the [account guide](../manager/account.md#saved-ai-keys).
+With this feature on, an owner can save their own key for an AI provider in Keynest instead of pasting it for every request. This page is the operator side of [ADR-0041](../architecture/decisions/ADR-0041-saved-ai-keys.md); see also the [API reference](../api/saved-ai-keys.md) and the [account guide](../manager/account.md#saved-ai-keys).
 
 **What you take on.** Whoever controls the server or its process can use or read saved keys for as long as they are saved, as they already can the Vault. A key pasted for one request is exposed only while that request runs. A copy of the database without the vault keys doesn't reveal a saved key.
 
@@ -45,7 +45,7 @@ An hourly job deletes unused keys and keys without a data key, and logs how many
 
 ## After an incident
 
-Keynest can't revoke a key at the provider. If the vault keys, the state directory or the server may have been copied, tell the owners who saved a key to revoke it at OpenAI, Anthropic or Google. To delete every saved key at once, stop Manager and run:
+Keynest can't revoke a key at the provider. If the vault keys, the state directory or the server may have been copied, tell the owners who saved a key to revoke it at that provider. To delete every saved key at once, stop Manager and run:
 
 ```sql
 DELETE FROM account_ai_keys;
@@ -60,4 +60,4 @@ DELETE FROM account_ai_keys;
 
 ## If an owner can't confirm any more
 
-Five wrong passwords, codes or passkeys close the confirmation for that owner, in every session. A session confirmed before keeps its confirmation. Signing out, then in again with an authenticator code or a passkey, opens it; signing in with a recovery code doesn't. **Use another key once** works all the while.
+Five wrong passwords, codes or passkeys close the confirmation for that owner, in every session. Wrong codes on the other steps that ask a signed-in owner for one count too, and those steps then refuse codes as well ([two-step sign-in](second-factor.md)). A session confirmed before keeps its confirmation. Signing out, then in again with an authenticator code or a passkey, opens it; signing in with a recovery code doesn't. **Use another key once** works all the while.
