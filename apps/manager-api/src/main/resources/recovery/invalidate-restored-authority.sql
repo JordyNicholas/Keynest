@@ -46,4 +46,13 @@ BEGIN
   END IF;
 END;
 $saved_ai_keys$;
+-- V34 run tokens (ADR-0043 §5) are optional for older databases. A restore could bring back a revoked one, so every token
+-- goes; owners make new ones.
+DO $run_tokens$
+BEGIN
+  IF to_regclass('run_tokens') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM run_tokens';
+  END IF;
+END;
+$run_tokens$;
 COMMIT;

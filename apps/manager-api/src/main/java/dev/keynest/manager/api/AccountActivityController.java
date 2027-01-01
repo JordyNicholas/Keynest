@@ -50,7 +50,9 @@ public class AccountActivityController {
     // ADR-0039 §1: an impact preview counts as a reveal, so it is listed like one.
     "ACCOUNT_POLICY_PREVIEW",
     // ADR-0041 §8: saved AI provider keys. AI_KEY_USE stays out, so many uses can't push a reveal off the list.
-    "AI_KEY_SAVE", "AI_KEY_REMOVE", "AI_KEY_CONFIRM", "AI_KEY_CONFIRM_PASSKEY");
+    "AI_KEY_SAVE", "AI_KEY_REMOVE", "AI_KEY_CONFIRM", "AI_KEY_CONFIRM_PASSKEY",
+    // ADR-0043 §6: run tokens made and ended. RUN_TOKEN_USE stays out, so a busy CI job can't push a reveal off the list.
+    "RUN_TOKEN_CREATE", "RUN_TOKEN_REVOKE");
   private static final String EVENTS = "SELECT occurred_at, action, outcome FROM security_events"
     + " WHERE account_id = ? AND occurred_at > ? AND action IN ("
     + String.join(", ", Collections.nCopies(SHOWN.size(), "?")) + ") ORDER BY occurred_at DESC FETCH FIRST " + LIMIT

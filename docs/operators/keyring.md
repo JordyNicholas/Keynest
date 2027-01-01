@@ -101,6 +101,8 @@ The key ID must not start with `mk:` or `dk:`, which the keyring reserves, and m
 
 **Saved AI provider keys.** Until data keys are in use, owners can't save an AI provider key (`409 AI_KEY_CUSTODY_NOT_READY`). Keys saved while the keyring was off are not used once it is on, and are deleted within about an hour; their owners save them again.
 
+**Run tokens** ([ADR-0043](../architecture/decisions/ADR-0043-keynest-run.md)) follow the same rule: until data keys are in use, owners can't make one (`409 RUN_TOKEN_CUSTODY_NOT_READY`), and tokens made while the keyring was off stop working once it is on and are deleted within about an hour.
+
 ## Per-user data keys
 
 With the keyring on, each user's items can be sealed with that user's own 256-bit **data key**. The data key is stored in the database table `user_data_keys`, wrapped (encrypted and bound to the user and the key's ID) under the keyring's active master key. Only the wrapped form is ever stored, and nothing about it is logged.
@@ -233,7 +235,7 @@ A data key rotation gives users new data keys and moves their items to them. Use
 
 **An item that does not open** is counted in the log, never named, and keeps its retiring key in the database, so the item stays as it was; a later pass tries again. Restore that item from a matching database backup.
 
-**Saved AI provider keys** ([ADR-0041](../architecture/decisions/ADR-0041-saved-ai-keys.md)) move the same way, and a retiring data key also stays while one of them uses it. A saved key that fails authentication under its data key can't be opened by anything any more, so it is deleted and counted in the log; its owner can save it again.
+**Saved AI provider keys** ([ADR-0041](../architecture/decisions/ADR-0041-saved-ai-keys.md)) move the same way, and a retiring data key also stays while one of them uses it. A saved key that fails authentication under its data key can't be opened by anything any more, so it is deleted and counted in the log; its owner can save it again. What a **run token** covers ([ADR-0043](../architecture/decisions/ADR-0043-keynest-run.md)) moves and is deleted by the same rules.
 
 **A data key that reaches its encryption limit** (2^28 items sealed) becomes retiring by itself, and the same background job moves its items and deletes it.
 
@@ -247,17 +249,17 @@ Use it when a master key, the keyring file or a state directory backup may have 
 
 1. **Request.** Start with `keynest.keyring.compromise=request` (`KEYNEST_KEYRING_COMPROMISE=request`). The start writes `keyring/codes/compromise.code` and stops. The procedure always covers every user, so `keynest.keyring.scope` is refused with it, and it runs alone, like every code action.
 2. **Replace.** Start with `keynest.keyring.compromise=<code>`. No confirmed backup is needed. Before the API serves requests, this start:
-   - moves every active data key to **retiring** and deletes every saved AI provider key, in one database transaction, before the keyring file changes;
+   - moves every active data key to **retiring** and deletes every saved AI provider key and every run token, in one database transaction, before the keyring file changes;
    - marks the active, pending and retiring master keys **compromised** and moves them to retiring, and generates new active and pending keys. The old pending key is never used, because it may have leaked with the rest;
    - re-wraps every data key under the new active key, as a rotation does;
    - once every data key is under the new key and unwraps with it, retires the compromised keys and **removes their bytes from the keyring file at once**, with no retention period. Their IDs and dates stay.
 
-   The log names the new active key and says how many master keys were marked and how many data keys are retiring, then how many compromised keys lost their bytes. If owners had saved AI provider keys, it also says how many were deleted. Tell those owners to **revoke those keys at the provider**: whoever has the leaked key and a copy of the database can read them, and Keynest can't revoke them.
+   The log names the new active key and says how many master keys were marked and how many data keys are retiring, then how many compromised keys lost their bytes. If owners had saved AI provider keys, it also says how many were deleted. Tell those owners to **revoke those keys at the provider**: whoever has the leaked key and a copy of the database can read them, and Keynest can't revoke them. It says the same of run tokens. Owners make new ones, after changing the secrets the old ones covered, as for every item that may have been read.
 3. **Back up now.** Back up the state directory and confirm it ([Confirming a backup](#confirming-a-backup)), and make a new [keyring backup](#keyring-backups). Every earlier state directory backup and keyring backup holds the compromised keys. The next scheduled rotation waits for this confirmation.
 4. **Let the items move.** From then on, the background reseal moves every item to a new data key, as in [Rotating data keys](#rotating-data-keys). Wait for the log line "Data key reseal: no retiring data key is left".
 5. **Remove the setting.** Left set, the code is refused at the next start.
 
-**If something stops halfway.** If writing the keyring file fails after the database step, nothing else changed and the code still works: start again with it. The saved AI provider keys are already deleted by then. If the start fails after the keyring file was written, for example because the database is unreachable during the re-wrap, the code no longer works: remove the setting, and the next plain start finishes the job. If a data key cannot be re-wrapped, the log counts it, and the compromised keys stay retiring, with their bytes, until a later start re-wraps every row; every start until then warns that compromised keys still hold their bytes. Restore that row from a matching database backup, or delete it, and the bytes go at that start. While a compromised key is still retiring, Keynest versions without the compromise procedure refuse the keyring file, and keyring backups made in that time, so finish the re-wrap before you roll back to one.
+**If something stops halfway.** If writing the keyring file fails after the database step, nothing else changed and the code still works: start again with it. The saved AI provider keys and run tokens are already deleted by then. If the start fails after the keyring file was written, for example because the database is unreachable during the re-wrap, the code no longer works: remove the setting, and the next plain start finishes the job. If a data key cannot be re-wrapped, the log counts it, and the compromised keys stay retiring, with their bytes, until a later start re-wraps every row; every start until then warns that compromised keys still hold their bytes. Restore that row from a matching database backup, or delete it, and the bytes go at that start. While a compromised key is still retiring, Keynest versions without the compromise procedure refuse the keyring file, and keyring backups made in that time, so finish the re-wrap before you roll back to one.
 
 **What stays exposed.** The procedure protects what Keynest stores from now on, not copies made before it. Whoever has the leaked key can still read:
 - **database backups taken before the procedure**, and the database itself as it was then, since its data keys are wrapped under the leaked key. Until the reseal finishes, live items are still sealed under those data keys; only copies of the database from before the procedure expose them;

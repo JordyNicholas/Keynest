@@ -149,12 +149,13 @@ final class KeyringOperations {
 
     /**
      * ADR-0026 §3 with ADR-0041 §3, the compromise procedure: retires every active data key and, in the same transaction,
-     * deletes every saved AI provider key, because moving a key that may have leaked would only make it look safe.
+     * deletes every saved AI provider key, because moving a key that may have leaked would only make it look safe, and
+     * every run token (ADR-0043 §5).
      */
     Compromised compromise(Instant now);
 
     /** What the compromise procedure did to the tables. */
-    record Compromised(int retiredDataKeys, int deletedAiKeys) {
+    record Compromised(int retiredDataKeys, int deletedAiKeys, int deletedRunTokens) {
     }
 
     /** Over {@code user_data_keys} through {@code jdbc}, one transaction for the retirement. */
@@ -173,8 +174,8 @@ final class KeyringOperations {
 
         @Override
         public Compromised compromise(Instant now) {
-          return transactions
-            .execute(status -> new Compromised(store.retireActive(KeyringCodes.ALL, now), store.deleteSavedAiKeys()));
+          return transactions.execute(status -> new Compromised(store.retireActive(KeyringCodes.ALL, now),
+            store.deleteSavedAiKeys(), store.deleteRunTokens()));
         }
       };
     }
@@ -474,6 +475,9 @@ final class KeyringOperations {
     if (tables.deletedAiKeys() > 0)
       LOG.warn("Compromise procedure: {} saved AI provider keys deleted. Tell their owners to revoke those keys at the "
         + "provider; they can save new ones afterwards.", tables.deletedAiKeys());
+    if (tables.deletedRunTokens() > 0)
+      LOG.warn("Compromise procedure: {} run tokens deleted. Their owners can make new ones; the secrets those tokens "
+        + "covered may have been read, as every item may.", tables.deletedRunTokens());
     KeyringFile replaced = keyring.afterCompromise(random, now);
     replace(keyring, replaced);
     try {
