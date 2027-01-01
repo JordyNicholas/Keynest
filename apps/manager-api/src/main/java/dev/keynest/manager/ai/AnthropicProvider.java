@@ -130,12 +130,8 @@ public final class AnthropicProvider implements AiProvider, AutoCloseable {
     if (!configured())
       return KeyCheck.UNKNOWN;
     try {
-      return transport.get(AiTransport.sibling(endpoint, "/v1/models/" + model), headers(credential),
-        answer -> switch (answer.status()) {
-          case 200 -> KeyCheck.ACCEPTED;
-          case 401 -> KeyCheck.REFUSED;
-          default -> KeyCheck.UNKNOWN;
-        });
+      return AiTransport
+        .keyCheck(transport.status(AiTransport.sibling(endpoint, "/v1/models/" + model), headers(credential)));
     } catch (AiFailure unsettled) {
       return KeyCheck.UNKNOWN;
     }

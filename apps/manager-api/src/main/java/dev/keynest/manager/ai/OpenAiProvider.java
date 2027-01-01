@@ -13,6 +13,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * The Responses shape: OpenAI itself, and DeepSeek, which copies it (ADR-0042 §3 and §7). {@link Shape} holds what
+ * differs.
+ */
 @Component
 public final class OpenAiProvider implements AiProvider, AutoCloseable {
   private static final URI ENDPOINT = URI.create("https://api.openai.com/v1/responses");
@@ -27,6 +31,24 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
    * refused, and more room instead (ADR-0042 §7).
    */
   private static final Set<String> REASONING_OFF = Set.of("gpt-6-luna", "gpt-6-sol");
+  private static final Shape OPENAI = new Shape(ENTRY, ENDPOINT, null, true, REASONING_OFF);
+
+  /**
+   * One reviewed provider of this shape.
+   *
+   * @param endpoint     the exact address the text goes to
+   * @param keyCheck     a path that needs the key and answers with a list, of which only the status is read, or null to
+   *                     ask for the model's details
+   * @param openAiFields whether it documents {@code store}, {@code strict} and an empty tools list
+   * @param reasoningOff the models whose page says that reasoning can be off
+   */
+  record Shape(AiProviderEntry about, URI endpoint, String keyCheck, boolean openAiFields, Set<String> reasoningOff) {
+    Shape {
+      reasoningOff = Set.copyOf(reasoningOff);
+    }
+  }
+
+  private final Shape shape;
   private final AiTransport transport;
   private final URI endpoint;
   private final String model;
@@ -36,11 +58,21 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
     this(ENDPOINT, Duration.ofSeconds(15), ENTRY.model(properties, properties.getOpenaiModel()));
   }
 
-  // Package-private seam for loopback mock-server tests; never exposed as configuration.
+  OpenAiProvider(Shape shape, AiProperties properties) {
+    this(shape, shape.endpoint(), Duration.ofSeconds(15),
+      shape.about().modelIfNamed(properties, properties.modelFor(shape.about().id())));
+  }
+
+  // Package-private seams for loopback mock-server tests; never exposed as configuration.
   OpenAiProvider(URI endpoint, Duration timeout, String model) {
-    if (!AiTransport.allowedDestination(endpoint, ENDPOINT, "/v1/responses")) {
+    this(OPENAI, endpoint, timeout, model);
+  }
+
+  OpenAiProvider(Shape shape, URI endpoint, Duration timeout, String model) {
+    if (!AiTransport.allowedDestination(endpoint, shape.endpoint(), shape.endpoint().getPath())) {
       throw new IllegalArgumentException("unsupported AI transport destination");
     }
+    this.shape = shape;
     this.transport = new AiTransport(timeout);
     this.endpoint = endpoint;
     this.model = model;
@@ -48,12 +80,12 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
 
   @Override
   public String id() {
-    return ENTRY.id();
+    return shape.about().id();
   }
 
   @Override
   public String name() {
-    return ENTRY.name();
+    return shape.about().name();
   }
 
   @Override
@@ -68,12 +100,12 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
 
   @Override
   public boolean tried() {
-    return ENTRY.tried(model);
+    return shape.about().tried(model);
   }
 
   @Override
   public AiOffer.Notice notice() {
-    return ENTRY.notice();
+    return shape.about().notice();
   }
 
   @Override
@@ -147,19 +179,23 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
     if (!configured()) {
       throw new AiFailure(AiFailure.Code.AI_UNAVAILABLE);
     }
-    boolean reasoningOff = REASONING_OFF.contains(model);
+    boolean reasoningOff = shape.reasoningOff().contains(model);
     var body = new LinkedHashMap<String, Object>();
     body.put("model", model);
-    body.put("store", false);
+    if (shape.openAiFields())
+      body.put("store", false);
     body.put("stream", false);
     body.put("max_output_tokens", reasoningOff ? AiTransport.OUTPUT_TOKENS : AiTransport.OUTPUT_TOKENS_WITH_THINKING);
     if (reasoningOff)
       body.put("reasoning", Map.of("effort", "none"));
-    body.put("tools", List.of());
+    if (shape.openAiFields())
+      body.put("tools", List.of());
     body.put("instructions", instructions);
     body.put("input", input);
-    body.put("text",
-      Map.of("format", Map.of("type", "json_schema", "name", schemaName, "strict", true, "schema", schema)));
+    var format = new LinkedHashMap<String, Object>(Map.of("type", "json_schema", "name", schemaName, "schema", schema));
+    if (shape.openAiFields())
+      format.put("strict", true);
+    body.put("text", Map.of("format", format));
     byte[] request;
     try {
       request = AiJson.MAPPER.writeValueAsBytes(body);
@@ -176,12 +212,9 @@ public final class OpenAiProvider implements AiProvider, AutoCloseable {
     if (!configured())
       return KeyCheck.UNKNOWN;
     try {
-      return transport.get(AiTransport.sibling(endpoint, "/v1/models/" + model),
-        Map.of("Authorization", "Bearer " + credential.transportValue()), answer -> switch (answer.status()) {
-          case 200 -> KeyCheck.ACCEPTED;
-          case 401 -> KeyCheck.REFUSED;
-          default -> KeyCheck.UNKNOWN;
-        });
+      String path = shape.keyCheck() == null ? "/v1/models/" + model : shape.keyCheck();
+      return AiTransport.keyCheck(transport.status(AiTransport.sibling(endpoint, path),
+        Map.of("Authorization", "Bearer " + credential.transportValue())));
     } catch (AiFailure unsettled) {
       return KeyCheck.UNKNOWN;
     }
