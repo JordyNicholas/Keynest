@@ -76,4 +76,12 @@ BEGIN
   END IF;
 END;
 $agent_runs$;
+-- V37 open runs (ADR-0047 §5) are optional too: an approved one could be handed its login again. Receipts stay.
+DO $open_agent_runs$
+BEGIN
+  IF to_regclass('agent_runs') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM agent_runs WHERE ended_at IS NULL';
+  END IF;
+END;
+$open_agent_runs$;
 COMMIT;

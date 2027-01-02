@@ -71,7 +71,7 @@ For AI agents that an owner connects. Off unless `KEYNEST_AGENT_TOOLS_ENABLED=tr
 | --- | --- | --- |
 | POST | `/mcp` | [The three tools](agent-tools.md#tools), for an agent's token only |
 | GET, POST | `/mcp/metadata`, `/agents/token`, `/agents/revoke`, and `/.well-known/oauth-authorization-server` at the root of the site | [Connecting](agent-tools.md#connecting) and signing out |
-| GET, POST | `/account/agent-runs` and below, `/helper/session`, `/helper/tasks`, `/helper/end` | [Agent runs](agent-runs.md): the setup for agent access you approve. Being built; it has its own switch, and releases no login |
+| GET, POST | `/account/agent-runs` and below, `/helper/session` and the other `/helper` routes | [Agent runs](agent-runs.md): agent access you approve. Being built; it has its own switch, and no agent can ask yet |
 | GET, POST | `/account/agents`, `/account/agents/check`, `/account/agents/approve`, `/account/agents/{id}/disconnect`, `/account/agents/added`, `/account/agents/added/{id}/remove` | [The owner's side](agent-tools.md#for-the-owner): list, approve, disconnect, add by hand |
 
 ## Password tools

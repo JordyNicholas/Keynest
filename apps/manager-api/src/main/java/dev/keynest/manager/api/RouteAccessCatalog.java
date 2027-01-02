@@ -166,7 +166,7 @@ public class RouteAccessCatalog {
     new Route("POST", ApiPaths.ACCOUNT_AGENTS_ADDED, AgentAccountController.class, "add", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_AGENT_ADDED_REMOVE, AgentAccountController.class, "remove",
       Access.AUTHENTICATED),
-    // ADR-0047: the setup for agent runs. HelperGateFilter answers 404 on all of these while agent runs are off. A start
+    // ADR-0047: agent runs. HelperGateFilter answers 404 on all of these while agent runs are off. A start
     // code proves itself; the other helper routes take a helper's session and nothing else.
     new Route("GET", ApiPaths.ACCOUNT_AGENT_RUNS, AgentRunController.class, "list", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_AGENT_RUNS_OPTIONS, AgentRunController.class, "options", Access.AUTHENTICATED),
@@ -179,7 +179,14 @@ public class RouteAccessCatalog {
       Access.AUTHENTICATED),
     new Route("POST", ApiPaths.HELPER_SESSION, HelperController.class, "session", Access.PUBLIC),
     new Route("POST", ApiPaths.HELPER_TASKS, HelperController.class, "tasks", Access.HELPER),
-    new Route("POST", ApiPaths.HELPER_END, HelperController.class, "end", Access.HELPER));
+    new Route("GET", ApiPaths.ACCOUNT_RUNS, AgentRunController.class, "runs", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_RUN_APPROVE, AgentRunController.class, "approve", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_RUN_DECLINE, AgentRunController.class, "decline", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.HELPER_END, HelperController.class, "end", Access.HELPER),
+    new Route("POST", ApiPaths.HELPER_WORK, HelperController.class, "work", Access.HELPER),
+    new Route("POST", ApiPaths.HELPER_RUN_FILES, HelperController.class, "files", Access.HELPER),
+    new Route("POST", ApiPaths.HELPER_RUN_PICK_UP, HelperController.class, "pickUp", Access.HELPER),
+    new Route("POST", ApiPaths.HELPER_RUN_END, HelperController.class, "ended", Access.HELPER));
   private static final Map<Route, org.springframework.web.util.pattern.PathPattern> PATTERNS = ROUTES.stream()
     .collect(Collectors.toUnmodifiableMap(Function.identity(),
       route -> PathPatternParser.defaultInstance.parse(route.pattern())));
@@ -253,7 +260,8 @@ public class RouteAccessCatalog {
     "GET " + ApiPaths.ACCOUNT_AGENT_RUNS, "POST " + ApiPaths.ACCOUNT_AGENT_RUNS_OPTIONS,
     "POST " + ApiPaths.ACCOUNT_HELPERS_START, "POST " + ApiPaths.ACCOUNT_HELPER_REMOVE,
     "POST " + ApiPaths.ACCOUNT_TASK_ALLOW, "POST " + ApiPaths.ACCOUNT_TASK_DISALLOW,
-    "POST " + ApiPaths.ACCOUNT_ASKING_ALLOW, "POST " + ApiPaths.ACCOUNT_ASKING_DISALLOW);
+    "POST " + ApiPaths.ACCOUNT_ASKING_ALLOW, "POST " + ApiPaths.ACCOUNT_ASKING_DISALLOW, "GET " + ApiPaths.ACCOUNT_RUNS,
+    "POST " + ApiPaths.ACCOUNT_RUN_APPROVE, "POST " + ApiPaths.ACCOUNT_RUN_DECLINE);
 
   /**
    * Filter-side check before routing: eligible only when every catalog route this request could match is eligible, so

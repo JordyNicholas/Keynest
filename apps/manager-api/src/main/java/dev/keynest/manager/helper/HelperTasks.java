@@ -184,13 +184,7 @@ public class HelperTasks {
   }
 
   private Optional<TaskDetails> open(Task row) {
-    try {
-      return seals.open(HelperSeals.Kind.TASK, row.owner(), row.id(), row.version(), row.bound(), row.sealed())
-        .map(TaskDetails::fromBytes);
-    } catch (IllegalArgumentException notReadable) {
-      // Details that this release wouldn't write.
-      return Optional.empty();
-    }
+    return seals.details(row);
   }
 
   private TaskDetails openNow(Task row) {

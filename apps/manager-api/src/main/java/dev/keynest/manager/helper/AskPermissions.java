@@ -32,14 +32,16 @@ public class AskPermissions {
 
   private final HelperStore store;
   private final HelperSeals seals;
+  private final Runs runs;
   private final SecurityEventLogger events;
   private final Clock clock;
   private final TransactionTemplate transaction;
 
-  AskPermissions(HelperStore store, HelperSeals seals, SecurityEventLogger events, Clock clock,
+  AskPermissions(HelperStore store, HelperSeals seals, Runs runs, SecurityEventLogger events, Clock clock,
     PlatformTransactionManager transactions) {
     this.store = store;
     this.seals = seals;
+    this.runs = runs;
     this.events = events;
     this.clock = clock;
     transaction = new TransactionTemplate(transactions);
@@ -76,16 +78,20 @@ public class AskPermissions {
     });
   }
 
-  /** Turns it off; false when it wasn't on. */
+  /** Turns it off, with the requests that haven't started; false when it wasn't on. */
   public boolean disallow(UUID owner, UUID connection) {
-    return Boolean.TRUE
-      .equals(transaction.execute(status -> store.lockOwner(owner) && store.deleteAsk(owner, connection)));
+    return Boolean.TRUE.equals(transaction.execute(status -> {
+      if (!store.lockOwner(owner) || !store.deleteAsk(owner, connection))
+        return false;
+      // At once, so that turning it on again right away brings no request back.
+      runs.withdraw(owner, run -> run.connection().equals(connection));
+      return true;
+    }));
   }
 
   private boolean genuineNow(Ask row) {
     try {
-      return seals.open(HelperSeals.Kind.ASK, row.owner(), row.connection(), row.version(), row.bound(), row.sealed())
-        .isPresent();
+      return seals.genuine(row);
     } catch (HelperSeals.Unavailable unopened) {
       return false;
     }

@@ -86,18 +86,18 @@ None of it goes into `.keynest` exports.
 
 ## Agent runs, being built
 
-[Agent access you approve](../architecture/decisions/ADR-0047-agent-access-you-approve.md) will let a connected agent ask for one run of a command its owner wrote down. Only the setup on the server exists so far ([API](../api/agent-runs.md)): it hands out no login, and there is no helper program to start. Leave it off unless you work on Keynest.
+[Agent access you approve](../architecture/decisions/ADR-0047-agent-access-you-approve.md) will let a connected agent ask for one run of a command its owner wrote down. Only the server side exists so far ([API](../api/agent-runs.md)): there is no helper program to start, no page, and no way for an agent to ask. Leave it off unless you work on Keynest.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `KEYNEST_AGENT_RUNS_ENABLED` (`keynest.agent-runs.enabled`) | `false` | The setup routes answer. Needs agent tools, browser sessions and passkeys |
+| `KEYNEST_AGENT_RUNS_ENABLED` (`keynest.agent-runs.enabled`) | `false` | The routes of agent runs answer. Needs agent tools, browser sessions and passkeys |
 | `KEYNEST_AGENT_RUNS_UNREVIEWED` (`keynest.agent-runs.unreviewed`) | empty | Must be exactly `made-up-logins-only`, or Keynest refuses to start with the setting above |
 
 **Never use it with a real login.** Nobody outside the project has reviewed it. The second setting is there so that whoever turns it on has read this.
 
-- **To end everything,** set the first setting to `false` and restart. Every helper's session, task and permission to ask is deleted, and turning it on again brings none of them back. The helpers' names stay.
-- **What is stored:** each helper's name, the commands from its task file, and which Vault items a command may get, all encrypted with the key that protects that owner's Vault. Start codes and sessions are stored only as digests. The commands can name folders and files on an owner's computer.
-- **Backups, and going back a release before V36:** see the [migration guide](database-migrations.md#going-back-to-a-release-before-v36).
+- **To end everything,** set the first setting to `false` and restart. Every helper's session, task and permission to ask is deleted, every open run ends, and turning it on again brings none of them back. The helpers' names and the receipts of past runs stay.
+- **What is stored:** each helper's name, the commands from its task file, which Vault items a command may get, and for each run what was approved, all encrypted with the key that protects that owner's Vault. Start codes and sessions are stored only as digests. The commands can name folders and files on an owner's computer. A run's receipt keeps the names of the agent, the task, the helper and the logins for as long as [security events](../security/events.md) are kept, 90 days unless you changed it, also after the login itself is deleted.
+- **Backups, and going back a release before V37:** see the [migration guide](database-migrations.md#going-back-to-a-release-before-v37).
 
 ## If an agent can't connect
 

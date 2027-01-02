@@ -819,7 +819,7 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
         assertThat(answer.getStatus()).as(route.method() + " " + path).isEqualTo(401);
       }
     }
-    assertThat(own).isEqualTo(2);
+    assertThat(own).isEqualTo(6);
     assertThat(refused).isGreaterThan(80);
     assertThat(works(helper)).isTrue();
     assertThat(

@@ -110,11 +110,12 @@ final class UserDataKeyStore {
   }
 
   /**
-   * ADR-0047 §7: deletes every agent run helper, with its session and tasks, and every permission to ask, for the
-   * compromise procedure; returns how many helpers there were.
+   * ADR-0047 §7: deletes every agent run helper, with its session and tasks, every permission to ask and every open
+   * run, for the compromise procedure; returns how many helpers there were.
    */
   int deleteAgentHelpers() {
     jdbc.update("DELETE FROM agent_ask_permissions");
+    jdbc.update("DELETE FROM agent_runs WHERE ended_at IS NULL");
     return jdbc.update("DELETE FROM agent_helpers");
   }
 

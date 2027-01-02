@@ -26,12 +26,12 @@ The PostgreSQL part starts a database in Docker, and is skipped without one. Eve
 | **Off means off** | Every route answers `404`, and the start ends every connection | `AgentToolsSwitchTest` |
 | **The whole journey** | In Chrome and Firefox over HTTPS, a signed-out owner opens the page, signs in with two steps, approves, and a script in the agent's place asks all three questions while the account holds passwords, an AI key and recovery codes. Then Cancel, a request that wants to return elsewhere, the page inside another site, and Disconnect | [`verify-browser-session.mjs`](../../../apps/manager-web/scripts/verify-browser-session.mjs) ([guide](../../operators/browser-sessions.md)) |
 
-## Agent runs, the setup
+## Agent runs
 
-[Agent access you approve](../../architecture/decisions/ADR-0047-agent-access-you-approve.md) is being built. Its first step sets up helpers, tasks and the permission to ask, and releases no login ([threat T33](../threat-model.md)). Run its tests with:
+[Agent access you approve](../../architecture/decisions/ADR-0047-agent-access-you-approve.md) is being built. Its server side is built: helpers, tasks and the permission to ask, and runs that an owner approves and a helper picks up ([threat T33](../threat-model.md)). No agent can ask yet, so in the tests a call to the service stands in for it. Run them with:
 
 ```sh
-mvn -pl apps/manager-api -am -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=AgentRun*Test,*AgentRunSetupHttpIntegrationTest,*KeyringHelperTest" test
+mvn -pl apps/manager-api -am -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=AgentRun*Test,*AgentRunSetupHttpIntegrationTest,*AgentRunHttpIntegrationTest,*KeyringHelperTest" test
 ```
 
 | Claim | How it is tried | Where |
@@ -46,7 +46,22 @@ mvn -pl apps/manager-api -am -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=Age
 | **Nothing private gets out** | Every case again with logging at its most detailed, searched for codes, sessions and their digests, helper, task and variable names, a command, the password and a login | `AgentRunLoggingTest` |
 | **Off means off** | Every route answers `404`, and a start without what the feature needs stops | `AgentRunSwitchTest` |
 
-Known limit: an older row that is put back whole, such as a command allowed before, is accepted as it was then.
+And for a run:
+
+| Claim | How it is tried | Where |
+| --- | --- | --- |
+| **One approval is one plan** | Sixteen things are changed one at a time, once between the page and the tap and once between the approval and the pick-up: the login's password, name or presence, another login, the task taken back, allowed again or changed in the file and back, the permission, the connection, the helper closed, started again, removed or silent, and the password. Each withdraws the run and hands over nothing. Then each file's fingerprint and the entry itself at the pick-up | `AgentRunHttpContract` |
+| **One tap approves one run** | A challenge for one run is used for another, for each setup step, and the other way round; from another session, from another owner's passkey, without a fingerprint, face or PIN, with a password or code beside it, and twice | `AgentRunHttpContract` |
+| **The secrets go out once** | Three pick-ups at once, one again after the answer, and a pick-up at the same moment as a decline, a password change, the permission turned off or the agent disconnected. A pick-up during a disconnect waits for it. Either nothing goes out, or the record says that it did | `AgentRunHttpContract` |
+| **Nothing goes out without its record** | The database can't write the event: no approval and no pick-up, and both work afterwards | `AgentRunHttpContract` |
+| **Every state ends by itself** | Ten minutes, with and without the files, two minutes, and the task's own minutes with two more; then the result is unknown, and a late report doesn't change it | `AgentRunHttpContract` |
+| **An agent can't wear its owner out** | A second request while one waits, a fourth for one owner, an eleventh in an hour, and a fourth after three without a yes. Three whose files never came don't count, and one that runs out while the helper has another run is withdrawn | `AgentRunHttpContract` |
+| **Nobody else's run** | Another owner, another agent and another helper of the same owner see, approve, pick up and end nothing | `AgentRunHttpContract` |
+| **The agent learns nothing of the Vault** | Two owners with different logins get the same answers, compared as text | `AgentRunHttpContract` |
+| **Rows someone changed release nothing** | A waiting run marked as approved, a longer end, a run moved to another owner or helper, an edited receipt | `AgentRunHttpContract` |
+| **Nothing private gets out** | Every case again with logging at its most detailed, searched for the released secret, its name, the command and the files | `AgentRunReleaseLoggingTest` |
+
+**Known limits.** An older row that is put back whole, such as a command allowed before, is accepted as it was then. So is an approved run put back after its pick-up: Keynest would hand the same login to the same helper again, and the record shows both. A test shows this. The helper of build step 3 refuses a run it has already started.
 
 ## What they don't show
 

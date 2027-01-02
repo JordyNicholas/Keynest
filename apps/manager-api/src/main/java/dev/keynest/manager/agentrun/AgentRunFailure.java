@@ -1,6 +1,6 @@
 package dev.keynest.manager.agentrun;
 
-/** A fixed refusal of a setup step of agent runs (ADR-0047). The message is the code; nothing else is said. */
+/** A fixed refusal of a step of agent runs (ADR-0047). The message is the code; nothing else is said. */
 public final class AgentRunFailure extends RuntimeException {
   private static final long serialVersionUID = 1L;
 
@@ -20,6 +20,14 @@ public final class AgentRunFailure extends RuntimeException {
     AGENT_RUN_NOT_FOUND(404), AGENT_RUN_NAME_TAKEN(409), AGENT_RUN_TOO_MANY_HELPERS(409),
     /** The task isn't the one the owner was shown any more. */
     AGENT_RUN_TASK_CHANGED(409),
+    /** The run isn't the one the owner was shown: what it would do is known by now, and they weren't shown that. */
+    AGENT_RUN_CHANGED(409),
+    /** The helper hasn't reported the files of this run yet. */
+    AGENT_RUN_STILL_CHECKING(409),
+    /** The run was answered, withdrawn or has run out. */
+    AGENT_RUN_OVER(409),
+    /** The helper runs another command, and would not pick this one up in time. */
+    AGENT_RUN_HELPER_BUSY(409),
     /** A task of this name is allowed on another helper. */
     AGENT_RUN_ALLOWED_ELSEWHERE(409),
     /** A chosen item isn't in the Vault, can't be read, or is of a kind a task never gets. */

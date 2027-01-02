@@ -2,6 +2,8 @@ package dev.keynest.manager.helper;
 
 import dev.keynest.manager.helper.HelperRows.Ask;
 import dev.keynest.manager.helper.HelperRows.Helper;
+import dev.keynest.manager.helper.HelperRows.Run;
+import dev.keynest.manager.helper.HelperRows.RunState;
 import dev.keynest.manager.helper.HelperRows.Session;
 import dev.keynest.manager.helper.HelperRows.SessionKind;
 import dev.keynest.manager.helper.HelperRows.Task;
@@ -20,7 +22,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
 
 /**
- * The tables behind agent runs (ADR-0047, V36). Every change of one owner's rows runs under that owner's row lock, taken
+ * The tables behind agent runs (ADR-0047, V36 and V37). Every change of one owner's rows runs under that owner's row lock, taken
  * first; only removing what is over and a start with the switch off take none. Values are bound directly, so Spring
  * JDBC's parameter TRACE log never shows one.
  */
@@ -33,6 +35,8 @@ final class HelperStore {
     + "allowed_at FROM agent_tasks";
   private static final String ASKS = "SELECT a.connection_id, a.owner_id, a.sealed_details, a.row_version, a.allowed_at, "
     + "a.expires_at FROM agent_ask_permissions a";
+  private static final String RUNS = "SELECT id, owner_id, connection_id, helper_id, task_id, state, sealed_details, "
+    + "row_version, asked_at, ends_at, approved_at, released_at, ended_at FROM agent_runs";
   private static final RowMapper<Helper> HELPER = (row, index) -> new Helper(row.getObject(1, UUID.class),
     row.getObject(2, UUID.class), row.getBytes(3), row.getLong(4), instant(row.getObject(5, OffsetDateTime.class)));
   private static final RowMapper<Session> SESSION = (row, index) -> new Session(row.getObject(1, UUID.class),
@@ -45,6 +49,13 @@ final class HelperStore {
   private static final RowMapper<Ask> ASK = (row, index) -> new Ask(row.getObject(1, UUID.class),
     row.getObject(2, UUID.class), row.getBytes(3), row.getLong(4), instant(row.getObject(5, OffsetDateTime.class)),
     instant(row.getObject(6, OffsetDateTime.class)));
+
+  private static final RowMapper<Run> RUN = (row, index) -> new Run(row.getObject(1, UUID.class),
+    row.getObject(2, UUID.class), row.getObject(3, UUID.class), row.getObject(4, UUID.class),
+    row.getObject(5, UUID.class), RunState.valueOf(row.getString(6)), row.getBytes(7), row.getLong(8),
+    instant(row.getObject(9, OffsetDateTime.class)), instant(row.getObject(10, OffsetDateTime.class)),
+    instant(row.getObject(11, OffsetDateTime.class)), instant(row.getObject(12, OffsetDateTime.class)),
+    instant(row.getObject(13, OffsetDateTime.class)));
 
   private final JdbcTemplate jdbc;
 
@@ -198,6 +209,96 @@ final class HelperStore {
   int deleteOverAsks(Instant now) {
     return jdbc.update("DELETE FROM agent_ask_permissions WHERE expires_at <= ? OR connection_id IN "
       + "(SELECT id FROM agent_connections WHERE ended_at IS NOT NULL)", values(at(now)));
+  }
+
+  /** The permission of this connection, if it counts now. */
+  Optional<Ask> ask(UUID owner, UUID connection, Instant now) {
+    return asks(owner, now).stream().filter(one -> one.connection().equals(connection)).findFirst();
+  }
+
+  // ---- runs ----------------------------------------------------------------------------------------------------------
+
+  Optional<Run> run(UUID owner, UUID id) {
+    return jdbc.query(RUNS + " WHERE owner_id = ? AND id = ?", values(owner, id), RUN).stream().findFirst();
+  }
+
+  List<Run> openRuns(UUID owner) {
+    return jdbc.query(RUNS + " WHERE owner_id = ? AND ended_at IS NULL ORDER BY asked_at, id", values(owner), RUN);
+  }
+
+  List<Run> endedRuns(UUID owner, int limit) {
+    return jdbc.query(
+      RUNS + " WHERE owner_id = ? AND ended_at IS NOT NULL ORDER BY asked_at DESC, id FETCH FIRST ? ROWS ONLY",
+      values(owner, limit), RUN);
+  }
+
+  List<Run> runs(UUID owner) {
+    return jdbc.query(RUNS + " WHERE owner_id = ?", values(owner), RUN);
+  }
+
+  /** The run of this task that the owner approved last, other than {@code except}. */
+  Optional<Run> lastApproved(UUID owner, UUID task, UUID except) {
+    return jdbc.query(RUNS
+      + " WHERE owner_id = ? AND task_id = ? AND id <> ? AND approved_at IS NOT NULL ORDER BY approved_at DESC, id "
+      + "FETCH FIRST 1 ROWS ONLY", values(owner, task, except), RUN).stream().findFirst();
+  }
+
+  int asked(UUID owner, UUID connection, Instant after) {
+    return jdbc.query("SELECT COUNT(*) FROM agent_runs WHERE owner_id = ? AND connection_id = ? AND asked_at > ?",
+      values(owner, connection, at(after)), (row, index) -> row.getInt(1)).getFirst();
+  }
+
+  /**
+   * How many of this connection's latest requests the owner turned down or let run out, counting back from now to the last
+   * one they approved, and at most {@code limit}. A withdrawn one is passed over.
+   */
+  int refusedInARow(UUID owner, UUID connection, Instant since, int limit) {
+    int refused = 0;
+    for (boolean approved : jdbc.query(
+      "SELECT approved_at FROM agent_runs WHERE owner_id = ? AND connection_id = ? AND asked_at >= ? AND "
+        + "(approved_at IS NOT NULL OR state IN ('DECLINED', 'EXPIRED')) ORDER BY asked_at DESC, id FETCH FIRST ? ROWS "
+        + "ONLY",
+      values(owner, connection, at(since), limit), (row, index) -> row.getObject(1, OffsetDateTime.class) != null)) {
+      if (approved)
+        break;
+      refused++;
+    }
+    return refused;
+  }
+
+  void insert(Run run) {
+    jdbc.update(
+      "INSERT INTO agent_runs (id, owner_id, connection_id, helper_id, task_id, state, sealed_details, row_version, "
+        + "asked_at, ends_at, approved_at, released_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      values(run.id(), run.owner(), run.connection(), run.helper(), run.task(), run.state().name(), run.sealed(),
+        run.version(), at(run.askedAt()), at(run.endsAt()), at(run.approvedAt()), at(run.releasedAt()),
+        at(run.endedAt())));
+  }
+
+  /** Replaces exactly the version the caller read. */
+  boolean update(Run run, long from) {
+    return jdbc.update(
+      "UPDATE agent_runs SET state = ?, sealed_details = ?, row_version = ?, ends_at = ?, approved_at = ?, "
+        + "released_at = ?, ended_at = ? WHERE id = ? AND row_version = ?",
+      values(run.state().name(), run.sealed(), run.version(), at(run.endsAt()), at(run.approvedAt()),
+        at(run.releasedAt()), at(run.endedAt()), run.id(), from)) == 1;
+  }
+
+  boolean delete(Run run) {
+    return jdbc.update("DELETE FROM agent_runs WHERE id = ?", values(run.id())) == 1;
+  }
+
+  List<UUID> ownersWithOpenRuns() {
+    return jdbc.query("SELECT DISTINCT owner_id FROM agent_runs WHERE ended_at IS NULL", values(),
+      (row, index) -> row.getObject(1, UUID.class));
+  }
+
+  int deleteOpenRuns(UUID owner) {
+    return jdbc.update("DELETE FROM agent_runs WHERE owner_id = ? AND ended_at IS NULL", values(owner));
+  }
+
+  int deleteRunsEndedBefore(Instant limit) {
+    return jdbc.update("DELETE FROM agent_runs WHERE ended_at < ?", values(at(limit)));
   }
 
   // ---- everything ----------------------------------------------------------------------------------------------------

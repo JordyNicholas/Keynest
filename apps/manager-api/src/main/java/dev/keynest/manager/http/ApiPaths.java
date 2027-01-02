@@ -136,10 +136,17 @@ public final class ApiPaths {
   public static final String ACCOUNT_ASKING_ALLOW = ACCOUNT_AGENT_RUNS + "/agents/{id}/allow";
   public static final String ACCOUNT_ASKING_DISALLOW = ACCOUNT_AGENT_RUNS + "/agents/{id}/disallow";
   /** The helper's own routes: using its start code, then only with its session. */
+  public static final String ACCOUNT_RUNS = ACCOUNT_AGENT_RUNS + "/runs";
+  public static final String ACCOUNT_RUN_APPROVE = ACCOUNT_RUNS + "/{id}/approve";
+  public static final String ACCOUNT_RUN_DECLINE = ACCOUNT_RUNS + "/{id}/decline";
   public static final String HELPER = API_V1 + "/helper";
   public static final String HELPER_SESSION = HELPER + "/session";
   public static final String HELPER_TASKS = HELPER + "/tasks";
   public static final String HELPER_END = HELPER + "/end";
+  public static final String HELPER_WORK = HELPER + "/work";
+  public static final String HELPER_RUN_FILES = HELPER + "/runs/{id}/files";
+  public static final String HELPER_RUN_PICK_UP = HELPER + "/runs/{id}/pick-up";
+  public static final String HELPER_RUN_END = HELPER + "/runs/{id}/end";
 
   /**
    * POST surfaces throttled for brute-force / oracle abuse (#17).
@@ -159,7 +166,7 @@ public final class ApiPaths {
     ACCOUNT_AGENTS_CHECK, ACCOUNT_AGENTS_APPROVE, ACCOUNT_AGENT_DISCONNECT, ACCOUNT_AGENTS_ADDED,
     ACCOUNT_AGENT_ADDED_REMOVE, VAULT_ITEM_RULES_CORRECT, AI_RULES_READ_ERROR, ACCOUNT_AGENT_RUNS_OPTIONS,
     ACCOUNT_HELPERS_START, ACCOUNT_HELPER_REMOVE, ACCOUNT_TASK_ALLOW, ACCOUNT_TASK_DISALLOW, ACCOUNT_ASKING_ALLOW,
-    ACCOUNT_ASKING_DISALLOW, HELPER_SESSION);
+    ACCOUNT_ASKING_DISALLOW, ACCOUNT_RUN_APPROVE, ACCOUNT_RUN_DECLINE, HELPER_SESSION);
 
   private ApiPaths() {
   }

@@ -60,6 +60,11 @@ public class SecurityEventLogger {
      * or a task's name, a command, a file, a login, a code or a token.
      */
     AGENT_HELPER_START, AGENT_HELPER_END, AGENT_TASK_ALLOW, AGENT_ASK_ALLOW,
+    /**
+     * ADR-0047 §8: one run was asked for, approved, declined, handed its secrets, and over; with its ID, and never the
+     * task, its command, a file, a login or the exit code.
+     */
+    AGENT_RUN_REQUEST, AGENT_RUN_APPROVE, AGENT_RUN_DECLINE, AGENT_RUN_RELEASE, AGENT_RUN_END,
     /** A scheduled master key rotation (ADR-0026 §3): not an HTTP request, so its status is 0. */
     KEYRING_ROTATION_SCHEDULED,
     /** A vault row differs from its owner's rollback anchor (ADR-0025): not an HTTP request, so its status is 0. */
@@ -127,7 +132,7 @@ public class SecurityEventLogger {
         eventId, occurredAt, action, outcome, status, extra);
     }
     store(() -> new SecurityEvent(eventId, occurredAt, action, outcome, status, accountId, null, null, call, result,
-      null, null, null));
+      null, null, null, null));
   }
 
   /**
@@ -151,6 +156,14 @@ public class SecurityEventLogger {
       throw new IllegalStateException("an agent run event needs the transaction of its step");
     storeWithStep(
       SecurityEvent.agent(UUID.randomUUID(), now(), action, Outcome.SUCCESS, status, accountId, connection, null), "");
+  }
+
+  /** As {@link #recordAgentRunStep}, for a step of one run, whose ID goes to the row and the log line. */
+  public void recordAgentRun(Action action, int status, UUID accountId, UUID connection, UUID run) {
+    if (!TransactionSynchronizationManager.isActualTransactionActive())
+      throw new IllegalStateException("an agent run event needs the transaction of its step");
+    storeWithStep(SecurityEvent.agentRun(UUID.randomUUID(), now(), action, status, accountId, connection, run),
+      " agent_run_id=" + run);
   }
 
   private void storeWithStep(SecurityEvent event, String extra) {

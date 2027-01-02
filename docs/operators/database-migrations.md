@@ -30,7 +30,7 @@ This upgrade changes the physical session column from `token` to `token_digest` 
    WHERE u.id IS NULL;
    ```
 
-6. Start exactly one upgraded API instance. Flyway baselines the non-empty schema at V1 and applies all subsequent migrations. The current schema ends at V36; V8 introduced eligibility while retaining existing-owner access; the merged activation journey requires configured mail for new onboarding. See [account activation](account-activation.md) before upgrading. Do not start the rest of the fleet until this instance is healthy.
+6. Start exactly one upgraded API instance. Flyway baselines the non-empty schema at V1 and applies all subsequent migrations. The current schema ends at V37; V8 introduced eligibility while retaining existing-owner access; the merged activation journey requires configured mail for new onboarding. See [account activation](account-activation.md) before upgrading. Do not start the rest of the fleet until this instance is healthy.
 7. Verify migration history and column state:
 
    ```sql
@@ -44,7 +44,7 @@ This upgrade changes the physical session column from `token` to `token_digest` 
      AND column_name IN ('token', 'token_digest', 'transport_kind');
    ```
 
-   Expected: successful V1 baseline and V2 through V36 migration records; `token_digest` and `transport_kind` exist and `token` does not. All pre-V10 sessions have transport `BEARER`.
+   Expected: successful V1 baseline and V2 through V37 migration records; `token_digest` and `transport_kind` exist and `token` does not. All pre-V10 sessions have transport `BEARER`.
 8. Verify that direct signup returns the documented fixed HTTP 410 and an existing owner can sign in, list, create and reveal with non-production test data. Fresh installs onboard through the explicit email activation journey only when mail is configured; do not revive direct signup as a workaround. Restore normal instance capacity only after the matching API/Web transition checks pass.
 
 If any preflight result is non-zero or migration fails, keep writers stopped and investigate. Do not delete orphaned or encrypted rows merely to make the migration pass.
@@ -126,11 +126,11 @@ Restoring an older database can revive consumed verification/bootstrap state and
 PGSERVICE=keynest-recovery psql --set=ON_ERROR_STOP=1 --file=apps/manager-api/src/main/resources/recovery/invalidate-restored-authority.sql
 ```
 
-`keynest-recovery` is a locally configured service name, not a repository credential or a command to run against an arbitrary database. Verify its destination and run from the repository root (or use the reviewed SQL from the matching source release). This explicit transaction deletes **all** pending verification generations/jobs, **all** restored sessions, on V11+ **all** bootstrap/CSRF bindings, on V33+ **all** saved AI provider keys, on V34+ **all** run tokens, on V35+ **all** AI agent connections and, on V36+, **all** agent helpers' sessions, tasks and permissions to ask, because the backup may hold a key, token or connection that its owner has removed since. Every device must sign in again, and owners save their AI keys, make their run tokens and approve their agents again. It preserves users/password hashes/verification history, Vault data/keys and retained rolling verification and browser-admission quota events/client keys. It performs no schema change or account creation and is not loaded automatically on startup or migration.
+`keynest-recovery` is a locally configured service name, not a repository credential or a command to run against an arbitrary database. Verify its destination and run from the repository root (or use the reviewed SQL from the matching source release). This explicit transaction deletes **all** pending verification generations/jobs, **all** restored sessions, on V11+ **all** bootstrap/CSRF bindings, on V33+ **all** saved AI provider keys, on V34+ **all** run tokens, on V35+ **all** AI agent connections, on V36+ **all** agent helpers' sessions, tasks and permissions to ask and, on V37+, **every open** agent run, because the backup may hold a key, token or connection that its owner has removed since. Every device must sign in again, and owners save their AI keys, make their run tokens and approve their agents again. It preserves users/password hashes/verification history, Vault data/keys and retained rolling verification and browser-admission quota events/client keys. It performs no schema change or account creation and is not loaded automatically on startup or migration.
 
 The script supports V9/V10 databases without any browser-CSRF tables. If any V11 state table exists, all five must exist; a partial schema refuses recovery atomically before authority is deleted. It takes exclusive locks with a five-second lock timeout and thirty-second statement timeout. Any error must abort through `ON_ERROR_STOP`; keep writers/traffic stopped, retain the failed restore separately, investigate and repeat the reviewed recovery procedure. Never bypass failed invalidation or hand-edit verification timestamps. An operator recovery is not an opportunity to reset a user's password or replace the installation key.
 
-After successful commit, verify zero rows in `verification_challenges`, `verification_delivery_jobs` and `auth_sessions`, on V11+ in `browser_csrf_bootstraps` and `browser_csrf_sessions`, on V33+ in `account_ai_keys`, on V34+ in `run_tokens`, on V35+ in `agent_connections` and on V36+ in `agent_helper_sessions`, `agent_tasks` and `agent_ask_permissions`, then start the matching API/Web. Use counts only, without exporting credentials, nonce values or proofs. Confirm old bearer/link refusal, fresh ordinary password sign-in and readable retained Vault data before reopening the fleet. No mail probe or public signup is enabled by this script. An actual deployment requires its own stopped-writer/key-retention rehearsal; the CI evidence below is confined to a disposable PostgreSQL database.
+After successful commit, verify zero rows in `verification_challenges`, `verification_delivery_jobs` and `auth_sessions`, on V11+ in `browser_csrf_bootstraps` and `browser_csrf_sessions`, on V33+ in `account_ai_keys`, on V34+ in `run_tokens`, on V35+ in `agent_connections` and on V36+ in `agent_helper_sessions`, `agent_tasks` and `agent_ask_permissions`, on V37+ no row of `agent_runs` without an `ended_at`, then start the matching API/Web. Use counts only, without exporting credentials, nonce values or proofs. Confirm old bearer/link refusal, fresh ordinary password sign-in and readable retained Vault data before reopening the fleet. No mail probe or public signup is enabled by this script. An actual deployment requires its own stopped-writer/key-retention rehearsal; the CI evidence below is confined to a disposable PostgreSQL database.
 
 On H2, which the script does not support, delete the saved AI provider keys of a restored V33+ database, and the run tokens of a V34+ one, with these statements, with Manager stopped:
 
@@ -151,6 +151,16 @@ On a restored V36+ database, also end what agent runs had set up. Permissions to
 DELETE FROM agent_helper_sessions;
 DELETE FROM agent_tasks;
 ```
+
+On a restored V37+ database, also end every open agent run. Past runs stay as receipts:
+
+```sql
+DELETE FROM agent_runs WHERE ended_at IS NULL;
+```
+
+### Going back to a release before V37
+
+An earlier release starts on a V37 database and knows nothing of a run, so it hands none over. But it doesn't end one either. Before you go back, start the newer release once with `KEYNEST_AGENT_RUNS_ENABLED=false`, which ends every open run and what the next section names. If the switch was never on, there is nothing to do.
 
 ### Going back to a release before V36
 

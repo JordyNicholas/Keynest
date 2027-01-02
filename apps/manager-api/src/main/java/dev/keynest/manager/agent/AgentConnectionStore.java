@@ -113,6 +113,12 @@ final class AgentConnectionStore {
     return all;
   }
 
+  /** Waits for an ending of this connection that is under way, and makes a later one wait for the caller's transaction. */
+  void lock(UUID owner, UUID id) {
+    jdbc.queryForList("SELECT id FROM agent_connections WHERE owner_id = ? AND id = ? FOR UPDATE", UUID.class, owner,
+      id);
+  }
+
   boolean owned(UUID owner, UUID id) {
     return !jdbc.queryForList("SELECT 1 FROM agent_connections WHERE owner_id = ? AND id = ?", Integer.class, owner, id)
       .isEmpty();

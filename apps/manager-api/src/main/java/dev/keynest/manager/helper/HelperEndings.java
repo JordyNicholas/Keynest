@@ -2,10 +2,12 @@ package dev.keynest.manager.helper;
 
 import dev.keynest.manager.helper.HelperRows.Ask;
 import dev.keynest.manager.helper.HelperRows.Helper;
+import dev.keynest.manager.helper.HelperRows.Run;
 import dev.keynest.manager.helper.HelperRows.Session;
 import dev.keynest.manager.helper.HelperRows.Task;
 import dev.keynest.manager.keyring.VaultKeys;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -39,14 +41,16 @@ public class HelperEndings {
   private final HelperStore store;
   private final HelperSeals seals;
   private final Helpers helpers;
+  private final Runs runs;
   private final Clock clock;
   private final TransactionTemplate transaction;
 
-  HelperEndings(HelperStore store, HelperSeals seals, Helpers helpers, Clock clock,
+  HelperEndings(HelperStore store, HelperSeals seals, Helpers helpers, Runs runs, Clock clock,
     PlatformTransactionManager transactions) {
     this.store = store;
     this.seals = seals;
     this.helpers = helpers;
+    this.runs = runs;
     this.clock = clock;
     transaction = new TransactionTemplate(transactions);
     transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -55,8 +59,8 @@ public class HelperEndings {
   }
 
   /**
-   * Ends every helper session and start code of the owner and every permission to ask, in the caller's transaction that
-   * changes how the owner signs in and holds the owner lock. Allowed tasks stay: without the others they do nothing.
+   * Ends every helper session and start code of the owner, with their open runs, and every permission to ask, in the
+   * caller's transaction that changes how the owner signs in and holds the owner lock. Allowed tasks stay: without the others they do nothing.
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public void endAll(UUID owner) {
@@ -64,16 +68,18 @@ public class HelperEndings {
     store.deleteAsks(owner);
   }
 
-  /** With the switch off, all of it ends at the start, and only the helpers' names stay. Returns how many rows went. */
+  /** With the switch off, all of it ends at the start, and only the helpers' names and the receipts stay. Returns how many rows went. */
   int endEverything() {
-    return store.deleteAllAuthority();
+    return runs.endEverything() + store.deleteAllAuthority();
   }
 
   /**
-   * Ends sessions, codes and permissions whose time is over, and removes rows that were sealed before the keyring was
-   * on, which nothing opens.
+   * Ends sessions, codes, permissions and runs whose time is over, and removes rows that were sealed before the keyring
+   * was on, which nothing opens, and runs that ended longer ago than {@code receipts}.
    */
-  void removeOver() {
+  void removeOver(Duration receipts) {
+    runs.settleAll();
+    store.deleteRunsEndedBefore(clock.instant().minus(receipts));
     var now = clock.instant();
     for (Session over : store.expiredSessions(now, BATCH))
       underLock(over.owner(), () -> store.session(over.owner(), over.helper())
@@ -109,12 +115,13 @@ public class HelperEndings {
     store.sessions(owner).forEach(row -> VaultKeys.dataKeyIdOf(row.sealed()).ifPresent(named::add));
     store.tasks(owner).forEach(row -> VaultKeys.dataKeyIdOf(row.sealed()).ifPresent(named::add));
     store.everyAsk(owner).forEach(row -> VaultKeys.dataKeyIdOf(row.sealed()).ifPresent(named::add));
+    store.runs(owner).forEach(row -> VaultKeys.dataKeyIdOf(row.sealed()).ifPresent(named::add));
     return named;
   }
 
   /**
-   * Moves the owner's helpers and tasks off retiring data keys, one row per transaction under the owner lock. Sessions
-   * and permissions aren't moved: they end within seven days, and the old key stays until then. A row that its own key
+   * Moves the owner's helpers, tasks and ended runs off retiring data keys, one row per transaction under the owner lock.
+   * Sessions, permissions and open runs aren't moved: they end within seven days, and the old key stays until then. A row that its own key
    * doesn't open is deleted; any other failure keeps it for a later pass.
    */
   public Resealed resealRetiring(UUID owner) {
@@ -134,7 +141,7 @@ public class HelperEndings {
         failed++;
       }
     if (deleted > 0)
-      LOG.warn("{} agent helpers or tasks were damaged and are deleted; their owners can set them up again.", deleted);
+      LOG.warn("{} agent helpers, tasks or run receipts were damaged and are deleted.", deleted);
     return new Resealed(moved, deleted, failed);
   }
 
@@ -146,6 +153,9 @@ public class HelperEndings {
     for (Task listed : store.tasks(owner))
       if (seals.retiring(owner, listed.sealed()))
         work.add(() -> store.task(owner, listed.id()).map(this::move).orElse(Moved.NOTHING));
+    for (Run listed : store.runs(owner))
+      if (!listed.state().open() && seals.retiring(owner, listed.sealed()))
+        work.add(() -> store.run(owner, listed.id()).map(this::move).orElse(Moved.NOTHING));
     return work;
   }
 
@@ -173,5 +183,15 @@ public class HelperEndings {
     var moved = new Task(row.id(), row.owner(), row.helper(), row.state(), sealed, next, row.reportedAt(),
       row.allowedAt());
     return store.update(moved, row.version()) ? Moved.MOVED : Moved.NOTHING;
+  }
+
+  private Moved move(Run row) {
+    if (row.state().open() || !seals.retiring(row.owner(), row.sealed()))
+      return Moved.NOTHING;
+    RunPlan plan = seals.plan(row).orElse(null);
+    if (plan == null)
+      return store.delete(row) ? Moved.DELETED : Moved.NOTHING;
+    Run next = row.in(row.state(), null, row.approvedAt(), row.releasedAt(), row.endedAt());
+    return store.update(seals.seal(next, plan), row.version()) ? Moved.MOVED : Moved.NOTHING;
   }
 }

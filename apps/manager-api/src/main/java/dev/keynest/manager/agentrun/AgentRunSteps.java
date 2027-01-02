@@ -26,14 +26,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * The three setup steps of agent runs that give access (ADR-0047 §4): starting a helper, allowing a task, and letting an
- * agent ask. Each takes a browser session and a passkey made for exactly what the owner was shown, with the person
+ * The four steps of agent runs that give access (ADR-0047 §4): starting a helper, allowing a task, letting an agent ask,
+ * and approving a run. Each takes a browser session and a passkey made for exactly what the owner was shown, with the person
  * checked; no password, code or recovery code is taken. What the passkey confirms is worked out again from the database
  * when the answer comes, so a challenge never confirms anything else. Wrong answers count together with those of
  * approving an agent.
  */
 @Service
-public class AgentRunSetup {
+public class AgentRunSteps {
   /** What a step gives access to, as the page asked for it. */
   public sealed interface Step<T> {
     ExactStep kind();
@@ -76,8 +76,17 @@ public class AgentRunSetup {
     }
   }
 
+  /** {@code version} names the plan as the owner was shown it. Gives when the approval ends. */
+  public record ApproveRun(UUID run, long version) implements Step<Instant> {
+    @Override
+    public ExactStep kind() {
+      return ExactStep.APPROVE_RUN;
+    }
+  }
+
   private final Helpers helpers;
   private final HelperTasks tasks;
+  private final AgentRuns runs;
   private final AskPermissions asking;
   private final AgentConnections agents;
   private final AgentAnswers answers;
@@ -86,11 +95,12 @@ public class AgentRunSetup {
   private final OwnerSessionProof proof;
   private final SecondFactorService secondFactors;
 
-  AgentRunSetup(Helpers helpers, HelperTasks tasks, AskPermissions asking, AgentConnections agents,
+  AgentRunSteps(Helpers helpers, HelperTasks tasks, AgentRuns runs, AskPermissions asking, AgentConnections agents,
     AgentAnswers answers, VaultRunItems items, VaultKeys keys, OwnerSessionProof proof,
     SecondFactorService secondFactors) {
     this.helpers = helpers;
     this.tasks = tasks;
+    this.runs = runs;
     this.asking = asking;
     this.agents = agents;
     this.answers = answers;
@@ -170,6 +180,9 @@ public class AgentRunSetup {
         case NAME_TAKEN -> Code.AGENT_RUN_NAME_TAKEN;
         case TOO_MANY -> Code.AGENT_RUN_TOO_MANY_HELPERS;
         case CHANGED -> Code.AGENT_RUN_TASK_CHANGED;
+        case NOT_YET -> Code.AGENT_RUN_STILL_CHECKING;
+        case OVER -> Code.AGENT_RUN_OVER;
+        case BUSY -> Code.AGENT_RUN_HELPER_BUSY;
         case ALLOWED_ELSEWHERE -> Code.AGENT_RUN_ALLOWED_ELSEWHERE;
       });
     }
@@ -181,10 +194,16 @@ public class AgentRunSetup {
     return (Prepared<T>) switch (step) {
       case StartHelper start -> Prepared.of(helpers.start(owner, start.helper(), start.name()));
       case AllowTask allow -> allow(owner, allow);
+      case ApproveRun approve -> approve(owner, approve);
       case LetAsk ask -> agents.onThisComputer(owner).stream().filter(one -> one.id().equals(ask.connection()))
         .findFirst().map(one -> Prepared.of(asking.allow(owner, one.id(), one.name(), one.expiresAt(), ask.days())))
         .orElseGet(() -> Prepared.refused(Code.AGENT_RUN_NOT_FOUND));
     };
+  }
+
+  private Prepared<Instant> approve(UUID owner, ApproveRun approve) {
+    Prepared<Instant> prepared = Prepared.of(runs.approval(owner, approve.run(), approve.version()));
+    return prepared.refusal() == Code.AGENT_RUN_TASK_CHANGED ? Prepared.refused(Code.AGENT_RUN_CHANGED) : prepared;
   }
 
   private Prepared<Instant> allow(UUID owner, AllowTask allow) {

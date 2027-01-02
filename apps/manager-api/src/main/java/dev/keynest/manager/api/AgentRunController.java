@@ -2,13 +2,16 @@ package dev.keynest.manager.api;
 
 import dev.keynest.manager.agent.AgentConnections;
 import dev.keynest.manager.agentrun.AgentRunFailure;
-import dev.keynest.manager.agentrun.AgentRunSetup;
+import dev.keynest.manager.agentrun.AgentRunSteps;
+import dev.keynest.manager.agentrun.AgentRuns;
 import dev.keynest.manager.auth.AuthenticatedSession;
 import dev.keynest.manager.auth.RequestOwner;
 import dev.keynest.manager.config.AgentRunProperties;
 import dev.keynest.manager.helper.AskPermissions;
 import dev.keynest.manager.helper.HelperTasks;
 import dev.keynest.manager.helper.Helpers;
+import dev.keynest.manager.helper.RunPlan;
+import dev.keynest.manager.helper.Runs;
 import dev.keynest.manager.helper.TaskEntry;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.http.SecretBody;
@@ -30,25 +33,27 @@ import org.springframework.web.bind.annotation.RestController;
 import static dev.keynest.manager.agentrun.AgentRunFailure.Code.*;
 
 /**
- * The owner's side of agent runs' setup (ADR-0047): what there is, and the three steps that give access, each in two
+ * The owner's side of agent runs (ADR-0047): what there is, and the four steps that give access, each in two
  * requests, one for a passkey challenge made for exactly that step and one that confirms it. Listing and taking access
  * away need only a session, a bearer one too. The start code is in one answer only, the one that made it.
  */
 @RestController
 public class AgentRunController {
-  private final AgentRunSetup setup;
+  private final AgentRunSteps setup;
   private final Helpers helpers;
   private final HelperTasks tasks;
   private final AskPermissions asking;
   private final AgentConnections agents;
+  private final AgentRuns runs;
 
-  public AgentRunController(AgentRunSetup setup, Helpers helpers, HelperTasks tasks, AskPermissions asking,
-    AgentConnections agents) {
+  public AgentRunController(AgentRunSteps setup, Helpers helpers, HelperTasks tasks, AskPermissions asking,
+    AgentConnections agents, AgentRuns runs) {
     this.setup = setup;
     this.helpers = helpers;
     this.tasks = tasks;
     this.asking = asking;
     this.agents = agents;
+    this.runs = runs;
   }
 
   @GetMapping(path = ApiPaths.ACCOUNT_AGENT_RUNS, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -133,6 +138,72 @@ public class AgentRunController {
   public ResponseEntity<Map<String, Object>> disallowAsking(HttpServletRequest request, @PathVariable("id") String id) {
     UUID owner = RequestOwner.require(request).getId();
     return taken("disallowed", () -> asking.disallow(owner, id(id)));
+  }
+
+  // ---- runs ----------------------------------------------------------------------------------------------------------
+
+  /** What agents ask for now, each with all that would happen, and how the latest runs ended. */
+  @GetMapping(path = ApiPaths.ACCOUNT_RUNS, produces = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<Map<String, Object>> runs(HttpServletRequest request) {
+    UUID owner = RequestOwner.require(request).getId();
+    AgentRuns.Listed listed;
+    try {
+      listed = runs.list(owner);
+    } catch (RuntimeException unavailable) {
+      // No SQL, row or key detail leaves this boundary.
+      throw new AgentRunFailure(AGENT_RUN_FAILED);
+    }
+    return noStore(new RedactedBody().with("unreviewed", AgentRunProperties.MADE_UP_LOGINS_ONLY)
+      .with("open", listed.open().stream().map(AgentRunController::view).toList())
+      .with("ended", listed.ended().stream().map(AgentRunController::receipt).toList()));
+  }
+
+  /** Approves one run, exactly as the owner was shown it. */
+  @PostMapping(path = ApiPaths.ACCOUNT_RUN_APPROVE, produces = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<Map<String, Object>> approve(HttpServletRequest request, @PathVariable("id") String id) {
+    AuthenticatedSession browser = browser(request);
+    AgentRunRequest body = AgentRunRequest.read(request);
+    var until = setup.confirm(browser, body.approveRun(id(id)), body.passkey());
+    stored(request);
+    return noStore(Map.of("approvedUntil", until.toString()));
+  }
+
+  @PostMapping(path = ApiPaths.ACCOUNT_RUN_DECLINE, produces = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<Map<String, Object>> decline(HttpServletRequest request, @PathVariable("id") String id) {
+    UUID owner = RequestOwner.require(request).getId();
+    return taken("declined", () -> {
+      runs.decline(owner, id(id));
+      return true;
+    });
+  }
+
+  /** Before the files are known the owner sees what was asked for and that Keynest is still checking. */
+  private static Map<String, Object> view(AgentRuns.Shown shown) {
+    Runs.Seen run = shown.run();
+    TaskEntry entry = run.plan().entry();
+    Runs.Seen before = shown.before();
+    return receipt(run).with("version", run.version()).with("endsAt", text(run.endsAt()))
+      .with("agentConnectedAt", text(run.plan().agentConnectedAt()))
+      .with("helperStartedAt", text(run.plan().helperStartedAt())).with("program", entry.program())
+      .with("arguments", entry.arguments()).with("folder", entry.folder()).with("watch", entry.watch())
+      .with("minutes", entry.minutes()).with("lastApproved", before == null ? null : receipt(before))
+      .with("programChanged", shown.programChanged()).with("changedFiles", shown.changedFiles());
+  }
+
+  /** {@code readable} is false, and the names are missing, for a row that can't be opened. */
+  private static RedactedBody receipt(Runs.Seen run) {
+    RunPlan plan = run.plan();
+    var view = new RedactedBody().with("id", run.id().toString()).with("state", run.state())
+      .with("askedAt", text(run.askedAt())).with("approvedAt", text(run.approvedAt()))
+      .with("startedAt", text(run.releasedAt())).with("endedAt", text(run.endedAt())).with("readable", plan != null);
+    if (plan != null) {
+      var logins = new RedactedBody();
+      plan.logins().forEach((variable, login) -> logins.with(variable,
+        new RedactedBody().with("item", login.item().toString()).with("title", login.title())));
+      view.with("task", plan.entry().name()).with("agent", plan.agent()).with("helper", plan.helper())
+        .with("logins", logins).with("exitCode", plan.exit());
+    }
+    return view;
   }
 
   // ---- shared --------------------------------------------------------------------------------------------------------

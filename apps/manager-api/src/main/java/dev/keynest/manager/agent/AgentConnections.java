@@ -15,6 +15,8 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Agents an owner connected: exchange, use, hand back, disconnect, and the agents added by hand (ADR-0044). */
@@ -181,6 +183,15 @@ public class AgentConnections {
         && one.resource().equals(addresses.resource()) && allowed(one)
         && ReturnAddress.parse(one.returnAddress()).filter(ReturnAddress::local).isPresent())
       .map(one -> new OnThisComputer(one.id(), one.name(), one.approvedAt(), one.expiresAt())).toList();
+  }
+
+  /**
+   * For a step that rests on the connection: an ending at the same moment comes before it or after it. Called under the
+   * owner's lock, which disconnecting doesn't take, and before {@link #onThisComputer}.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void hold(UUID owner, UUID id) {
+    store.lock(owner, id);
   }
 
   public int live(UUID owner, String clientId) {

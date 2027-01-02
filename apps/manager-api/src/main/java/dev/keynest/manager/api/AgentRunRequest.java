@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.keynest.manager.agentrun.AgentRunFailure;
-import dev.keynest.manager.agentrun.AgentRunSetup;
+import dev.keynest.manager.agentrun.AgentRunSteps;
 import dev.keynest.manager.helper.AskPermissions;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -21,7 +21,7 @@ import org.springframework.http.MediaType;
 import static dev.keynest.manager.agentrun.AgentRunFailure.Code.*;
 
 /**
- * Bounded decoder for the setup steps of agent runs (ADR-0047 §4). The same fields name a step when its passkey challenge
+ * Bounded decoder for the passkey steps of agent runs (ADR-0047 §4). The same fields name a step when its passkey challenge
  * is asked for and when it is confirmed; only the second has {@code passkey}. An unknown field is refused, so nobody can
  * send a password or a code here and think that it counted.
  */
@@ -64,25 +64,30 @@ final class AgentRunRequest {
   }
 
   /** The step an options request names, in {@code step}. */
-  AgentRunSetup.Step<?> named() {
+  AgentRunSteps.Step<?> named() {
     return switch (text("step", 16)) {
       case "helper" -> helper(Set.of("step", "helper", "name"));
       case "task" -> task(id("task"), Set.of("step", "task", "version", "logins"));
       case "agent" -> agent(id("agent"), Set.of("step", "agent", "days"));
+      case "run" -> run(id("run"), Set.of("step", "run", "version"));
       case null, default -> throw invalid();
     };
   }
 
-  AgentRunSetup.StartHelper startHelper() {
+  AgentRunSteps.StartHelper startHelper() {
     return helper(Set.of("helper", "name", "passkey"));
   }
 
-  AgentRunSetup.AllowTask allowTask(UUID task) {
+  AgentRunSteps.AllowTask allowTask(UUID task) {
     return task(task, Set.of("version", "logins", "passkey"));
   }
 
-  AgentRunSetup.LetAsk letAsk(UUID connection) {
+  AgentRunSteps.LetAsk letAsk(UUID connection) {
     return agent(connection, Set.of("days", "passkey"));
+  }
+
+  AgentRunSteps.ApproveRun approveRun(UUID run) {
+    return run(run, Set.of("version", "passkey"));
   }
 
   String passkey() {
@@ -90,33 +95,43 @@ final class AgentRunRequest {
   }
 
   /** Either an existing helper or the name of a new one. */
-  private AgentRunSetup.StartHelper helper(Set<String> fields) {
+  private AgentRunSteps.StartHelper helper(Set<String> fields) {
     require(fields);
     String name = text("name", NAME_MAX);
     boolean existing = body.hasNonNull("helper");
     if (existing == (name != null))
       throw invalid();
-    return new AgentRunSetup.StartHelper(existing ? id("helper") : null, name);
+    return new AgentRunSteps.StartHelper(existing ? id("helper") : null, name);
   }
 
-  private AgentRunSetup.AllowTask task(UUID task, Set<String> fields) {
+  private AgentRunSteps.AllowTask task(UUID task, Set<String> fields) {
     require(fields);
-    JsonNode version = body.get("version");
     JsonNode chosen = body.get("logins");
-    if (version == null || !version.isIntegralNumber() || !version.canConvertToLong() || chosen == null
-      || !chosen.isObject() || chosen.isEmpty() || chosen.size() > LOGINS_MAX)
+    if (chosen == null || !chosen.isObject() || chosen.isEmpty() || chosen.size() > LOGINS_MAX)
       throw invalid();
     Map<String, UUID> logins = new HashMap<>();
     chosen.fields().forEachRemaining(one -> logins.put(one.getKey(), id(one.getValue())));
-    return new AgentRunSetup.AllowTask(task, version.longValue(), logins);
+    return new AgentRunSteps.AllowTask(task, version(), logins);
   }
 
-  private AgentRunSetup.LetAsk agent(UUID connection, Set<String> fields) {
+  private AgentRunSteps.ApproveRun run(UUID run, Set<String> fields) {
+    require(fields);
+    return new AgentRunSteps.ApproveRun(run, version());
+  }
+
+  private long version() {
+    JsonNode version = body.get("version");
+    if (version == null || !version.isIntegralNumber() || !version.canConvertToLong())
+      throw invalid();
+    return version.longValue();
+  }
+
+  private AgentRunSteps.LetAsk agent(UUID connection, Set<String> fields) {
     require(fields);
     JsonNode days = body.get("days");
     if (days == null || !days.isInt() || !AskPermissions.DAYS.contains(days.intValue()))
       throw invalid();
-    return new AgentRunSetup.LetAsk(connection, days.intValue());
+    return new AgentRunSteps.LetAsk(connection, days.intValue());
   }
 
   private void require(Set<String> allowed) {
