@@ -42,7 +42,7 @@ mvn -pl apps/manager-api -am -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=Age
 | **Each credential works only where it should** | A helper's session and start code against every route in the catalog that needs a credential, and every other kind of credential against the helper's routes | `AgentRunSetupHttpContract`, `AgentToolsHttpContract`, `RunTokenHttpContract` |
 | **Rows someone changed give nothing** | A state, an end date or a sealed value edited in the database, or taken from another owner | `AgentRunSetupHttpContract` |
 | **It ends when it should** | Its time, each change to how the owner signs in, the switch, a data key rotation, the compromise procedure and the recovery scripts | `AgentRunSetupHttpContract`, `AgentRunSwitchTest`, `KeyringHelperContract`, the recovery tests |
-| **Nothing happens without its record** | The database can't write the event: nothing starts, is allowed or ends, and the same code and tap work afterwards | `AgentRunSetupHttpContract` |
+| **No access is given without its record** | The database can't write the event: no helper starts, no task or agent is allowed, and no helper's session is ended by its owner, by itself or by a password change. The same code and tap work afterwards. Taking back a task or a permission, and the switch, write no event | `AgentRunSetupHttpContract` |
 | **Nothing private gets out** | Every case again with logging at its most detailed, searched for codes, sessions and their digests, helper, task and variable names, a command, the password and a login | `AgentRunLoggingTest` |
 | **Off means off** | Every route answers `404`, and a start without what the feature needs stops | `AgentRunSwitchTest` |
 

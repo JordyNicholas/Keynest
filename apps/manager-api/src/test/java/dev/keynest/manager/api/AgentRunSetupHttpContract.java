@@ -517,6 +517,11 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
         entry("deploy", "A").put("minutes", 0), entry("deploy", "A").put("minutes", 121),
         entry("deploy", "A").put("minutes", "10"), entry("deploy", "A").put("shell", true),
         entry("deploy", "A").put("program", "/bin/a\u202eb"), entry("deploy", "A").put("program", "/bin/a\nb")));
+    for (String file : List.of("\\\\server\\share\\x", "//server/share/x", "/\\server\\x")) {
+      ObjectNode entry = entry("deploy", "A");
+      entry.withArray("watch").add(file);
+      bad.add(entry);
+    }
     for (String argument : List.of("a\nb", "\u001b[2J", "a\u200bb", "a\u00a0b", "a\u2003b", "a\u3164", "a\u115f",
       "a\u2800b", "a\u034fb", "a\ufe0fb", "a\udb40\udd00b", "a".repeat(4097))) {
       ObjectNode entry = entry("deploy", "A");
@@ -725,6 +730,9 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
         second = UUID.fromString(one.path("id").asText());
     jdbc.update("UPDATE agent_helper_sessions SET kind = 'SESSION' WHERE helper_id = ?", second);
     assertThat(send(exchange(code)).getStatus()).isEqualTo(401);
+    // The list shows a started helper only when its seal fits, which says that this was a code.
+    assertThat(list(as.browser()).path("helpers").findValuesAsText("state")).containsExactlyInAnyOrder("STARTED",
+      "STOPPED");
     jdbc.update("DELETE FROM agent_helper_sessions WHERE helper_id = ?", second);
     jdbc.update("UPDATE agent_helper_sessions SET helper_id = ? WHERE helper_id = ?", second, helper.id());
     assertThat(works(new Running(second, helper.session()))).isFalse();

@@ -38,8 +38,10 @@ public record TaskEntry(String name, String program, List<String> arguments, Str
   private static final Pattern NAME = Pattern.compile("[a-z0-9-]{1,40}");
   /** Characters that show as nothing or as a blank but are in a class of letters, marks or symbols. */
   private static final Pattern UNSEEN = Pattern.compile("[\\u034F\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u2800"
-    + "\\u3164\\uFE00-\\uFE0F\\uFFA0\\x{E0000}-\\x{E0FFF}]");
-  /** A full path on Linux or macOS, or one on a drive on Windows. Never a network share or a relative path. */
+    + "\\u3164\\uFE00-\\uFE0F\\uFFA0\\uFFFC\\x{13441}\\x{13442}\\x{16FE4}\\x{1D159}\\x{E0000}-\\x{E0FFF}]");
+  /** How a network share starts on Windows, which takes either slash. Reading one would reach another computer. */
+  private static final Pattern SHARE = Pattern.compile("[/\\\\]{2}.*");
+  /** A full path on Linux or macOS, or one on a drive on Windows. Never a relative path. */
   private static final Pattern FULL_PATH = Pattern.compile("/.*|[A-Za-z]:[\\\\/].*");
   private static final Set<String> FIELDS = Set.of("name", "program", "arguments", "folder", "secrets", "watch",
     "minutes");
@@ -60,7 +62,7 @@ public record TaskEntry(String name, String program, List<String> arguments, Str
     watch = List.copyOf(watch);
     if (!arguments.stream().allMatch(argument -> plain(argument, MAX_ARGUMENT))
       || arguments.stream().mapToInt(String::length).sum() > MAX_ARGUMENTS_TOTAL
-      || !watch.stream().allMatch(file -> !file.isEmpty() && plain(file, MAX_PATH))
+      || !watch.stream().allMatch(file -> !file.isEmpty() && plain(file, MAX_PATH) && !SHARE.matcher(file).matches())
       || !secrets.stream().allMatch(RunVariableNames::allowed) || new HashSet<>(secrets).size() != secrets.size()
       || new HashSet<>(watch).size() != watch.size())
       throw refused();
@@ -144,8 +146,7 @@ public record TaskEntry(String name, String program, List<String> arguments, Str
   }
 
   private static boolean fullPath(String path) {
-    return path != null && plain(path, MAX_PATH) && FULL_PATH.matcher(path).matches() && !path.startsWith("//")
-      && !path.startsWith("/\\");
+    return path != null && plain(path, MAX_PATH) && FULL_PATH.matcher(path).matches() && !SHARE.matcher(path).matches();
   }
 
   static boolean plain(String text, int max) {
