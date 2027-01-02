@@ -51,7 +51,7 @@ The challenge is made for exactly those values and for the task as Keynest has i
 | 409 | `AGENT_RUN_TASK_CHANGED` | The task isn't the one the owner was shown any more |
 | 409 | `AGENT_RUN_CHANGED`, `AGENT_RUN_STILL_CHECKING` | The run isn't as the owner was shown it, or its helper hasn't reported the files yet |
 | 409 | `AGENT_RUN_OVER` | The run was answered already, withdrawn, or has run out |
-| 409 | `AGENT_RUN_HELPER_BUSY` | The helper runs another command |
+| 409 | `AGENT_RUN_HELPER_BUSY` | The helper runs another command, or has another approved run to pick up |
 | 409 | `AGENT_RUN_ALLOWED_ELSEWHERE` | A task of this name is allowed on another helper |
 | 409 | `AGENT_RUN_LOGIN_REFUSED` | A chosen item is gone, or is neither a website password nor an API token |
 | 409 | `AGENT_RUN_DEMO_KEY`, `AGENT_RUN_CUSTODY_NOT_READY` | The installation's Vault key isn't ready for this |
@@ -74,9 +74,9 @@ An open run as its owner sees it: `task`, `agent`, `helper`, the whole command (
 | `DECLINED`, `EXPIRED`, `WITHDRAWN` | No login was handed over | |
 | `UNKNOWN` | A login was handed over, and Keynest doesn't know what came of it | |
 
-**A run is withdrawn when anything it rests on changes:** the task or its entry in the file, a login, the permission to ask, the agent's connection, the helper's session, a watched file, or a helper that is silent for 60 seconds. Changing it back doesn't bring the run back.
+**A run is withdrawn when anything it rests on changes:** the task or its entry in the file, a login, the permission to ask, the agent's connection, the helper's session, a watched file, or a helper that is silent for 60 seconds. Changing it back doesn't bring the run back. A login that is deleted and recovered before anything looked at the run is the same login, and the run goes on.
 
-**What an agent may do** is decided here, though no route leads there yet: name a task, and ask how its own run stands. It learns `waiting`, `approved`, `running` or how it ended, with an exit code from 0 to 255. One request waits per agent and three per owner, and an agent makes at most 10 an hour. Asking again for the same task while one waits gives the same run. After three in a row that were declined or ran out, the permission to ask ends until the owner gives it again.
+**What an agent may do** is decided here, though no route leads there yet: name a task, and ask how its own run stands. It learns `waiting`, `approved`, `running` or how it ended, with an exit code from 0 to 255, and until the run starts also when the request runs out. It never learns a name or a value from the Vault. It can guess a little: a task that it knew is gone once its login is deleted, and a run that is withdrawn may mean that the login changed. One request waits per agent and three per owner, and an agent makes at most 10 an hour. Asking again for the same task while one waits gives the same run. After three in a row that were declined or ran out, the permission to ask ends until the owner gives it again. One that ran out while the helper was busy with another run is withdrawn and doesn't count, because the owner couldn't approve it.
 
 ## For the helper
 

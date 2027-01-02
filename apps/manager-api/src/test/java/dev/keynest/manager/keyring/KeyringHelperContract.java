@@ -116,6 +116,7 @@ abstract class KeyringHelperContract {
       session = HelperTestAccess.started(first, owner, NAME);
       HelperTestAccess.allowed(first, owner, session, "deploy", UUID.randomUUID());
       HelperTestAccess.handedOver(first, owner, session, HelperTestAccess.asked(first, owner, "deploy", TITLE));
+      HelperTestAccess.asked(first, owner, "deploy", "Another login");
     }
     try (var broken = start(database, state)) {
       broken.getBean(JdbcTemplate.class).update("UPDATE user_data_keys SET wrapped_key = ? WHERE user_id = ?",
@@ -126,6 +127,10 @@ abstract class KeyringHelperContract {
       assertThat(broken.getBean(Helpers.class).list(owner)).singleElement()
         .satisfies(listed -> assertThat(listed.name()).isNull());
       assertThat(count(broken, "agent_tasks")).isEqualTo(1);
+      assertThat(count(broken, "agent_runs")).isEqualTo(2);
+      // A run's time ends it all the same, and not the other one.
+      broken.getBean(JdbcTemplate.class).update("UPDATE agent_runs SET ends_at = asked_at WHERE state = 'ASKED'");
+      HelperTestAccess.clean(broken);
       assertThat(count(broken, "agent_runs")).isEqualTo(1);
       // An ending never fails for it, such as a password change: the run goes, and its end is recorded.
       HelperTestAccess.endAll(broken, owner);

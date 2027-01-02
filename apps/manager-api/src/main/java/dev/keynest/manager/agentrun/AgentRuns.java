@@ -47,7 +47,10 @@ public class AgentRuns {
     }
   }
 
-  /** What an agent may learn about its run (ADR-0047 §3). {@code exit} only for a finished one, {@code null} for other. */
+  /**
+   * What an agent may learn about its run (ADR-0047 §3). {@code exit} only for a finished one. {@code endsAt} only until it
+   * starts, because after that it would tell the task's time limit.
+   */
   public record Result(String state, Integer exit, Instant endsAt) {
   }
 
@@ -78,6 +81,11 @@ public class AgentRuns {
   }
 
   public record Listed(List<Shown> open, List<Seen> ended) {
+    public Listed {
+      open = List.copyOf(open);
+      ended = List.copyOf(ended);
+    }
+
     @Override
     public String toString() {
       return "ListedRuns[redacted]";
@@ -130,7 +138,7 @@ public class AgentRuns {
   }
 
   private static Result result(Seen run) {
-    return new Result(state(run), run.plan().exit(), run.endsAt());
+    return new Result(state(run), run.plan().exit(), run.releasedAt() == null ? run.endsAt() : null);
   }
 
   /** That the files are still being read is between the helper and the owner. */
@@ -155,6 +163,7 @@ public class AgentRuns {
   /** In the transaction that checks the owner's passkey. */
   Confirmable<Instant> approval(UUID owner, UUID run, long version) {
     runs.settle(owner);
+    holdConnection(owner, run);
     withdrawWhatChanged(owner);
     return runs.approve(owner, run, version);
   }
@@ -190,6 +199,7 @@ public class AgentRuns {
    */
   public Optional<Release> release(byte[] session, UUID run, FoundFiles found) {
     return helpers.during(session, helper -> {
+      holdConnection(helper.owner(), run);
       withdrawWhatChanged(helper.owner());
       return runs.release(helper, run, found, plan -> open(helper.owner(), plan));
     });
@@ -204,6 +214,11 @@ public class AgentRuns {
 
   private Optional<OnThisComputer> connected(UUID owner, UUID connection) {
     return agents.onThisComputer(owner).stream().filter(one -> one.id().equals(connection)).findFirst();
+  }
+
+  /** Disconnecting the agent of this run at the same moment then comes before the step or after it. */
+  private void holdConnection(UUID owner, UUID run) {
+    runs.open(owner).stream().filter(one -> one.id().equals(run)).forEach(one -> agents.hold(owner, one.connection()));
   }
 
   /** Withdraws what waits when its agent isn't connected any more, a login isn't what it was, or Keynest moved. */

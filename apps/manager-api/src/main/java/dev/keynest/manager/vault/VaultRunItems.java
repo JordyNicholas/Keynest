@@ -42,7 +42,7 @@ public class VaultRunItems {
     }
   }
 
-  /** An item as it is now. Any write to it changes one of the last two. */
+  /** An item as it is now. Any change to its content changes one of the last two. */
   public record TaskLogin(String title, long generation, Instant changedAt) {
     private static TaskLogin of(VaultItem item) {
       return new TaskLogin(item.getLabel() == null ? "" : item.getLabel(), item.getGeneration(), item.getUpdatedAt());

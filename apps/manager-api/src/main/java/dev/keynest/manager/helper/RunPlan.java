@@ -24,7 +24,7 @@ public record RunPlan(String address, UUID task, long taskVersion, String sessio
   Instant helperStartedAt, Integer exit) {
   private static final String TYPE = "keynest_agent_run";
 
-  /** A login as it was when the agent asked. Any write to the item changes one of the last two. */
+  /** A login as it was when the agent asked. Any change to its content changes one of the last two. */
   public record Login(UUID item, String title, long generation, Instant changedAt) {
     @Override
     public String toString() {

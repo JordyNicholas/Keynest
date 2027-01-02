@@ -17,7 +17,9 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -58,7 +60,10 @@ public class Runs {
 
   private static final Logger LOG = LoggerFactory.getLogger(Runs.class);
 
-  /** Why an agent's request made no run. None says anything about the Vault. */
+  /**
+   * Why an agent's request made no run. None names anything of the Vault, but an allowed task whose login is gone is no
+   * such task, so an agent that knew the task can guess that much.
+   */
   public enum Refused {
     NOT_ALLOWED_TO_ASK, NO_SUCH_TASK, HELPER_NOT_RUNNING, ANOTHER_REQUEST_WAITS, TOO_MANY_REQUESTS
   }
@@ -91,6 +96,12 @@ public class Runs {
 
   /** What a helper should do now: report the files of some runs, and pick one up. */
   public record Work(Map<UUID, String> check, Map<UUID, String> ready) {
+    public Work {
+      // In the order of the requests.
+      check = Collections.unmodifiableMap(new LinkedHashMap<>(check));
+      ready = Collections.unmodifiableMap(new LinkedHashMap<>(ready));
+    }
+
     @Override
     public String toString() {
       return "HelperWork[redacted]";
@@ -104,6 +115,10 @@ public class Runs {
 
   /** {@code secrets} by variable, only when the run was handed over. */
   public record Release(Step step, Map<String, String> secrets) {
+    public Release {
+      secrets = Map.copyOf(secrets);
+    }
+
     @Override
     public String toString() {
       return "Release[" + step + "]";
@@ -143,7 +158,8 @@ public class Runs {
   /** Ends every open run of the owner whose time is over or whose helper, task or permission isn't what it was. */
   @Transactional(propagation = Propagation.MANDATORY)
   public void settle(UUID owner) {
-    for (Run row : store.openRuns(owner)) {
+    List<Run> open = store.openRuns(owner);
+    for (Run row : open) {
       RunPlan plan = seals.plan(row).orElse(null);
       if (plan == null) {
         // Not a row that Keynest sealed: it is no run.
@@ -151,9 +167,18 @@ public class Runs {
         continue;
       }
       RunState end = over(row, plan, clock.instant());
+      // The owner could not answer while the helper had another run, so it isn't their silence.
+      if (end == RunState.EXPIRED && row.state() == RunState.WAITING && taken(open, row))
+        end = RunState.WITHDRAWN;
       if (end != null)
         end(row, plan, end);
     }
+  }
+
+  /** Another run was handed to the same helper or is approved for it, so this one can't be approved. */
+  private static boolean taken(List<Run> open, Run row) {
+    return open.stream().anyMatch(one -> !one.id().equals(row.id()) && one.helper().equals(row.helper())
+      && (one.state() == RunState.RUNNING || one.state() == RunState.APPROVED));
   }
 
   private RunState over(Run row, RunPlan plan, Instant now) {
@@ -338,7 +363,7 @@ public class Runs {
       return Confirmable.refused(Refusal.OVER);
     if (row.version() != version)
       return Confirmable.refused(Refusal.CHANGED);
-    if (busy(owner, row.helper()))
+    if (taken(store.openRuns(owner), row))
       return Confirmable.refused(Refusal.BUSY);
     String content = new StepContent("run").with(id).with(row.connection()).with(row.helper()).with(version)
       .with(plan.toBytes()).digest();
@@ -370,8 +395,8 @@ public class Runs {
   /** What waits for this helper, by run with the task's name. */
   @Transactional(propagation = Propagation.MANDATORY)
   public Work work(Helpers.Caller helper) {
-    Map<UUID, String> check = new java.util.LinkedHashMap<>();
-    Map<UUID, String> ready = new java.util.LinkedHashMap<>();
+    Map<UUID, String> check = new LinkedHashMap<>();
+    Map<UUID, String> ready = new LinkedHashMap<>();
     boolean busy = busy(helper.owner(), helper.helper());
     for (Run row : store.openRuns(helper.owner())) {
       if (!row.helper().equals(helper.helper()) || !row.state().waits() || row.state() == RunState.WAITING)
@@ -479,7 +504,10 @@ public class Runs {
     return clock.instant().truncatedTo(ChronoUnit.MICROS);
   }
 
-  /** For the clean-up job: nobody has to ask for a run to end. An owner whose key isn't there keeps no other waiting. */
+  /**
+   * For the clean-up job: nobody has to ask for a run to end. An owner whose key isn't there keeps no other waiting, and
+   * their own runs still end with their time.
+   */
   void settleAll() {
     int failed = 0;
     for (UUID owner : store.ownersWithOpenRuns())
@@ -491,9 +519,24 @@ public class Runs {
       } catch (RuntimeException unavailable) {
         // Never log the cause: it may name envelope details.
         failed++;
+        endWhatIsOver(owner);
       }
     if (failed > 0)
       LOG.warn("The open agent runs of {} owners could not be checked; the next run will retry.", failed);
+  }
+
+  private void endWhatIsOver(UUID owner) {
+    try {
+      transaction.executeWithoutResult(status -> {
+        if (!store.lockOwner(owner))
+          return;
+        Instant now = clock.instant();
+        store.openRuns(owner).stream().filter(row -> !row.endsAt().isAfter(now))
+          .forEach(row -> endSurely(row, row.state().waits() ? RunState.WITHDRAWN : RunState.UNKNOWN));
+      });
+    } catch (RuntimeException unavailable) {
+      // Counted by the caller; the next clean-up tries again.
+    }
   }
 
   /** With the switch off every open run ends; one whose key isn't there goes. Returns how many there were. */

@@ -227,10 +227,7 @@ abstract class AgentRunHttpContract extends AgentRunHttpSupport {
         .isEqualTo(200);
       assertThat(taken(of.as(), asking(of.agent(), 7)).getStatus()).isEqualTo(200);
     });
-    changes.put("the agent disconnected",
-      of -> assertThat(
-        send(browserPost(ApiPaths.ACCOUNT_AGENTS + "/" + of.agent() + "/disconnect", of.browser(), json())).getStatus())
-        .isEqualTo(200));
+    changes.put("the agent disconnected", of -> assertThat(disconnect(of)).isEqualTo(200));
     changes.put("the helper closed",
       of -> assertThat(send(helperPost(ApiPaths.HELPER_END, of.helper().session(), "")).getStatus()).isEqualTo(200));
     changes.put("the helper started again", of -> {
@@ -245,6 +242,11 @@ abstract class AgentRunHttpContract extends AgentRunHttpSupport {
     changes.put("the password changed",
       of -> assertThat(changePassword(of.browser(), PASSWORD, NEXT_PASSWORD).getStatus()).isEqualTo(200));
     return changes;
+  }
+
+  private int disconnect(Set of) throws Exception {
+    return send(browserPost(ApiPaths.ACCOUNT_AGENTS + "/" + of.agent() + "/disconnect", of.browser(), json()))
+      .getStatus();
   }
 
   private void edit(Set of, String... fields) throws Exception {
@@ -421,15 +423,18 @@ abstract class AgentRunHttpContract extends AgentRunHttpSupport {
   /** Either the ending is first and nothing goes out, or the secrets are first and the record says so. */
   @Test
   void anEndingAndAPickUpAtTheSameMomentHaveAnOrder() throws Exception {
-    for (int round = 0; round < 6; round++) {
+    for (int round = 0; round < 8; round++) {
       Set of = set();
       UUID run = approved(of);
-      int kind = round % 3;
+      int kind = round % 4;
       var answers = together(() -> pickUp(of.helper(), run, found()).getStatus(), () -> switch (kind) {
         case 0 -> decline(of.browser(), run).getStatus();
         case 1 -> changePassword(of.browser(), PASSWORD, NEXT_PASSWORD).getStatus();
-        default -> send(browserPost(RUNS + "/agents/" + of.agent() + "/disallow", of.browser(), json())).getStatus();
+        case 2 -> send(browserPost(RUNS + "/agents/" + of.agent() + "/disallow", of.browser(), json())).getStatus();
+        default -> disconnect(of);
       });
+      if (kind == 3)
+        list(of.browser());
       String state = jdbc.queryForObject("SELECT state FROM agent_runs WHERE id = ?", String.class, run);
       long released = events(of.owner(), "AGENT_RUN_RELEASE", "SUCCESS");
       if (answers.getFirst() == 200) {
@@ -522,11 +527,19 @@ abstract class AgentRunHttpContract extends AgentRunHttpSupport {
     assertThat(helperStep(of.helper(), run, "end", "{\"started\":true,\"exitCode\":0}").getContentAsString())
       .as("too late to change what the owner was told").isEqualTo("{\"state\":\"UNKNOWN\"}");
 
-    // The clean-up ends them when nobody asks, and a request whose files never came isn't the owner's silence.
-    UUID unseen = asked(of.owner(), of.agent(), TASK_NAME);
+    // A request whose files never came ends after its ten minutes too, and isn't the owner's silence.
+    for (int turn = 0; turn < 3; turn++) {
+      UUID unseen = asked(of.owner(), of.agent(), TASK_NAME);
+      pass(of, Duration.ofSeconds(595));
+      assertThat(told(of.owner(), of.agent(), unseen)).isEqualTo("waiting");
+      pass(of, Duration.ofSeconds(6));
+      assertThat(told(of.owner(), of.agent(), unseen)).as("and the agent may still ask").isEqualTo("withdrawn");
+    }
+    // The clean-up ends them when nobody asks.
+    UUID silent = asked(of.owner(), of.agent(), TASK_NAME);
     CLOCK.advance(61);
     HelperTestAccess.clean(context);
-    assertThat(jdbc.queryForObject("SELECT state FROM agent_runs WHERE id = ?", String.class, unseen))
+    assertThat(jdbc.queryForObject("SELECT state FROM agent_runs WHERE id = ?", String.class, silent))
       .isEqualTo("WITHDRAWN");
     // Receipts go after 90 days.
     CLOCK.advance(Duration.ofDays(91).toSeconds());
@@ -571,6 +584,23 @@ abstract class AgentRunHttpContract extends AgentRunHttpSupport {
     CLOCK.advance(Duration.ofHours(12).minusMinutes(9).toSeconds());
     work(late.helper());
     assertThat(ask(late.owner(), late.agent(), TASK_NAME).refused()).isEqualTo(Refused.HELPER_NOT_RUNNING);
+  }
+
+  /** A request that the owner could not answer, because its helper had another run, isn't their silence. */
+  @Test
+  void aRequestThatWaitedForABusyHelperDoesNotCountAgainstItsAgent() throws Exception {
+    Set of = set();
+    UUID second = agent(of.owner());
+    assertThat(taken(of.as(), asking(second, 7)).getStatus()).isEqualTo(200);
+    UUID first = approved(of);
+    UUID next = asked(of.owner(), second, TASK_NAME);
+    assertThat(files(of.helper(), next, found()).getStatus()).isEqualTo(200);
+    assertThat(error(options(of.browser(), approval(of.browser(), next)))).as("one approved run at a time")
+      .isEqualTo("AGENT_RUN_HELPER_BUSY");
+    assertThat(pickUp(of.helper(), first, found()).getStatus()).isEqualTo(200);
+    pass(of, Duration.ofSeconds(601));
+    assertThat(told(of.owner(), of.agent(), first)).isEqualTo("running");
+    assertThat(told(of.owner(), second, next)).isEqualTo("withdrawn");
   }
 
   // ---- how often an agent may ask ------------------------------------------------------------------------------------
@@ -749,6 +779,11 @@ abstract class AgentRunHttpContract extends AgentRunHttpSupport {
     jdbc.update("UPDATE agent_runs SET owner_id = ?, helper_id = ? WHERE id = ?", of.owner().id(), of.helper().id(),
       theirs);
     assertThat(pickUp(of.helper(), theirs, found()).getContentAsString()).isEqualTo(NOT_READY);
+    Running second = started(of.as(), "Second helper");
+    UUID moved = approved(of);
+    jdbc.update("UPDATE agent_runs SET helper_id = ? WHERE id = ?", second.id(), moved);
+    assertThat(pickUp(second, moved, found()).getContentAsString()).isEqualTo(NOT_READY);
+    assertThat(events(of.owner(), "AGENT_RUN_RELEASE", "SUCCESS")).isZero();
 
     // A receipt that someone edited is shown as one that can't be read.
     UUID ended = running(of);
