@@ -1,6 +1,7 @@
 package dev.keynest.cli;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -145,5 +146,22 @@ class FileRightsTest {
   @Test
   void whatIsNotThereIsRefused() {
     assertThrows(RunFailure.class, () -> check(folder.resolve("gone"), false));
+  }
+
+  /** Some programs, such as Python for its temporary folders, give the rights to "the owner" and not to an account. */
+  @Test
+  void onWindowsARightOfTheOwnerIsTheOwners() throws Exception {
+    assumeTrue(HelperTest.WINDOWS);
+    for (Path place : new Path[]{file, folder})
+      grant(place, "*S-1-3-4:F");
+    assertDoesNotThrow(() -> check(file, true));
+    grant(file, "*S-1-5-4:W");
+    refused(file, true, "INTERACTIVE");
+  }
+
+  private static void grant(Path place, String right) throws Exception {
+    Process icacls = new ProcessBuilder("icacls", place.toString(), "/grant", right).redirectErrorStream(true).start();
+    icacls.getInputStream().readAllBytes();
+    assertEquals(0, icacls.waitFor());
   }
 }

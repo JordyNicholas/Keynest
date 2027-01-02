@@ -41,6 +41,13 @@ final class FileRights implements RightsCheck {
     EnumSet.of(AclEntryPermission.DELETE, AclEntryPermission.DELETE_CHILD, AclEntryPermission.WRITE_ACL,
       AclEntryPermission.WRITE_OWNER, AclEntryPermission.WRITE_DATA, AclEntryPermission.APPEND_DATA));
 
+  /**
+   * Whoever owns the file, as an entry of its access list (S-1-3-4). No account of the computer or of a domain has this
+   * name, because theirs has the computer or the domain before the backslash. In another language Windows calls it
+   * something else, and it is then refused as an account that isn't known.
+   */
+  private static final String ITS_OWNER = "\\OWNER RIGHTS";
+
   private final boolean windows;
   private final boolean mac;
   private final String me;
@@ -135,6 +142,7 @@ final class FileRights implements RightsCheck {
 
   private String windows(Path place, boolean strict) throws IOException {
     var view = Files.getFileAttributeView(place, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+    // Before the list, because an entry of it can speak of the owner.
     if (!trusted.contains(view.getOwner()))
       return "the account " + view.getOwner().getName();
     List<AclEntry> entries = view.getAcl();
@@ -143,7 +151,7 @@ final class FileRights implements RightsCheck {
       return "every account";
     for (AclEntry entry : entries)
       if (entry.type() == AclEntryType.ALLOW && !entry.flags().contains(AclEntryFlag.INHERIT_ONLY)
-        && !trusted.contains(entry.principal())
+        && !trusted.contains(entry.principal()) && !entry.principal().getName().equals(ITS_OWNER)
         && !Collections.disjoint(entry.permissions(), strict ? CHANGES : TAKES_OVER))
         return "the account " + entry.principal().getName();
     return null;
