@@ -86,6 +86,7 @@ For AI agents that an owner connects. Off unless `KEYNEST_AGENT_TOOLS_ENABLED=tr
 | GET, POST | `/account/ai-keys`, `/account/ai-keys/confirm`, `/account/ai-keys/{providerId}/remove` | The owner's [saved AI provider keys](saved-ai-keys.md): list, save, confirm the session, remove. Never returns a key |
 | POST | `/ai/policy/explain` | [Optional authenticated built-in-policy explanation](policy-explanations.md) |
 | POST | `/ai/rules/suggest` | [Optional rules suggested from a site's pasted text](policy-help.md#rules-suggestion), with the owner's key; off unless both AI switches are on |
+| POST | `/ai/rules/read-error` | [Read the error a website showed](policy-help.md#read-a-websites-error) when it refused a password, with the owner's AI provider, to fill in the form that corrects an item's rules; off unless both switches are on |
 | POST | `/ai/breach/clean`, `/ai/breach/read` | [Take private details out of a pasted breach email](breach-helper.md#clean-a-pasted-email), and read what is left with the owner's AI provider; off unless both switches are on |
 
 HTTP verification accepts Argon2id hashes within 64 MiB, three iterations, and one lane. Unsupported hashes return `valid: false`. Use the [Java library](../libraries/README.md) for hashes requiring different work factors. The standalone local API enables the documented seal/open demo. Docker disables it by default. See the [runtime guide](../operators/runtime.md) and [admission controls](../security/controls/availability.md) for hashing capacity, 429/503 behavior, and deployment limits.

@@ -68,6 +68,11 @@ public final class AnthropicLoopbackProvider implements AiProvider, AutoCloseabl
   }
 
   @Override
+  public StatedRules readRulesError(String error, ProviderCredential credential) {
+    return delegate.readRulesError(error, credential);
+  }
+
+  @Override
   public BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
     return delegate.readBreachNotice(cleaned, credential);
   }

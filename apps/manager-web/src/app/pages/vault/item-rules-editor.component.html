@@ -156,7 +156,7 @@
         </div>
       }
     </div>
-    <kn-fix-rules [current]="inForce()" [unavailable]="cannotFix()" [unconfirmed]="unconfirmed()" [password]="formPassword" [disabled]="disabled()"
+    <kn-fix-rules [current]="inForce()" [unavailable]="cannotFix()" [unconfirmed]="unconfirmed()" [password]="formPassword" [secrets]="secrets()" [disabled]="disabled()"
                   (use)="useCorrected($event)" />
     @if (refused(); as message) {
       <p class="item-rules-error" role="alert">Keynest didn’t use the new rules. {{ message }}

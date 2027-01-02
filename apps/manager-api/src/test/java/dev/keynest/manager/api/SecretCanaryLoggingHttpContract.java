@@ -103,6 +103,12 @@ abstract class SecretCanaryLoggingHttpContract {
         }
 
         @Override
+        public dev.keynest.manager.policy.StatedRules readRulesError(String error,
+          dev.keynest.manager.ai.ProviderCredential credential) {
+          return suggestRules(error, credential);
+        }
+
+        @Override
         public dev.keynest.manager.ai.BreachFields readBreachNotice(String cleaned,
           dev.keynest.manager.ai.ProviderCredential credential) {
           var not = dev.keynest.manager.ai.BreachFields.Said.NOT_SAID;
@@ -293,6 +299,26 @@ abstract class SecretCanaryLoggingHttpContract {
     assertThat(send("POST", ApiPaths.VAULT_BREACH_CHECK, readerBearer,
       "{\"sites\":[],\"companies\":[\"" + searchedCompany + "\"],\"lastDay\":null}").statusCode()).as("breach check")
       .isEqualTo(200);
+    // ADR-0046 §4: a website's pasted error, what was read from it, a refused answer and a refused text.
+    String siteError = canary("SiteError");
+    var readError = send("POST", ApiPaths.AI_RULES_READ_ERROR, readerBearer,
+      JSON.createObjectNode().put("providerId", "canary").put("text", siteError).toString(), "X-Keynest-AI-Key",
+      "synthetic-canary-provider-key");
+    assertThat(readError.statusCode()).as("website error read").isEqualTo(200);
+    String errorRules = JSON.readTree(readError.body()).path("rules").asText();
+    assertThat(errorRules).contains("maxlength: 97");
+    var refusedError = send("POST", ApiPaths.AI_RULES_READ_ERROR, readerBearer,
+      JSON.createObjectNode().put("providerId", dev.keynest.manager.ai.GeminiLoopbackProvider.ID)
+        .put("text", siteError + " " + dev.keynest.manager.ai.GeminiLoopbackProvider.FAIL).toString(),
+      "X-Keynest-AI-Key", "synthetic-canary-provider-key");
+    assertThat(refusedError.statusCode()).as("refused Gemini answer about a website error").isEqualTo(502);
+    errorBodies.add(refusedError.body());
+    error(send("POST", ApiPaths.AI_RULES_READ_ERROR, readerBearer,
+      JSON.createObjectNode().put("providerId", "canary").put("text", siteError + " " + reader).toString(),
+      "X-Keynest-AI-Key", "synthetic-canary-provider-key"));
+    error(send("POST", ApiPaths.AI_RULES_READ_ERROR, readerBearer,
+      JSON.createObjectNode().put("providerId", "canary").put("text", "x").put("password", siteError).toString(),
+      "X-Keynest-AI-Key", "synthetic-canary-provider-key"));
     // ADR-0046 §3: an item's own rules corrected, and bodies that can't be read or used.
     assertThat(send("POST", ApiPaths.VAULT_ITEM_RULES_CORRECT, bearer,
       "{\"itemRules\":\"minlength: 9; maxlength: 93;\",\"stated\":{\"maxLength\":91}}").statusCode()).as("correction")
@@ -348,6 +374,8 @@ abstract class SecretCanaryLoggingHttpContract {
     canaries.put("rules suggested through Gemini", geminiRules);
     canaries.put("rules suggested through Anthropic", anthropicRules);
     canaries.put("breach email", notice);
+    canaries.put("website error", siteError);
+    canaries.put("rules read from a website error", errorRules);
     canaries.put("company searched for", searchedCompany);
     canaries.put("run token", runToken);
     canaries.put("second run token", missing);

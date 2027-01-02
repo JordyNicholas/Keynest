@@ -170,6 +170,34 @@ public record StatedRules(boolean found, Integer minLength, Integer maxLength, U
       && symbolsAllowed == Symbols.ANY && spaces != Spaces.NOT_ALLOWED && requiredSymbolsList == null;
   }
 
+  /**
+   * The same rules with only what counts, to show in a form (ADR-0046 §4): the lists hold each ASCII punctuation character
+   * once and nothing else, and what another field makes pointless is gone. {@link #toRules()} answers the same for both.
+   */
+  public StatedRules tidied() {
+    Use symbols = symbol;
+    Symbols which = symbols == Use.NOT_ALLOWED ? Symbols.ANY : symbolsAllowed;
+    String listed = which == Symbols.ANY ? null : text(punctuation(symbolsList));
+    if (listed == null) {
+      // Only listed symbols and none listed: no symbol at all. When one is required too, the fields contradict.
+      if (which == Symbols.ONLY_LISTED && symbols == Use.ALLOWED)
+        symbols = Use.NOT_ALLOWED;
+      if (which != Symbols.ONLY_LISTED || symbols != Use.REQUIRED)
+        which = Symbols.ANY;
+    }
+    boolean letter = letterRequired && !(upper == Use.REQUIRED && lower == Use.REQUIRED);
+    boolean either = digitOrSymbolRequired && digit != Use.REQUIRED && symbols != Use.REQUIRED;
+    boolean listCounts = symbols == Use.REQUIRED || either && symbols != Use.NOT_ALLOWED;
+    return new StatedRules(found, minLength, maxLength, upper, lower, digit, symbols, letter, either, which, listed,
+      listCounts ? text(punctuation(requiredSymbolsList)) : null, spaces, maxConsecutive);
+  }
+
+  private static String text(Set<Character> symbols) {
+    StringBuilder text = new StringBuilder();
+    symbols.forEach(text::append);
+    return text.isEmpty() ? null : text.toString();
+  }
+
   /** The symbols a required symbol comes from: the narrower list when given, otherwise every allowed symbol. */
   private Set<Character> requiredSymbols(Set<Character> allowedSymbols) {
     Set<Character> listed = punctuation(requiredSymbolsList);

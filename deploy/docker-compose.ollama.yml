@@ -13,6 +13,8 @@ services:
       KEYNEST_AI_ENABLED: "true"
       # Off: the small models tried so far get most rules wrong (docs/operators/ai-own-server.md).
       KEYNEST_AI_RULES_SUGGEST_ENABLED: ${KEYNEST_AI_RULES_SUGGEST_ENABLED:-false}
+      # Off for the same reason: nobody has tried these models on the errors of websites.
+      KEYNEST_AI_RULES_ERROR_ENABLED: ${KEYNEST_AI_RULES_ERROR_ENABLED:-false}
       KEYNEST_AI_CUSTOM_0_NAME: ${KEYNEST_OLLAMA_NAME:-Local model}
       KEYNEST_AI_CUSTOM_0_URL: http://ollama:11434/v1
       KEYNEST_AI_CUSTOM_0_MODEL: ${KEYNEST_OLLAMA_MODEL:-qwen2.5:1.5b}

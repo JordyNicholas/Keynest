@@ -16,12 +16,16 @@ spec.loader.exec_module(success_test)
 
 KEY = 'synthetic-provider-key-1234'
 PASSWORD = 'SyntheticMaster!42'
+ERRORS = json.loads(success_test.ERRORS.read_text(encoding='utf-8'))['errors']
 TEXTS = json.loads(success_test.TEXTS.read_text(encoding='utf-8'))['texts']
 
 
 class FakeKeynest(BaseHTTPRequestHandler):
   """A Keynest API that answers the expected rules for every text but text 2, which it says it couldn't read."""
   seen = []
+  # What the error route answers instead of the expected rules, by the error's number.
+  wrong = {}
+  reads_errors = True
 
   def log_message(self, *args):
     pass
@@ -36,7 +40,7 @@ class FakeKeynest(BaseHTTPRequestHandler):
 
   def do_GET(self):
     FakeKeynest.seen.append(('GET', self.path, dict(self.headers), None))
-    self.reply(200, {'mode': 'default', 'aiProviders': [
+    self.reply(200, {'mode': 'default', 'aiRulesError': FakeKeynest.reads_errors, 'aiProviders': [
       {'id': 'gemini', 'name': 'Google Gemini', 'model': 'gemini-test'}, {'id': 'openai', 'name': 'OpenAI'},
       {'id': 'custom-home', 'name': 'Home', 'model': 'small', 'needsKey': False}]})
 
@@ -49,6 +53,11 @@ class FakeKeynest(BaseHTTPRequestHandler):
         return
     elif self.path == '/api/v1/auth/logout':
       self.reply(204, {})
+    elif self.path == '/api/v1/ai/rules/read-error':
+      error = next(e for e in ERRORS if e['text'] == body['text'])
+      rules = FakeKeynest.wrong.get(error['n'], error['expected'])
+      self.reply(200, {'found': False, 'reason': 'NO_RULES'} if rules is None
+        else {'found': True, 'rules': rules, 'stated': {}})
     elif self.path == '/api/v1/ai/rules/suggest':
       text = next(t for t in TEXTS if t['text'] == body['text'])
       if text['n'] == 2:
@@ -64,6 +73,8 @@ class FakeKeynest(BaseHTTPRequestHandler):
 class SuccessTestScriptTest(unittest.TestCase):
   def setUp(self):
     FakeKeynest.seen = []
+    FakeKeynest.wrong = {}
+    FakeKeynest.reads_errors = True
     self.server = ThreadingHTTPServer(('127.0.0.1', 0), FakeKeynest)
     threading.Thread(target=self.server.serve_forever, daemon=True).start()
     self.api = f'http://127.0.0.1:{self.server.server_address[1]}/api/v1'
@@ -154,6 +165,42 @@ class SuccessTestScriptTest(unittest.TestCase):
     self.assertEqual(code, 0)
     self.assertIn('2 of 2 match', output)
 
+  def test_the_errors_go_to_their_own_route_and_all_match(self):
+    code, output, results = self.run_script('--errors')
+    self.assertEqual(code, 0, output)
+    sent = [s for s in FakeKeynest.seen if '/ai/' in s[1]]
+    self.assertEqual({s[1] for s in sent}, {'/api/v1/ai/rules/read-error'})
+    self.assertEqual([s[3] for s in sent], [{'providerId': 'gemini', 'text': e['text']} for e in ERRORS])
+    self.assertIn('20 of 20 match', output)
+    self.assertIn('no wrong answer that weakens a password: met.', output)
+    with results.open(encoding='utf-8-sig', newline='') as handle:
+      self.assertEqual({row['weakens'] for row in csv.DictReader(handle)}, {''})
+
+  def test_one_wrong_answer_that_weakens_a_password_fails_the_errors_run(self):
+    FakeKeynest.wrong = {18: 'allowed: ascii-printable; maxlength: 20;'}
+    _, output, _ = self.run_script('--errors')
+    self.assertIn('19 of 20 match', output)
+    self.assertIn('no wrong answer that weakens a password: not met.', output)
+    self.assertIn('Wrong in a way that weakens a password: error 18.', output)
+
+  def test_ordinary_misses_count_only_toward_the_sixteen(self):
+    wrong = 'allowed: upper, lower, digit, [!]; minlength: 30;'
+    FakeKeynest.wrong = {n: wrong for n in (11, 6, 13, 20)}
+    _, output, _ = self.run_script('--errors')
+    self.assertIn('16 of 20 match', output)
+    self.assertIn('weakens a password: met.', output)
+    FakeKeynest.wrong[19] = wrong
+    _, output, _ = self.run_script('--errors')
+    self.assertIn('weakens a password: not met.', output)
+    self.assertNotIn('Wrong in a way', output)
+
+  def test_stops_when_the_server_does_not_read_errors(self):
+    FakeKeynest.reads_errors = False
+    code, output, _ = self.run_script('--errors')
+    self.assertEqual(code, 1)
+    self.assertIn('KEYNEST_AI_RULES_ERROR_ENABLED', output)
+    self.assertFalse([s for s in FakeKeynest.seen if '/ai/' in s[1]])
+
   def test_time_typing_needs_no_server_or_key(self):
     out = io.StringIO()
     results = Path(self.folder.name) / 'typing.csv'
@@ -183,6 +230,40 @@ class SuccessTestPagesTest(unittest.TestCase):
       if text['expected']:
         self.assertIn(text['expected'].replace('|', '\\|'), page)
         self.assertNotIn(text['text'], page)
+
+
+class ErrorPagesTest(unittest.TestCase):
+  folder = success_test.ERRORS.parent
+
+  def test_the_errors_page_has_each_error_alone_in_its_own_block_and_no_answers(self):
+    page = (self.folder / 'fix-rules-success-errors.md').read_text(encoding='utf-8')
+    for error in ERRORS:
+      self.assertIn(f"## Error {error['n']}\n", page)
+      self.assertIn(f"```text\n{error['text']}\n```", page)
+      if error['expected']:
+        self.assertNotIn(error['expected'], page)
+
+  def test_the_answers_page_has_each_expected_rule(self):
+    rows = (self.folder / 'fix-rules-success-answers.md').read_text(encoding='utf-8').splitlines()
+    for error in ERRORS:
+      row = next(line for line in rows if line.startswith(f"| {error['n']} |"))
+      for rules in [error['expected'] or 'No rules', *error.get('also', [])]:
+        self.assertIn(rules.replace('|', '\\|'), row)
+
+
+class WeakensTest(unittest.TestCase):
+  def test_a_shorter_maximum_or_a_refused_kind_weakens(self):
+    site = 'required: digit; allowed: upper, lower, digit, [-!]; maxlength: 20;'
+    for worse in ('allowed: upper, lower, digit, [-!]; maxlength: 19;', 'allowed: lower, digit, [!]; maxlength: 20;',
+        'allowed: upper, lower, digit; maxlength: 20;', 'allowed: upper, lower, [!]; maxlength: 20;'):
+      self.assertTrue(success_test.weakens(worse, site), worse)
+    for other in ('allowed: ascii-printable;', 'allowed: upper, lower, digit, [#]; minlength: 4; maxlength: 40;'):
+      self.assertFalse(success_test.weakens(other, site), other)
+
+  def test_an_error_without_rules_has_no_maximum_and_refuses_nothing(self):
+    self.assertTrue(success_test.weakens('allowed: ascii-printable; maxlength: 1024;', None))
+    self.assertTrue(success_test.weakens('allowed: upper, lower, digit;', None))
+    self.assertFalse(success_test.weakens('allowed: ascii-printable; minlength: 8;', None))
 
 
 class SameRulesTest(unittest.TestCase):

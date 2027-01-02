@@ -104,6 +104,12 @@ public final class GeminiProvider implements AiProvider, AutoCloseable {
   }
 
   @Override
+  public StatedRules readRulesError(String error, ProviderCredential credential) {
+    return RulesFields.read(
+      call(RulesFields.ERROR_INSTRUCTIONS, RulesFields.input(error), RulesFields.schema(), credential), credential);
+  }
+
+  @Override
   public BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
     return BreachFields.read(
       call(BreachFields.INSTRUCTIONS, BreachFields.input(cleaned), BreachFields.schema(), credential), credential);

@@ -3,6 +3,7 @@ package dev.keynest.manager.api;
 import dev.keynest.manager.http.ApiPaths;
 import dev.keynest.manager.ai.AiBreachNoticeController;
 import dev.keynest.manager.ai.AiExplanationController;
+import dev.keynest.manager.ai.AiRulesErrorController;
 import dev.keynest.manager.ai.AiRulesSuggestionController;
 import dev.keynest.manager.auth.AuthController;
 import dev.keynest.manager.auth.BootstrapController;
@@ -111,6 +112,7 @@ public class RouteAccessCatalog {
       Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_RULES_SUGGEST, AiRulesSuggestionController.class, "suggest", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.AI_RULES_READ_ERROR, AiRulesErrorController.class, "read", Access.AUTHENTICATED),
     // ADR-0045: a pasted breach notice, and the saved items a breach affects.
     new Route("POST", ApiPaths.AI_BREACH_CLEAN, AiBreachNoticeController.class, "clean", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_BREACH_READ, AiBreachNoticeController.class, "read", Access.AUTHENTICATED),
@@ -207,6 +209,8 @@ public class RouteAccessCatalog {
     "POST " + ApiPaths.VAULT_SITE_RULES,
     // ADR-0046 §3: corrects rules that the body holds, with the account's rules; stores nothing.
     "POST " + ApiPaths.VAULT_ITEM_RULES_CORRECT,
+    // ADR-0046 §4: reads a website's pasted error with the owner's provider; stores nothing.
+    "POST " + ApiPaths.AI_RULES_READ_ERROR,
     // Owner email verification (slice 8b) uses the typed browser path bound to the initiating session.
     "POST " + ApiPaths.OWNER_VERIFICATION_REQUEST, "POST " + ApiPaths.OWNER_VERIFICATION_CONFIRM,
     // The second factor (ADR-0029): password re-checks and an in-transaction check of this exact session.

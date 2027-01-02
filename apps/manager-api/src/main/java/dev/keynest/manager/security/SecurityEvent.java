@@ -43,7 +43,7 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     "AI_PROVIDER_AUTH_FAILED", "AI_TIMEOUT", "AI_UNAVAILABLE", "AI_INVALID_OUTPUT", "AI_SAVED_KEYS_DISABLED",
     "AI_KEY_SESSION_REQUIRED", "AI_KEY_CONFIRMATION_REQUIRED", "AI_SAVED_KEY_MISSING", "AI_SAVED_KEY_UNAVAILABLE");
   private static final Set<Action> AI = Set.of(Action.AI_RULES_SUGGEST, Action.AI_POLICY_EXPLAIN,
-    Action.AI_BREACH_READ);
+    Action.AI_RULES_ERROR_READ, Action.AI_BREACH_READ);
   /** An AI action's provider call (ADR-0039 §7): the provider's HTTP status, or 0 for no answer, and the attempts. */
   private static final List<String> AI_CALL = List.of("provider_status", "attempts");
   private static final Set<Action> RUN_TOKENS = Set.of(Action.RUN_TOKEN_CREATE, Action.RUN_TOKEN_REVOKE,

@@ -5,7 +5,7 @@ The rules that each of the [20 errors](fix-rules-success-errors.md) of the [fix-
 The maintainer wrote each answer, and a second reader, an AI agent that saw only the errors, read them separately. The two agreed on the main reading of all 20. The second reader's other readings were settled before anything was built:
 
 - **Error 14** has a second reading that counts: the listed symbols are the ones that count as a special character, and others may still be used.
-- **Error 19** was unclear about one symbol, so its text was changed before use.
+- **Error 19** was unclear about one symbol, so its text was changed after the second reader saw it, and before anything was built.
 - **Error 6** states no rule that Keynest can set: it's about the first character only. Refusing `?` and `!` everywhere would be stricter than the website, so it doesn't count.
 
 Left out because the Password Rules language can't say them: "three of these four kinds", names and usernames, earlier or common passwords, and which character may come first. An answer without them still matches.

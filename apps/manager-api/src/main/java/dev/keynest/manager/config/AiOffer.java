@@ -36,6 +36,9 @@ public interface AiOffer {
   /** Whether rules suggested from pasted text are offered: both switches on and at least one provider set up. */
   boolean rulesSuggest();
 
+  /** Whether a website's pasted error can be read with AI: both switches on and at least one provider set up. */
+  boolean rulesError();
+
   /** Whether a pasted breach notice can be read with AI: both switches on and at least one provider set up. */
   boolean breachHelper();
 }

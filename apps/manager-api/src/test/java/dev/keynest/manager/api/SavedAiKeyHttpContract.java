@@ -137,6 +137,11 @@ abstract class SavedAiKeyHttpContract {
     }
 
     @Override
+    public StatedRules readRulesError(String error, ProviderCredential credential) {
+      return suggestRules(error, credential);
+    }
+
+    @Override
     public dev.keynest.manager.ai.BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
       calls.incrementAndGet();
       seen(credential);

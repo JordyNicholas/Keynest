@@ -108,6 +108,18 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 | Logs | The T11 canary covers a pasted email, a searched company and a refused answer at TRACE (`SecretCanaryLoggingHttpContract`) |
 | Live provider | None. The [success test](../../design/ai/breach-helper-success-test.md) needs the owner's key, and the page says that nobody has tested it |
 
+**Amended by [ADR-0046](ADR-0046-fix-refused-rules.md) (owner decision D47, January 1, 2027; built as its step 2).** The scalar-projection rule gains a third free-text field, the error a website showed when it refused a password, and the answer may hold the fields themselves. No new destination. Its evidence:
+
+| Scenario | Evidence |
+| --- | --- |
+| Disabled (either switch off), anonymous, invalid body or key | `AiRulesErrorIntegrationTest`, `AiRulesSuggestionDisabledIntegrationTest`, `AiDisabledIntegrationTest` for the main switch, and `AiCoreTest` for the shared admission: a fixed error with zero provider calls. This switch turns on no other use (`AiRulesErrorIntegrationTest`) |
+| Input | A request with a field for the rules in use, the item or the password is refused whole. An email address, a link, more than 1,000 characters or the data marker reaches no provider (`AiRulesErrorIntegrationTest`, and `PastedErrorTest` with the examples that `read-error.spec.ts` shares). Each adapter sends exactly the error in a delimited data block, with this use's own instruction (`OpenAiProviderTest`, `GeminiProviderTest`, `AnthropicProviderTest`, `ChatProviderTest`), a server of the operator's own included (`AiOwnServerIntegrationTest`) |
+| Item data | The page sends the provider's ID and the error, and nothing else, from an item with its own rules, address, username and password (`read-error.component.spec.ts`) |
+| Output | The strict fields of ADR-0039 §7 (`RulesFieldsTest`). Words in a symbol list, contradictions and values the form can't hold don't get through (`AiRulesErrorIntegrationTest`), and tidying the fields changes no rule in 50,000 random cases (`StatedRulesTidiedTest`) |
+| What the owner sees | The form filled in, and the changes, before anything applies (`read-error.component.spec.ts`) |
+| Logs | The T11 canary covers a pasted error, the rules read from it, a refused answer and a refused text at TRACE (`SecretCanaryLoggingHttpContract`) |
+| Live provider | None. The [success test](../../design/ai/fix-rules-success-test.md) needs the owner's key, and the page says that nobody has tested it |
+
 ## Context and observed source
 
 At `24727e837d771e247230f41e78ab17128f4ee1ec`, [ADR-0010](ADR-0010-ephemeral-byok-policy-explanation.md) governs authenticated, default-off explanation of one built-in policy. [AiExplanationService](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/AiExplanationService.java), [PolicyFacts](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/PolicyFacts.java) and [OpenAiProvider](../../../apps/manager-api/src/main/java/dev/keynest/manager/ai/OpenAiProvider.java) implement a scalar projection, request-scoped credential and fixed HTTPS destination. The [backend contract](../../api/policy-explanations.md) records mock tests and remaining live-provider verification. The Account settings explanation UI exists; it is not an agent gateway or policy-editing capability.

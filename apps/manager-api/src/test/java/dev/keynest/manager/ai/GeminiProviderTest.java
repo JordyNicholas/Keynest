@@ -415,6 +415,27 @@ class GeminiProviderTest {
       .isInstanceOf(IllegalArgumentException.class);
   }
 
+  /** ADR-0046 §4: the pasted error goes as the delimited block, with its own instruction and the same schema. */
+  @Test
+  void readRulesErrorSendsOnlyTheDelimitedTextAndReadsTheFields() throws Exception {
+    String text = "It can't be longer than 18 characters.";
+    handler = exchange -> respond(exchange, 200, part(RulesFieldsFor.json("maxlength: 18;")));
+    try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThat(provider.readRulesError(text, credential)).isEqualTo(RulesFieldsFor.rules("maxlength: 18;"));
+      var body = AiJson.MAPPER.readTree(requestBody.get());
+      assertThat(body.at("/systemInstruction/parts/0/text").textValue()).isEqualTo(RulesFields.ERROR_INSTRUCTIONS);
+      assertThat(body.at("/contents/0/parts/0/text").textValue())
+        .isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
+      assertThat(body.at("/generationConfig/responseJsonSchema"))
+        .isEqualTo(AiJson.MAPPER.valueToTree(RulesFields.schema()));
+      assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY);
+    }
+    handler = exchange -> respond(exchange, 200, part("{\"rules\":\"maxlength: 18;\"}"));
+    try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThatThrownBy(() -> provider.readRulesError(text, credential)).hasMessage("AI_INVALID_OUTPUT");
+    }
+  }
+
   /** ADR-0045 §4: the cleaned notice goes as the delimited block, with its own instruction and schema. */
   @Test
   void readBreachNoticeSendsOnlyTheDelimitedTextAndReadsTheFields() throws Exception {

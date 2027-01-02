@@ -33,8 +33,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /** ADR-0042 §4: the operator's own servers from the settings an operator writes to the answer a user gets. */
 @SpringBootTest(properties = {"keynest.ai.enabled=true", "keynest.ai.rules-suggest-enabled=true",
-  "keynest.ai.breach-helper-enabled=true", "KEYNEST_AI_PROVIDERS=gemini", "KEYNEST_AI_CUSTOM_1_NAME=Wrong",
-  "KEYNEST_AI_CUSTOM_1_URL=http://169.254.169.254/v1", "KEYNEST_AI_CUSTOM_1_MODEL=m",
+  "keynest.ai.breach-helper-enabled=true", "keynest.ai.rules-error-enabled=true", "KEYNEST_AI_PROVIDERS=gemini",
+  "KEYNEST_AI_CUSTOM_1_NAME=Wrong", "KEYNEST_AI_CUSTOM_1_URL=http://169.254.169.254/v1", "KEYNEST_AI_CUSTOM_1_MODEL=m",
   "KEYNEST_AI_CUSTOM_1_NETWORK=private", "KEYNEST_AI_CUSTOM_1_KEY=none", "KEYNEST_AI_CUSTOM_3_NAME=Rented server",
   "KEYNEST_AI_CUSTOM_3_URL=https://models.invalid/v1", "KEYNEST_AI_CUSTOM_3_MODEL=big-model",
   "KEYNEST_AI_CUSTOM_3_NETWORK=public", "KEYNEST_AI_CUSTOM_3_KEY=user"})
@@ -136,6 +136,30 @@ class AiOwnServerIntegrationTest {
     mvc.perform(post(ApiPaths.AI_RULES_SUGGEST).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
       .content(body.replace("}", ",\"savedKey\":true}"))).andExpect(status().isBadRequest());
     assertThat(CALLS).hasValue(1);
+  }
+
+  /** ADR-0046 §4 with a server that needs no key: the same checks, its own instruction and nothing but the error. */
+  @Test
+  void readsAWebsitesErrorWithoutAKey() throws Exception {
+    String text = "At least 10 characters with a number.";
+    String body = AiJson.MAPPER.writeValueAsString(Map.of("providerId", homeId(), "text", text));
+    mvc
+      .perform(post(ApiPaths.AI_RULES_READ_ERROR).header("Authorization", bearer)
+        .contentType(MediaType.APPLICATION_JSON).content(body.replace("number.", "number. See https://x.example/")))
+      .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("AI_INVALID_REQUEST"));
+    mvc
+      .perform(post(ApiPaths.AI_RULES_READ_ERROR).header("Authorization", bearer)
+        .header("X-Keynest-AI-Key", "synthetic-key").contentType(MediaType.APPLICATION_JSON).content(body))
+      .andExpect(status().isBadRequest());
+    assertThat(CALLS).hasValue(0);
+    mvc
+      .perform(post(ApiPaths.AI_RULES_READ_ERROR).header("Authorization", bearer)
+        .contentType(MediaType.APPLICATION_JSON).content(body))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.stated.minLength").value(10));
+    assertThat(CALLS).hasValue(1);
+    var sent = AiJson.MAPPER.readTree(LAST.get());
+    assertThat(sent.at("/messages/0/content").textValue()).startsWith(RulesFields.ERROR_INSTRUCTIONS);
+    assertThat(sent.at("/messages/1/content").textValue()).isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
   }
 
   /** ADR-0045 §4 with a server that needs no key: the same text check, and a request that carries a key is refused. */

@@ -137,7 +137,11 @@ flowchart TB
   **Check impact** count that uses no AI, and rules suggested from a site's
   text behind its own switch, `KEYNEST_AI_RULES_SUGGEST_ENABLED` (default
   `false`), whose success test passed narrowly on accuracy (16 of
-  20). The breach helper
+  20). When a website refuses a password, an AI provider can read its error to
+  fill in the form that corrects the rules
+  ([ADR-0046](docs/architecture/decisions/ADR-0046-fix-refused-rules.md)),
+  behind `KEYNEST_AI_RULES_ERROR_ENABLED` (default `false`) and not yet tested
+  with a real one; the form itself uses no AI. The breach helper
   ([ADR-0045](docs/architecture/decisions/ADR-0045-breach-helper.md)) finds the
   logins a breach affects without AI; an AI provider can read the company's
   email behind `KEYNEST_AI_BREACH_HELPER_ENABLED` (default `false`), not yet
@@ -314,6 +318,7 @@ unless browser cookie sessions are on. Full catalog:
 | `POST` | `/api/v1/vault/exports/download` | Authenticated `.keynest` file |
 | `POST` | `/api/v1/ai/policy/explain` | Optional; needs `KEYNEST_AI_ENABLED` and `X-Keynest-AI-Key` |
 | `POST` | `/api/v1/ai/rules/suggest` | Optional; needs both AI switches and `X-Keynest-AI-Key` |
+| `POST` | `/api/v1/ai/rules/read-error` | Optional; needs `KEYNEST_AI_ENABLED` and `KEYNEST_AI_RULES_ERROR_ENABLED` |
 | `POST` | `/api/v1/ai/breach/clean`, `/api/v1/ai/breach/read` | Optional; needs `KEYNEST_AI_ENABLED` and `KEYNEST_AI_BREACH_HELPER_ENABLED` |
 | `POST` | `/api/v1/account/password-policy/preview` | Impact counts for draft account rules; saves nothing |
 

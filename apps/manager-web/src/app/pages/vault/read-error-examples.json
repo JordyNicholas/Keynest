@@ -1,0 +1,36 @@
+{
+  "description": "Pasted errors that hold an email address or a link, and ones that don't (ADR-0046 §4). Keynest refuses the first kind before anything is sent. The server (PastedErrorTest) and Manager Web (read-error.spec.ts) both read this file, so their rules can't drift apart.",
+  "refused": [
+    "Hello pat@example.com, your password can't be longer than 18 characters.",
+    "The password for pat.lee+shop@mail.example.co.uk was not accepted.",
+    "PAT@EXAMPLE.COM: too short",
+    "pat_@example.com",
+    "Account <pat@example.com>",
+    "josé@exemplo.com.br não pode usar esta senha",
+    "pat＠example.com",
+    "pat@exa\u200bmple.com",
+    "Too long. See https://example.com/help",
+    "http://10.0.0.1/reset?token=abc",
+    "HTTPS://EXAMPLE.COM",
+    "See www.example.com for the rules.",
+    "Go to example.com/reset to start again.",
+    "Go to login.example.co.uk:8443/reset",
+    "example.com?token=abc",
+    "example.com#reset",
+    "exemplo.com.br/senha"
+  ],
+  "accepted": [
+    "Your password can't be longer than 18 characters.",
+    "acme.com needs 8 to 20 characters.",
+    "Is this your first password at acme.com?",
+    "Allowed symbols: !@#.$%/?:",
+    "Use letters, numbers and/or symbols.",
+    "May contain only these characters:A-Z, a-z, 0-9, @, ., _, -",
+    "Only A-Z a-z 0-9@._- are allowed",
+    "Use at least one of: a@, b#, c$",
+    "Must be 8-12 characters.Use a number.",
+    "Ratio 1/2 :// is odd",
+    "Error 400: bad password (code 12/34)",
+    "Invalid character: w.w.w"
+  ]
+}

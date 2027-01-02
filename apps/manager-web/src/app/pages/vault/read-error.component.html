@@ -1,0 +1,40 @@
+<div class="read-error" role="group" aria-labelledby="read-error-title">
+  <p id="read-error-title" class="read-error-title">Paste the website’s error <span class="optional">(optional)</span></p>
+  <p id="read-error-hint">An AI provider reads it and fills in the form below. Paste only the error, not the whole page.</p>
+  <label>The website’s error
+    <textarea #box name="siteError" rows="3" spellcheck="false" autocomplete="off" aria-describedby="read-error-hint" [attr.maxlength]="maxText"
+              placeholder="For example: Your password can’t be longer than 18 characters." [disabled]="busy()" (input)="error.set(null)"></textarea>
+  </label>
+  @if (ai.providers().length > 1) {
+    <label>AI provider
+      <select name="fixProvider" [disabled]="busy()" (change)="ai.choose($any($event.target).value)">
+        @if (!ai.chosen()) { <option value="" selected disabled>Choose a provider</option> }
+        @for (option of ai.providers(); track option.id) {
+          <option [value]="option.id" [selected]="option.id === ai.chosen()?.id">{{ option.name }}</option>
+        }
+      </select>
+    </label>
+  }
+  <form id="read-error-key" hidden autocomplete="off" (submit)="$event.preventDefault(); $event.stopPropagation()"></form>
+  @if (ai.chosen(); as provider) {
+    <kn-ai-provider-notice [provider]="provider" />
+    <p class="hint not-tested">Nobody has tested reading website errors with this provider and model yet, so check what it fills in.</p>
+    @if (savedKey(); as key) {
+      <kn-saved-key-note [key]="key" [disabled]="busy()" (another)="useAnotherKey()" />
+    } @else if (provider.needsKey) {
+      <label>Your {{ providerName() }} API key
+        <input #aiKey knProviderKey form="read-error-key" name="fixAiKey" aria-describedby="read-error-key-hint" [disabled]="busy()"
+               (keydown.enter)="$event.preventDefault(); $event.stopPropagation(); read()" />
+      </label>
+      @if (savedKeys.forChosen()) {
+        <button type="button" mat-stroked-button id="read-error-use-saved-key" [disabled]="busy()" (click)="useSavedKey()">Use your saved key</button>
+      }
+      <p id="read-error-key-hint" class="hint">Keynest uses your key for this one request and doesn’t keep it.</p>
+    }
+    <p class="hint what-is-sent">Only the text above goes to {{ providerName() }}{{ provider.needsKey ? ', with your key' : '' }}. Not this item’s rules, name,
+      address, username or password. If the error shows your name or anything else private, take it out first.</p>
+  }
+  <button #ask type="button" mat-stroked-button [disabled]="busy()" (click)="read()">Read the error</button>
+  <p role="status">{{ asking() ? 'Asking ' + providerName() + '…' : savedKeys.asking() && savedKey() ? 'Checking your saved key…' : '' }}</p>
+  @if (error(); as message) { <p class="read-error-problem" role="alert">{{ message }}</p> }
+</div>
