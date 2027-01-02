@@ -55,6 +55,11 @@ public class SecurityEventLogger {
     RUN_TOKEN_CREATE, RUN_TOKEN_REVOKE, RUN_TOKEN_USE,
     /** ADR-0044 §7: an AI agent approved, connected, ended and calling; never its input, answer, code or token. */
     AGENT_APPROVE, AGENT_CONNECT, AGENT_END, AGENT_CALL,
+    /**
+     * ADR-0047 §8: an agent run's helper started and ended, a task allowed, and an agent allowed to ask; never a helper's
+     * or a task's name, a command, a file, a login, a code or a token.
+     */
+    AGENT_HELPER_START, AGENT_HELPER_END, AGENT_TASK_ALLOW, AGENT_ASK_ALLOW,
     /** A scheduled master key rotation (ADR-0026 §3): not an HTTP request, so its status is 0. */
     KEYRING_ROTATION_SCHEDULED,
     /** A vault row differs from its owner's rollback anchor (ADR-0025): not an HTTP request, so its status is 0. */
@@ -134,16 +139,29 @@ public class SecurityEventLogger {
     if (!TransactionSynchronizationManager.isActualTransactionActive())
       throw new IllegalStateException("a run token event needs the transaction of its step");
     SecurityEvent event = SecurityEvent.runToken(UUID.randomUUID(), now(), action, accountId, runTokenId);
+    storeWithStep(event, " run_token_id=" + runTokenId);
+  }
+
+  /**
+   * ADR-0047 §8: a step of an agent run's setup, written like a run token's, so the step doesn't happen without its record.
+   * {@code status} is 0 when Keynest itself ended a helper's session. The connection goes to the row only.
+   */
+  public void recordAgentRunStep(Action action, int status, UUID accountId, UUID connection) {
+    if (!TransactionSynchronizationManager.isActualTransactionActive())
+      throw new IllegalStateException("an agent run event needs the transaction of its step");
+    storeWithStep(
+      SecurityEvent.agent(UUID.randomUUID(), now(), action, Outcome.SUCCESS, status, accountId, connection, null), "");
+  }
+
+  private void storeWithStep(SecurityEvent event, String extra) {
     if (store != null)
       store.writeNow(event);
     TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
       @Override
       public void afterCompletion(int status) {
         if (status == STATUS_COMMITTED)
-          LOG.info(
-            "security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={} "
-              + "run_token_id={}",
-            event.eventId(), event.occurredAt(), action, event.outcome(), event.httpStatus(), runTokenId);
+          LOG.info("security_event schema_version=1 event_id={} occurred_at={} action={} outcome={} http_status={}{}",
+            event.eventId(), event.occurredAt(), event.action(), event.outcome(), event.httpStatus(), extra);
       }
     });
   }

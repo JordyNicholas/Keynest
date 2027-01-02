@@ -2,6 +2,7 @@ package dev.keynest.manager.auth;
 
 import dev.keynest.manager.auth.csrf.BrowserCsrfState;
 import dev.keynest.manager.auth.secondfactor.SecondFactorService;
+import dev.keynest.manager.helper.HelperEndings;
 import dev.keynest.manager.runtoken.RunTokens;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -33,21 +34,23 @@ public final class BrowserSessionTransactions {
   private final SecondFactorService secondFactors;
   private final BrowserSessionLimits limits;
   private final RunTokens runTokens;
+  private final HelperEndings helpers;
   /** The bootstrap's lifetime (BrowserLifecycleFilter), and that of a second-factor challenge (ADR-0029 §3). */
   static final int BOOTSTRAP_SECONDS = 300;
 
   /** With the default browser session limits (30 minutes idle, 12 hours in all). */
   public BrowserSessionTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
     BrowserCsrfState csrf, Clock clock, PlatformTransactionManager manager, OwnerSessionProof proof,
-    SecondFactorService secondFactors, RunTokens runTokens) {
-    this(users, sessions, em, csrf, clock, manager, proof, secondFactors, runTokens,
+    SecondFactorService secondFactors, RunTokens runTokens, HelperEndings helpers) {
+    this(users, sessions, em, csrf, clock, manager, proof, secondFactors, runTokens, helpers,
       new BrowserSessionLimits(java.time.Duration.ofMinutes(30), java.time.Duration.ofHours(12)));
   }
 
   @org.springframework.beans.factory.annotation.Autowired
   public BrowserSessionTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
     BrowserCsrfState csrf, Clock clock, PlatformTransactionManager manager, OwnerSessionProof proof,
-    SecondFactorService secondFactors, RunTokens runTokens, BrowserSessionLimits limits) {
+    SecondFactorService secondFactors, RunTokens runTokens, HelperEndings helpers, BrowserSessionLimits limits) {
+    this.helpers = java.util.Objects.requireNonNull(helpers, "helpers");
     this.runTokens = java.util.Objects.requireNonNull(runTokens, "runTokens");
     this.limits = java.util.Objects.requireNonNull(limits, "limits");
     this.secondFactors = java.util.Objects.requireNonNull(secondFactors, "secondFactors");
@@ -187,6 +190,8 @@ public final class BrowserSessionTransactions {
       sessions.deleteSecondFactorChallenges(acting.ownerId());
       // ADR-0043 §5: a password change also ends the owner's run tokens.
       runTokens.endAll(acting.ownerId());
+      // ADR-0047 §7: and their helpers and every permission to ask for a run.
+      helpers.endAll(acting.ownerId());
       sessions.endAgentConnections(acting.ownerId(), clock.instant());
       em.flush();
       return Optional.of(create(acting.ownerId(), generateNonce, pending));

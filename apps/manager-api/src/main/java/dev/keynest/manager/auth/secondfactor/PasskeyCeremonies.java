@@ -66,13 +66,22 @@ final class PasskeyCeremonies {
    */
   Map<String, Object> issueRequest(UUID owner, PasskeyStore.Purpose purpose, byte[] boundTo, String passwordHash,
     Instant expiresAt) {
+    return issueRequest(owner, purpose, boundTo, passwordHash, expiresAt, null);
+  }
+
+  /**
+   * As above, for one exact content when {@code content}, its SHA-256 digest, isn't {@code null} (ADR-0047 §4). The
+   * device must then also check the person: a fingerprint, a face or a PIN.
+   */
+  Map<String, Object> issueRequest(UUID owner, PasskeyStore.Purpose purpose, byte[] boundTo, String passwordHash,
+    Instant expiresAt, byte[] content) {
     List<PasskeyStore.Passkey> passkeys = store.list(owner);
     if (passkeys.isEmpty())
       throw new SecondFactorFailure(SecondFactorFailure.Code.PASSKEY_NONE);
     store.deleteCeremonies(owner, purpose, boundTo);
-    byte[] challenge = issue(owner, purpose, boundTo, passwordHash, expiresAt);
+    byte[] challenge = issue(owner, purpose, boundTo, passwordHash, expiresAt, content);
     try {
-      return verifier.requestOptions(settings, challenge, passkeys);
+      return verifier.requestOptions(settings, challenge, passkeys, content != null);
     } finally {
       Arrays.fill(challenge, (byte) 0);
     }
@@ -86,7 +95,7 @@ final class PasskeyCeremonies {
     store.deleteCeremonies(owner, PasskeyStore.Purpose.REGISTER, boundTo);
     byte[] handle = userHandle(owner);
     byte[] challenge = issue(owner, PasskeyStore.Purpose.REGISTER, boundTo, passwordHash,
-      clock.instant().plusMillis(PasskeyVerifier.TIMEOUT_MILLIS));
+      clock.instant().plusMillis(PasskeyVerifier.TIMEOUT_MILLIS), null);
     try {
       return verifier.creationOptions(settings, challenge, handle, email, passkeys);
     } finally {
@@ -105,7 +114,7 @@ final class PasskeyCeremonies {
     } catch (PasskeyVerifier.Refused malformed) {
       throw new SecondFactorFailure(SecondFactorFailure.Code.PASSKEY_INVALID);
     }
-    if (!spend(owner, PasskeyStore.Purpose.REGISTER, boundTo, passwordHash, registration.challenge()))
+    if (!spend(owner, PasskeyStore.Purpose.REGISTER, boundTo, passwordHash, registration.challenge(), null))
       throw SecondFactorFailure.spent(SecondFactorFailure.Code.PASSKEY_INVALID);
     try {
       return verifier.verifyRegistration(settings, registration);
@@ -120,31 +129,54 @@ final class PasskeyCeremonies {
    * use. A counter that does not move forward is refused and recorded as its own event (a cloned key).
    */
   boolean verify(UUID owner, PasskeyStore.Purpose purpose, byte[] boundTo, String passwordHash, String json) {
+    return check(owner, purpose, boundTo, passwordHash, json, null) != Answer.WRONG;
+  }
+
+  /** What an answer for one exact content came to. */
+  enum Answer {
+    RIGHT, WRONG,
+    /** The right passkey, but the device didn't check the person, such as a security key without a PIN. */
+    PERSON_NOT_CHECKED
+  }
+
+  /**
+   * As {@link #verify}, for a challenge made for exactly {@code content} (ADR-0047 §4). Such a challenge works for no
+   * other content, and a step that has one never takes a challenge without it.
+   */
+  Answer verifyFor(UUID owner, PasskeyStore.Purpose purpose, byte[] boundTo, String passwordHash, String json,
+    byte[] content) {
+    return check(owner, purpose, boundTo, passwordHash, json, Objects.requireNonNull(content, "content"));
+  }
+
+  private Answer check(UUID owner, PasskeyStore.Purpose purpose, byte[] boundTo, String passwordHash, String json,
+    byte[] content) {
     if (!settings.enabled())
-      return false;
+      return Answer.WRONG;
     PasskeyVerifier.Assertion assertion;
     try {
       assertion = verifier.parseAssertion(json);
     } catch (PasskeyVerifier.Refused malformed) {
-      return false;
+      return Answer.WRONG;
     }
-    if (!spend(owner, purpose, boundTo, passwordHash, assertion.challenge()))
-      return false;
+    if (!spend(owner, purpose, boundTo, passwordHash, assertion.challenge(), content))
+      return Answer.WRONG;
     Optional<PasskeyStore.Passkey> passkey = store.findByCredential(owner, assertion.credentialId());
     Optional<byte[]> handle = store.userHandle(owner);
     if (passkey.isEmpty() || handle.isEmpty())
-      return false;
+      return Answer.WRONG;
     PasskeyVerifier.Use use;
     try {
       use = verifier.verifyAssertion(settings, assertion, passkey.orElseThrow(), handle.orElseThrow());
     } catch (PasskeyVerifier.Refused refused) {
       if (refused.reason() == PasskeyVerifier.Reason.COUNTER)
         events.record(SecurityEventLogger.Action.PASSKEY_COUNTER_REFUSED, 401, owner);
-      return false;
+      return Answer.WRONG;
     }
     PasskeyStore.Passkey used = passkey.orElseThrow();
-    return store.recordUse(owner, used.id(), use.signCount(), use.backedUp(),
-      used.uvInitialized() || use.userVerified(), clock.instant());
+    if (!store.recordUse(owner, used.id(), use.signCount(), use.backedUp(), used.uvInitialized() || use.userVerified(),
+      clock.instant()))
+      return Answer.WRONG;
+    return content == null || use.userVerified() ? Answer.RIGHT : Answer.PERSON_NOT_CHECKED;
   }
 
   /** Ends every open challenge of a browser session that is being replaced (ADR-0041 §5). */
@@ -152,9 +184,11 @@ final class PasskeyCeremonies {
     store.deleteCeremonies(owner, sessionBinding(sessionDigest));
   }
 
-  /** Finds, checks and deletes the owner's challenge; true only when it was live and for this step and binding. */
-  private boolean spend(UUID owner, PasskeyStore.Purpose purpose, byte[] boundTo, String passwordHash,
-    byte[] challenge) {
+  /**
+   * Finds, checks and deletes the owner's challenge; true only when it was live and for this step, binding and content.
+   */
+  private boolean spend(UUID owner, PasskeyStore.Purpose purpose, byte[] boundTo, String passwordHash, byte[] challenge,
+    byte[] content) {
     if (challenge == null || challenge.length != CHALLENGE_BYTES)
       return false;
     byte[] digest = sha256(challenge);
@@ -165,14 +199,14 @@ final class PasskeyCeremonies {
     PasskeyStore.Ceremony ceremony = found.orElseThrow();
     return ceremony.purpose() == purpose && MessageDigest.isEqual(ceremony.boundTo(), boundTo)
       && MessageDigest.isEqual(ceremony.passwordDigest(), passwordDigest(passwordHash))
-      && ceremony.expiresAt().isAfter(clock.instant());
+      && MessageDigest.isEqual(ceremony.contentDigest(), content) && ceremony.expiresAt().isAfter(clock.instant());
   }
 
-  private byte[] issue(UUID owner, PasskeyStore.Purpose purpose, byte[] boundTo, String passwordHash,
-    Instant expiresAt) {
+  private byte[] issue(UUID owner, PasskeyStore.Purpose purpose, byte[] boundTo, String passwordHash, Instant expiresAt,
+    byte[] content) {
     byte[] challenge = new byte[CHALLENGE_BYTES];
     random.nextBytes(challenge);
-    store.insertCeremony(sha256(challenge), owner, purpose, boundTo, passwordDigest(passwordHash), expiresAt);
+    store.insertCeremony(sha256(challenge), owner, purpose, boundTo, passwordDigest(passwordHash), expiresAt, content);
     return challenge;
   }
 

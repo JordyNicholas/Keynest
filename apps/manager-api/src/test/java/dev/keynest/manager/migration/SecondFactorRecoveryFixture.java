@@ -94,6 +94,26 @@ final class SecondFactorRecoveryFixture {
       sql.setBytes(4, bytes(64));
       sql.executeUpdate();
     }
+    // ADR-0047: a helper with its session, and an agent that may ask for runs. Both end, and the helper's name stays.
+    UUID helper = UUID.randomUUID();
+    UUID agent = UUID.randomUUID();
+    for (String insert : new String[]{
+      "INSERT INTO agent_helpers (owner_id,id,sealed_details,row_version,created_at) VALUES (?,?,?,1,CURRENT_TIMESTAMP)",
+      "INSERT INTO agent_helper_sessions (owner_id,helper_id,digest,sealed_details,kind,row_version,started_at,expires_at) "
+        + "VALUES (?,?,?,?,'SESSION',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '1' HOUR)",
+      "INSERT INTO agent_connections (owner_id,id,token_digest,client_id,name,scope,resource,return_address,approved_at,"
+        + "expires_at,code_expires_at,exchanged_at) VALUES (?,?,?,'c','n','s','r','a',CURRENT_TIMESTAMP,"
+        + "CURRENT_TIMESTAMP + INTERVAL '1' DAY,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+      "INSERT INTO agent_ask_permissions (owner_id,connection_id,sealed_details,row_version,allowed_at,expires_at) "
+        + "VALUES (?,?,?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '1' DAY)"})
+      try (var sql = db.prepareStatement(insert)) {
+        sql.setObject(1, owner);
+        sql.setObject(2, insert.contains("helper") ? helper : agent);
+        sql.setBytes(3, bytes(32));
+        if (sql.getParameterMetaData().getParameterCount() > 3)
+          sql.setBytes(4, bytes(64));
+        sql.executeUpdate();
+      }
     for (String transport : new String[]{"BEARER", "BROWSER_COOKIE"}) {
       String digest = SessionTokenDigest.digest(UUID.randomUUID().toString());
       try (var sql = db.prepareStatement("INSERT INTO auth_sessions (id,user_id,token_digest,created_at,expires_at,"
@@ -126,7 +146,7 @@ final class SecondFactorRecoveryFixture {
 
   /**
    * Rows that belong to the owner: second factor, recovery codes, challenges, sessions, browser CSRF bindings, passkeys,
-   * passkey challenges, saved AI provider keys and their confirmations, run tokens.
+   * passkey challenges, saved AI provider keys and their confirmations, run tokens, helpers, helper sessions, agents that may ask.
    */
   static int[] rows(Connection db, UUID owner) throws SQLException {
     return new int[]{count(db, "SELECT COUNT(*) FROM account_second_factor WHERE owner_id = ?", owner),
@@ -138,7 +158,10 @@ final class SecondFactorRecoveryFixture {
       count(db, "SELECT COUNT(*) FROM passkey_ceremonies WHERE owner_id = ?", owner),
       count(db, "SELECT COUNT(*) FROM account_ai_keys WHERE owner_id = ?", owner),
       count(db, "SELECT COUNT(*) FROM browser_session_ai_confirmations WHERE owner_id = ?", owner),
-      count(db, "SELECT COUNT(*) FROM run_tokens WHERE owner_id = ?", owner)};
+      count(db, "SELECT COUNT(*) FROM run_tokens WHERE owner_id = ?", owner),
+      count(db, "SELECT COUNT(*) FROM agent_helpers WHERE owner_id = ?", owner),
+      count(db, "SELECT COUNT(*) FROM agent_helper_sessions WHERE owner_id = ?", owner),
+      count(db, "SELECT COUNT(*) FROM agent_ask_permissions WHERE owner_id = ?", owner)};
   }
 
   /** Marks the owner's CSRF binding without a join through auth_sessions, so the count shows whether the cascade ran. */
@@ -147,11 +170,11 @@ final class SecondFactorRecoveryFixture {
   }
 
   static int[] seeded() {
-    return new int[]{1, 3, 1, 2, 1, 1, 1, 1, 1, 1};
+    return new int[]{1, 3, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1};
   }
 
   static int[] removed() {
-    return new int[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    return new int[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0};
   }
 
   static int users(Connection db) throws SQLException {

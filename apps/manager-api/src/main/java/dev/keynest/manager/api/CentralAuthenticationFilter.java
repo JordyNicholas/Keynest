@@ -79,6 +79,14 @@ public class CentralAuthenticationFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
       return;
     }
+    if (access == RouteAccessCatalog.Access.HELPER) {
+      // ADR-0047 §6: only HelperGateFilter, which ran before, can have set the session. It never becomes an owner here.
+      if (HelperGateFilter.presented(request).isEmpty())
+        refuse(response, path.value());
+      else
+        chain.doFilter(request, response);
+      return;
+    }
     var headers = Collections.list(request.getHeaders(HttpHeaders.AUTHORIZATION));
     if (access == RouteAccessCatalog.Access.OPTIONAL_BEARER && headers.isEmpty()) {
       // #413 slice 6: an optional-owner tool uses the browser session only when its CSRF header is sent; a cookie

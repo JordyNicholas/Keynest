@@ -1,6 +1,7 @@
 package dev.keynest.manager.vault;
 
 import dev.keynest.manager.ai.SavedAiKeys;
+import dev.keynest.manager.helper.HelperEndings;
 import dev.keynest.manager.runtoken.RunTokens;
 import dev.keynest.manager.auth.secondfactor.SecondFactorKeys;
 
@@ -33,9 +34,11 @@ public class VaultSealMigrator {
   private final SecondFactorKeys secondFactors;
   private final SavedAiKeys savedAiKeys;
   private final RunTokens runTokens;
+  private final HelperEndings helpers;
 
   public VaultSealMigrator(VaultItemRepository items, UserAccountRepository users, VaultService vault, VaultKeys keys,
-    SecondFactorKeys secondFactors, SavedAiKeys savedAiKeys, RunTokens runTokens) {
+    SecondFactorKeys secondFactors, SavedAiKeys savedAiKeys, RunTokens runTokens, HelperEndings helpers) {
+    this.helpers = helpers;
     this.runTokens = runTokens;
     this.savedAiKeys = savedAiKeys;
     this.secondFactors = secondFactors;
@@ -143,6 +146,8 @@ public class VaultSealMigrator {
     named.addAll(savedAiKeys.dataKeyIdsOf(userId));
     // And what the owner's run tokens cover (ADR-0043 §3).
     named.addAll(runTokens.dataKeyIdsOf(userId));
+    // And everything agent runs keep for the owner (ADR-0047 §5).
+    named.addAll(helpers.dataKeyIdsOf(userId));
     int deleted = 0;
     Set<String> unused = new HashSet<>();
     for (String dataKeyId : retiring) {

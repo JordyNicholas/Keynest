@@ -36,7 +36,9 @@ public class RouteAccessCatalog {
     /** ADR-0043 §4: a run token and nothing else; never a session, a cookie or a browser page. */
     RUN_TOKEN,
     /** ADR-0044: a connected agent's token and nothing else, proven by {@link AgentGateFilter}. */
-    AGENT
+    AGENT,
+    /** ADR-0047 §6: a helper's session and nothing else, let in by {@link HelperGateFilter}. */
+    HELPER
   }
   public record Route(String method, String pattern, Class<?> controller, String handler, Access access) {
     public Route {
@@ -163,7 +165,21 @@ public class RouteAccessCatalog {
       Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_AGENTS_ADDED, AgentAccountController.class, "add", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.ACCOUNT_AGENT_ADDED_REMOVE, AgentAccountController.class, "remove",
-      Access.AUTHENTICATED));
+      Access.AUTHENTICATED),
+    // ADR-0047: the setup for agent runs. HelperGateFilter answers 404 on all of these while agent runs are off. A start
+    // code proves itself; the other helper routes take a helper's session and nothing else.
+    new Route("GET", ApiPaths.ACCOUNT_AGENT_RUNS, AgentRunController.class, "list", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_AGENT_RUNS_OPTIONS, AgentRunController.class, "options", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_HELPERS_START, AgentRunController.class, "start", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_HELPER_REMOVE, AgentRunController.class, "remove", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_TASK_ALLOW, AgentRunController.class, "allowTask", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_TASK_DISALLOW, AgentRunController.class, "disallowTask", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_ASKING_ALLOW, AgentRunController.class, "allowAsking", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.ACCOUNT_ASKING_DISALLOW, AgentRunController.class, "disallowAsking",
+      Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.HELPER_SESSION, HelperController.class, "session", Access.PUBLIC),
+    new Route("POST", ApiPaths.HELPER_TASKS, HelperController.class, "tasks", Access.HELPER),
+    new Route("POST", ApiPaths.HELPER_END, HelperController.class, "end", Access.HELPER));
   private static final Map<Route, org.springframework.web.util.pattern.PathPattern> PATTERNS = ROUTES.stream()
     .collect(Collectors.toUnmodifiableMap(Function.identity(),
       route -> PathPatternParser.defaultInstance.parse(route.pattern())));
@@ -232,7 +248,12 @@ public class RouteAccessCatalog {
     // Connected AI agents (ADR-0044 §2): approving takes fresh proof; no route returns a token to a browser.
     "GET " + ApiPaths.ACCOUNT_AGENTS, "POST " + ApiPaths.ACCOUNT_AGENTS_CHECK,
     "POST " + ApiPaths.ACCOUNT_AGENTS_APPROVE, "POST " + ApiPaths.ACCOUNT_AGENT_DISCONNECT,
-    "POST " + ApiPaths.ACCOUNT_AGENTS_ADDED, "POST " + ApiPaths.ACCOUNT_AGENT_ADDED_REMOVE);
+    "POST " + ApiPaths.ACCOUNT_AGENTS_ADDED, "POST " + ApiPaths.ACCOUNT_AGENT_ADDED_REMOVE,
+    // Agent runs (ADR-0047 §4): each step that gives access takes a passkey made for exactly that step.
+    "GET " + ApiPaths.ACCOUNT_AGENT_RUNS, "POST " + ApiPaths.ACCOUNT_AGENT_RUNS_OPTIONS,
+    "POST " + ApiPaths.ACCOUNT_HELPERS_START, "POST " + ApiPaths.ACCOUNT_HELPER_REMOVE,
+    "POST " + ApiPaths.ACCOUNT_TASK_ALLOW, "POST " + ApiPaths.ACCOUNT_TASK_DISALLOW,
+    "POST " + ApiPaths.ACCOUNT_ASKING_ALLOW, "POST " + ApiPaths.ACCOUNT_ASKING_DISALLOW);
 
   /**
    * Filter-side check before routing: eligible only when every catalog route this request could match is eligible, so

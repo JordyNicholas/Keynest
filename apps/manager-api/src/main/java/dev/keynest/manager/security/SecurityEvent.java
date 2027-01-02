@@ -51,7 +51,7 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
   /** ADR-0044 §7: the only agent tools, and the actions that may name a connection. */
   static final Set<String> AGENT_TOOLS = Set.of("keynest_builtin_rules", "keynest_website_rules", "keynest_status");
   private static final Set<Action> AGENT = Set.of(Action.AGENT_APPROVE, Action.AGENT_CONNECT, Action.AGENT_END,
-    Action.AGENT_CALL);
+    Action.AGENT_CALL, Action.AGENT_ASK_ALLOW);
   private static final Set<Action> JOBS = Set.of(Action.KEYRING_ROTATION_SCHEDULED, Action.VAULT_ANCHOR_MISMATCH,
     Action.VAULT_ANCHOR_REANCHOR, Action.VAULT_ANCHOR_COMPACTION);
 
@@ -61,8 +61,9 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     Objects.requireNonNull(action, "action");
     Objects.requireNonNull(outcome, "outcome");
     boolean job = JOBS.contains(action);
-    // Keynest itself ends some agent connections: no HTTP status, but an owner and a connection.
-    boolean ownEnding = action == Action.AGENT_END && httpStatus == 0;
+    // Keynest itself ends some agent connections and helper sessions: no HTTP status, but an owner, and for an agent a
+    // connection.
+    boolean ownEnding = (action == Action.AGENT_END || action == Action.AGENT_HELPER_END) && httpStatus == 0;
     if (!ownEnding && (job ? httpStatus != 0 : httpStatus < 100 || httpStatus > 599))
       throw new IllegalArgumentException("HTTP status does not fit the action");
     if (job && accountId != null)
@@ -78,7 +79,7 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     if (runTokenId != null && !RUN_TOKENS.contains(action))
       throw new IllegalArgumentException("only a run token event has a run token ID");
     if (agentConnection != null && (!AGENT.contains(action) || accountId == null)
-      || ownEnding && agentConnection == null)
+      || action == Action.AGENT_END && ownEnding && agentConnection == null || ownEnding && accountId == null)
       throw new IllegalArgumentException("only an agent event names a connection, together with its owner");
     if (agentTool != null && (action != Action.AGENT_CALL || !AGENT_TOOLS.contains(agentTool)))
       throw new IllegalArgumentException("only an agent's call names a tool, from a fixed list");

@@ -30,6 +30,9 @@ DELETE FROM account_recovery_codes WHERE owner_id = (SELECT id FROM second_facto
 DELETE FROM account_second_factor WHERE owner_id = (SELECT id FROM second_factor_reset);
 -- ADR-0043 §5: what signs the owner out everywhere also ends their run tokens.
 DELETE FROM run_tokens WHERE owner_id = (SELECT id FROM second_factor_reset);
+-- ADR-0047 §7: and the sessions of their helpers and every permission for an agent to ask for a run.
+DELETE FROM agent_helper_sessions WHERE owner_id = (SELECT id FROM second_factor_reset);
+DELETE FROM agent_ask_permissions WHERE owner_id = (SELECT id FROM second_factor_reset);
 -- Bearer and browser sessions; browser CSRF bindings follow by cascade.
 DELETE FROM auth_sessions WHERE user_id = (SELECT id FROM second_factor_reset);
 COMMIT;

@@ -274,7 +274,8 @@ abstract class BrowserPasswordReplacementContract {
     var limited = new BrowserSessionTransactions(users, sessions, em,
       ReplacementCsrfFixture.oneSession(source, manager, clock), clock, manager, proof,
       org.mockito.Mockito.mock(dev.keynest.manager.auth.secondfactor.SecondFactorService.class),
-      org.mockito.Mockito.mock(dev.keynest.manager.runtoken.RunTokens.class));
+      org.mockito.Mockito.mock(dev.keynest.manager.runtoken.RunTokens.class),
+      org.mockito.Mockito.mock(dev.keynest.manager.helper.HelperEndings.class));
     var service = new PasswordChangeService(auth, passwords, legacy, proof, limited);
     var made = new AtomicReference<char[]>();
     assertThat(status(() -> service.changeBrowser(browser, password.toCharArray(), next.toCharArray(), nonce(made))))

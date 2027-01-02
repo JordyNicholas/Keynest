@@ -20,6 +20,7 @@ import org.testcontainers.utility.DockerImageName;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -97,7 +98,7 @@ class PostgresRestoreIntegrationTest {
       try (ConfigurableApplicationContext restored = startManager(RESTORED_DB, keyHex)) {
         JdbcTemplate jdbc = restored.getBean(JdbcTemplate.class);
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class)).isEqualTo(RESTORED_DB);
-        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("35");
+        assertThat(restored.getBean(Flyway.class).info().current().getVersion().getVersion()).isEqualTo("36");
         restored.getBean(Flyway.class).validate();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions", Long.class)).isEqualTo(1L);
@@ -169,6 +170,20 @@ class PostgresRestoreIntegrationTest {
           token.setBytes(4, new byte[64]);
           assertThat(token.executeUpdate()).isOne();
         }
+        // Nor a helper's session or a task its owner may no longer allow (ADR-0047 §7).
+        UUID helper = UUID.randomUUID();
+        for (String insert : List.of(
+          "INSERT INTO agent_helpers (owner_id, id, sealed_details, row_version, created_at) VALUES (?, ?, ?, 1, now())",
+          "INSERT INTO agent_helper_sessions (owner_id, helper_id, sealed_details, kind, digest, row_version, started_at, "
+            + "expires_at) VALUES (?, ?, ?, 'SESSION', '\\x01', 1, now(), now() + interval '1 hour')",
+          "INSERT INTO agent_tasks (owner_id, helper_id, sealed_details, id, state, row_version, reported_at, allowed_at) "
+            + "VALUES (?, ?, ?, gen_random_uuid(), 'ALLOWED', 1, now(), now())"))
+          try (var row = db.prepareStatement(insert)) {
+            row.setObject(1, session.userId());
+            row.setObject(2, helper);
+            row.setBytes(3, new byte[64]);
+            assertThat(row.executeUpdate()).isOne();
+          }
       }
       String recovery;
       try (var input = getClass().getResourceAsStream("/recovery/invalidate-restored-authority.sql")) {
@@ -186,6 +201,9 @@ class PostgresRestoreIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM second_factor_challenges", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_ai_keys", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM run_tokens", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_helper_sessions", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_tasks", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_ask_permissions", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_bootstraps", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_sessions", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM browser_csrf_clients", Long.class)).isEqualTo(1L);

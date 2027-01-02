@@ -68,6 +68,11 @@ public class SecurityEventFilter extends OncePerRequestFilter {
   private static final Map<PathPattern, Action> AGENT_ROUTES = Map.of(route(ApiPaths.MCP), Action.AGENT_CALL,
     route(ApiPaths.AGENTS_TOKEN), Action.AGENT_CONNECT, route(ApiPaths.ACCOUNT_AGENTS_APPROVE), Action.AGENT_APPROVE,
     route(ApiPaths.AGENTS_REVOKE), Action.AGENT_END, route(ApiPaths.ACCOUNT_AGENT_DISCONNECT), Action.AGENT_END);
+  /** ADR-0047 §8: a success of these wrote its own event with its step; what they refuse is recorded here. */
+  private static final Map<PathPattern, Action> AGENT_RUN_ROUTES = Map.of(route(ApiPaths.ACCOUNT_AGENT_RUNS_OPTIONS),
+    Action.PASSKEY_CHECK, route(ApiPaths.ACCOUNT_HELPERS_START), Action.AGENT_HELPER_START,
+    route(ApiPaths.HELPER_SESSION), Action.AGENT_HELPER_START, route(ApiPaths.ACCOUNT_TASK_ALLOW),
+    Action.AGENT_TASK_ALLOW, route(ApiPaths.ACCOUNT_ASKING_ALLOW), Action.AGENT_ASK_ALLOW);
   /** ADR-0044 §7: the connection an agent route found, and the tool of a call that is to be recorded. */
   static final String AGENT = SecurityEventFilter.class.getName() + ".agent";
   static final String AGENT_TOOL = SecurityEventFilter.class.getName() + ".agentTool";
@@ -87,8 +92,11 @@ public class SecurityEventFilter extends OncePerRequestFilter {
     request.removeAttribute(STORED);
     request.removeAttribute(AGENT);
     request.removeAttribute(AGENT_TOOL);
-    Action agentAction = agentAction(request);
-    Action action = agentAction != null ? agentAction : action(request.getMethod(), request.getRequestURI());
+    Action agentAction = matched(request, AGENT_ROUTES);
+    Action runAction = agentAction != null ? null : matched(request, AGENT_RUN_ROUTES);
+    Action action = agentAction != null
+      ? agentAction
+      : runAction != null ? runAction : action(request.getMethod(), request.getRequestURI());
     if (action == null) {
       chain.doFilter(request, response);
       return;
@@ -112,6 +120,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
           Map<?, ?> aiCall = request.getAttribute(SecurityEventLogger.AI_CALL) instanceof Map<?, ?> call ? call : null;
           int status = completed ? response.getStatus() : 500;
           boolean stored = Boolean.TRUE.equals(request.getAttribute(STORED)) && status >= 200 && status < 300;
+          // With agent runs off (404) nothing is an event.
+          stored |= runAction != null && status == 404 && actor == null;
           if (agentAction != null)
             agentEvent(request, action, status, actor);
           else if (aiResult == null && aiCall == null && !stored)
@@ -159,12 +169,12 @@ public class SecurityEventFilter extends OncePerRequestFilter {
     return PathPatternParser.defaultInstance.parse(pattern);
   }
 
-  private static Action agentAction(HttpServletRequest request) {
+  private static Action matched(HttpServletRequest request, Map<PathPattern, Action> routes) {
     if (!"POST".equals(request.getMethod()))
       return null;
     PathContainer path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication();
-    return AGENT_ROUTES.entrySet().stream().filter(entry -> entry.getKey().matches(path)).map(Map.Entry::getValue)
-      .findFirst().orElse(null);
+    return routes.entrySet().stream().filter(entry -> entry.getKey().matches(path)).map(Map.Entry::getValue).findFirst()
+      .orElse(null);
   }
 
   private static Action action(String method, String path) {

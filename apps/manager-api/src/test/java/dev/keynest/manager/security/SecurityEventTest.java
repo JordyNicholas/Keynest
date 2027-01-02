@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -61,6 +62,30 @@ class SecurityEventTest {
     assertThatThrownBy(
       () -> SecurityEvent.request(ID, now, Action.KEYRING_ROTATION_SCHEDULED, Outcome.OTHER, 200, null))
       .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  /** ADR-0047 §8: Keynest itself can end a helper's session, and letting an agent ask names its connection. */
+  @Test
+  void anAgentRunsSetupEventsNameTheirOwnerAndOnlyAskingNamesAConnection() {
+    Instant now = Instant.now();
+    for (Action action : List.of(Action.AGENT_HELPER_START, Action.AGENT_TASK_ALLOW)) {
+      assertThat(SecurityEvent.agent(ID, now, action, Outcome.SUCCESS, 200, ID, null, null).accountId()).isEqualTo(ID);
+      assertThatThrownBy(() -> SecurityEvent.agent(ID, now, action, Outcome.SUCCESS, 0, ID, null, null))
+        .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> SecurityEvent.agent(ID, now, action, Outcome.SUCCESS, 200, ID, ID, null))
+        .isInstanceOf(IllegalArgumentException.class);
+    }
+    assertThat(SecurityEvent.agent(ID, now, Action.AGENT_HELPER_END, Outcome.SUCCESS, 0, ID, null, null).httpStatus())
+      .isZero();
+    assertThatThrownBy(
+      () -> SecurityEvent.agent(ID, now, Action.AGENT_HELPER_END, Outcome.SUCCESS, 0, null, null, null))
+      .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> SecurityEvent.agent(ID, now, Action.AGENT_END, Outcome.SUCCESS, 0, ID, null, null))
+      .isInstanceOf(IllegalArgumentException.class);
+    assertThat(SecurityEvent.agent(ID, now, Action.AGENT_ASK_ALLOW, Outcome.SUCCESS, 200, ID, ID, null).accountId())
+      .isEqualTo(ID);
+    assertThatThrownBy(() -> new SecurityEventLogger(null).recordAgentRunStep(Action.AGENT_TASK_ALLOW, 200, ID, null))
+      .isInstanceOf(IllegalStateException.class);
   }
 
   /** ADR-0039 follow-up: only the two AI actions carry a result, and only one from the fixed list. */

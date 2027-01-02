@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth;
 
+import dev.keynest.manager.helper.HelperEndings;
 import dev.keynest.manager.runtoken.RunTokens;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -16,9 +17,11 @@ public class PasswordChangeTransactions {
   private final AuthSessionRepository sessions;
   private final EntityManager em;
   private final RunTokens runTokens;
+  private final HelperEndings helpers;
 
   public PasswordChangeTransactions(UserAccountRepository users, AuthSessionRepository sessions, EntityManager em,
-    RunTokens runTokens) {
+    RunTokens runTokens, HelperEndings helpers) {
+    this.helpers = helpers;
     this.runTokens = runTokens;
     this.users = users;
     this.sessions = sessions;
@@ -40,6 +43,8 @@ public class PasswordChangeTransactions {
     sessions.deleteSecondFactorChallenges(owner);
     // ADR-0043 §5: what signs the owner out elsewhere also ends their run tokens.
     runTokens.endAll(owner);
+    // ADR-0047 §7: and their helpers and every permission to ask for a run.
+    helpers.endAll(owner);
     sessions.endAgentConnections(owner, Instant.now());
     var replacement = AuthSessionIssuer.issue(current, sessions);
     em.flush();

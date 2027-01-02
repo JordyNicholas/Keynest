@@ -32,7 +32,8 @@ import org.springframework.http.HttpMethod;
   "keynest.login-throttle.failure-limit=50", "keynest.browser-session.enabled=true",
   "keynest.browser-session.origin=https://keynest.example", "keynest.browser-session.lifetime=7d",
   "keynest.browser-session.idle-timeout=8h", "keynest.run-tokens.enabled=true", "keynest.ai.enabled=true",
-  "keynest.ai.saved-keys-enabled=true", "keynest.agent-tools.enabled=true"})
+  "keynest.ai.saved-keys-enabled=true", "keynest.agent-tools.enabled=true", "keynest.agent-runs.enabled=true",
+  "keynest.agent-runs.unreviewed=made-up-logins-only"})
 @AutoConfigureMockMvc
 abstract class RunTokenHttpContract extends RunTokenHttpSupport {
   private static final String OTHER = "mN7&pQ8*rS9!tU2@vW3#";

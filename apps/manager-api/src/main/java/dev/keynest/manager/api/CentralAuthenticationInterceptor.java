@@ -64,6 +64,12 @@ public class CentralAuthenticationInterceptor implements HandlerInterceptor {
         throw deny(response);
       return true;
     }
+    if (route.access() == RouteAccessCatalog.Access.HELPER) {
+      noStore(response);
+      if (HelperGateFilter.presented(request).isEmpty())
+        throw deny(response);
+      return true;
+    }
     var headers = Collections.list(request.getHeaders(HttpHeaders.AUTHORIZATION));
     if (route.access() == RouteAccessCatalog.Access.OPTIONAL_BEARER && headers.isEmpty())
       return true;

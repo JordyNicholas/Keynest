@@ -12,4 +12,6 @@ DELETE FROM account_ai_keys WHERE owner_id IN (SELECT id FROM users WHERE LOWER(
 DELETE FROM account_recovery_codes WHERE owner_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));
 DELETE FROM account_second_factor WHERE owner_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));
 DELETE FROM run_tokens WHERE owner_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));
+DELETE FROM agent_helper_sessions WHERE owner_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));
+DELETE FROM agent_ask_permissions WHERE owner_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));
 DELETE FROM auth_sessions WHERE user_id IN (SELECT id FROM users WHERE LOWER(email) = LOWER(@owner_email));

@@ -1,5 +1,6 @@
 package dev.keynest.manager.auth.secondfactor;
 
+import dev.keynest.manager.helper.HelperEndings;
 import dev.keynest.manager.runtoken.RunTokens;
 import java.time.Clock;
 import java.time.Instant;
@@ -39,9 +40,11 @@ public class PasskeyService {
   private final JdbcTemplate jdbc;
   private final Clock clock;
   private final RunTokens runTokens;
+  private final HelperEndings helpers;
 
   PasskeyService(SecondFactorService secondFactors, PasskeyCeremonies ceremonies, PasskeyStore store,
-    PasskeySettings settings, JdbcTemplate jdbc, Clock clock, RunTokens runTokens) {
+    PasskeySettings settings, JdbcTemplate jdbc, Clock clock, RunTokens runTokens, HelperEndings helpers) {
+    this.helpers = helpers;
     this.runTokens = runTokens;
     this.secondFactors = secondFactors;
     this.ceremonies = ceremonies;
@@ -144,6 +147,9 @@ public class PasskeyService {
       if (store.required(owner) && store.count(owner) <= 1)
         throw new SecondFactorFailure(PASSKEY_LAST_REQUIRED);
       store.delete(owner, id);
+      // ADR-0047 §7: without a passkey there is no one to approve a run.
+      if (store.count(owner) == 0)
+        helpers.endAll(owner);
       secondFactors.endAiKeyConfirmations(owner);
       return null;
     });
@@ -178,6 +184,8 @@ public class PasskeyService {
         jdbc.update("DELETE FROM auth_sessions WHERE user_id = ? AND token_digest <> ?", owner, sessionDigest);
         // ADR-0043 §5: and the owner's run tokens.
         runTokens.endAll(owner);
+        // ADR-0047 §7: and their helpers and permissions to ask.
+        helpers.endAll(owner);
       }
       // After the sessions, the order in which the cleanup of expired sessions reaches both tables.
       secondFactors.endAiKeyConfirmations(owner);

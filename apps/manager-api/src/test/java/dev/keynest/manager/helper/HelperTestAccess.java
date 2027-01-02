@@ -1,0 +1,66 @@
+package dev.keynest.manager.helper;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.context.ApplicationContext;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Lets tests take a step without a passkey, and run what a start and the clean-up job do when they choose. */
+public final class HelperTestAccess {
+  private HelperTestAccess() {
+  }
+
+  /** What a start of the application does before it accepts requests. */
+  public static void start(ApplicationContext context) {
+    context.getBean(HelperMaintenance.class).afterPropertiesSet();
+  }
+
+  /** The clean-up, without its lease. */
+  public static void clean(ApplicationContext context) {
+    context.getBean(HelperEndings.class).removeOver();
+  }
+
+  /** A started helper's session, under the key the server writes with now. */
+  public static String started(ApplicationContext context, UUID owner, String name) {
+    var helpers = context.getBean(Helpers.class);
+    String code = confirmed(context, owner, () -> helpers.start(owner, null, name)).code();
+    return helpers.exchange(code).orElseThrow().session();
+  }
+
+  /** Reports one task and allows it with this login. */
+  public static void allowed(ApplicationContext context, UUID owner, String session, String task, UUID login) {
+    byte[] digest = Helpers.digestOf(session).orElseThrow();
+    var tasks = context.getBean(HelperTasks.class);
+    var entry = new TaskEntry(task, "/bin/true", List.of(), "/", List.of("A"), List.of(), 1);
+    context.getBean(Helpers.class).during(digest, caller -> tasks.report(caller, List.of(entry))).orElseThrow();
+    var shown = tasks.list(owner).getFirst();
+    confirmed(context, owner, () -> tasks.allow(owner, shown.id(), shown.version(), Map.of("A", login)));
+  }
+
+  /** What a request with this session would find: its task's state, or empty when the session is refused. */
+  public static Optional<Map<String, String>> used(ApplicationContext context, String session) {
+    byte[] digest = Helpers.digestOf(session).orElseThrow();
+    var tasks = context.getBean(HelperTasks.class);
+    return context.getBean(Helpers.class).during(digest, caller -> {
+      Map<String, String> states = new java.util.TreeMap<>();
+      tasks.list(caller.owner())
+        .forEach(task -> states.put(task.entry() == null ? "?" : task.entry().name(), task.state()));
+      return states;
+    });
+  }
+
+  private static <T> T confirmed(ApplicationContext context, UUID owner, Supplier<Confirmable<T>> step) {
+    return new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).execute(status -> {
+      if (!context.getBean(HelperStore.class).lockOwner(owner))
+        throw new IllegalStateException("no such owner");
+      var ready = step.get();
+      if (ready.refusal() != null)
+        throw new IllegalStateException(ready.refusal().name());
+      return ready.step().get();
+    });
+  }
+}

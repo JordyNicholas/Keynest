@@ -741,7 +741,7 @@ class KeyringOperationsTest {
     public Compromised compromise(java.time.Instant now) {
       int saved = savedAiKeys;
       savedAiKeys = 0;
-      return new Compromised(retire(KeyringCodes.ALL, now), saved, 0);
+      return new Compromised(retire(KeyringCodes.ALL, now), saved, 0, 0);
     }
   }
 
