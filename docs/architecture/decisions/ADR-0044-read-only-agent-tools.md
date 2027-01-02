@@ -8,7 +8,7 @@ It amends [ADR-0020](ADR-0020-agent-trust-boundaries.md), [ADR-0027](ADR-0027-sh
 
 **Owner decision, December 31, 2026 (D44).** The maintainer put three numbered decisions to the owner. The second was to accept and merge this design: an agent could ask Keynest for password rules, never for anything in the Vault, and Keynest would use its own small approval code, with an independent security review before it guards a login. The owner answered: "Yes to all three". That short question didn't spell out that agents may look up websites' published rules (§1). The design did, and the owner was told so in a message of its own right after the answer. The owner can still take that part out.
 
-**Amended by [ADR-0047](ADR-0047-agent-access-you-approve.md) (owner decision D48, January 2, 2027), once it is built.** Three more tools let an agent ask for a run of a task the owner allowed, and see how it ended. Their answers hold task names the owner typed for agents, and one of them creates a request. Asking is a permission the owner adds to a connection in Manager Web, only for an agent on a computer. The review still comes before the approval code guards a real login.
+**Amended by [ADR-0047](ADR-0047-agent-access-you-approve.md) (owner decision D48, January 2, 2027), once it is built.** Three more tools let an agent ask for a run of a task the owner allowed, and see how it ended. Their answers hold task names the owner typed for agents, and one of them creates a request. Asking is a permission the owner adds to a connection in Manager Web, only for an agent on a computer. The independent review comes before the first real login, no longer before step 5 uses the approval code at all (§6, §9): building and trying with made-up logins comes first.
 
 ## Summary
 

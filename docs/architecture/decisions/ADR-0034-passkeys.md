@@ -14,7 +14,7 @@
 
 **Amended by [ADR-0043](ADR-0043-keynest-run.md) (owner decision D43, December 31, 2026).** §5 gains one more purpose, making a run token.
 
-**Amended by [ADR-0047](ADR-0047-agent-access-you-approve.md) (owner decision D48, January 2, 2027), once it is built.** For agent access only, a passkey alone confirms a step, without the password again, in a session that was already given the password and a second step. This is an exception to point 1 of D33. There the check of the person is required, and each challenge is bound to the exact thing it confirms. §5 gains four purposes.
+**Amended by [ADR-0047](ADR-0047-agent-access-you-approve.md) (owner decision D48, January 2, 2027), once it is built.** For agent access only, a passkey alone confirms a step, without the password again, in a session that was already given the password and a second step. This is an exception to point 1 of D33; the owner's question didn't spell that part out, as ADR-0047's Status says. There the check of the person is required, and each challenge is bound to the exact thing it confirms. §5 gains four purposes.
 
 ## Context
 
