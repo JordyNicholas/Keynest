@@ -19,6 +19,7 @@
     "example.com#reset",
     "exemplo.com.br/senha",
     "EXAMPLE.COM/RESET",
+    "Example.Com/Reset?token=abc",
     "пример.рф/пароль",
     "10.0.0.1/reset",
     "Go to 192.168.1.20:8443/reset"

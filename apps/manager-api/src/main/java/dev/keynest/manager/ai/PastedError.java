@@ -17,7 +17,7 @@ final class PastedError {
   private static final String SITE = LABELS + "\\p{L}{2,24}";
   /** The same, but not {@code characters.Uppercase}, which is two sentences without a space; or an IP address. */
   private static final String HOST = "(?:" + LABELS
-    + "(?:[\\p{Ll}\\p{Lo}]{2,24}|\\p{Lu}{2,24})|(?:\\d{1,3}\\.){3}\\d{1,3})(?![\\p{L}\\p{N}])";
+    + "(?:[\\p{Ll}\\p{Lo}]{2,24}|\\p{Lu}{2,24}|\\p{Lu}\\p{Ll}{1,2})|(?:\\d{1,3}\\.){3}\\d{1,3})(?![\\p{L}\\p{N}])";
   /** A letter or a digit before the @, perhaps with the other characters an address ends its name with. */
   private static final Pattern EMAIL = Pattern.compile("[\\p{L}\\p{N}][._%+'-]{0,10}@" + SITE);
   /** A scheme, {@code www.}, or a site name or an IP address with a path. */

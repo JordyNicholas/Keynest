@@ -20,7 +20,7 @@ import java.util.UUID;
  * @param counts    the named counts, in the log line's order: an anchor job's counts, or an AI action's provider call
  *                  ({@code provider_status} and {@code attempts}); empty for every other action
  * @param runTokenId the run token's ID (ADR-0043 §6), only for a run token event stored with its step, or {@code null}
- * @param result    a fixed AI result (ADR-0010, ADR-0039), only for the two AI actions, or {@code null}
+ * @param result    a fixed AI result (ADR-0010, ADR-0039), only for the actions that ask an AI provider, or {@code null}
  * @param agentConnection the connected agent an agent event is about (ADR-0044 §7), only together with its owner
  * @param agentTool one of the three tools, only for a call of one
  */

@@ -16,7 +16,7 @@ export type ErrorReading = { found: boolean; reason?: 'NO_RULES' | 'UNREADABLE';
 const labels = '(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]{0,62})\\.){1,10}';
 const site = `${labels}\\p{L}{2,24}`;
 // Not "characters.Uppercase", which is two sentences without a space; or an IP address.
-const host = `(?:${labels}(?:[\\p{Ll}\\p{Lo}]{2,24}|\\p{Lu}{2,24})|(?:[0-9]{1,3}\\.){3}[0-9]{1,3})(?![\\p{L}\\p{N}])`;
+const host = `(?:${labels}(?:[\\p{Ll}\\p{Lo}]{2,24}|\\p{Lu}{2,24}|\\p{Lu}\\p{Ll}{1,2})|(?:[0-9]{1,3}\\.){3}[0-9]{1,3})(?![\\p{L}\\p{N}])`;
 const email = new RegExp(`[\\p{L}\\p{N}][._%+'\\-]{0,10}@${site}`, 'u');
 const link = new RegExp(`[a-zA-Z][a-zA-Z0-9+.\\-]{1,20}://|(?<![\\p{L}\\p{N}])[wW]{3}\\.[\\p{L}\\p{N}]|${host}(?::[0-9]{1,5})?(?:/|[?#][\\p{L}\\p{N}])`, 'u');
 
