@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.policy.StatedRules;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -116,27 +117,27 @@ class AiRulesSuggestionIntegrationTest {
   }
 
   /** Fields that contradict each other, from which Keynest can write no rules. */
-  static java.util.stream.Stream<RulesFields> contradictions() {
-    RulesFields ok = RulesFieldsFor.rules("minlength: 8; maxlength: 20; required: digit;");
+  static java.util.stream.Stream<StatedRules> contradictions() {
+    StatedRules ok = RulesFieldsFor.rules("minlength: 8; maxlength: 20; required: digit;");
     return java.util.stream.Stream.of(
-      new RulesFields(true, 20, 8, ok.upper(), ok.lower(), ok.digit(), ok.symbol(), false, false, ok.symbolsAllowed(),
+      new StatedRules(true, 20, 8, ok.upper(), ok.lower(), ok.digit(), ok.symbol(), false, false, ok.symbolsAllowed(),
         null, null, ok.spaces(), null),
-      new RulesFields(true, 8, null, ok.upper(), ok.lower(), ok.digit(), RulesFields.Use.REQUIRED, false, false,
-        RulesFields.Symbols.ONLY_LISTED, "\u00e9\u00e8", null, ok.spaces(), null),
-      new RulesFields(true, 8, null, RulesFields.Use.NOT_ALLOWED, RulesFields.Use.NOT_ALLOWED,
-        RulesFields.Use.NOT_ALLOWED, RulesFields.Use.NOT_ALLOWED, false, false, ok.symbolsAllowed(), null, null,
+      new StatedRules(true, 8, null, ok.upper(), ok.lower(), ok.digit(), StatedRules.Use.REQUIRED, false, false,
+        StatedRules.Symbols.ONLY_LISTED, "\u00e9\u00e8", null, ok.spaces(), null),
+      new StatedRules(true, 8, null, StatedRules.Use.NOT_ALLOWED, StatedRules.Use.NOT_ALLOWED,
+        StatedRules.Use.NOT_ALLOWED, StatedRules.Use.NOT_ALLOWED, false, false, ok.symbolsAllowed(), null, null,
         ok.spaces(), null),
-      new RulesFields(true, 8, null, RulesFields.Use.NOT_ALLOWED, RulesFields.Use.NOT_ALLOWED, ok.digit(), ok.symbol(),
+      new StatedRules(true, 8, null, StatedRules.Use.NOT_ALLOWED, StatedRules.Use.NOT_ALLOWED, ok.digit(), ok.symbol(),
         true, false, ok.symbolsAllowed(), null, null, ok.spaces(), null),
-      new RulesFields(true, 0, null, ok.upper(), ok.lower(), ok.digit(), ok.symbol(), false, false, ok.symbolsAllowed(),
+      new StatedRules(true, 0, null, ok.upper(), ok.lower(), ok.digit(), ok.symbol(), false, false, ok.symbolsAllowed(),
         null, null, ok.spaces(), 0),
-      new RulesFields(true, 4000, null, ok.upper(), ok.lower(), ok.digit(), ok.symbol(), false, false,
+      new StatedRules(true, 4000, null, ok.upper(), ok.lower(), ok.digit(), ok.symbol(), false, false,
         ok.symbolsAllowed(), null, null, ok.spaces(), null));
   }
 
   @ParameterizedTest
   @org.junit.jupiter.params.provider.MethodSource("contradictions")
-  void fieldsThatContradictEachOtherGiveNoRules(RulesFields fields) throws Exception {
+  void fieldsThatContradictEachOtherGiveNoRules(StatedRules fields) throws Exception {
     fake.fields = fields;
     mvc.perform(suggest(TEXT)).andExpect(status().isOk()).andExpect(jsonPath("$.found").value(false))
       .andExpect(jsonPath("$.reason").value("UNREADABLE")).andExpect(jsonPath("$.rules").doesNotExist());
@@ -201,9 +202,9 @@ class AiRulesSuggestionIntegrationTest {
 
   @Test
   void aKeyInTheFieldsNeverReachesTheAnswer() throws Exception {
-    RulesFields ok = RulesFieldsFor.rules("minlength: 10;");
-    fake.fields = new RulesFields(true, 10, null, ok.upper(), ok.lower(), ok.digit(), ok.symbol(), false, false,
-      RulesFields.Symbols.ONLY_LISTED, AiCoreTest.KEY + "!", null, ok.spaces(), null);
+    StatedRules ok = RulesFieldsFor.rules("minlength: 10;");
+    fake.fields = new StatedRules(true, 10, null, ok.upper(), ok.lower(), ok.digit(), ok.symbol(), false, false,
+      StatedRules.Symbols.ONLY_LISTED, AiCoreTest.KEY + "!", null, ok.spaces(), null);
     mvc.perform(suggest(TEXT)).andExpect(status().isOk()).andExpect(jsonPath("$.found").value(true))
       .andExpect(jsonPath("$.rules").value("allowed: upper, lower, digit, [-!]; minlength: 10;"))
       .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(AiCoreTest.KEY))));

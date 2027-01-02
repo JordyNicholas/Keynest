@@ -7,6 +7,7 @@ import dev.keynest.manager.ai.AiRulesSuggestionController;
 import dev.keynest.manager.auth.AuthController;
 import dev.keynest.manager.auth.BootstrapController;
 import dev.keynest.manager.policy.AccountPasswordPolicyController;
+import dev.keynest.manager.policy.ItemRulesCorrectionController;
 import dev.keynest.manager.policy.SiteRulesController;
 import dev.keynest.manager.tools.ToolsController;
 import dev.keynest.manager.vault.VaultBreachController;
@@ -106,6 +107,8 @@ public class RouteAccessCatalog {
       "recover", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_HEALTH, VaultHealthController.class, "check", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.VAULT_SITE_RULES, SiteRulesController.class, "lookup", Access.AUTHENTICATED),
+    new Route("POST", ApiPaths.VAULT_ITEM_RULES_CORRECT, ItemRulesCorrectionController.class, "correct",
+      Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_EXPLAIN, AiExplanationController.class, "explain", Access.AUTHENTICATED),
     new Route("POST", ApiPaths.AI_RULES_SUGGEST, AiRulesSuggestionController.class, "suggest", Access.AUTHENTICATED),
     // ADR-0045: a pasted breach notice, and the saved items a breach affects.
@@ -202,6 +205,8 @@ public class RouteAccessCatalog {
     "POST " + ApiPaths.AI_BREACH_CLEAN, "POST " + ApiPaths.AI_BREACH_READ, "POST " + ApiPaths.VAULT_BREACH_CHECK,
     // Site rules for an item URL (ADR-0030 §7) read the pinned site list and the account's rules; they store nothing.
     "POST " + ApiPaths.VAULT_SITE_RULES,
+    // ADR-0046 §3: corrects rules that the body holds, with the account's rules; stores nothing.
+    "POST " + ApiPaths.VAULT_ITEM_RULES_CORRECT,
     // Owner email verification (slice 8b) uses the typed browser path bound to the initiating session.
     "POST " + ApiPaths.OWNER_VERIFICATION_REQUEST, "POST " + ApiPaths.OWNER_VERIFICATION_CONFIRM,
     // The second factor (ADR-0029): password re-checks and an in-transaction check of this exact session.

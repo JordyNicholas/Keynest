@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.keynest.manager.policy.StatedRules;
 import dev.keynest.policy.PasswordPolicy;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -139,7 +140,7 @@ class AnthropicProviderTest {
     try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
       var fields = provider.suggestRules(text, credential);
       assertThat(fields.minLength()).isEqualTo(10);
-      assertThat(fields.digit()).isEqualTo(RulesFields.Use.REQUIRED);
+      assertThat(fields.digit()).isEqualTo(StatedRules.Use.REQUIRED);
       var body = AiJson.MAPPER.readTree(requestBody.get());
       assertThat(body.get("system").textValue()).isEqualTo(OpenAiProvider.RULES_INSTRUCTIONS);
       assertThat(body.at("/messages/0/content").textValue())

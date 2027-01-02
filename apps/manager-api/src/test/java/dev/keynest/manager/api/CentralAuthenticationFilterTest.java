@@ -33,7 +33,8 @@ class CentralAuthenticationFilterTest {
       {"PUT", ApiPaths.ACCOUNT_PASSWORD_POLICY}, {"POST", ApiPaths.AI_EXPLAIN}, {"POST", ApiPaths.AI_RULES_SUGGEST},
       {"POST", ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW}, {"POST", ApiPaths.OWNER_VERIFICATION_REQUEST},
       {"POST", ApiPaths.OWNER_VERIFICATION_CONFIRM}, {"POST", ApiPaths.AI_BREACH_CLEAN},
-      {"POST", ApiPaths.AI_BREACH_READ}, {"POST", ApiPaths.VAULT_BREACH_CHECK}})
+      {"POST", ApiPaths.AI_BREACH_READ}, {"POST", ApiPaths.VAULT_BREACH_CHECK},
+      {"POST", ApiPaths.VAULT_ITEM_RULES_CORRECT}})
       assertThat(
         catalog.cookieAuthority(allowed[0], org.springframework.http.server.PathContainer.parsePath(allowed[1])))
         .as(allowed[0] + " " + allowed[1]).isTrue();

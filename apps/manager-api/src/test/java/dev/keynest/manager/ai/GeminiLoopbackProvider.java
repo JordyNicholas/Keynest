@@ -2,6 +2,7 @@ package dev.keynest.manager.ai;
 
 import com.sun.net.httpserver.HttpServer;
 
+import dev.keynest.manager.policy.StatedRules;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -71,7 +72,7 @@ public final class GeminiLoopbackProvider implements AiProvider, AutoCloseable {
   }
 
   @Override
-  public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
+  public StatedRules suggestRules(String ruleText, ProviderCredential credential) {
     return delegate.suggestRules(ruleText, credential);
   }
 

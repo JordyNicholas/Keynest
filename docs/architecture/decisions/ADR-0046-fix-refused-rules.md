@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — January 1, 2027 (America/Sao_Paulo; #636, owner decision D47, [roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Nothing is built yet, and each build step needs the owner's yes before it merges. It is feature 2 of [the ranked AI features](../../design/ai/next-features.md#2-fix-refused-rules); the owner had asked for its design earlier that day ("Start both").
+**Accepted** — January 1, 2027 (America/Sao_Paulo; #636, owner decision D47, [roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Step 1, the form without AI, is built; steps 2 and 3 aren't. Each step needs the owner's yes before it merges. It is feature 2 of [the ranked AI features](../../design/ai/next-features.md#2-fix-refused-rules); the owner had asked for its design earlier that day ("Start both").
 
 **Owner decision, January 1, 2027 (D47).** The maintainer summarized the design: a form without AI, built first; AI that fills in that form from a pasted error, off by default, with any provider, where only that error leaves the server; a test with Gemini on 20 errors, with a suggested bar of 16 right and no wrong answer that weakens a password; and no help for sites on the shared list. It asked: "Should I accept and merge this design? Each build step still needs your yes." The owner answered: "Accept the design". So all three suggestions at the end of this page are accepted.
 
@@ -53,7 +53,7 @@ The section **This website's own password rules** gets a new part, **Fix the rul
    - the most times one character may repeat in a row.
 
    These hold what the 14 fields of ADR-0039 §7 can say, so nothing that a model read and that changes the rules is hidden. The one left out is "spaces are accepted". Without it Keynest may leave spaces out of its passwords, which every website takes.
-3. **The corrected rules,** in plain words, as changes: "Maximum length: 128 → 18". They compare what Keynest uses for this item now with what it would use, account rules included, as the account settings already do. "No character sets" and "every printable character" count as the same here, so a first correction doesn't show a change that isn't one. Old rules that had to go are listed apart. Then **Use these rules for this item**, the same button as today. Nothing applies before it, and nothing is saved before the owner saves the form with a new password.
+3. **The corrected rules,** in plain words, as changes: "Longest length: 128 → 18". They compare what Keynest uses for this item now with what it would use, account rules included, by what each comes to: the lengths, the characters a password may hold, the kinds it must include and the repeat limit. So "no character sets" and "every printable character" count as the same, so a first correction doesn't show a change that isn't one. Old rules that had to go are listed apart. Then **Use these rules for this item**, the same button as today. Nothing applies before it, and nothing is saved before the owner saves the form with a new password.
 
 Keynest then makes the next password with the corrected rules. If the website refuses that one too, the owner does the same again, and the rules build up.
 
@@ -73,9 +73,9 @@ Keynest then makes the next password with the corrected rules. If the website re
 
 ### 3. How a correction is added
 
-`POST /api/v1/vault/item-rules/correct` takes the rules in use and the form's fields. It answers the corrected rules, as text and as structured fields, the old rules that had to go, and the same conversion as the rules suggestion. It calls no provider, stores nothing and is `no-store`. It checks the session and the CSRF value, and it joins the routes with a rate limit, as the account rules' convert route does. A new class in `libs/keynest-policy` does the work on parsed rules, not on text.
+`POST /api/v1/vault/item-rules/correct` takes the rules in use and the form's fields. It answers the corrected rules, as text and as structured fields, the old rules that had to go, the account rules that are weaker now, and what applies to the item before and after. It calls no provider, stores nothing and is `no-store`. It checks the session and the CSRF value, and it joins the routes with a rate limit, as the account rules' convert route does. A new class in `libs/keynest-policy` does the work on parsed rules, not on text.
 
-**Where it starts:** the item's own rules as the form has them. An item without any starts from the account's own character sets, if it has some, because an item's rules would otherwise replace them and quietly allow more. The other account rules aren't copied in, because they still apply to the result. So "at most 18 characters" alone gives `allowed: ascii-printable; maxlength: 18;` under the default account rules, and the account's minimum of 16 still applies.
+**Where it starts:** the item's own rules in use on the form, not ones the owner is still editing. An item without any starts from the account's own character sets, if it has some, because an item's rules would otherwise replace them and quietly allow more. The other account rules aren't copied in, because they still apply to the result. So "at most 18 characters" alone gives `allowed: ascii-printable; maxlength: 18;` under the default account rules, and the account's minimum of 16 still applies.
 
 **The principle: a refusal that names a rule means Keynest's rules were too loose.** They allowed a password that the website doesn't. So a correction only narrows them:
 

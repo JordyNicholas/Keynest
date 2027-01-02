@@ -1,6 +1,7 @@
 package dev.keynest.manager.ai;
 
 import dev.keynest.manager.config.AiProperties;
+import dev.keynest.manager.policy.StatedRules;
 import dev.keynest.policy.PasswordPolicy;
 import org.junit.jupiter.api.Test;
 
@@ -51,9 +52,9 @@ class AiCoreTest {
     /** The rules the fake answers fields for, or {@code null} for a text with no rules. */
     String rules = "minlength: 10; maxlength: 20; required: digit; allowed: lower, digit;";
     /** Fields to answer as they are, instead of those for {@code rules}. */
-    RulesFields fields;
+    StatedRules fields;
     @Override
-    public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
+    public StatedRules suggestRules(String ruleText, ProviderCredential credential) {
       ruleCalls++;
       this.ruleText = ruleText;
       lastCredential = credential;
