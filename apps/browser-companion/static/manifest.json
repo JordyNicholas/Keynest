@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Keynest companion",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Reads the password rules a page declares when you press the button, and hands them to your Keynest Manager Web.",
   "minimum_chrome_version": "121",
   "action": {
