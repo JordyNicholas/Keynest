@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.2.0 — 2027-01-02
+
+The first release with new features since 0.1.0. Start with the [release notes](docs/releases/0.2.0.md): what is new, what stops working as before, the upgrade from 0.1.1 and the way back. The entries below are the full record, newest first, as each change was merged, so an early entry can describe something that a later one changed or switched on.
+
 - **A long email address fits on a phone when you connect an agent.** On the page that asks whether to connect an AI agent, a long address made the form wider than a phone's screen. It now wraps.
 - **Fix the rules when a website refuses a password (ADR-0046 build step 1, D47, new feature).** **This website’s own password rules**, on the add and rotate forms, has a new part: say what the website's error said, such as "at most 18 characters", and Keynest adds it to the item's own rules and shows what changes before you use them. On **Rotate**, **Did the website refuse it?** under the new password opens it. If the password in the form still fits the corrected rules, the page says that something may be missing; that check runs in the browser. It uses no AI. New route, `POST /api/v1/vault/item-rules/correct`, which computes only and saves nothing. No migration and no new setting.
 - **Fix refused rules: design accepted (ADR-0046, owner decision D47).** Documentation only. When a website refuses a password, [the design](docs/architecture/decisions/ADR-0046-fix-refused-rules.md) lets the owner say what its error said and adds that to the item's own rules, without AI. Optionally, and off by default, an AI provider of the owner's choice fills in that form from the pasted error and gets nothing else. It is built in three steps, and each needs the owner's yes.

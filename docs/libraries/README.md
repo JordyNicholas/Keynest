@@ -6,7 +6,7 @@
 | [`keynest-policy`](../../libs/keynest-policy/) | Schema-backed rule loading and password validation for create, update, rotate, and generate |
 | [`keynest-generate`](../../libs/keynest-generate/) | Secure-random generation under those same password rules |
 
-The latest published package is [v0.1.1](../releases/0.1.1.md), distributed as source. Build the libraries with JDK 21 and Maven 3.9 or newer. The [standalone example](../../examples/external-consumer/README.md) provides the install and verification commands. It uses the three public library APIs without starting Manager, PostgreSQL, or a cloud service.
+The latest release is [v0.2.0](../releases/0.2.0.md), distributed as source. Build the libraries with JDK 21 and Maven 3.9 or newer. The [standalone example](../../examples/external-consumer/README.md) provides the install and verification commands. It uses the three public library APIs without starting Manager, PostgreSQL, or a cloud service.
 
 ## Contracts
 

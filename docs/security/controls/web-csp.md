@@ -16,7 +16,7 @@ Production CSP requires a DNS API hostname (including localhost), a supported lo
 
 ## Portable proxy
 
-The sample below serves the generated Web bundle and preserves the API's independent headers/cache controls. Replace the hostname/root, configure the exact Web origin in the existing API CORS allowlist, and review trusted-proxy configuration. A same-origin proxy does not waive backend origin checks. This is an operator template; no real proxy or public TLS host has been certified by these source tests.
+The sample below serves the generated Web bundle and preserves the API's independent headers/cache controls. Replace the hostname/root, configure the exact Web origin in the existing API CORS allowlist, and review trusted-proxy configuration. A same-origin proxy does not waive backend origin checks. It was tried on January 1, 2027 with Caddy 2 on one disposable installation with a private certificate and the HSTS header added: the [ingress checker](../../operators/https-ingress.md), cookie sign-in, and adding and revealing an item passed. It is still an operator template, and no public host has been checked with it.
 
 ```caddyfile
 keynest.example.invalid {
