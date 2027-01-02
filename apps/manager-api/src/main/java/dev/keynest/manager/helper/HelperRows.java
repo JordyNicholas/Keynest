@@ -3,6 +3,7 @@ package dev.keynest.manager.helper;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /** The rows behind agent runs (ADR-0047 §5), each with what its seal is bound to. None prints its content. */
@@ -77,6 +78,50 @@ final class HelperRows {
     @Override
     public String toString() {
       return "AskRow[" + connection + "]";
+    }
+  }
+
+  enum RunState {
+    ASKED, WAITING, APPROVED, RUNNING, FINISHED, NOT_STARTED, DECLINED, EXPIRED, WITHDRAWN, UNKNOWN;
+
+    boolean open() {
+      return ordinal() <= RUNNING.ordinal();
+    }
+
+    /** Nothing was handed over yet, so the run can still be taken back. */
+    boolean waits() {
+      return ordinal() < RUNNING.ordinal();
+    }
+  }
+
+  /** {@code endsAt} is when an open state is over by itself; an ended run has {@code endedAt} instead. */
+  record Run(UUID id, UUID owner, UUID connection, UUID helper, UUID task, RunState state, byte[] sealed, long version,
+    Instant askedAt, Instant endsAt, Instant approvedAt, Instant releasedAt, Instant endedAt) {
+    /** Everything but the row's own counter, which the seal binds beside it: no state or time can be edited. */
+    byte[] bound() {
+      byte[] name = state.name().getBytes(StandardCharsets.US_ASCII);
+      ByteBuffer bound = ByteBuffer.allocate(3 * 16 + 5 * Long.BYTES + name.length);
+      for (UUID one : List.of(connection, helper, task))
+        bound.putLong(one.getMostSignificantBits()).putLong(one.getLeastSignificantBits());
+      for (Instant time : new Instant[]{askedAt, endsAt, approvedAt, releasedAt, endedAt})
+        bound.putLong(time == null ? Long.MIN_VALUE : time.getEpochSecond() * 1_000_000 + time.getNano() / 1_000);
+      return bound.put(name).array();
+    }
+
+    /** The same run in another state. What {@code state} doesn't change stays. */
+    Run in(RunState next, Instant ends, Instant approved, Instant released, Instant ended) {
+      return new Run(id, owner, connection, helper, task, next, sealed, version + 1, askedAt, ends, approved, released,
+        ended);
+    }
+
+    Run sealedAs(byte[] envelope) {
+      return new Run(id, owner, connection, helper, task, state, envelope, version, askedAt, endsAt, approvedAt,
+        releasedAt, endedAt);
+    }
+
+    @Override
+    public String toString() {
+      return "RunRow[" + id + "]";
     }
   }
 }

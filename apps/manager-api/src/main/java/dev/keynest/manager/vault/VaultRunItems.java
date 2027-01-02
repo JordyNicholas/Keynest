@@ -3,6 +3,7 @@ package dev.keynest.manager.vault;
 import dev.keynest.manager.keyring.DataKeyWrapFailure;
 import dev.keynest.manager.keyring.VaultKeys;
 import dev.keynest.policy.kind.CredentialKind;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -16,7 +17,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The Vault's side of a run token (ADR-0043 §3 and §4): which of an owner's items it may cover, and their secrets, with
+ * The Vault's side of a run token (ADR-0043 §3 and §4) and of an agent's run (ADR-0047 §5): which of an owner's items it may cover, and their secrets, with
  * the checks a reveal makes. An item that fails a check is named rather than thrown for, so the caller can tell the owner
  * about all of them at once. What isn't about one item, such as an anchor that can't answer, reaches the caller as it is.
  */
@@ -38,6 +39,18 @@ public class VaultRunItems {
     @Override
     public String toString() {
       return "OpenedRunItems[redacted]";
+    }
+  }
+
+  /** An item as it is now. Any write to it changes one of the last two. */
+  public record TaskLogin(String title, long generation, Instant changedAt) {
+    private static TaskLogin of(VaultItem item) {
+      return new TaskLogin(item.getLabel() == null ? "" : item.getLabel(), item.getGeneration(), item.getUpdatedAt());
+    }
+
+    @Override
+    public String toString() {
+      return "TaskLogin[redacted]";
     }
   }
 
@@ -69,10 +82,32 @@ public class VaultRunItems {
     return refused;
   }
 
+  /** Those of {@code ids} that may be a login of an agent's task now, without opening any secret. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Map<UUID, TaskLogin> forTask(UUID owner, Collection<UUID> ids) {
+    Map<UUID, TaskLogin> logins = new HashMap<>();
+    usable(owner, ids, TASK_KINDS).forEach((id, item) -> logins.put(id, TaskLogin.of(item)));
+    return logins;
+  }
+
+  /**
+   * Opens the logins of an approved run (ADR-0047 §5), in the transaction that hands them over. An item that isn't exactly
+   * what the owner approved is unavailable.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Opened openForTask(UUID owner, Map<UUID, TaskLogin> approved) {
+    Map<UUID, VaultItem> usable = usable(owner, approved.keySet(), TASK_KINDS);
+    usable.values().removeIf(item -> !TaskLogin.of(item).equals(approved.get(item.getId())));
+    return open(approved.keySet(), usable);
+  }
+
   /** Opens the items, in the transaction that checked the token. */
   @Transactional(propagation = Propagation.MANDATORY)
   public Opened open(UUID owner, Collection<UUID> ids) {
-    Map<UUID, VaultItem> usable = usable(owner, ids, KINDS);
+    return open(ids, usable(owner, ids, KINDS));
+  }
+
+  private Opened open(Collection<UUID> ids, Map<UUID, VaultItem> usable) {
     Map<UUID, String> secrets = new HashMap<>();
     Set<UUID> unavailable = new HashSet<>();
     for (UUID id : ids) {

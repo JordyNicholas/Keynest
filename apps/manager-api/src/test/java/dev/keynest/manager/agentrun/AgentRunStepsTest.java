@@ -31,16 +31,17 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 /** ADR-0047 §4 and §5: refusals that depend on the installation or the session rather than on the step. */
-class AgentRunSetupTest {
+class AgentRunStepsTest {
   private final AgentAnswers answers = mock(AgentAnswers.class);
   private final VaultKeys keys = mock(VaultKeys.class);
   private final OwnerSessionProof proof = mock(OwnerSessionProof.class);
   private final SecondFactorService secondFactors = mock(SecondFactorService.class);
   private final Helpers helpers = mock(Helpers.class);
-  private final AgentRunSetup setup = new AgentRunSetup(helpers, mock(HelperTasks.class), mock(AskPermissions.class),
-    mock(AgentConnections.class), answers, mock(VaultRunItems.class), keys, proof, secondFactors);
+  private final AgentRunSteps setup = new AgentRunSteps(helpers, mock(HelperTasks.class), mock(AgentRuns.class),
+    mock(AskPermissions.class), mock(AgentConnections.class), answers, mock(VaultRunItems.class), keys, proof,
+    secondFactors);
   private final AuthenticatedSession session = mock(AuthenticatedSession.class);
-  private final AgentRunSetup.StartHelper step = new AgentRunSetup.StartHelper(null, "Office PC");
+  private final AgentRunSteps.StartHelper step = new AgentRunSteps.StartHelper(null, "Office PC");
 
   @Test
   void nothingIsSetUpUnderThePublicDemoKeyBeforeTheKeyringWritesDataKeysOrWithoutABrowserSession() {
@@ -91,7 +92,7 @@ class AgentRunSetupTest {
   @Test
   void aStepNeverPrintsWhatItIsFor() {
     assertThat(step).hasToString("StartHelper[redacted]");
-    assertThat(new AgentRunSetup.AllowTask(UUID.randomUUID(), 1, Map.of("TOKEN", UUID.randomUUID())))
+    assertThat(new AgentRunSteps.AllowTask(UUID.randomUUID(), 1, Map.of("TOKEN", UUID.randomUUID())))
       .hasToString("AllowTask[redacted]");
   }
 

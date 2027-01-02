@@ -23,10 +23,11 @@ import java.util.UUID;
  * @param result    a fixed AI result (ADR-0010, ADR-0039), only for the actions that ask an AI provider, or {@code null}
  * @param agentConnection the connected agent an agent event is about (ADR-0044 §7), only together with its owner
  * @param agentTool one of the three tools, only for a call of one
+ * @param agentRun  the agent run's ID (ADR-0047 §8), only for an event of a run
  */
 public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
   UUID accountId, UUID itemId, String mismatch, Map<String, Long> counts, String result, UUID runTokenId,
-  UUID agentConnection, String agentTool) {
+  UUID agentConnection, String agentTool, UUID agentRun) {
 
   /** The only kinds of anchor mismatch (ADR-0025), as the log line names them. */
   static final Set<String> MISMATCHES = Set.of("older", "newer", "changed", "unknown", "missing");
@@ -50,8 +51,15 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     Action.RUN_TOKEN_USE);
   /** ADR-0044 §7: the only agent tools, and the actions that may name a connection. */
   static final Set<String> AGENT_TOOLS = Set.of("keynest_builtin_rules", "keynest_website_rules", "keynest_status");
+  /** ADR-0047 §8: the steps of one run. */
+  private static final Set<Action> AGENT_RUN = Set.of(Action.AGENT_RUN_REQUEST, Action.AGENT_RUN_APPROVE,
+    Action.AGENT_RUN_DECLINE, Action.AGENT_RUN_RELEASE, Action.AGENT_RUN_END);
   private static final Set<Action> AGENT = Set.of(Action.AGENT_APPROVE, Action.AGENT_CONNECT, Action.AGENT_END,
-    Action.AGENT_CALL, Action.AGENT_ASK_ALLOW);
+    Action.AGENT_CALL, Action.AGENT_ASK_ALLOW, Action.AGENT_RUN_REQUEST, Action.AGENT_RUN_APPROVE,
+    Action.AGENT_RUN_DECLINE, Action.AGENT_RUN_RELEASE, Action.AGENT_RUN_END);
+  /** What Keynest itself can end, without a request: an agent's connection, a helper's session, a run it lost sight of. */
+  private static final Set<Action> OWN_ENDINGS = Set.of(Action.AGENT_END, Action.AGENT_HELPER_END,
+    Action.AGENT_RUN_END);
   private static final Set<Action> JOBS = Set.of(Action.KEYRING_ROTATION_SCHEDULED, Action.VAULT_ANCHOR_MISMATCH,
     Action.VAULT_ANCHOR_REANCHOR, Action.VAULT_ANCHOR_COMPACTION);
 
@@ -61,9 +69,8 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     Objects.requireNonNull(action, "action");
     Objects.requireNonNull(outcome, "outcome");
     boolean job = JOBS.contains(action);
-    // Keynest itself ends some agent connections and helper sessions: no HTTP status, but an owner, and for an agent a
-    // connection.
-    boolean ownEnding = (action == Action.AGENT_END || action == Action.AGENT_HELPER_END) && httpStatus == 0;
+    // No HTTP status, but an owner, and for an agent a connection.
+    boolean ownEnding = OWN_ENDINGS.contains(action) && httpStatus == 0;
     if (!ownEnding && (job ? httpStatus != 0 : httpStatus < 100 || httpStatus > 599))
       throw new IllegalArgumentException("HTTP status does not fit the action");
     if (job && accountId != null)
@@ -83,6 +90,8 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
       throw new IllegalArgumentException("only an agent event names a connection, together with its owner");
     if (agentTool != null && (action != Action.AGENT_CALL || !AGENT_TOOLS.contains(agentTool)))
       throw new IllegalArgumentException("only an agent's call names a tool, from a fixed list");
+    if (agentRun != null && (!AGENT_RUN.contains(action) || agentConnection == null))
+      throw new IllegalArgumentException("only a step of an agent run names it, together with its connection");
   }
 
   /** An HTTP request's event, with the account that made it if it was signed in. */
@@ -95,27 +104,34 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
   static SecurityEvent request(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
     UUID accountId, String result) {
     return new SecurityEvent(eventId, occurredAt, action, outcome, httpStatus, accountId, null, null, Map.of(), result,
-      null, null, null);
+      null, null, null, null);
   }
 
   /** An agent's event (ADR-0044 §7); status 0 when Keynest itself ended the connection. */
   static SecurityEvent agent(UUID eventId, Instant occurredAt, Action action, Outcome outcome, int httpStatus,
     UUID accountId, UUID connection, String tool) {
     return new SecurityEvent(eventId, occurredAt, action, outcome, httpStatus, accountId, null, null, Map.of(), null,
-      null, connection, tool);
+      null, connection, tool, null);
+  }
+
+  /** A step of an agent run (ADR-0047 §8); status 0 when Keynest itself ended it. */
+  static SecurityEvent agentRun(UUID eventId, Instant occurredAt, Action action, int httpStatus, UUID accountId,
+    UUID connection, UUID run) {
+    return new SecurityEvent(eventId, occurredAt, action, Outcome.SUCCESS, httpStatus, accountId, null, null, Map.of(),
+      null, null, connection, null, Objects.requireNonNull(run, "run ID"));
   }
 
   /** A run token made, ended or used, with its ID (ADR-0043 §6). */
   static SecurityEvent runToken(UUID eventId, Instant occurredAt, Action action, UUID accountId, UUID runTokenId) {
     return new SecurityEvent(eventId, occurredAt, action, Outcome.SUCCESS, 200, accountId, null, null, Map.of(), null,
-      Objects.requireNonNull(runTokenId, "run token ID"), null, null);
+      Objects.requireNonNull(runTokenId, "run token ID"), null, null, null);
   }
 
   /** A background job's event: no HTTP status, no account. */
   static SecurityEvent job(UUID eventId, Instant occurredAt, Action action, Outcome outcome, UUID itemId,
     String mismatch, Map<String, Long> counts) {
     return new SecurityEvent(eventId, occurredAt, action, outcome, 0, null, itemId, mismatch, counts, null, null, null,
-      null);
+      null, null);
   }
 
   /** Whether the action asks an AI provider, so that its event may hold a fixed result and the provider call's numbers. */

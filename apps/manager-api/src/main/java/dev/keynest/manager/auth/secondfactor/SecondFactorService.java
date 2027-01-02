@@ -608,7 +608,7 @@ public class SecondFactorService {
   /** A step that takes a passkey and nothing else, with the person checked, for one exact content. */
   public enum ExactStep {
     START_HELPER(PasskeyStore.Purpose.AGENT_HELPER), ALLOW_TASK(PasskeyStore.Purpose.AGENT_TASK), LET_AGENT_ASK(
-      PasskeyStore.Purpose.AGENT_ASK);
+      PasskeyStore.Purpose.AGENT_ASK), APPROVE_RUN(PasskeyStore.Purpose.AGENT_RUN);
 
     private final PasskeyStore.Purpose purpose;
 

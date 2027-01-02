@@ -56,7 +56,7 @@ class SecurityEventTest {
       Map.of("users", 1L))).isInstanceOf(IllegalArgumentException.class);
     // Background jobs have no account and no HTTP status; requests always have a status.
     assertThatThrownBy(() -> new SecurityEvent(ID, now, Action.VAULT_ANCHOR_COMPACTION, Outcome.SUCCESS, 0, ID, null,
-      null, Map.of(), null, null, null, null)).isInstanceOf(IllegalArgumentException.class);
+      null, Map.of(), null, null, null, null, null)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> SecurityEvent.request(ID, now, Action.AUTH_LOGIN, Outcome.OTHER, 0, null))
       .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(
@@ -85,6 +85,27 @@ class SecurityEventTest {
     assertThat(SecurityEvent.agent(ID, now, Action.AGENT_ASK_ALLOW, Outcome.SUCCESS, 200, ID, ID, null).accountId())
       .isEqualTo(ID);
     assertThatThrownBy(() -> new SecurityEventLogger(null).recordAgentRunStep(Action.AGENT_TASK_ALLOW, 200, ID, null))
+      .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void onlyAStepOfAnAgentRunNamesTheRunWithItsOwnerAndConnection() {
+    Instant now = Instant.now();
+    for (Action action : List.of(Action.AGENT_RUN_REQUEST, Action.AGENT_RUN_APPROVE, Action.AGENT_RUN_DECLINE,
+      Action.AGENT_RUN_RELEASE, Action.AGENT_RUN_END)) {
+      assertThat(SecurityEvent.agentRun(ID, now, action, 200, ID, ID, ID).agentRun()).isEqualTo(ID);
+      assertThatThrownBy(() -> SecurityEvent.agentRun(ID, now, action, 200, ID, null, ID))
+        .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> SecurityEvent.agentRun(ID, now, action, 200, null, ID, ID))
+        .isInstanceOf(IllegalArgumentException.class);
+    }
+    // Keynest itself ends a run it lost sight of, and nothing else of one.
+    assertThat(SecurityEvent.agentRun(ID, now, Action.AGENT_RUN_END, 0, ID, ID, ID).httpStatus()).isZero();
+    assertThatThrownBy(() -> SecurityEvent.agentRun(ID, now, Action.AGENT_RUN_RELEASE, 0, ID, ID, ID))
+      .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> SecurityEvent.agentRun(ID, now, Action.AGENT_ASK_ALLOW, 200, ID, ID, ID))
+      .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new SecurityEventLogger(null).recordAgentRun(Action.AGENT_RUN_RELEASE, 200, ID, ID, ID))
       .isInstanceOf(IllegalStateException.class);
   }
 

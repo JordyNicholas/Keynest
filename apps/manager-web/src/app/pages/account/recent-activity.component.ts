@@ -30,6 +30,8 @@ const LABELS: Record<string, string> = {
   AGENT_APPROVE: 'Approved an AI agent', AGENT_CONNECT: 'An AI agent connected', AGENT_END: 'An AI agent was disconnected',
   AGENT_HELPER_START: 'Started a helper for agents', AGENT_HELPER_END: 'A helper for agents stopped',
   AGENT_TASK_ALLOW: 'Allowed a command for agents', AGENT_ASK_ALLOW: 'Let an AI agent ask to run commands',
+  AGENT_RUN_APPROVE: 'Approved a run for an AI agent', AGENT_RUN_RELEASE: 'A helper got the logins of an approved run',
+  AGENT_RUN_END: 'A run for an AI agent ended',
   ACCOUNT_POLICY_PREVIEW: 'Checked the impact of new password rules',
 };
 

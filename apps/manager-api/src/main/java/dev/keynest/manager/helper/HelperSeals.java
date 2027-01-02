@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
 final class HelperSeals {
   /** What a row is, so that one kind never opens as another. The codes are stored; never reuse one. */
   enum Kind {
-    HELPER(1), SESSION(2), TASK(3), ASK(4);
+    HELPER(1), SESSION(2), TASK(3), ASK(4), RUN(5);
 
     private final byte code;
 
@@ -82,6 +82,45 @@ final class HelperSeals {
       if (key != null)
         Arrays.fill(key, (byte) 0);
     }
+  }
+
+  // ---- what each kind of row seals -----------------------------------------------------------------------------------
+
+  Optional<String> name(HelperRows.Helper row) {
+    return open(Kind.HELPER, row.owner(), row.id(), row.version(), HelperRows.Helper.BOUND, row.sealed())
+      .map(HelperNames::text);
+  }
+
+  boolean genuine(HelperRows.Session row) {
+    return open(Kind.SESSION, row.owner(), row.helper(), row.version(), row.bound(), row.sealed()).isPresent();
+  }
+
+  boolean genuine(HelperRows.Ask row) {
+    return open(Kind.ASK, row.owner(), row.connection(), row.version(), row.bound(), row.sealed()).isPresent();
+  }
+
+  /** Empty too for details that this release wouldn't write. */
+  Optional<TaskDetails> details(HelperRows.Task row) {
+    try {
+      return open(Kind.TASK, row.owner(), row.id(), row.version(), row.bound(), row.sealed())
+        .map(TaskDetails::fromBytes);
+    } catch (IllegalArgumentException notReadable) {
+      return Optional.empty();
+    }
+  }
+
+  /** Empty too for a plan that this release wouldn't write. */
+  Optional<RunPlan> plan(HelperRows.Run row) {
+    try {
+      return open(Kind.RUN, row.owner(), row.id(), row.version(), row.bound(), row.sealed()).map(RunPlan::fromBytes);
+    } catch (IllegalArgumentException notReadable) {
+      return Optional.empty();
+    }
+  }
+
+  /** {@code row} with this plan sealed for its state, times and version. */
+  HelperRows.Run seal(HelperRows.Run row, RunPlan plan) {
+    return row.sealedAs(seal(Kind.RUN, row.owner(), row.id(), row.version(), row.bound(), plan.toBytes()));
   }
 
   /** Whether the keyring is on and this envelope names no data key that its owner has, so that nothing opens it. */

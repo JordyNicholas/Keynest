@@ -56,11 +56,11 @@ class AgentRunSwitchTest {
         assertThat(answer.getHeader("Cache-Control")).contains("no-store");
       }
     }
-    assertThat(routes).isEqualTo(11);
+    assertThat(routes).isEqualTo(18);
   }
 
   @Test
-  void aStartWithTheSwitchOffLeavesOnlyTheHelpersNames() {
+  void aStartWithTheSwitchOffLeavesOnlyTheHelpersNamesAndTheReceipts() {
     UUID owner = UUID.randomUUID();
     UUID helper = UUID.randomUUID();
     UUID connection = UUID.randomUUID();
@@ -81,7 +81,15 @@ class AgentRunSwitchTest {
       connection, owner, now, now.plusDays(7), now, now, new byte[32]);
     jdbc.update("INSERT INTO agent_ask_permissions (connection_id, owner_id, sealed_details, row_version, allowed_at, "
       + "expires_at) VALUES (?,?,?,1,?,?)", connection, owner, any, now, now.plusDays(1));
+    // One that waits, which nobody can open, and a receipt.
+    for (String state : List.of("WAITING", "DECLINED"))
+      jdbc.update(
+        "INSERT INTO agent_runs (id, owner_id, connection_id, helper_id, task_id, state, sealed_details, "
+          + "row_version, asked_at, ends_at, ended_at) VALUES (?,?,?,?,?,?,?,1,?,?,?)",
+        UUID.randomUUID(), owner, connection, helper, UUID.randomUUID(), state, any, now,
+        state.equals("WAITING") ? now.plusMinutes(9) : null, state.equals("WAITING") ? null : now);
     HelperTestAccess.start(context);
+    assertThat(jdbc.queryForList("SELECT state FROM agent_runs", String.class)).containsExactly("DECLINED");
     for (String table : List.of("agent_helper_sessions", "agent_tasks", "agent_ask_permissions"))
       assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class)).as(table).isZero();
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_helpers", Integer.class)).isEqualTo(1);

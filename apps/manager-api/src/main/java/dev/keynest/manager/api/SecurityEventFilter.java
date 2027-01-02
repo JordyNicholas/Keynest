@@ -72,7 +72,9 @@ public class SecurityEventFilter extends OncePerRequestFilter {
   private static final Map<PathPattern, Action> AGENT_RUN_ROUTES = Map.of(route(ApiPaths.ACCOUNT_AGENT_RUNS_OPTIONS),
     Action.PASSKEY_CHECK, route(ApiPaths.ACCOUNT_HELPERS_START), Action.AGENT_HELPER_START,
     route(ApiPaths.HELPER_SESSION), Action.AGENT_HELPER_START, route(ApiPaths.ACCOUNT_TASK_ALLOW),
-    Action.AGENT_TASK_ALLOW, route(ApiPaths.ACCOUNT_ASKING_ALLOW), Action.AGENT_ASK_ALLOW);
+    Action.AGENT_TASK_ALLOW, route(ApiPaths.ACCOUNT_ASKING_ALLOW), Action.AGENT_ASK_ALLOW,
+    route(ApiPaths.ACCOUNT_RUN_APPROVE), Action.AGENT_RUN_APPROVE, route(ApiPaths.HELPER_RUN_PICK_UP),
+    Action.AGENT_RUN_RELEASE);
   /** ADR-0044 §7: the connection an agent route found, and the tool of a call that is to be recorded. */
   static final String AGENT = SecurityEventFilter.class.getName() + ".agent";
   static final String AGENT_TOOL = SecurityEventFilter.class.getName() + ".agentTool";

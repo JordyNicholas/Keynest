@@ -26,7 +26,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * The owners' helpers, their start codes and their sessions (ADR-0047 §6). The owner confirms a start with a passkey and
  * gets a code that works once, for five minutes. The program exchanges it for a session of at most twelve hours, which
  * it keeps in memory only. Starting a helper again ends what it had at once. A session opens the helper's own routes and
- * nothing else, and no login. This package sits below sign-in, whose transactions end sessions.
+ * nothing else. It gets logins only for a run that the owner approved ({@link Runs}). This package sits below sign-in,
+ * whose transactions end sessions.
  */
 @Service
 public class Helpers {
@@ -64,14 +65,16 @@ public class Helpers {
 
   private final HelperStore store;
   private final HelperSeals seals;
+  private final Runs runs;
   private final SecurityEventLogger events;
   private final Clock clock;
   private final TransactionTemplate transaction;
 
-  Helpers(HelperStore store, HelperSeals seals, SecurityEventLogger events, Clock clock,
+  Helpers(HelperStore store, HelperSeals seals, Runs runs, SecurityEventLogger events, Clock clock,
     PlatformTransactionManager transactions) {
     this.store = store;
     this.seals = seals;
+    this.runs = runs;
     this.events = events;
     this.clock = clock;
     transaction = new TransactionTemplate(transactions);
@@ -192,6 +195,8 @@ public class Helpers {
       Session session = lock(digest, SessionKind.SESSION).orElse(null);
       if (session == null)
         return null;
+      // First, so that a helper that was silent for too long doesn't bring its runs back by asking again.
+      runs.settle(session.owner());
       store.seen(session, clock.instant());
       return work.apply(new Caller(session.helper(), session.owner()));
     }));
@@ -203,6 +208,7 @@ public class Helpers {
       Session session = lock(digest, SessionKind.SESSION).orElse(null);
       if (session == null || !store.delete(session))
         return false;
+      runs.ended(session);
       events.recordAgentRunStep(Action.AGENT_HELPER_END, 200, session.owner(), null);
       return true;
     }));
@@ -233,13 +239,14 @@ public class Helpers {
 
   /** Ends what a helper had, in a step of its owner or of Keynest itself; only the end of a session is an event. */
   void ended(Session session) {
-    if (store.delete(session) && session.kind() == SessionKind.SESSION)
-      events.recordAgentRunStep(Action.AGENT_HELPER_END, 0, session.owner(), null);
+    if (!store.delete(session) || session.kind() != SessionKind.SESSION)
+      return;
+    runs.ended(session);
+    events.recordAgentRunStep(Action.AGENT_HELPER_END, 0, session.owner(), null);
   }
 
   private boolean genuine(Session row) {
-    return seals.open(HelperSeals.Kind.SESSION, row.owner(), row.helper(), row.version(), row.bound(), row.sealed())
-      .isPresent();
+    return seals.genuine(row);
   }
 
   private boolean genuineNow(Session row) {
@@ -251,8 +258,7 @@ public class Helpers {
   }
 
   Optional<String> name(Helper row) {
-    return seals.open(HelperSeals.Kind.HELPER, row.owner(), row.id(), row.version(), Helper.BOUND, row.sealed())
-      .map(HelperNames::text);
+    return seals.name(row);
   }
 
   private String nameNow(Helper row) {

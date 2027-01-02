@@ -26,8 +26,8 @@ final class PasskeyStore {
     RUN_TOKEN,
     /** ADR-0044 §4: approving an AI agent. */
     AGENT_APPROVE,
-    /** ADR-0047 §4: starting a helper, allowing a task, and letting an agent ask; each for one exact content. */
-    AGENT_HELPER, AGENT_TASK, AGENT_ASK
+    /** ADR-0047 §4: starting a helper, allowing a task, letting an agent ask, and approving a run; each for one exact content. */
+    AGENT_HELPER, AGENT_TASK, AGENT_ASK, AGENT_RUN
   }
 
   /** One stored passkey. The public key is the COSE key; nothing here is secret. */

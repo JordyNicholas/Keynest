@@ -5,6 +5,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.keynest.manager.agent.AgentCaller;
+import dev.keynest.manager.agentrun.AgentRuns;
 import dev.keynest.manager.auth.secondfactor.TestAuthenticator;
 import dev.keynest.manager.helper.Helpers;
 import dev.keynest.manager.http.ApiPaths;
@@ -33,6 +35,8 @@ abstract class AgentRunHttpSupport extends RunTokenHttpSupport {
 
   @Autowired
   Helpers helpers;
+  @Autowired
+  AgentRuns agentRuns;
 
   /** An owner with a passkey and a browser session. */
   record Ready(Owner owner, Signed browser, TestAuthenticator key) {
@@ -91,6 +95,7 @@ abstract class AgentRunHttpSupport extends RunTokenHttpSupport {
     String path = switch (kind) {
       case "helper" -> ApiPaths.ACCOUNT_HELPERS_START;
       case "task" -> RUNS + "/tasks/" + body.remove("task").asText() + "/allow";
+      case "run" -> ApiPaths.ACCOUNT_RUNS + "/" + body.remove("run").asText() + "/approve";
       default -> RUNS + "/agents/" + body.remove("agent").asText() + "/allow";
     };
     return send(browserPost(path, browser, body.put("passkey", passkey)));
@@ -187,6 +192,84 @@ abstract class AgentRunHttpSupport extends RunTokenHttpSupport {
     byte[] digest = Helpers.digestOf(helper.session()).orElse(new byte[0]);
     return helpers.during(digest, caller -> caller.helper().equals(helper.id())).orElse(false)
       && answer.getStatus() == 400;
+  }
+
+  // ---- runs ----------------------------------------------------------------------------------------------------------
+
+  /** Until build step 5 gives agents their tools, a test asks where a tool will. */
+  AgentRuns.Answer ask(Owner owner, UUID agent, String task) {
+    return agentRuns.ask(new AgentCaller(agent, owner.id()), task);
+  }
+
+  UUID asked(Owner owner, UUID agent, String task) {
+    var answer = ask(owner, agent, task);
+    assertThat(answer.refused()).isNull();
+    assertThat(answer.state()).isEqualTo("waiting");
+    return answer.run();
+  }
+
+  /** What the agent is told: the state, with the exit code of a finished run; {@code none} when it has no such run. */
+  String told(Owner owner, UUID agent, UUID run) {
+    return agentRuns.result(new AgentCaller(agent, owner.id()), run)
+      .map(result -> result.state() + (result.exit() == null ? "" : " " + result.exit())).orElse("none");
+  }
+
+  static String fingerprint(char digit) {
+    return String.valueOf(digit).repeat(64);
+  }
+
+  /** What a helper finds for this entry: the same made-up fingerprint for the program and for each file. */
+  static ObjectNode found(ObjectNode entry) {
+    ObjectNode found = json();
+    found.set("task", entry);
+    found.put("program", fingerprint('a'));
+    ObjectNode watched = found.putObject("watched");
+    entry.path("watch").forEach(file -> watched.put(file.asText(), fingerprint('b')));
+    return found;
+  }
+
+  MockHttpServletResponse helperStep(Running helper, UUID run, String step, String content) throws Exception {
+    return send(helperPost(ApiPaths.HELPER + "/runs/" + run + "/" + step, helper.session(), content));
+  }
+
+  MockHttpServletResponse files(Running helper, UUID run, ObjectNode found) throws Exception {
+    return helperStep(helper, run, "files", found.toString());
+  }
+
+  MockHttpServletResponse pickUp(Running helper, UUID run, ObjectNode found) throws Exception {
+    return helperStep(helper, run, "pick-up", found.toString());
+  }
+
+  JsonNode work(Running helper) throws Exception {
+    var answer = send(helperPost(ApiPaths.HELPER_WORK, helper.session(), ""));
+    assertThat(answer.getStatus()).as(answer.getContentAsString()).isEqualTo(200);
+    return body(answer);
+  }
+
+  JsonNode runs(Signed browser) throws Exception {
+    var answer = send(browserGet(ApiPaths.ACCOUNT_RUNS, browser));
+    assertThat(answer.getStatus()).as(answer.getContentAsString()).isEqualTo(200);
+    assertThat(answer.getHeader("Cache-Control")).contains("no-store");
+    return body(answer);
+  }
+
+  /** The run as its owner sees it, open or ended. */
+  JsonNode run(Signed browser, UUID run) throws Exception {
+    JsonNode all = runs(browser);
+    for (String part : List.of("open", "ended"))
+      for (JsonNode one : all.path(part))
+        if (one.path("id").asText().equals(run.toString()))
+          return one;
+    throw new AssertionError("no such run");
+  }
+
+  ObjectNode approval(Signed browser, UUID run) throws Exception {
+    return json().put("step", "run").put("run", run.toString()).put("version",
+      run(browser, run).path("version").asLong());
+  }
+
+  MockHttpServletResponse decline(Signed browser, UUID run) throws Exception {
+    return send(browserPost(ApiPaths.ACCOUNT_RUNS + "/" + run + "/decline", browser, json()));
   }
 
   // ---- connected agents ----------------------------------------------------------------------------------------------
