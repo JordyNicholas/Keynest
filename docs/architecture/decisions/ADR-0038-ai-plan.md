@@ -20,6 +20,8 @@ This is a plan, not a build. It orders the AI and agent work and fixes the rules
 
 **Order changed (owner decision D45, December 31, 2026).** A helper for breach notices, from [the ranked list](../../design/ai/next-features.md), is built ahead of the accepted order. Work already under way on AI providers and `keynest run` continues beside it. It is designed and built in [ADR-0045](ADR-0045-breach-helper.md).
 
+**Amended by [ADR-0047](ADR-0047-agent-access-you-approve.md) (owner decision D48, January 2, 2027).** Step 5 is designed there. Only a passkey approves; the two-step code that step 5 also allowed is dropped. An agent asks for a command the owner wrote down, and a helper on the owner's computer runs it with the login. The stored plan has the RFC 9396 shape; the agent asks with an MCP tool. Building and trying it with made-up logins comes before the independent review, real logins only after it.
+
 ## Context
 
 ### What Keynest has today

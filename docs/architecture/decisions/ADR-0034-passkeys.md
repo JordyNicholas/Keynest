@@ -14,6 +14,8 @@
 
 **Amended by [ADR-0043](ADR-0043-keynest-run.md) (owner decision D43, December 31, 2026).** §5 gains one more purpose, making a run token.
 
+**Amended by [ADR-0047](ADR-0047-agent-access-you-approve.md) (owner decision D48, January 2, 2027), once it is built.** For agent access only, a passkey alone confirms a step, without the password again, in a session that was already given the password and a second step. This is an exception to point 1 of D33; the owner's question didn't spell that part out, as ADR-0047's Status says. There the check of the person is required, and each challenge is bound to the exact thing it confirms. §5 gains four purposes.
+
 ## Context
 
 ADR-0029 gave Keynest an optional second factor: a six-digit authenticator code (TOTP) and ten recovery codes. It stops a stolen or guessed password. It does not stop phishing: a page that looks like Manager Web can ask for the password and the current code and pass both to the real API within the code's 90 seconds. ADR-0029 left passkeys out as "a larger design: public keys (D11), origin binding with split-origin installs, and recovery", and ADR-0033 named them as the next ADR for T01 and T25.

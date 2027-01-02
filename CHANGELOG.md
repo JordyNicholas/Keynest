@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Agent access you approve: design accepted (ADR-0047, owner decision D48).** Documentation only, nothing is built. [The design](docs/architecture/decisions/ADR-0047-agent-access-you-approve.md) lets an AI agent ask for one run of a command you wrote down. You approve it with a passkey, and a helper on your computer runs it with the login, which Keynest never gives to the agent. It amends the AI plan: a two-step code can't approve. Real logins wait for an independent security review.
 - **Let an AI provider read a website's error for you (ADR-0046 build step 2, D47, new feature and security update).** In **Fix the rules**, you can paste the error a website showed when it refused your password. The AI provider you choose reads it and fills in the form, and Keynest goes straight on to the corrected rules, which you check before you use them. Only the pasted text goes to the provider, with your key: not the item's rules, name, address, username or password. A text with an email address, a link, or the password or username in the form is refused before anything is sent. It is off until the operator sets the new `KEYNEST_AI_RULES_ERROR_ENABLED=true`, which also needs `KEYNEST_AI_ENABLED`, and it works with every provider and with a model of your own. Nobody has tested it with a real provider yet, and the page says so; [the test](docs/design/ai/fix-rules-success-test.md) has 20 errors and is ready to run. The form without AI works as before. New route, `POST /api/v1/ai/rules/read-error`. No migration.
 
 ## 0.2.0 — 2027-01-02
