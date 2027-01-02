@@ -1,6 +1,6 @@
 # Verified-email account activation
 
-Unreleased implementation under #345 / #338 and accepted [ADR-0021](../architecture/decisions/ADR-0021-verified-email-activation.md). This is not v0.1.1 behavior or a release/deployment decision. [Application transactions](../architecture/account-verification-use-cases.md) merged through #344; this slice supplies HTTP, Web and configured worker wiring.
+Since 0.2.0, under #345 / #338 and accepted [ADR-0021](../architecture/decisions/ADR-0021-verified-email-activation.md). [Application transactions](../architecture/account-verification-use-cases.md) merged through #344; this slice supplies HTTP, Web and configured worker wiring.
 
 All paths use `/api/v1`, strict `application/json`, fixed no-store responses and the existing exact-origin CORS/trusted-client rules. Unknown/duplicate fields, nested or nonstring values, additional documents and query parameters are rejected. Credentials belong only in the bounded POST body. Declared and unknown-length streams have the same byte ceilings.
 
