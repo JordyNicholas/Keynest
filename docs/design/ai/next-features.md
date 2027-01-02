@@ -54,7 +54,7 @@ It works for sites that aren't on the shared list, as the rules suggestion does 
 
 ### 3. Agent access you approve
 
-Designed in [ADR-0047](../../architecture/decisions/ADR-0047-agent-access-you-approve.md), **proposed** on January 2, 2027, and not accepted yet. An agent asks for a command the owner wrote down beforehand, the owner approves one run with a passkey, and a small helper on the owner's computer runs it. The agent learns only whether it worked. An agent that runs under the same account as the helper could still take the password if it turned hostile, and the design says so.
+Designed in [ADR-0047](../../architecture/decisions/ADR-0047-agent-access-you-approve.md), **proposed** on January 2, 2027, and not accepted yet. An agent asks for a command the owner wrote down beforehand, the owner approves one run with a passkey, and a small helper on the owner's computer runs it. The agent learns whether it worked and its exit code, never the output. An agent that runs in the owner's own account could still take the password if it turned hostile, and the design says so and describes a setup that prevents it.
 
 This has the most value of all, and the most risk, so it comes in the plan's order. `keynest run` puts a login into a program and not into the model. ADR-0044 adds the agent's identity, the approval and the record, and gives agents only public rules. The step after that joins the two. An independent security review comes before any of it is on by default.
 
