@@ -54,6 +54,15 @@ public class AgentRunController {
   @GetMapping(path = ApiPaths.ACCOUNT_AGENT_RUNS, produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<Map<String, Object>> list(HttpServletRequest request) {
     UUID owner = RequestOwner.require(request).getId();
+    try {
+      return noStore(everything(owner));
+    } catch (RuntimeException unavailable) {
+      // No SQL, row or key detail leaves this boundary.
+      throw new AgentRunFailure(AGENT_RUN_FAILED);
+    }
+  }
+
+  private Map<String, Object> everything(UUID owner) {
     List<Object> agentViews = new ArrayList<>();
     Map<UUID, AskPermissions.Period> periods = asking.current(owner);
     for (var agent : agents.onThisComputer(owner)) {
@@ -63,10 +72,10 @@ public class AgentRunController {
         .with("mayAskUntil", period == null ? null : period.expiresAt().toString()));
     }
     // Every page of this feature shows this sentence until the independent review has passed (ADR-0047 §9).
-    return noStore(new RedactedBody().with("unreviewed", AgentRunProperties.MADE_UP_LOGINS_ONLY)
+    return new RedactedBody().with("unreviewed", AgentRunProperties.MADE_UP_LOGINS_ONLY)
       .with("helperLimit", Helpers.MAX_PER_OWNER).with("askDays", AskPermissions.DAYS)
       .with("helpers", helpers.list(owner).stream().map(AgentRunController::view).toList())
-      .with("tasks", tasks.list(owner).stream().map(AgentRunController::view).toList()).with("agents", agentViews));
+      .with("tasks", tasks.list(owner).stream().map(AgentRunController::view).toList()).with("agents", agentViews);
   }
 
   /** Passkey request options for the one step the body names. */

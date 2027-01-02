@@ -63,7 +63,7 @@ class PostgresSessionExpiryMigrationTest {
       }
       var latest = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
         .load();
-      assertThat(latest.migrate().migrationsExecuted).isEqualTo(29);
+      assertThat(latest.migrate().migrationsExecuted).isEqualTo(30);
       assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("36");
       latest.validate();
       try (var statement = connection.createStatement();

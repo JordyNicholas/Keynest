@@ -154,7 +154,7 @@ DELETE FROM agent_tasks;
 
 ### Going back to a release before V36
 
-An earlier release starts on a V36 database and has no routes for [agent runs](../api/agent-runs.md), so nothing of them works there. But it doesn't end helpers' sessions or permissions to ask on a password change either. Before you go back, start the newer release once with `KEYNEST_AGENT_RUNS_ENABLED=false`, which deletes all of them, and the tasks. Only the helpers' names stay. If the switch was never on, there is nothing to do.
+An earlier release starts on a V36 database and has no routes for [agent runs](../api/agent-runs.md), so nothing of them works there. But it doesn't end helpers' sessions or permissions to ask on a password change either. Before you go back, start the newer release once with `KEYNEST_AGENT_RUNS_ENABLED=false`, which deletes all of them, and the tasks. Only the helpers' names stay. If you forgot, start the newer release once with the switch off before you turn it on again. If the switch was never on, there is nothing to do.
 
 ### Going back to a release before V35
 

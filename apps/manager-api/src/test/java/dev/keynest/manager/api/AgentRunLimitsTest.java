@@ -107,13 +107,15 @@ class AgentRunLimitsTest extends AgentRunHttpSupport {
       assertThat(refused.getStatus()).isEqualTo(503);
       assertThat(refused.getContentAsString()).isEqualTo("{\"error\":\"HELPER_FAILED\"}");
     }
-    for (var refused : java.util.List.of(confirm(as.browser(), task(task, "A", login), answer),
-      options(as.browser(), task(task, "A", login)),
+    doThrow(down).when(tasks).list(ArgumentMatchers.any());
+    for (var refused : java.util.List.of(send(browserGet(RUNS, as.browser())),
+      confirm(as.browser(), task(task, "A", login), answer), options(as.browser(), task(task, "A", login)),
       send(browserPost(RUNS + "/tasks/" + task.path("id").asText() + "/disallow", as.browser(), json())))) {
       assertThat(refused.getStatus()).isEqualTo(503);
       assertThat(refused.getContentAsString()).isEqualTo("{\"error\":\"AGENT_RUN_FAILED\"}");
     }
     assertThat(wrongAnswers(as.owner())).isZero();
+    org.mockito.Mockito.doCallRealMethod().when(tasks).list(ArgumentMatchers.any());
     assertThat(shown(as.browser(), "deploy").path("state").asText()).isEqualTo("NEW");
   }
 }

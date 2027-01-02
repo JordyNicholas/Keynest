@@ -637,7 +637,7 @@ public class SecondFactorService {
   /**
    * Passkey request options for one exact content, from a browser session. Under the owner's lock, {@code content} gives
    * the content's SHA-256 digest in hexadecimal, or {@code null} when the step can't be taken, which this returns too. No
-   * password is asked for: the session was given it, and a second step (D48).
+   * password is asked for: the session was given it, and a second step (D49).
    */
   public java.util.Map<String, Object> askForExactly(UUID owner, String sessionDigest, ExactStep step,
     Runnable authorizationCheck, java.util.function.Supplier<String> content) {

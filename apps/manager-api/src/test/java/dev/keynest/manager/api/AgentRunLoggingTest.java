@@ -19,7 +19,7 @@ import org.springframework.test.context.TestPropertySource;
 
 /**
  * ADR-0047 §8 with ADR-0033 §5: every case again with the body-logging loggers at TRACE. No start code, session, helper's
- * name, command, password or login may reach a log line or a stored security event.
+ * or task's name, command, variable name, password or login may reach a log line or a stored security event.
  */
 @ExtendWith(OutputCaptureExtension.class)
 @DirtiesContext
@@ -45,7 +45,9 @@ class AgentRunLoggingTest extends AgentRunSetupHttpContract {
     String logs = output.getAll();
     assertThat(logs.contains("TRACE")).as("TRACE logging ran").isTrue();
     List<String> secrets = new ArrayList<>(ISSUED);
-    secrets.addAll(List.of(HELPER_NAME, PROGRAM, "canary-4f1c", ARGUMENT, PASSWORD, SECRET));
+    for (String issued : ISSUED)
+      secrets.add(digest(issued));
+    secrets.addAll(List.of(HELPER_NAME, PROGRAM, "canary-4f1c", ARGUMENT, TASK_NAME, VARIABLE, PASSWORD, SECRET));
     for (String secret : secrets.stream().flatMap(one -> Arrays.stream(AgentToolsHttpContract.disguises(one)))
       .distinct().toList()) {
       // Never print the text that holds a leaked value: say only where it was.
@@ -53,6 +55,16 @@ class AgentRunLoggingTest extends AgentRunSetupHttpContract {
         .map(line -> line.substring(0, Math.min(line.indexOf(secret), 160))).findFirst())
         .as("something private in a log line").isEmpty();
       assertThat(stored.contains(secret)).as("something private in a security event").isFalse();
+    }
+  }
+
+  /** As its row holds it. */
+  private static String digest(String issued) {
+    try {
+      return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+        .digest(issued.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+    } catch (java.security.NoSuchAlgorithmException impossible) {
+      throw new IllegalStateException(impossible);
     }
   }
 

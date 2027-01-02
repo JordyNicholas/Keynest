@@ -51,7 +51,7 @@ The challenge is made for exactly those values and for the task as Keynest has i
 | 413 | `AGENT_RUN_REQUEST_TOO_LARGE` | |
 | 503 | `AGENT_RUN_FAILED` | Nothing changed. Trying later can help |
 
-**A task** reads `NEW`, `ALLOWED` or `CHANGED`. Any change to its entry makes an allowed task `CHANGED`, and its logins are forgotten. One with `"readable": false` can't be opened, so it only can be taken away.
+**A task** reads `NEW`, `ALLOWED` or `CHANGED`. Any change to its entry makes an allowed task `CHANGED`, and its logins are forgotten. One with `"readable": false` can't be opened, so it can only be taken away.
 
 ## For the helper
 
@@ -62,7 +62,7 @@ The challenge is made for exactly those values and for the task as Keynest has i
 | POST | `/api/v1/helper/end` | End the session |
 
 - **The session** goes in `Authorization: Bearer keynest_helper_…` and lasts at most 12 hours. It opens the last two routes and no other, and no other credential opens those. Requests from web pages are refused. `401` says nothing about why.
-- **Tasks:** `{"tasks":[{"name":"deploy-website","program":"/usr/bin/node","arguments":["deploy.mjs"],"folder":"/home/ana/keynest-tasks","secrets":["DEPLOY_TOKEN"],"watch":["deploy.mjs"],"minutes":15}]}`. At most 20, under the rules of [the design](../architecture/decisions/ADR-0047-agent-access-you-approve.md#2-tasks-commands-the-owner-wrote-down). One broken entry refuses the whole list with `400 HELPER_TASKS_REFUSED`, and nothing changes.
+- **Tasks:** `{"tasks":[{"name":"deploy-website","program":"/usr/bin/node","arguments":["deploy.mjs"],"folder":"/home/ana/keynest-tasks","secrets":["DEPLOY_TOKEN"],"watch":["deploy.mjs"],"minutes":15}]}`. At most 20, under the rules of [the design](../architecture/decisions/ADR-0047-agent-access-you-approve.md#2-tasks-commands-the-owner-wrote-down). Besides those: at most 100 arguments of 4,096 characters each and 16,384 together, paths and watched files of at most 1,024 characters, and no network share. No text may hold control characters, line breaks, blanks other than a plain space, or characters that show as nothing. One broken entry refuses the whole list with `400 HELPER_TASKS_REFUSED`, and nothing changes.
 - **Limits:** 30 requests a minute for each helper, and 300 for each network address. Using a code has the [ordinary limit](../operators/runtime.md#rate-limit-configuration). Over a limit the answer is `429` with `Retry-After`.
 
 `AGENT_HELPER_START`, `AGENT_HELPER_END`, `AGENT_TASK_ALLOW` and `AGENT_ASK_ALLOW` show in the owner's Recent activity ([security events](../security/events.md)).

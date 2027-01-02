@@ -20,7 +20,9 @@ import java.util.regex.Pattern;
 /**
  * One command from the owner's task file (ADR-0047 §2), as a helper reported it. Checked when it arrives and again each
  * time it is opened. Its text is shown to the owner before they allow it, so nothing in it may hide or reorder what they
- * read: no control characters, line breaks or invisible formatting characters.
+ * read: no control characters, line breaks, blanks other than a plain space, or characters that show as nothing. Letters of
+ * scripts written from right to left are allowed, because folders have such names, and they can change the order in which
+ * the text beside them shows. So whoever shows an entry sets each of its parts apart.
  */
 public record TaskEntry(String name, String program, List<String> arguments, String folder, List<String> secrets,
   List<String> watch, int minutes) {
@@ -34,6 +36,9 @@ public record TaskEntry(String name, String program, List<String> arguments, Str
   /** All arguments together, which keeps what an owner has to read, and a stored row, within reason. */
   static final int MAX_ARGUMENTS_TOTAL = 16 * 1024;
   private static final Pattern NAME = Pattern.compile("[a-z0-9-]{1,40}");
+  /** Characters that show as nothing or as a blank but are in a class of letters, marks or symbols. */
+  private static final Pattern UNSEEN = Pattern.compile("[\\u034F\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u2800"
+    + "\\u3164\\uFE00-\\uFE0F\\uFFA0\\x{E0000}-\\x{E0FFF}]");
   /** A full path on Linux or macOS, or one on a drive on Windows. Never a network share or a relative path. */
   private static final Pattern FULL_PATH = Pattern.compile("/.*|[A-Za-z]:[\\\\/].*");
   private static final Set<String> FIELDS = Set.of("name", "program", "arguments", "folder", "secrets", "watch",
@@ -139,15 +144,18 @@ public record TaskEntry(String name, String program, List<String> arguments, Str
   }
 
   private static boolean fullPath(String path) {
-    return path != null && plain(path, MAX_PATH) && FULL_PATH.matcher(path).matches() && !path.startsWith("//");
+    return path != null && plain(path, MAX_PATH) && FULL_PATH.matcher(path).matches() && !path.startsWith("//")
+      && !path.startsWith("/\\");
   }
 
   static boolean plain(String text, int max) {
-    return text.length() <= max && text.codePoints().noneMatch(c -> switch (Character.getType(c)) {
-      case Character.CONTROL, Character.FORMAT, Character.SURROGATE, Character.PRIVATE_USE, Character.UNASSIGNED,
-        Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> true;
-      default -> false;
-    });
+    return text.length() <= max && !UNSEEN.matcher(text).find()
+      && text.codePoints().noneMatch(c -> switch (Character.getType(c)) {
+        case Character.CONTROL, Character.FORMAT, Character.SURROGATE, Character.PRIVATE_USE, Character.UNASSIGNED,
+          Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> true;
+        case Character.SPACE_SEPARATOR -> c != ' ';
+        default -> false;
+      });
   }
 
   static IllegalArgumentException refused() {

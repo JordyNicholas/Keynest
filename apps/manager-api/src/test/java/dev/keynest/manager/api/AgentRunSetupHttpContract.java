@@ -66,10 +66,9 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
       .isBetween(Duration.ofHours(12).minusSeconds(5), Duration.ofHours(12));
     assertThat(events(as.owner(), "AGENT_HELPER_START", "SUCCESS")).isEqualTo(1);
 
-    JsonNode states = reported(helper, entry("deploy-website", "SITE_PASSWORD", "API_TOKEN"),
-      entry("smoke-test", "SITE_PASSWORD"));
-    assertThat(states.toString()).isEqualTo("{\"deploy-website\":\"NEW\",\"smoke-test\":\"NEW\"}");
-    JsonNode task = shown(browser, "deploy-website");
+    JsonNode states = reported(helper, entry(TASK_NAME, VARIABLE, "API_TOKEN"), entry("smoke-test", VARIABLE));
+    assertThat(states.toString()).isEqualTo("{\"" + TASK_NAME + "\":\"NEW\",\"smoke-test\":\"NEW\"}");
+    JsonNode task = shown(browser, TASK_NAME);
     assertThat(task.path("program").asText()).isEqualTo(PROGRAM);
     assertThat(task.path("arguments").toString()).isEqualTo("[\"deploy.mjs\",\"" + ARGUMENT + "\"]");
     assertThat(task.path("folder").asText()).isEqualTo("/home/canary-4f1c/website");
@@ -78,18 +77,16 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
 
     UUID login = item(browser, "Website", SECRET, null);
     UUID token = item(browser, "Host", "sk_synthetic_0123456789", "api-token");
-    var allowed = taken(as, task(task, "SITE_PASSWORD", login, "API_TOKEN", token));
+    var allowed = taken(as, task(task, VARIABLE, login, "API_TOKEN", token));
     assertThat(allowed.getStatus()).as(allowed.getContentAsString()).isEqualTo(200);
-    JsonNode after = shown(browser, "deploy-website");
+    JsonNode after = shown(browser, TASK_NAME);
     assertThat(after.path("state").asText()).isEqualTo("ALLOWED");
     assertThat(after.path("allowedAt").asText()).isEqualTo(body(allowed).path("allowedAt").asText());
-    assertThat(after.path("logins").path("SITE_PASSWORD").asText()).isEqualTo(login.toString());
+    assertThat(after.path("logins").path(VARIABLE).asText()).isEqualTo(login.toString());
     assertThat(after.path("logins").path("API_TOKEN").asText()).isEqualTo(token.toString());
     // The same file reported again changes nothing.
-    assertThat(
-      reported(helper, entry("deploy-website", "SITE_PASSWORD", "API_TOKEN"), entry("smoke-test", "SITE_PASSWORD"))
-        .toString())
-      .isEqualTo("{\"deploy-website\":\"ALLOWED\",\"smoke-test\":\"NEW\"}");
+    assertThat(reported(helper, entry(TASK_NAME, VARIABLE, "API_TOKEN"), entry("smoke-test", VARIABLE)).toString())
+      .isEqualTo("{\"" + TASK_NAME + "\":\"ALLOWED\",\"smoke-test\":\"NEW\"}");
     assertThat(events(as.owner(), "AGENT_TASK_ALLOW", "SUCCESS")).isEqualTo(1);
 
     var asks = taken(as, asking(agent, 1));
@@ -107,15 +104,15 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
         .map(value -> value instanceof byte[] bytes
           ? new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1)
           : String.valueOf(value))
-        .toList().toString()).doesNotContain(code, helper.session(), HELPER_NAME, PROGRAM, ARGUMENT, "deploy-website",
-          "SITE_PASSWORD", login.toString(), token.toString());
+        .toList().toString()).doesNotContain(code, helper.session(), HELPER_NAME, PROGRAM, ARGUMENT, TASK_NAME,
+          VARIABLE, login.toString(), token.toString());
 
     // Each is taken back without a passkey, and once.
     for (String path : List.of("/agents/" + agent + "/disallow", "/tasks/" + after.path("id").asText() + "/disallow"))
       assertThat(send(browserPost(RUNS + path, browser, json())).getStatus()).isEqualTo(200);
     assertThat(send(browserPost(RUNS + "/agents/" + agent + "/disallow", browser, json())).getStatus()).isEqualTo(404);
     assertThat(list(browser).path("agents").get(0).path("mayAskUntil").isNull()).isTrue();
-    JsonNode back = shown(browser, "deploy-website");
+    JsonNode back = shown(browser, TASK_NAME);
     assertThat(back.path("state").asText()).isEqualTo("NEW");
     assertThat(back.path("logins")).isEmpty();
     assertThat(send(helperPost(ApiPaths.HELPER_END, helper.session(), "")).getStatus()).isEqualTo(200);
@@ -208,7 +205,7 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
     assertThat(error(confirm(other.browser(), newHelper("Four"), fourth))).isEqualTo("AGENT_RUN_TOO_MANY_HELPERS");
     assertThat(wrongAnswers(as.owner())).isZero();
     assertThat(count("agent_helpers", as.owner())).isEqualTo(3);
-    for (String bad : List.of("", " ", "a".repeat(41), "a\u202eb", "a\u200bb", "a\u0000b"))
+    for (String bad : List.of("", " ", "a".repeat(41), "a\u202eb", "a\u200bb", "a\u0000b", "a\u00a0b", "a\u3164"))
       assertThat(error(options(as.browser(), newHelper(bad)))).as(bad).isEqualTo("AGENT_RUN_INVALID_REQUEST");
   }
 
@@ -225,28 +222,42 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
     UUID two = item(as.browser(), "Two", OTHER, null);
     UUID agent = agent(as.owner());
     UUID second = agent(as.owner());
+    ObjectNode allow = task(deploy, "A", one);
+    ObjectNode ask = asking(agent, 1);
     record Swap(ObjectNode asked, ObjectNode confirmed) {
     }
-    for (Swap swap : List.of(new Swap(newHelper("Good"), newHelper("Evil")),
-      new Swap(newHelper("One more"), knownHelper(helper.id())),
-      new Swap(task(deploy, "A", one), task(deploy, "A", two)), new Swap(task(deploy, "A", one), task(other, "A", one)),
-      new Swap(asking(agent, 1), asking(agent, 7)), new Swap(asking(agent, 1), asking(second, 1)),
-      new Swap(asking(agent, 1), newHelper("Good")), new Swap(knownHelper(helper.id()), task(deploy, "A", one)))) {
+    // Another name, helper, login, task, number of days or agent, and then every step in place of every other.
+    List<Swap> swaps = new ArrayList<>(List.of(new Swap(newHelper("Good"), newHelper("Evil")),
+      new Swap(newHelper("One more"), knownHelper(helper.id())), new Swap(allow, task(deploy, "A", two)),
+      new Swap(allow, task(other, "A", one)), new Swap(ask, asking(agent, 7)), new Swap(ask, asking(second, 1))));
+    List<ObjectNode> steps = List.of(newHelper("Good"), allow, ask);
+    for (ObjectNode asked : steps)
+      for (ObjectNode confirmed : steps)
+        if (asked != confirmed)
+          swaps.add(new Swap(asked, confirmed));
+    for (Swap swap : swaps) {
       assertThat(error(confirm(as.browser(), swap.confirmed(), answer(as, swap.asked()))))
         .isEqualTo("AGENT_RUN_PASSKEY_INCORRECT");
       // It counted as wrong. Start from zero again for the next one.
       assertThat(wrongAnswers(as.owner())).isEqualTo(1);
-      jdbc.update("UPDATE users SET agent_wrong_answers = 0 WHERE id = ?", as.owner().id());
+      forgetWrongAnswers(as.owner());
     }
     // Nor does a challenge for an ordinary step, whichever it is.
-    for (String purpose : List.of("unlock", "agent-approve", "required", "run-token"))
-      assertThat(error(confirm(as.browser(), asking(agent, 1), as.key().sign(check(as.browser(), purpose)))))
-        .isEqualTo("AGENT_RUN_PASSKEY_INCORRECT");
-    jdbc.update("UPDATE users SET agent_wrong_answers = 0 WHERE id = ?", as.owner().id());
+    for (String purpose : List.of("unlock", "add", "required", "recovery-codes", "disable", "ai-key-save", "ai-key-use",
+      "run-token", "agent-approve"))
+      for (ObjectNode step : steps) {
+        assertThat(error(confirm(as.browser(), step, as.key().sign(check(as.browser(), purpose))))).as(purpose)
+          .isEqualTo("AGENT_RUN_PASSKEY_INCORRECT");
+        forgetWrongAnswers(as.owner());
+      }
     // And a challenge for one of these confirms no ordinary step.
-    String forAgent = answer(as, asking(agent, 1));
-    assertThat(send(browserPost(ApiPaths.ACCOUNT_PASSKEYS_REQUIRED, as.browser(),
-      json().put("required", true).put("password", PASSWORD).put("passkey", forAgent))).getStatus()).isEqualTo(403);
+    for (ObjectNode step : steps) {
+      assertThat(send(browserPost(ApiPaths.ACCOUNT_PASSKEYS_REQUIRED, as.browser(),
+        json().put("required", true).put("password", PASSWORD).put("passkey", answer(as, step)))).getStatus())
+        .isEqualTo(403);
+      assertThat(error(make(as.browser(), wanted("A", one).put("name", "Deploy").put("passkey", answer(as, step)))))
+        .isEqualTo("RUN_TOKEN_PASSKEY_INCORRECT");
+    }
     // The names of the new steps can't be asked for where a step is only named.
     for (String purpose : List.of("agent-helper", "agent-task", "agent-ask", "AGENT_HELPER"))
       assertThat(send(control(post(ApiPaths.BROWSER_PASSKEY_CHECK)).header("Cookie", as.browser().cookie())
@@ -255,6 +266,30 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
     assertThat(list(as.browser()).path("helpers")).hasSize(1);
     assertThat(shown(as.browser(), "deploy").path("state").asText()).isEqualTo("NEW");
     assertThat(count("agent_ask_permissions", as.owner())).isZero();
+  }
+
+  private void forgetWrongAnswers(Owner owner) {
+    jdbc.update("UPDATE users SET agent_wrong_answers = 0 WHERE id = ?", owner.id());
+  }
+
+  @Test
+  void oneAnswerSentTwiceAtOnceTakesTheStepOnce() throws Exception {
+    Ready as = ready();
+    for (int round = 0; round < 4; round++) {
+      String name = "Round " + round;
+      ObjectNode step = round == 0 ? newHelper(name) : knownHelper(helperId(as));
+      String answer = answer(as, step);
+      var statuses = together(() -> confirm(as.browser(), step, answer).getStatus(),
+        () -> confirm(as.browser(), step, answer).getStatus());
+      // The other finds the name taken or the challenge spent.
+      assertThat(statuses).containsOnlyOnce(200).allMatch(status -> List.of(200, 403, 409).contains(status));
+      forgetWrongAnswers(as.owner());
+    }
+    assertThat(count("agent_helpers", as.owner())).isEqualTo(1);
+  }
+
+  private UUID helperId(Ready as) throws Exception {
+    return UUID.fromString(list(as.browser()).path("helpers").get(0).path("id").asText());
   }
 
   @Test
@@ -477,11 +512,13 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
       List.of(entry("Deploy", "A"), entry("a".repeat(41), "A"), entry("deploy"), entry("deploy", "1A"),
         entry("deploy", "PATH"), entry("deploy", "A", "B", "C", "D", "E", "F"), entry("deploy", "A", "A"),
         entry("deploy", "A").put("program", "node"), entry("deploy", "A").put("program", "//server/share/x"),
-        entry("deploy", "A").put("program", "\\\\server\\share\\x"), entry("deploy", "A").put("folder", "./site"),
+        entry("deploy", "A").put("program", "\\\\server\\share\\x"),
+        entry("deploy", "A").put("program", "/\\server\\share\\x"), entry("deploy", "A").put("folder", "./site"),
         entry("deploy", "A").put("minutes", 0), entry("deploy", "A").put("minutes", 121),
         entry("deploy", "A").put("minutes", "10"), entry("deploy", "A").put("shell", true),
         entry("deploy", "A").put("program", "/bin/a\u202eb"), entry("deploy", "A").put("program", "/bin/a\nb")));
-    for (String argument : List.of("a\nb", "\u001b[2J", "a\u200bb", "a".repeat(4097))) {
+    for (String argument : List.of("a\nb", "\u001b[2J", "a\u200bb", "a\u00a0b", "a\u2003b", "a\u3164", "a\u115f",
+      "a\u2800b", "a\u034fb", "a\ufe0fb", "a\udb40\udd00b", "a".repeat(4097))) {
       ObjectNode entry = entry("deploy", "A");
       entry.withArray("arguments").add(argument);
       bad.add(entry);
@@ -505,7 +542,9 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
       .isEqualTo(413);
     assertThat(list(as.browser()).path("tasks")).hasSize(1);
     assertThat(shown(as.browser(), "kept").path("state").asText()).isEqualTo("NEW");
-    // A Windows path and the most that fits are fine.
+    // A folder named in Hebrew, a Windows path and the most that fits are fine.
+    assertThat(reported(helper, entry("deploy", "A").put("folder", "/home/\u05d0\u05d1/site")).path("deploy").asText())
+      .isEqualTo("NEW");
     assertThat(reported(helper,
       entry("deploy", "A").put("program", "C:\\Program Files\\nodejs\\node.exe").put("folder", "D:/site"))
       .path("deploy").asText()).isEqualTo("NEW");
@@ -625,6 +664,39 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
       json().put("password", PASSWORD))).getStatus();
   }
 
+  /** ADR-0047 §8: the record is part of the step, so without it nothing starts, is allowed or ends. */
+  @Test
+  void nothingHappensWhenItsEventCannotBeWritten() throws Exception {
+    Ready as = ready();
+    Running helper = started(as, "One");
+    reported(helper, entry("deploy", "A"));
+    ObjectNode allow = task(shown(as.browser(), "deploy"), "A", item(as.browser(), "One", SECRET, null));
+    ObjectNode ask = asking(agent(as.owner()), 1);
+    String toAllow = answer(as, allow);
+    String toAsk = answer(as, ask);
+    String code = code(as, newHelper("Two"));
+    jdbc.execute("ALTER TABLE security_events RENAME COLUMN http_status TO http_status_hidden");
+    try {
+      assertThat(error(confirm(as.browser(), allow, toAllow))).isEqualTo("AGENT_RUN_FAILED");
+      assertThat(error(confirm(as.browser(), ask, toAsk))).isEqualTo("AGENT_RUN_FAILED");
+      assertThat(error(send(exchange(code)))).isEqualTo("HELPER_FAILED");
+      assertThat(error(send(helperPost(ApiPaths.HELPER_END, helper.session(), "")))).isEqualTo("HELPER_FAILED");
+      assertThat(error(send(browserPost(RUNS + "/helpers/" + helper.id() + "/remove", as.browser(), json()))))
+        .isEqualTo("AGENT_RUN_FAILED");
+      assertThat(changePassword(as.browser(), PASSWORD, NEXT_PASSWORD).getStatus()).isGreaterThanOrEqualTo(500);
+    } finally {
+      jdbc.execute("ALTER TABLE security_events RENAME COLUMN http_status_hidden TO http_status");
+    }
+    assertThat(works(helper)).isTrue();
+    assertThat(wrongAnswers(as.owner())).isZero();
+    assertThat(shown(as.browser(), "deploy").path("state").asText()).isEqualTo("NEW");
+    assertThat(count("agent_ask_permissions", as.owner())).isZero();
+    // The same answers and the same code work once the record can be written.
+    assertThat(confirm(as.browser(), allow, toAllow).getStatus()).isEqualTo(200);
+    assertThat(confirm(as.browser(), ask, toAsk).getStatus()).isEqualTo(200);
+    assertThat(send(exchange(code)).getStatus()).isEqualTo(200);
+  }
+
   // ---- rows that someone changed ----------------------------------------------------------------------------------------
 
   @Test
@@ -645,7 +717,21 @@ abstract class AgentRunSetupHttpContract extends AgentRunHttpSupport {
     jdbc.update("UPDATE agent_ask_permissions SET expires_at = ? WHERE owner_id = ?", far, as.owner().id());
     assertThat(list(as.browser()).path("agents").get(0).path("mayAskUntil").isNull()).isTrue();
 
-    // A longer session, and one moved to another helper.
+    // A session moved to another helper of the same owner, a code made into a session, and a longer session.
+    String code = code(as, newHelper("Two"));
+    UUID second = UUID.randomUUID();
+    for (JsonNode one : list(as.browser()).path("helpers"))
+      if (!one.path("id").asText().equals(helper.id().toString()))
+        second = UUID.fromString(one.path("id").asText());
+    jdbc.update("UPDATE agent_helper_sessions SET kind = 'SESSION' WHERE helper_id = ?", second);
+    assertThat(send(exchange(code)).getStatus()).isEqualTo(401);
+    jdbc.update("DELETE FROM agent_helper_sessions WHERE helper_id = ?", second);
+    jdbc.update("UPDATE agent_helper_sessions SET helper_id = ? WHERE helper_id = ?", second, helper.id());
+    assertThat(works(new Running(second, helper.session()))).isFalse();
+    jdbc.update("UPDATE agent_helper_sessions SET helper_id = ? WHERE helper_id = ?", helper.id(), second);
+    assertThat(works(helper)).isTrue();
+    assertThat(send(browserPost(RUNS + "/helpers/" + second + "/remove", as.browser(), json())).getStatus())
+      .isEqualTo(200);
     jdbc.update("UPDATE agent_helper_sessions SET expires_at = ? WHERE owner_id = ?", far, as.owner().id());
     assertThat(works(helper)).isFalse();
     assertThat(list(as.browser()).path("helpers").get(0).path("state").asText()).isEqualTo("STOPPED");

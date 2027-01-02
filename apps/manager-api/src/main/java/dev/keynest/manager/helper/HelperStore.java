@@ -20,7 +20,8 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
 
 /**
- * The tables behind agent runs (ADR-0047, V36). Every change runs under the owner's row lock, taken first. Values are
+ * The tables behind agent runs (ADR-0047, V36). Every change of one owner's rows runs under that owner's row lock, taken first; only removing what is over and a start
+ * with the switch off take none. Values are
  * bound directly, so Spring JDBC's parameter TRACE log never shows one.
  */
 @Component

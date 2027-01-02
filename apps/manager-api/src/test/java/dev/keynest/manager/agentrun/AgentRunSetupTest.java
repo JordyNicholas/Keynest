@@ -82,6 +82,10 @@ class AgentRunSetupTest {
     verify(answers).release(owner);
     doThrow(new DataAccessResourceFailureException("canary")).when(answers).release(owner);
     refuses(Code.AGENT_RUN_FAILED, () -> setup.confirm(session, step, "{}"));
+    // Without the count nothing is judged at all.
+    when(answers.reserve(owner)).thenThrow(new DataAccessResourceFailureException("canary"));
+    refuses(Code.AGENT_RUN_FAILED, () -> setup.confirm(session, step, "{}"));
+    verify(secondFactors, org.mockito.Mockito.times(2)).confirmExactly(any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test

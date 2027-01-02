@@ -26,6 +26,8 @@ abstract class AgentRunHttpSupport extends RunTokenHttpSupport {
   static final String PROGRAM = "/home/canary-4f1c/bin/node";
   static final String ARGUMENT = "--canary-argument=91be";
   static final String HELPER_NAME = "Canary laptop 7d2a";
+  static final String TASK_NAME = "deploy-canary-83bb";
+  static final String VARIABLE = "CANARY_VARIABLE_55E0";
   /** Every start code and session that any case was given. */
   static final List<String> ISSUED = Collections.synchronizedList(new ArrayList<>());
 

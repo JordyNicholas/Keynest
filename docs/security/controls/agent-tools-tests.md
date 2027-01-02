@@ -36,13 +36,14 @@ mvn -pl apps/manager-api -am -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=Age
 
 | Claim | How it is tried | Where |
 | --- | --- | --- |
-| **One passkey tap confirms one exact thing** | A challenge for one name, command, login, version, agent, number of days or kind of step is used for another. Then used twice, late, from another session, from another owner's passkey, and without a fingerprint, face or PIN. A command changes between the page and the tap | `AgentRunSetupHttpContract` |
+| **One passkey tap confirms one exact thing** | A challenge for one name, command, login, version, agent or number of days is used for another, each of the three steps in place of the others, and every ordinary step in place of each. Then used twice, late, from another session, from another owner's passkey, and without a fingerprint, face or PIN. A command changes between the page and the tap | `AgentRunSetupHttpContract` |
 | **Nothing else confirms** | A password, a code or a recovery code is offered, a session that isn't a browser's, a request without the CSRF value or from another site. Six wrong answers at once count as five | `AgentRunSetupHttpContract` |
 | **A start code works once** | Used twice, three times at once, late, and after a newer one. Every refusal reads the same | `AgentRunSetupHttpContract` |
 | **Each credential works only where it should** | A helper's session and start code against every route in the catalog that needs a credential, and every other kind of credential against the helper's routes | `AgentRunSetupHttpContract`, `AgentToolsHttpContract`, `RunTokenHttpContract` |
 | **Rows someone changed give nothing** | A state, an end date or a sealed value edited in the database, or taken from another owner | `AgentRunSetupHttpContract` |
 | **It ends when it should** | Its time, each change to how the owner signs in, the switch, a data key rotation, the compromise procedure and the recovery scripts | `AgentRunSetupHttpContract`, `AgentRunSwitchTest`, `KeyringHelperContract`, the recovery tests |
-| **Nothing private gets out** | Every case again with logging at its most detailed, searched for codes, sessions, names, commands, the password and a login | `AgentRunLoggingTest` |
+| **Nothing happens without its record** | The database can't write the event: nothing starts, is allowed or ends, and the same code and tap work afterwards | `AgentRunSetupHttpContract` |
+| **Nothing private gets out** | Every case again with logging at its most detailed, searched for codes, sessions and their digests, helper, task and variable names, a command, the password and a login | `AgentRunLoggingTest` |
 | **Off means off** | Every route answers `404`, and a start without what the feature needs stops | `AgentRunSwitchTest` |
 
 Known limit: an older row that is put back whole, such as a command allowed before, is accepted as it was then.

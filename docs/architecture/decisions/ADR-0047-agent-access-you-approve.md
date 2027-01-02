@@ -328,7 +328,7 @@ The reviewer gets this page, the threat model and the public tests. Every findin
 - **A password already used can't be unused.** Only changing it helps. Java can't wipe it from memory either, so it may stay in the helper's memory until the helper closes.
 - **The agent's company** learns your task names, when they ran and whether they worked.
 
-**Threat model, when built:** a new row, T33, for runs: what the table above says, rated by the owner with build step 1. T16 and T31 name the new tools, T25 the copied page, T06 the tasks and the helper, and T11's log canary gains a start code, a helper session, a task, a plan and its secrets.
+**Threat model, when built:** a new row, T33, for runs: what the table above says, rated by the owner with build step 1. T16 and T31 name the new tools, T25 the copied page (with the pages of step 4), T06 the tasks and the helper, and T11's log canary gains a start code, a helper session, a task, a plan and its secrets.
 
 ## Build order
 
@@ -339,7 +339,7 @@ Small steps, each with its own review, tests and the owner's yes. Nothing an age
 | 1 | **API, setup:** helpers, their start code and session, passkey challenges bound to their content, reported tasks, allowing a task, **May ask to run tasks**, the two settings. One migration. No login is released | A new credential that opens no login yet |
 | 2 | **API, runs:** the plan, the passkey approval, the states, the release, the record. One migration. Tests stand in for the agent and the helper | The first release of a login on an approval |
 | 3 | **The helper** in `apps/cli`, tested on Windows, Linux and macOS | A program that runs the owner's commands |
-| 4 | **Manager Web:** Agent tasks, Agent requests, **May ask to run tasks** and receipts | New passkey steps |
+| 4 | **Manager Web:** Agent tasks, Agent requests, **May ask to run tasks** and receipts. Each part of a command is shown apart, because letters written from right to left can change the order of the text beside them | New passkey steps |
 | 5 | **The three agent tools** | The first time an agent can ask |
 | 6 | **Guides and the public test page:** both setups of §6, **Apart** for Windows first, and the operator page | None |
 | 7 | **The hand check,** with made-up logins only (below) | None |

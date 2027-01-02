@@ -128,7 +128,7 @@ public class AgentRunSetup {
     Runnable check = current(session);
     boolean takeBack = false;
     try {
-      if (!answers.reserve(owner))
+      if (!reserve(owner))
         throw new AgentRunFailure(Code.AGENT_RUN_CLOSED);
       takeBack = true;
       var ready = new AtomicReference<Prepared<T>>();
@@ -228,6 +228,14 @@ public class AgentRunSetup {
       case SECOND_FACTOR_NOT_ON, PASSKEY_NONE -> Code.AGENT_RUN_PASSKEY_NEEDED;
       default -> Code.AGENT_RUN_FAILED;
     });
+  }
+
+  private boolean reserve(UUID owner) {
+    try {
+      return answers.reserve(owner);
+    } catch (RuntimeException unavailable) {
+      throw new AgentRunFailure(Code.AGENT_RUN_FAILED);
+    }
   }
 
   private void release(UUID owner) {
