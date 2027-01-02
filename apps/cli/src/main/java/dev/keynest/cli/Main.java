@@ -3,14 +3,21 @@ package dev.keynest.cli;
 import java.io.Console;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** {@code keynest run}: starts a command with the secrets of a run token in its environment (ADR-0043 §7). */
+/**
+ * {@code keynest run}: starts a command with the secrets of a run token in its environment (ADR-0043 §7). And {@code
+ * keynest helper}: starts commands that an agent asked for and the owner approved (ADR-0047 §6).
+ */
 public final class Main {
   private static final Duration PATIENCE = Duration.ofSeconds(60);
+  private static final int MAX_CODE = 200;
 
   private Main() {
   }
@@ -37,13 +44,16 @@ public final class Main {
           System.out.println("keynest " + version());
           return 0;
         }
+        case HELPER -> {
+          return helper(host, arguments.file(), messages);
+        }
         case RUN -> {
         }
       }
       Console terminal = terminal();
       // Checked before the token is read or asked for.
       KeynestServer server = KeynestServer.from(host, PATIENCE);
-      String token = new TokenSource(host, () -> terminal, messages).read(arguments.tokenFile());
+      String token = new TokenSource(host, () -> terminal, messages).read(arguments.file());
       List<Secret> secrets = server.secrets(token);
       boolean masking = arguments.masking() != null
         ? arguments.masking()
@@ -58,6 +68,42 @@ public final class Main {
       // Only its kind: a message could hold what was being worked on.
       messages.accept("something went wrong (" + unexpected.getClass().getSimpleName() + ")");
       return RunFailure.FAILED;
+    }
+  }
+
+  /** {@code keynest helper}: until Ctrl+C, its session's end or something it can't go on with. */
+  private static int helper(Host host, String file, Consumer<String> messages) throws RunFailure {
+    Path tasks;
+    try {
+      tasks = Path.of(file).toAbsolutePath().normalize();
+    } catch (InvalidPathException impossible) {
+      throw new RunFailure("the task file's name can't be one");
+    }
+    var server = new HelperServer(Http.from(host, PATIENCE));
+    var helper = new Helper(host, tasks, Helper.ownFiles(), () -> FileRights.of(host), server, Helper.EVERY,
+      new FileOutputStream(FileDescriptor.out), new FileOutputStream(FileDescriptor.err), messages);
+    messages.accept("tasks from " + tasks);
+    return helper.run(() -> {
+      String code = startCode(terminal());
+      // Before that, Ctrl+C simply ends the program: there is nothing to close yet.
+      StopSignals.handle(signal -> helper.stop());
+      return code;
+    });
+  }
+
+  /** Hidden at a terminal. Without one it is the first line of the input, and never an argument. */
+  private static String startCode(Console terminal) {
+    if (terminal != null) {
+      char[] typed = terminal.readPassword("Start code: ");
+      return typed == null ? null : new String(typed);
+    }
+    try {
+      var line = new StringBuilder();
+      for (int c; line.length() < MAX_CODE && (c = System.in.read()) >= 0 && c != '\n';)
+        line.append((char) c);
+      return line.toString();
+    } catch (IOException none) {
+      return null;
     }
   }
 

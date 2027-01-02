@@ -17,7 +17,7 @@ Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for development setup and lo
 | [`libs/keynest-seal`](../../libs/keynest-seal/) | Authenticated encryption and Argon2id |
 | [`apps/manager-api`](../../apps/manager-api/) | Spring Boot API and PostgreSQL-backed Vault |
 | [`apps/manager-web`](../../apps/manager-web/) | Angular Manager |
-| [`apps/cli`](../../apps/cli/) | The `keynest run` command, Java without other libraries |
+| [`apps/cli`](../../apps/cli/) | The `keynest` command, with `keynest run` and `keynest helper`, Java without other libraries |
 | [`deploy`](../../deploy/) | API image, Compose and Web hosting assets |
 | [`examples/external-consumer`](../../examples/external-consumer/) | Standalone Java library consumer |
 

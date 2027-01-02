@@ -19,12 +19,45 @@ TOKEN = 'keynest_run_' + 's' * 43
 SECRET = 'synthetic "release" value'
 
 
+CODE = 'keynest_start_' + 'c' * 43
+SESSION = 'keynest_helper_' + 's' * 43
+RUN = '00000000-0000-4000-8000-000000000001'
+
+
 class Keynest(http.server.BaseHTTPRequestHandler):
+  """Answers keynest run, and a helper whose one run was approved already."""
+  told = []
+  waiting = {RUN: 'smoke'}
+
   def do_POST(self):
+    if self.path.startswith('/api/v1/helper/'):
+      self.helper(self.path.removeprefix('/api/v1/helper/'), self.rfile.read(int(self.headers['Content-Length'] or 0)))
+      return
     known = self.path == '/api/v1/run/secrets' and self.headers['Authorization'] == 'Bearer ' + TOKEN
     body = json.dumps({'token': {'name': 'Smoke', 'expiresAt': '2027-01-01T00:00:00Z'},
                        'secrets': [{'name': 'SMOKE_SECRET', 'value': SECRET}]} if known
                       else {'error': 'authentication_required'}).encode()
+    self.send_response(200 if known else 401)
+    self.send_header('Content-Length', str(len(body)))
+    self.end_headers()
+    self.wfile.write(body)
+
+  def helper(self, route, body):
+    known = route == 'session' and CODE.encode() in body or self.headers['Authorization'] == 'Bearer ' + SESSION
+    answer = {'ended': True}
+    if route == 'session':
+      answer = {'session': SESSION, 'name': 'Smoke', 'expiresAt': '2027-01-01T00:00:00Z'}
+    elif route == 'tasks':
+      answer = {'tasks': {'smoke': 'ALLOWED'}}
+    elif route == 'work':
+      answer = {'check': [], 'ready': [{'run': run, 'task': task} for run, task in self.waiting.items()]}
+    elif route.endswith('/pick-up'):
+      self.waiting.clear()
+      answer = {'run': RUN, 'secrets': {'SMOKE_SECRET': SECRET}}
+    elif route.endswith('/end'):
+      self.told.append(json.loads(body))
+      answer = {'state': 'FINISHED'}
+    body = json.dumps(answer if known else {'error': 'authentication_required'}).encode()
     self.send_response(200 if known else 401)
     self.send_header('Content-Length', str(len(body)))
     self.end_headers()
@@ -85,6 +118,35 @@ with open(result, 'w') as file:
   subprocess.run([sys.executable, str(folder / 'press.py'), str(keynest), str(folder / 'wait.py'), str(folder / 'ready'),
                   str(result)], env=environment, creationflags=subprocess.CREATE_NEW_CONSOLE, timeout=90)
   return result.read_text() if result.exists() else 'none'
+
+
+def helper_runs(keynest, environment, folder):
+  """The helper with a run that was approved, from its start code to the exit code it reports, and its end."""
+  tasks = folder / 'keynest-tasks.json'
+  # The system's own program each time: the helper refuses one that other accounts may change, as the one that runs this
+  # script can be on a build machine.
+  if WINDOWS:
+    program = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    arguments = ['-NoProfile', '-NonInteractive', '-Command',
+                 '$left = [Console]::In.ReadToEnd().Length; [Console]::WriteLine("$env:SMOKE_SECRET input $left"); exit 9']
+  else:
+    program = Path('/bin/sh').resolve()
+    arguments = ['-c', 'echo "$SMOKE_SECRET input $(wc -c | tr -d " ")"; exit 9']
+  tasks.write_text(json.dumps({'tasks': [{'name': 'smoke', 'program': str(program), 'arguments': arguments,
+                                          'folder': str(folder.resolve()), 'secrets': ['SMOKE_SECRET'], 'minutes': 1}]}))
+  process = subprocess.Popen([str(keynest), 'helper', '--tasks', str(tasks)], env=environment, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+  process.stdin.write(CODE + '\n')
+  process.stdin.flush()
+  for _ in range(600):
+    if Keynest.told or process.poll() is not None:
+      break
+    time.sleep(0.1)
+  time.sleep(1)
+  process.terminate()
+  said = process.communicate(timeout=60)[0]
+  require(Keynest.told == [{'started': True, 'exitCode': 9}], f'the helper reported {Keynest.told}: {said}')
+  require('[hidden by Keynest] input 0' in said and SECRET not in said, 'the helper\'s run was wrong: ' + said)
 
 
 def main():
@@ -159,6 +221,7 @@ def main():
       without = run(alone, '--version')
       require(without.returncode == 125 and 'Java' in without.stderr, 'a missing Java is not explained')
       require(press_ctrl_c(keynest, environment, Path(temporary)) == '5', 'Ctrl+C lost the command\'s exit code')
+    helper_runs(keynest, environment, Path(temporary))
     missing = run(keynest, 'run', '--', 'keynest-no-such-command')
     require(missing.returncode == 127, 'a missing command had another exit code')
     version = run(keynest, '--version')

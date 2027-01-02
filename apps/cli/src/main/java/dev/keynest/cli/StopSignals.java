@@ -3,13 +3,14 @@ package dev.keynest.cli;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Consumer;
 import sun.misc.Signal;
 
 /**
  * Keeps {@code keynest} running until its command ends, and passes stop signals on (ADR-0043 §7). Ctrl+C at a terminal
  * reaches the command by itself, so it isn't passed on there.
  */
-final class StopSignals {
+final class StopSignals implements Runner.Watcher {
   private final boolean hasTerminal;
   private Process command;
   private boolean stop;
@@ -29,10 +30,16 @@ final class StopSignals {
     }
   }
 
-  void install() {
+  @Override
+  public void starting() {
+    handle(this::received);
+  }
+
+  /** {@code received} gets the name of each signal that would end this program: TERM, HUP or INT. */
+  static void handle(Consumer<String> received) {
     for (String name : List.of("TERM", "HUP", "INT"))
       try {
-        Signal.handle(new Signal(name), signal -> received(signal.getName()));
+        Signal.handle(new Signal(name), signal -> received.accept(signal.getName()));
       } catch (IllegalArgumentException unknownHere) {
         // Windows has no SIGHUP.
       }
@@ -47,7 +54,8 @@ final class StopSignals {
   }
 
   /** From now on signals go to this command, one that came just before it started included. */
-  synchronized void started(Process process) {
+  @Override
+  public synchronized void started(Process process) {
     command = process;
     if (stop)
       ask(process);

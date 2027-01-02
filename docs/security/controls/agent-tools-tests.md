@@ -61,6 +61,19 @@ And for a run:
 | **Rows someone changed release nothing** | A waiting run marked as approved, a longer end, a run moved to another owner or helper, an edited receipt | `AgentRunHttpContract` |
 | **Nothing private gets out** | Every case again with logging at its most detailed, searched for the released secret, its name, the command and the files | `AgentRunReleaseLoggingTest` |
 
+And for the helper program, on Linux, Windows and macOS:
+
+| Claim | How it is tried | Where |
+| --- | --- | --- |
+| **It runs only its owner's file** | A server names a task that isn't in the file, a run it started before, an address as a run's ID, and answers with more, fewer, other or broken secrets, a redirect, an error or nothing | `HelperTest` |
+| **It runs what was approved** | A watched file changes while the login is picked up, the task file changes or breaks, a file is missing | `HelperTest` |
+| **Others can't change what it runs** | A file, a folder, a folder above it and a link on the way that others can write, before the start and before a pick-up. On Windows the same through access lists | `FileRightsTest`, `HelperTest` |
+| **What a command started ends with it** | A command's child and grandchild after Ctrl+C, a program that a command left behind, a command past its time, and both of these while the window is paused. Programs that ended are forgotten, because their numbers are soon another program's, and on Windows older programs that name such a number as their parent are left alone (with made-up programs). What can be missed is in [ADR-0047 §6](../../architecture/decisions/ADR-0047-agent-access-you-approve.md#6-the-helper) | `HelperTest` |
+| **Stopping stops** | Ctrl+C while the login is picked up, and while the server doesn't answer: nothing starts, and the helper is gone within seconds | `HelperTest` |
+| **The window hides the login** | A command that prints its environment; exact secrets of 8 characters or more only | `HelperTest` |
+
+Run them with `mvn -pl apps/cli test`.
+
 **Known limits.** An older row that is put back whole, such as a command allowed before, is accepted as it was then. So is an approved run put back after its pick-up: Keynest would hand the same login to the same helper again, and the record shows both. A test shows this. The helper of build step 3 refuses a run it has already started.
 
 ## What they don't show

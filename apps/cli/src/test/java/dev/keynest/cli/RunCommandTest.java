@@ -479,9 +479,9 @@ class RunCommandTest {
     for (String good : List.of("https://keynest.example.com", "HTTPS://keynest.example.com/",
       "https://10.0.0.1:8443/base//", "http://localhost:8080", "http://LOCALHOST", "http://127.0.0.1:8080",
       "http://[::1]:8080"))
-      assertTrue(KeynestServer.route(good).getPath().endsWith("/api/v1/run/secrets"), good);
+      assertTrue(Http.base(good).toString().toLowerCase().startsWith("http"), good);
     assertEquals("https://10.0.0.1:8443/base/api/v1/run/secrets",
-      KeynestServer.route("https://10.0.0.1:8443/base//").toString());
+      Http.base("https://10.0.0.1:8443/base//") + KeynestServer.PATH);
     var https = "must start with https://";
     var only = "may hold only the address";
     var no = "isn't a web address";
@@ -491,8 +491,7 @@ class RunCommandTest {
       Map.entry("https://user@localhost", only), Map.entry("https://localhost/?a", only),
       Map.entry("https://localhost/#a", only), Map.entry("keynest.example.com", no), Map.entry("ftp://localhost", no),
       Map.entry("https://", no), Map.entry("https://a b", no)).forEach((wrong, message) -> {
-        var failure = org.junit.jupiter.api.Assertions.assertThrows(RunFailure.class, () -> KeynestServer.route(wrong),
-          wrong);
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(RunFailure.class, () -> Http.base(wrong), wrong);
         assertTrue(failure.getMessage().contains(message), wrong + ": " + failure.getMessage());
       });
   }
