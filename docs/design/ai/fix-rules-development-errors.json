@@ -1,0 +1,61 @@
+{
+  "description": "Errors for building and checking the reading of a website's error (ADR-0046 §6), kept apart from the success test's 20. Each expected rule is in the form Keynest writes, or null when the error states none that Keynest can set.",
+  "errors": [
+    {
+      "site": "next.co.uk",
+      "url": "https://bugzilla.mozilla.org/show_bug.cgi?id=1692184",
+      "copied": "2027-01-01",
+      "text": "Please enter a password containing both numbers and letters that is 6-12 characters long. Please use English characters only.",
+      "expected": "required: upper, lower; required: digit; allowed: ascii-printable; minlength: 6; maxlength: 12;"
+    },
+    {
+      "site": "Ubuntu One",
+      "url": "https://bugs.launchpad.net/canonical-identity-provider/+bug/1847064",
+      "copied": "2027-01-01",
+      "text": "Invalid characters in password",
+      "expected": null
+    },
+    {
+      "site": "Keycloak",
+      "url": "https://gitea-s2i2s.isti.cnr.it/S2i2S-OpenCustomization/s2i2s-theme/raw/commit/2ab26780600d44ee29ef8eaa0d947a05f1c4333f/login/messages/messages_en.properties",
+      "copied": "2027-01-01",
+      "text": "Invalid password: maximum length 20.",
+      "expected": "allowed: ascii-printable; maxlength: 20;"
+    },
+    {
+      "site": "Keycloak",
+      "url": "https://gitea-s2i2s.isti.cnr.it/S2i2S-OpenCustomization/s2i2s-theme/raw/commit/2ab26780600d44ee29ef8eaa0d947a05f1c4333f/login/messages/messages_en.properties",
+      "copied": "2027-01-01",
+      "text": "Invalid password: must contain at least 1 special characters.",
+      "expected": "required: special; allowed: ascii-printable;"
+    },
+    {
+      "site": "Keycloak",
+      "url": "https://gitea-s2i2s.isti.cnr.it/S2i2S-OpenCustomization/s2i2s-theme/raw/commit/2ab26780600d44ee29ef8eaa0d947a05f1c4333f/login/messages/messages_en.properties",
+      "copied": "2027-01-01",
+      "text": "Invalid password: must not be equal to any of last 3 passwords.",
+      "expected": null
+    },
+    {
+      "site": "Boligøen",
+      "url": "https://dumbpasswordrules.com/sites-list/",
+      "copied": "2027-01-01",
+      "text": "Your password has to be at least 6 characters, but NOT over 20 characters.",
+      "expected": "allowed: ascii-printable; minlength: 6; maxlength: 20;"
+    },
+    {
+      "site": "Sears",
+      "url": "https://dumbpasswordrules.com/sites-list/",
+      "copied": "2027-01-01",
+      "text": "Can't repeat same character more than 3 times in a row",
+      "expected": "allowed: ascii-printable; max-consecutive: 3;"
+    },
+    {
+      "site": "Bibliotecas Públicas (Valencia)",
+      "url": "https://www.bibliotecaspublicas.es/valencia/prestamo/area-usuario/cambio-contrasena.html",
+      "copied": "2027-01-01",
+      "text": "Debe tener 8 caracteres como máximo. Debe contener, al menos 1 letra minúscula, 1 letra mayúscula y 1 número.",
+      "expected": "required: lower; required: upper; required: digit; allowed: ascii-printable; maxlength: 8;"
+    }
+  ]
+}

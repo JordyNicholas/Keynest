@@ -44,7 +44,7 @@ export function providerList(value: unknown): AiProviderOption[] {
 
 /**
  * Which AI providers this server offers and whether it offers rules suggested from pasted text (ADR-0039 §2,
- * ADR-0040 §2) and reading a pasted breach notice (ADR-0045 §6), read once per session from the account rules answer,
+ * ADR-0040 §2), reading a website's pasted error (ADR-0046 §1) and reading a pasted breach notice (ADR-0045 §6), read once per session from the account rules answer,
  * with the owner's choice of provider for the session.
  */
 @Injectable({ providedIn: 'root' })
@@ -59,6 +59,7 @@ export class AiProviders {
   readonly failed = signal(false);
   readonly providers = signal<AiProviderOption[]>([]);
   readonly rulesSuggest = signal(false);
+  readonly rulesError = signal(false);
   readonly breachHelper = signal(false);
   /**
    * The chosen provider; before a choice, the one with a saved key, or the only one offered. With more than one and no
@@ -89,15 +90,17 @@ export class AiProviders {
     this.failed.set(false);
     this.providers.set([]);
     this.rulesSuggest.set(false);
+    this.rulesError.set(false);
     this.breachHelper.set(false);
     if (!session) return;
-    this.http.get<{ aiRulesSuggest?: boolean; aiBreachHelper?: boolean; aiProviders?: unknown }>(`${this.apiBaseUrl}/account/password-policy`,
+    this.http.get<{ aiRulesSuggest?: boolean; aiRulesError?: boolean; aiBreachHelper?: boolean; aiProviders?: unknown }>(`${this.apiBaseUrl}/account/password-policy`,
       { headers: this.auth.authHeaders() }).subscribe({
       next: (policy) => {
         if (this.auth.token() !== session) return;
         const list = providerList(policy.aiProviders);
         this.providers.set(list);
         this.rulesSuggest.set(policy.aiRulesSuggest === true && list.length > 0);
+        this.rulesError.set(policy.aiRulesError === true && list.length > 0);
         this.breachHelper.set(policy.aiBreachHelper === true && list.length > 0);
         this.loaded.set(true);
       },

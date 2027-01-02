@@ -65,6 +65,20 @@ class AiCoreTest {
       return rules == null ? RulesFieldsFor.none() : RulesFieldsFor.rules(rules);
     }
 
+    int errorCalls;
+    String errorText;
+    @Override
+    public StatedRules readRulesError(String error, ProviderCredential credential) {
+      errorCalls++;
+      errorText = error;
+      lastCredential = credential;
+      if (failure != null)
+        throw failure;
+      if (fields != null)
+        return fields;
+      return rules == null ? RulesFieldsFor.none() : RulesFieldsFor.rules(rules);
+    }
+
     int breachCalls;
     String breachText;
     BreachFields breach;

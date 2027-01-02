@@ -73,11 +73,32 @@ Otherwise the provider key goes in `X-Keynest-AI-Key`, as for the [explanation](
 - **One more attempt.** When the provider answers 502, 503 or 529 (Anthropic's "temporarily overloaded"), or the connection can't be made, Keynest tries once more after a second, if at least five seconds of the 15-second limit are left. A slow or lost answer, a `500` or `504`, a quota (`429`) or a refused key is never sent again, because the provider may have run it. Nor is an answer with the header `x-should-retry: false`, which says that trying again won't help. Keynest doesn't read `retry-after`: it waits one second. The same applies to explanations.
 - **Whether Manager Web offers it.** `GET` and `PUT /api/v1/account/password-policy` answer `aiRulesSuggest: true` when both switches are on and at least one provider is set up, and `false` otherwise. `aiProviders` lists the providers offered, OpenAI first, and is left out when none is. Each has `id`, `name`, `model`, `tried` (whether that provider and model passed the success test), `needsKey` (whether a request must carry a key), `checksKey` (whether Keynest [checks a key](saved-ai-keys.md) before saving it) and `notice` (`company`, `training`, `keeps`, `place`, `terms`, `checkedOn`), the [data notice](policy-explanations.md#providers-and-their-data-notices) as text. A [server the operator added](../operators/ai-own-server.md) has `ownServer`, `private` or `public`, instead of a notice, comes after the others, and never shows its address.
 
+## Read a website's error
+
+`POST /api/v1/ai/rules/read-error` reads the error that a website showed when it refused a password, to fill in the form of [Fix the rules](vault-site-rules.md#correct-an-items-own-rules) ([ADR-0046 §4](../architecture/decisions/ADR-0046-fix-refused-rules.md#4-what-is-sent-and-the-amendment-to-adr-0010-and-adr-0019)). It takes the same two fields as a rules suggestion, and `"savedKey": true` in the same way:
+
+```json
+{"providerId": "gemini", "text": "Your password can't be longer than 18 characters."}
+```
+
+Everything above about the provider, the key, the block the text goes in, the schema, one more attempt, limits and errors holds here too. The differences:
+
+- **What the text may hold.** At most 1,000 characters, and no email address or link. An email address has a letter or digit before the `@` and a site name after it. A link has a scheme or `www.`, or is a site name or an IP address with a path. A plain site name such as `acme.com` may stay. A text with either answers `400 AI_INVALID_REQUEST` and reaches no provider. Manager Web checks the same, and also refuses text that holds the password or username in the form, which only the browser can check.
+- **Only the error.** The request has no field for the item, its rules or its password. One with any other field is refused.
+- **Its own instruction.** It says that an error is a complaint, often about one rule, and that what it says about the refused password isn't a rule. The rules suggestion's instruction is unchanged.
+- **The answer.** `{"found": true, "stated": {...}, "rules": "..."}`. `stated` holds the fields under the names that [the correction](vault-site-rules.md#correct-an-items-own-rules) takes, so it can go there as it is. Its symbol lists hold only ASCII punctuation, each character once, so no word of the model's gets through. `rules` is the same as Password Rules, written by Keynest and without the item's or the account's rules. Otherwise `{"found": false, "reason": "..."}`, with `NO_RULES` or `UNREADABLE` as above.
+- **Nothing applies.** The answer fills in a form. The corrected rules are another request without AI, and the owner chooses whether to use them.
+- **When it is off.** `503 AI_DISABLED` unless both `KEYNEST_AI_ENABLED=true` and `KEYNEST_AI_RULES_ERROR_ENABLED=true` are set. `aiRulesError` in the account rules answer says whether it is offered.
+- **Events.** `AI_RULES_ERROR_READ` with `FOUND`, `NO_RULES`, `UNREADABLE` or the error code, `provider_status` and `attempts`. Never the error, the fields or the key.
+
+Nobody has tested it with a real provider yet. The [fix-rules success test](../design/ai/fix-rules-success-test.md) has 20 errors and a bar of 16.
+
 ## Configuration
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `KEYNEST_AI_RULES_SUGGEST_ENABLED` (`keynest.ai.rules-suggest-enabled`) | `false` | Offer rules suggested from pasted text. Needs `KEYNEST_AI_ENABLED=true` too, so turning on the explanation alone sends nothing new |
+| `KEYNEST_AI_RULES_ERROR_ENABLED` (`keynest.ai.rules-error-enabled`) | `false` | Offer reading a website's pasted error. Needs `KEYNEST_AI_ENABLED=true` too |
 | `KEYNEST_AI_PROVIDERS` (`keynest.ai.providers`) | none | The reviewed providers to offer, shared with the explanation ([settings](policy-explanations.md#configuration-and-limits)) |
 | `KEYNEST_AI_OPENAI_MODEL` | none | Another OpenAI model than the reviewed one, shared with the explanation; also turns OpenAI on |
 | `KEYNEST_AI_GEMINI_MODEL` (`keynest.ai.gemini-model`) | none | Another pinned Gemini model than the reviewed one, shared with the explanation; also turns Gemini on ([ADR-0040](../architecture/decisions/ADR-0040-gemini-provider.md)) |

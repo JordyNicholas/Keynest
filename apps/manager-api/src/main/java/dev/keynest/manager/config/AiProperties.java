@@ -23,6 +23,8 @@ public class AiProperties {
   private List<OwnServerSettings> ownServers = List.of();
   /** ADR-0039 §2: rules suggested from pasted text; also needs {@link #isEnabled()}. */
   private boolean rulesSuggestEnabled;
+  /** ADR-0046 §1: a website's pasted error read with AI; also needs {@link #isEnabled()}. */
+  private boolean rulesErrorEnabled;
   /** ADR-0045 §6: pasted breach notices read with AI; also needs {@link #isEnabled()}. */
   private boolean breachHelperEnabled;
   /** ADR-0041 §6: owners may save their own provider key; also needs {@link #isEnabled()} and browser sessions. */
@@ -43,6 +45,17 @@ public class AiProperties {
   }
   public void setRulesSuggestEnabled(boolean rulesSuggestEnabled) {
     this.rulesSuggestEnabled = rulesSuggestEnabled;
+  }
+  /** Whether a website's pasted error can be read with AI: both switches are on (ADR-0046 §1). */
+  public boolean rulesErrorOffered() {
+    return enabled && rulesErrorEnabled;
+  }
+
+  public boolean isRulesErrorEnabled() {
+    return rulesErrorEnabled;
+  }
+  public void setRulesErrorEnabled(boolean rulesErrorEnabled) {
+    this.rulesErrorEnabled = rulesErrorEnabled;
   }
   /** Whether a pasted breach notice can be read with AI: both switches are on (ADR-0045 §6). */
   public boolean breachHelperOffered() {

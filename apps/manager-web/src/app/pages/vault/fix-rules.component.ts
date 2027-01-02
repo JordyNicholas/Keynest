@@ -5,7 +5,9 @@ import { MatButtonModule } from '@angular/material/button';
 import { finalize, Subscription } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { API_BASE_URL } from '../../injectionTokens';
+import { AiProviders } from '../ai-providers';
 import { SessionFailures } from '../session-failure';
+import { ReadErrorComponent } from './read-error.component';
 import { SHORT_PASSWORD_FLOOR } from './rules-suggestion';
 import { correctionChanges, correctionFailure, gaveWayLines, neededLabels, Needed, NOTHING_SAID, Refused, refusedLabels, RulesCorrection, SiteSaid, siteSaidError, stated, stillFits, SYMBOLS_MAX_LENGTH, weakerThanAccount } from './fix-rules';
 
@@ -14,11 +16,12 @@ type Shown = { rules: string; changed: boolean; changes: string[]; gaveWay: stri
 
 /**
  * ADR-0046 §2: the owner says what the website complained about when it refused a password, and Keynest adds it to the
- * item's own rules. No AI. Nothing applies until **Use these rules for this item**, which hands the rules to the editor.
+ * item's own rules. No AI: where the server offers it, a provider can only fill in the form from the pasted error
+ * ({@link ReadErrorComponent}), and its answer goes on to the same correction. Nothing applies until **Use these rules for this item**, which hands the rules to the editor.
  */
 @Component({
   selector: 'kn-fix-rules',
-  imports: [MatButtonModule],
+  imports: [MatButtonModule, ReadErrorComponent],
   templateUrl: './fix-rules.component.html',
   styleUrls: ['../page-shared.css', './fix-rules.component.css'],
 })
@@ -29,6 +32,8 @@ export class FixRulesComponent {
   readonly unavailable = input<string | null>(null);
   /** The password in the form at the moment it is asked for; it is tested here and never sent. */
   readonly password = input<() => string>(() => '');
+  /** The form's password and username at the moment they are asked for, so that pasted text with either isn't sent. */
+  readonly secrets = input<() => readonly string[]>(() => []);
   /** The editor holds rules that the owner hasn't chosen to use yet; a correction leaves them out and replaces them. */
   readonly unconfirmed = input(false);
   readonly disabled = input(false);
@@ -43,6 +48,10 @@ export class FixRulesComponent {
   readonly working = signal(false);
   readonly error = signal<string | null>(null);
   readonly result = signal<Shown | null>(null);
+  readonly ai = inject(AiProviders);
+  /** The provider that filled in the form, or null when the owner does it. */
+  readonly filledBy = signal<string | null>(null);
+  private readonly reader = viewChild(ReadErrorComponent);
 
   private readonly title = viewChild.required<ElementRef<HTMLElement>>('title');
   private readonly card = viewChild<ElementRef<HTMLElement>>('card');
@@ -56,7 +65,7 @@ export class FixRulesComponent {
 
   constructor() {
     // A correction belongs to the rules it started from.
-    effect(() => { this.current();untracked(() => this.forget()); });
+    effect(() => { this.current();untracked(() => this.goOn()); });
   }
 
   /** Opens the part and takes the owner to it. */
@@ -76,6 +85,27 @@ export class FixRulesComponent {
 
   change(part: Partial<SiteSaid> | Record<string, unknown>): void {
     this.said.update((said) => ({ ...said, ...part }) as SiteSaid);
+    this.goOn();
+  }
+
+  /** ADR-0046 §2: what the provider read fills in the form, and the correction starts at once. */
+  fill(read: { said: SiteSaid; by: string }): void {
+    if (this.disabled()) return;
+    this.said.set(read.said);
+    this.filledBy.set(read.by);
+    this.send();
+  }
+
+  /** Another error is being read: what came from the last one doesn't belong to it. The owner's own entries stay. */
+  reading(): void {
+    if (this.filledBy()) this.said.set(NOTHING_SAID);
+    this.filledBy.set(null);
+    this.forget();
+  }
+
+  /** The owner went on by hand: a reading on its way would replace what they entered. */
+  private goOn(): void {
+    this.reader()?.cancel();
     this.forget();
   }
 
@@ -102,8 +132,14 @@ export class FixRulesComponent {
     this.correct();
   }
 
+  /** The owner pressed **Correct the rules**. */
   correct(): void {
     if (this.working() || this.disabled()) return;
+    this.reader()?.cancel();
+    this.send();
+  }
+
+  private send(): void {
     this.forget();
     const problem = siteSaidError(this.said());
     if (problem) { this.error.set(problem);return; }
@@ -132,6 +168,8 @@ export class FixRulesComponent {
     const result = this.result();
     if (!result || this.disabled()) return;
     this.said.set(NOTHING_SAID);
+    this.filledBy.set(null);
+    this.reader()?.clear();
     this.forget();
     this.open.set(false);
     this.use.emit(result.rules);

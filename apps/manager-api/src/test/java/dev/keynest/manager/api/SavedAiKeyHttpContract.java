@@ -61,7 +61,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
   "keynest.login-throttle.failure-limit=50", "keynest.browser-session.enabled=true",
   "keynest.browser-session.origin=https://keynest.example", "keynest.browser-session.lifetime=7d",
   "keynest.browser-session.idle-timeout=8h", "keynest.ai.enabled=true", "keynest.ai.saved-keys-enabled=true",
-  "keynest.ai.rules-suggest-enabled=true"})
+  "keynest.ai.rules-error-enabled=true", "keynest.ai.rules-suggest-enabled=true"})
 @AutoConfigureMockMvc
 @Import(SavedAiKeyHttpContract.Config.class)
 abstract class SavedAiKeyHttpContract {
@@ -134,6 +134,11 @@ abstract class SavedAiKeyHttpContract {
       calls.incrementAndGet();
       seen(credential);
       return null;
+    }
+
+    @Override
+    public StatedRules readRulesError(String error, ProviderCredential credential) {
+      return suggestRules(error, credential);
     }
 
     @Override
@@ -651,6 +656,17 @@ abstract class SavedAiKeyHttpContract {
       .header("Authorization", "Bearer " + owner.token()).content(both.toString()));
     assertThat(bearer.getStatus()).isEqualTo(403);
     assertThat(error(bearer)).isEqualTo("AI_KEY_SESSION_REQUIRED");
+    // ADR-0046 §4: reading a website's error takes its key the same way.
+    ObjectNode error = json().put("providerId", "fake-one").put("text", "At most 18 characters.").put("savedKey", true);
+    assertThat(error(send(browserPost(ApiPaths.AI_RULES_READ_ERROR, browser, error).header("X-Keynest-AI-Key", KEY))))
+      .isEqualTo("AI_INVALID_REQUEST");
+    assertThat(error(send(post(ApiPaths.AI_RULES_READ_ERROR).contentType("application/json")
+      .header("Authorization", "Bearer " + owner.token()).content(error.toString()))))
+      .isEqualTo("AI_KEY_SESSION_REQUIRED");
+    assertThat(first.calls).hasValue(0);
+    assertThat(send(browserPost(ApiPaths.AI_RULES_READ_ERROR, browser, error)).getStatus()).isEqualTo(200);
+    assertThat(first.calls).hasValue(1);
+    first.calls.set(0);
     // No CSRF value.
     assertThat(send(post(ApiPaths.AI_EXPLAIN).contentType("application/json").header("Origin", ORIGIN)
       .header("Cookie", browser.cookie()).content(both.toString())).getStatus()).isEqualTo(403);

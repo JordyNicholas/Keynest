@@ -191,6 +191,8 @@ public class SecurityEventFilter extends OncePerRequestFilter {
         return Action.AI_POLICY_EXPLAIN;
       if (ApiPaths.AI_RULES_SUGGEST.equals(path))
         return Action.AI_RULES_SUGGEST;
+      if (ApiPaths.AI_RULES_READ_ERROR.equals(path))
+        return Action.AI_RULES_ERROR_READ;
       if (ApiPaths.AI_BREACH_READ.equals(path))
         return Action.AI_BREACH_READ;
       if (ApiPaths.ACCOUNT_PASSWORD_POLICY_PREVIEW.equals(path))

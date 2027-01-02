@@ -213,6 +213,29 @@ class ChatProviderTest {
     }
   }
 
+  /** ADR-0046 §4: the pasted error goes as the delimited block, with its own instruction and the same schema. */
+  @ParameterizedTest
+  @MethodSource("entries")
+  void readRulesErrorSendsOnlyTheDelimitedTextAndReadsTheFields(ChatProvider.Entry entry) throws Exception {
+    String text = "It can't be longer than 18 characters.";
+    handler = exchange -> respond(exchange, 200, answer("stop", message(RulesFieldsFor.json("maxlength: 18;"))));
+    try (var provider = provider(entry); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThat(provider.readRulesError(text, credential)).isEqualTo(RulesFieldsFor.rules("maxlength: 18;"));
+      var body = AiJson.MAPPER.readTree(requestBody.get());
+      var schema = entry == HostedProviders.CEREBRAS || entry == HostedProviders.FIREWORKS
+        ? rulesSchemaWithAnyOf()
+        : RulesFields.schema();
+      assertInstructions(entry, body, RulesFields.ERROR_INSTRUCTIONS, schema);
+      assertThat(body.at("/messages/1/content").textValue())
+        .isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
+      assertThat(requestBody.get()).doesNotContain(AiCoreTest.KEY);
+    }
+    handler = exchange -> respond(exchange, 200, answer("stop", message("{\"rules\":\"maxlength: 18;\"}")));
+    try (var provider = provider(entry); var credential = new ProviderCredential(AiCoreTest.KEY)) {
+      assertThatThrownBy(() -> provider.readRulesError(text, credential)).hasMessage("AI_INVALID_OUTPUT");
+    }
+  }
+
   /** ADR-0045 §4: the cleaned notice goes as the delimited block, with its own instruction and schema. */
   @ParameterizedTest
   @MethodSource("entries")

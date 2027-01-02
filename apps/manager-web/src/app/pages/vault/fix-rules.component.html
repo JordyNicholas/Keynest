@@ -3,12 +3,17 @@
   @if (unavailable(); as why) {
     <p role="note">{{ why }}</p>
   } @else {
-    <p>Say what the website’s error said. Keynest adds it to this item’s rules and shows what changes. This uses no AI,
-      and nothing you enter here leaves your Keynest server.</p>
+    <p>Say what the website’s error said. Keynest adds it to this item’s rules and shows what changes.
+      @if (ai.rulesError()) { You can fill in the form yourself, which uses no AI and sends nothing out of your Keynest server.
+      } @else { This uses no AI, and nothing you enter here leaves your Keynest server. }</p>
     @if (unconfirmed()) {
       <p role="note">This starts from the rules this item uses now. The rules text that waits in this section doesn’t
         count until you choose to use it, and the corrected rules replace it.</p>
     }
+    @if (ai.rulesError()) {
+      <kn-read-error [secrets]="secrets()" [disabled]="disabled() || working()" (started)="reading()" (filled)="fill($event)" />
+    }
+    @if (filledBy(); as name) { <p role="note">{{ name }} filled in the form from the error. Compare the two before you use the rules.</p> }
     <fieldset [disabled]="disabled()">
       <legend class="kn-sr-only">What did the website say?</legend>
 

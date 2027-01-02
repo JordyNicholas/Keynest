@@ -72,6 +72,8 @@ public final class ApiPaths {
   public static final String AI_EXPLAIN = API_V1 + "/ai/policy/explain";
   /** ADR-0039 §2: Password Rules suggested from the owner's pasted rule text. */
   public static final String AI_RULES_SUGGEST = API_V1 + "/ai/rules/suggest";
+  /** ADR-0046 §4: reads a website's pasted error with the owner's provider, to fill in the correction's form. */
+  public static final String AI_RULES_READ_ERROR = API_V1 + "/ai/rules/read-error";
   /** ADR-0045 §3: takes private details out of a pasted breach notice; calls no provider. */
   public static final String AI_BREACH_CLEAN = API_V1 + "/ai/breach/clean";
   /** ADR-0045 §4: reads a cleaned breach notice with the owner's provider. */
@@ -140,7 +142,7 @@ public final class ApiPaths {
     ACCOUNT_PASSWORD_POLICY_PREVIEW, AI_RULES_SUGGEST, ACCOUNT_AI_KEYS, ACCOUNT_AI_KEYS_CONFIRM, ACCOUNT_AI_KEY_REMOVE,
     VAULT_BREACH_CHECK, AI_BREACH_CLEAN, AI_BREACH_READ, ACCOUNT_RUN_TOKENS, RUN_SECRETS, AGENTS_TOKEN, AGENTS_REVOKE,
     ACCOUNT_AGENTS_CHECK, ACCOUNT_AGENTS_APPROVE, ACCOUNT_AGENT_DISCONNECT, ACCOUNT_AGENTS_ADDED,
-    ACCOUNT_AGENT_ADDED_REMOVE, VAULT_ITEM_RULES_CORRECT);
+    ACCOUNT_AGENT_ADDED_REMOVE, VAULT_ITEM_RULES_CORRECT, AI_RULES_READ_ERROR);
 
   private ApiPaths() {
   }

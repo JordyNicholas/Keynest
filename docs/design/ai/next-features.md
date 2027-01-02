@@ -1,6 +1,6 @@
 # Which AI features to add next
 
-**Status:** a ranked list from December 31, 2026. The owner chose feature 1, the breach helper, to build first (D45) and accepted the design of the agent tools that feature 3 depends on (D44). Feature 1 is built in [ADR-0045](../../architecture/decisions/ADR-0045-breach-helper.md). The owner accepted the design of feature 2, [ADR-0046](../../architecture/decisions/ADR-0046-fix-refused-rules.md) (D47); it isn't built yet. The rest is a proposal, and each feature needs its own ADR and the owner's yes.
+**Status:** a ranked list from December 31, 2026. The owner chose feature 1, the breach helper, to build first (D45) and accepted the design of the agent tools that feature 3 depends on (D44). Feature 1 is built in [ADR-0045](../../architecture/decisions/ADR-0045-breach-helper.md). The owner accepted the design of feature 2, [ADR-0046](../../architecture/decisions/ADR-0046-fix-refused-rules.md) (D47); it is built, and its AI part is off and untested with a real provider. The rest is a proposal, and each feature needs its own ADR and the owner's yes.
 
 It follows the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) and draws on the [idea catalog](../ideas/CATALOG.md), whose intake is closed: features 1 and 2 are new, the rest come from it.
 
@@ -46,7 +46,7 @@ Built. [ADR-0045](../../architecture/decisions/ADR-0045-breach-helper.md) settle
 
 ### 2. Fix refused rules
 
-Designed in [ADR-0046](../../architecture/decisions/ADR-0046-fix-refused-rules.md), accepted on January 1, 2027 (D47). It puts a form that needs no AI first, and uses AI only to fill that form in. The form is built; the AI part isn't.
+Designed in [ADR-0046](../../architecture/decisions/ADR-0046-fix-refused-rules.md), accepted on January 1, 2027 (D47). It puts a form that needs no AI first, and uses AI only to fill that form in. Both are built. The AI part is off by default, and its [success test](fix-rules-success-test.md) with a real provider hasn't run yet.
 
 The site's own error is the best description of a rule its page never mentioned. The model gets only the error and fills in the same fixed fields as today. Keynest then adds them to the site's current rules in code, runs the same two parsers, and shows what changed before anyone uses it. The current rules stay on the server, because they are saved with the item and [ADR-0039](../../architecture/decisions/ADR-0039-policy-help.md) lets nothing from the Vault go out.
 

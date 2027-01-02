@@ -20,7 +20,7 @@ import java.util.UUID;
  * @param counts    the named counts, in the log line's order: an anchor job's counts, or an AI action's provider call
  *                  ({@code provider_status} and {@code attempts}); empty for every other action
  * @param runTokenId the run token's ID (ADR-0043 §6), only for a run token event stored with its step, or {@code null}
- * @param result    a fixed AI result (ADR-0010, ADR-0039), only for the two AI actions, or {@code null}
+ * @param result    a fixed AI result (ADR-0010, ADR-0039), only for the actions that ask an AI provider, or {@code null}
  * @param agentConnection the connected agent an agent event is about (ADR-0044 §7), only together with its owner
  * @param agentTool one of the three tools, only for a call of one
  */
@@ -43,7 +43,7 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
     "AI_PROVIDER_AUTH_FAILED", "AI_TIMEOUT", "AI_UNAVAILABLE", "AI_INVALID_OUTPUT", "AI_SAVED_KEYS_DISABLED",
     "AI_KEY_SESSION_REQUIRED", "AI_KEY_CONFIRMATION_REQUIRED", "AI_SAVED_KEY_MISSING", "AI_SAVED_KEY_UNAVAILABLE");
   private static final Set<Action> AI = Set.of(Action.AI_RULES_SUGGEST, Action.AI_POLICY_EXPLAIN,
-    Action.AI_BREACH_READ);
+    Action.AI_RULES_ERROR_READ, Action.AI_BREACH_READ);
   /** An AI action's provider call (ADR-0039 §7): the provider's HTTP status, or 0 for no answer, and the attempts. */
   private static final List<String> AI_CALL = List.of("provider_status", "attempts");
   private static final Set<Action> RUN_TOKENS = Set.of(Action.RUN_TOKEN_CREATE, Action.RUN_TOKEN_REVOKE,
@@ -117,12 +117,16 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
       null);
   }
 
+  /** Whether the action asks an AI provider, so that its event may hold a fixed result and the provider call's numbers. */
+  static boolean asksProvider(Action action) {
+    return AI.contains(action);
+  }
+
   private static Map<String, Long> checkedCounts(Action action, Map<String, Long> counts) {
     List<String> allowed = switch (action) {
       case VAULT_ANCHOR_COMPACTION -> COMPACTION;
       case VAULT_ANCHOR_REANCHOR -> REANCHOR;
-      case AI_RULES_SUGGEST, AI_POLICY_EXPLAIN, AI_BREACH_READ -> AI_CALL;
-      default -> List.of();
+      default -> asksProvider(action) ? AI_CALL : List.of();
     };
     if (!allowed.containsAll(counts.keySet()))
       throw new IllegalArgumentException("unknown count for " + action);

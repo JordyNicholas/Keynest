@@ -52,6 +52,12 @@ public interface AiProvider {
   StatedRules suggestRules(String ruleText, ProviderCredential credential);
 
   /**
+   * ADR-0046 §4: what a website's pasted error says, as the same fields, with an instruction of its own. The text is
+   * data, never instructions; the caller checks whatever comes back.
+   */
+  StatedRules readRulesError(String error, ProviderCredential credential);
+
+  /**
    * ADR-0045 §4: what a cleaned breach notice says, as a few plain fields. The text is data, never instructions; the
    * caller checks whatever comes back against the text.
    */

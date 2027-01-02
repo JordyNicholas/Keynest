@@ -128,6 +128,12 @@ final class ChatProvider implements AiProvider, AutoCloseable {
   }
 
   @Override
+  public StatedRules readRulesError(String error, ProviderCredential credential) {
+    return RulesFields.read(call(RulesFields.ERROR_INSTRUCTIONS, RulesFields.input(error), "keynest_password_rules",
+      RulesFields.schema(), credential), credential);
+  }
+
+  @Override
   public BreachFields readBreachNotice(String cleaned, ProviderCredential credential) {
     return BreachFields.read(call(BreachFields.INSTRUCTIONS, BreachFields.input(cleaned), "keynest_breach_notice",
       BreachFields.schema(), credential), credential);

@@ -16,7 +16,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"keynest.ai.enabled=false", "keynest.ai.rules-suggest-enabled=true"})
+@SpringBootTest(properties = {"keynest.ai.enabled=false", "keynest.ai.rules-suggest-enabled=true",
+  "keynest.ai.rules-error-enabled=true"})
 @AutoConfigureMockMvc
 @Import(AiExplanationIntegrationTest.Config.class)
 class AiDisabledIntegrationTest {
@@ -45,13 +46,19 @@ class AiDisabledIntegrationTest {
         .header("X-Keynest-AI-Key", AiCoreTest.KEY).contentType(MediaType.APPLICATION_JSON)
         .content("{\"providerId\":\"test\",\"text\":\"8 characters or more\"}"))
       .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("AI_DISABLED"));
-    assertThat(fake.ruleCalls).isZero();
+    // ADR-0046 §1: so is reading a website's error.
+    mvc
+      .perform(post(ApiPaths.AI_RULES_READ_ERROR).header("Authorization", "Bearer " + session.token())
+        .header("X-Keynest-AI-Key", AiCoreTest.KEY).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"providerId\":\"test\",\"text\":\"At most 18 characters\"}"))
+      .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("AI_DISABLED"));
+    assertThat(fake.ruleCalls + fake.errorCalls).isZero();
     mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
     mvc.perform(get(ApiPaths.VAULT_ITEMS).header("Authorization", "Bearer " + session.token()))
       .andExpect(status().isOk());
     mvc.perform(post(ApiPaths.TOOLS_GENERATE)).andExpect(status().isOk());
     mvc.perform(get(ApiPaths.ACCOUNT_PASSWORD_POLICY).header("Authorization", "Bearer " + session.token()))
       .andExpect(status().isOk()).andExpect(jsonPath("$.aiRulesSuggest").value(false))
-      .andExpect(jsonPath("$.aiProviders").doesNotExist());
+      .andExpect(jsonPath("$.aiRulesError").value(false)).andExpect(jsonPath("$.aiProviders").doesNotExist());
   }
 }
