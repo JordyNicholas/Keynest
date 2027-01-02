@@ -1,6 +1,6 @@
 # Which AI features to add next
 
-**Status:** a ranked list from December 31, 2026. The owner chose feature 1, the breach helper, to build first (D45) and accepted the design of the agent tools that feature 3 depends on (D44). Feature 1 is built in [ADR-0045](../../architecture/decisions/ADR-0045-breach-helper.md). The owner accepted the design of feature 2, [ADR-0046](../../architecture/decisions/ADR-0046-fix-refused-rules.md) (D47); it is built, and its AI part is off and untested with a real provider. The rest is a proposal, and each feature needs its own ADR and the owner's yes.
+**Status:** a ranked list from December 31, 2026. The owner chose feature 1, the breach helper, to build first (D45) and accepted the design of the agent tools that feature 3 depends on (D44). Feature 1 is built in [ADR-0045](../../architecture/decisions/ADR-0045-breach-helper.md). The owner accepted the design of feature 2, [ADR-0046](../../architecture/decisions/ADR-0046-fix-refused-rules.md) (D47); it is built, and its AI part is off and untested with a real provider. The design of feature 3, [ADR-0047](../../architecture/decisions/ADR-0047-agent-access-you-approve.md), is proposed and waits for the owner's decision. The rest is a proposal, and each feature needs its own ADR and the owner's yes.
 
 It follows the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) and draws on the [idea catalog](../ideas/CATALOG.md), whose intake is closed: features 1 and 2 are new, the rest come from it.
 
@@ -53,6 +53,8 @@ The site's own error is the best description of a rule its page never mentioned.
 It works for sites that aren't on the shared list, as the rules suggestion does today: for listed sites the list wins. It is the smallest feature here. It needs its own approval as a new use of pasted text, and new test texts, because the current 20 have no error messages.
 
 ### 3. Agent access you approve
+
+Designed in [ADR-0047](../../architecture/decisions/ADR-0047-agent-access-you-approve.md), **proposed** on January 2, 2027, and not accepted yet. An agent asks for a command the owner wrote down beforehand, the owner approves one run with a passkey, and a small helper on the owner's computer runs it. The agent learns only whether it worked. An agent that runs under the same account as the helper could still take the password if it turned hostile, and the design says so.
 
 This has the most value of all, and the most risk, so it comes in the plan's order. `keynest run` puts a login into a program and not into the model. ADR-0044 adds the agent's identity, the approval and the record, and gives agents only public rules. The step after that joins the two. An independent security review comes before any of it is on by default.
 

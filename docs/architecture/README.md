@@ -80,6 +80,6 @@ It also describes re-anchoring after a database-backup restore, with codes in an
 
 ## Proposed decisions
 
-None is open.
+[0047 Agent access you approve](decisions/ADR-0047-agent-access-you-approve.md) was proposed on January 2, 2027 (step 5 of ADR-0038, following ADR-0020). An AI agent asks for one run of a command the owner wrote down beforehand, the owner approves it with a passkey, and a helper on the owner's computer runs it with the login. The agent never gets the login. Nothing is built, and no real login may be used with it before an independent security review.
 
 Proposed ADRs record designs under review and authorize no implementation until a maintainer decision accepts them.
