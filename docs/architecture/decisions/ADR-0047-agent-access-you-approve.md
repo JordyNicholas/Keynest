@@ -144,7 +144,7 @@ Two patterns stand out. Where the secret goes into a program that the agent star
 | --- | --- |
 | Requests waiting | 1 per connection, 3 per owner |
 | New requests | 10 an hour per connection |
-| Requests in a row that were declined or expired | 3, then the permission switches off until the owner turns it on again |
+| Requests in a row that were declined or expired (a withdrawn one neither counts nor starts the count again) | 3, then the permission switches off until the owner turns it on again |
 | Runs at a time | 1 per helper |
 | The helper's own requests | 30 a minute per helper, apart from the other limits |
 
@@ -189,7 +189,7 @@ When the agent asks, the helper reports the task's current file fingerprints at 
 | Approved | The helper picks it up within 2 minutes, or it expires or is withdrawn |
 | Running | The secrets were handed over, once. Nothing hands them over again |
 | Finished, or not started | The helper reported how it ended |
-| Unknown | The helper reported nothing within the task's minutes and 2 more |
+| Unknown | The helper reported nothing within the task's minutes and 2 more, or its session ended during the run |
 
 **Handing over** is one database transaction under the owner's lock, which every ending of §7 takes too. The helper reads its task file and the files again, and sends what it found. The server compares that with the plan and checks once more: the switch, the helper's session, the connection and its permission, the task, the approval and its end, and each login as a reveal does (its kind, Recently deleted, and the rollback anchor where the installation has one). It writes the record, moves the run to Running and returns the secrets. Two requests at once or two API instances can't both succeed. The helper then refuses secrets whose variable names aren't exactly the task's, and a run ID it has already started, and compares the files a last time before it starts the program.
 
@@ -207,7 +207,7 @@ When the agent asks, the helper reports the task's current file fingerprints at 
 
 1. In Manager Web, under **Agent tasks**, the owner picks the helper's name, such as Office PC, or adds one, and confirms with a passkey. Keynest shows a code: random, good once, for 5 minutes. Beside it stands that the code goes only into the helper's own window, and that no web page ever needs it.
 2. They paste it into the helper's window, which hides it. The helper exchanges it for a session that it keeps in memory only.
-3. The session ends when the helper closes normally, after 12 hours, when the same helper is started again, or as §7 says. If the helper is silent for 60 seconds, waiting and approved runs are withdrawn. A run is picked up only if the session lasts longer than the task's minutes, and never while another command of that helper still runs. If the session ends during a run, the run reads `unknown`.
+3. The session ends when the helper closes normally, after 12 hours, when the same helper is started again, or as §7 says. If the helper is silent for 60 seconds, waiting and approved runs are withdrawn. A run is picked up only if the session lasts longer than the task's minutes, and never while another command that this helper started still runs. If the session ends during a run, the run reads `unknown`.
 
 An owner can have 3 helpers by name. The session opens the helper's routes and nothing else: report tasks, look for work, pick up an approved run and report its end. **It opens no login without an approval.** In `RouteAccessCatalog` it is a kind of access of its own. Requests from web pages are refused, and so are run tokens, agent tokens and owner sessions. Only the exchange of the code is open to anyone who has one.
 
@@ -230,7 +230,7 @@ An owner can have 3 helpers by name. The session opens the helper's routes and n
 - **Your command must not put the password on a command line, or in a file that others can read.** On Linux every account can normally see the [arguments of running programs](https://man7.org/linux/man-pages/man5/proc.5.html), and macOS is likely the same. The guide shows other ways to pass it on.
 - **Never sign in to Keynest in the agent's account.** Connecting an agent (ADR-0044) opens the approval page in the agent's own browser, where a hostile agent could read your password. In the **Apart** setup you type your own Keynest's address in the browser of your own account, and add the part from `/connect` on. Windows sign-ins don't share a clipboard, so the guide must say how that part gets across. Accounts of one computer share `localhost`, so the answer still reaches the agent. With a virtual machine or a second computer, the port has to be passed on. **[needs verification]** with real agents, before the guide describes it.
 - **A command that runs code the agent wrote hands that code the password,** in both setups. That is the case for most deploys that build a project first. The guide shows how to build without the login and let the task only upload the result.
-- **The guide covers both,** for Windows and Linux, and the helper refuses to start when other ordinary accounts can change its own program, the task file, a task's program or folder, a watched file, or a folder that holds one of them.
+- **The guide covers both,** for Windows and Linux, and the helper refuses to start when other ordinary accounts can change its own program, the task file, a task's program or folder, a watched file, or a folder that holds one of them. It checks that again at each pick-up.
 
 Claude Code's own sandbox doesn't replace this. Its [page](https://code.claude.com/docs/en/sandboxing) says that it "isn't a security boundary" and that it doesn't run on Windows outside WSL2.
 
@@ -241,7 +241,7 @@ Claude Code's own sandbox doesn't replace this. Its [page](https://code.claude.c
 | Decline | That request |
 | Turn off **May ask to run tasks**, or Disconnect the agent | Its requests that haven't started, and any further asking |
 | Remove a task or change its login | Its requests that haven't started |
-| Close or remove a helper | Its session and its requests that haven't started. Removing it also removes its tasks |
+| Close a helper normally, start it again, or remove it | Its session and its requests that haven't started. Removing it also removes its tasks |
 | Change the password, **Sign out everywhere**, turn on **Passkey required**, turn off two-step sign-in, or remove the last passkey | Every helper session, every permission to ask and every request that hasn't started |
 | The operator turns the switch off | All of it, at the next start |
 
@@ -308,7 +308,7 @@ The reviewer gets this page, the threat model and the public tests. Every findin
 | **A script inside Manager Web** (T02) | It can use one passkey tap you expected for another of these steps: run another allowed task, give a task a different login, or start a helper of its own | The passkey prompt shows only the site's name, so nothing in this design stops it. Each tap does one thing, and every step shows under Recent activity |
 | **Writing to the database** | They can add a session and a passkey of their own and approve as you, or put back an older task | The helper runs only what its own file says, and never one run ID twice. Such an attacker can already open the Vault (T25) |
 | **Running your server** | Every login, as today (T06), and your tasks without your approval. They also choose what the secret says, so a script that puts it on a command line could be made to run it | The helper still starts only what its own file says |
-| **Many requests, hoping for a tired yes** | At most 3 without a run, then asking stops | No link, no push message, and a passkey instead of a button |
+| **Many requests, hoping for a tired yes** | At most 3 declined or expired in a row, then asking stops, and never more than 10 an hour | No link, no push message, and a passkey instead of a button |
 
 ## What stays impossible to prevent
 
@@ -353,7 +353,7 @@ They join [the public agent tests](../../security/controls/agent-tools-tests.md)
 - **Each credential works only where it should.** Each kind of credential against each route in the catalog, the helper's included. A start code used twice, late or for another owner, a helper started twice, and one that was silent and comes back.
 - **Tampering.** Each sealed row changed, moved to another owner, written by hand, or put back from an earlier state. The last is a known limit: the test shows that the helper refuses a run ID it has started.
 - **Endings.** Each row of §7, while a request waits, between approval and pick-up, and at the same moment as a pick-up: either the ending is first and nothing is released, or the release is first and the receipt says so.
-- **The helper,** on real runners of the three systems: everything `keynest run` is tested for; a changed task file or watched file; a file changed after the last check, which is a known gap and recorded as such; a command that prints its environment plain, split and encoded, where the test shows what the window hides and that nothing of it reaches the server; programs the command leaves behind, at the end, at the time limit and after Ctrl+C; files that other accounts can write; secrets with characters that `cmd.exe` acts on; and a server that answers with a command, a used run ID, or more, fewer or other variables.
+- **The helper,** on real runners of the three systems: everything `keynest run` is tested for; a changed task file or watched file; a file changed after the last check, which is a known gap and recorded as such; a command that prints its environment plain, split and encoded, where the test shows what the window hides and that nothing of it reaches the server; programs the command leaves behind, at the end, at the time limit and after Ctrl+C; files and folders that other accounts can write, where the helper must refuse; secrets with characters that `cmd.exe` acts on; and a server that answers with a command, a used run ID, or more, fewer or other variables.
 - **Apart and Together,** on Linux and Windows runners: a program in the agent's account tries to read the command's environment, memory and files and to change the helper's files, and fails. The same tries in one account succeed, and the public page shows both results. A command that shows the password in its arguments, or in a file others can read, is the known exception and is tested as one. Reading the helper's window and typing into it are tried by hand in the review.
 - **Off means off:** no route, tool or page, and no helper that connects. The second setting missing stops the start.
 
