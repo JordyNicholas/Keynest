@@ -2,11 +2,17 @@
 
 ## Status
 
-**Proposed** — January 2, 2027 (America/Sao_Paulo). Nothing is built, and this page authorizes no implementation. It is step 5 of the [AI plan](ADR-0038-ai-plan.md) (owner decision D37) and feature 3 of [the ranked AI features](../../design/ai/next-features.md#3-agent-access-you-approve). The owner asked for the plan's next item on January 2 ("You can follow up with the implementation plan while i test it here").
+**Accepted** — January 2, 2027 (America/Sao_Paulo; #642, owner decision D48, [roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Nothing is built yet. It is step 5 of the [AI plan](ADR-0038-ai-plan.md) (owner decision D37) and feature 3 of [the ranked AI features](../../design/ai/next-features.md#3-agent-access-you-approve). The owner had asked for the plan's next item the same day ("You can follow up with the implementation plan while i test it here").
 
-The owner decides whether to accept it. Each build step then needs its own yes before it merges. **No real login may be used with it before an independent security review has passed** (§9).
+Accepting covers the design only. Each build step needs the owner's yes before it merges. **No real login may be used with it before an independent security review has passed** (§9).
 
-It would amend [ADR-0020](ADR-0020-agent-trust-boundaries.md), [ADR-0027](ADR-0027-shared-security-state.md), [ADR-0034](ADR-0034-passkeys.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0043](ADR-0043-keynest-run.md) and [ADR-0044](ADR-0044-read-only-agent-tools.md) as §10 says.
+**Owner decision, January 2, 2027 (D48).** The maintainer summarized the design and suggested its three choices: a helper program on the owner's computer that runs commands written down beforehand; a passkey as the only way to approve, which changes the accepted plan, where a two-step code was allowed too; and only the result and the exit code for the agent. It named two limits: a hostile agent in the owner's own account could still take the password while the command runs, and real logins wait for a security review by a person outside the project, whom nobody has found yet. It asked: "Should I accept and merge the agent access design?" The owner answered: "Accept the design". So:
+
+1. The login is used by the helper, as §1 and §6 describe.
+2. Only a passkey approves (§4). The question named the change to ADR-0038. It didn't spell out that a passkey is then enough without the password, which changes D33's "after the password, not instead of it". The design does (§10).
+3. The agent learns the result and the exit code, never the output (§3).
+
+It amends [ADR-0020](ADR-0020-agent-trust-boundaries.md), [ADR-0027](ADR-0027-shared-security-state.md), [ADR-0034](ADR-0034-passkeys.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0043](ADR-0043-keynest-run.md) and [ADR-0044](ADR-0044-read-only-agent-tools.md) as §10 says.
 
 ## Summary
 
@@ -24,7 +30,7 @@ An AI agent, such as Claude Code, is working for you and reaches a step that nee
 
 Two words are used for that below. A **careless** agent makes mistakes, such as printing its settings. A **hostile** one tries to steal, usually because a text it read took it over.
 
-The owner's three choices, and what accepting costs, are [at the end](#choices-for-the-owner-with-the-maintainers-suggestions).
+The three choices the owner made, and what they cost, are [at the end](#choices-the-owner-accepted-d48-as-the-maintainer-suggested-them).
 
 ## Context
 
@@ -280,7 +286,7 @@ The reviewer gets this page, the threat model and the public tests. Every findin
 
 | Rule today | Amendment |
 | --- | --- |
-| **ADR-0038 step 5: approve "with a passkey or a two-step code"** | **A passkey only (§4). This changes something the owner accepted, so it is choice 2 below** |
+| **ADR-0038 step 5: approve "with a passkey or a two-step code"** | **A passkey only (§4). This changes something the owner had accepted, so it was choice 2 below** |
 | ADR-0038 step 5: shaped as RFC 9396 | The stored plan is. The agent asks with an MCP tool, because no agent is known to send that shape (§5) |
 | ADR-0020: prefer an operation on the server to handing over a secret | The secret goes to the owner's helper, once per approval, never to the agent (§1) |
 | ADR-0020: refuse an operation that can't be safely repeated or checked; review its destination | The owner's own command may run once. Nothing repeats it, and Keynest says when it doesn't know the result. Its destination is the owner's to judge (§5) |
@@ -368,13 +374,13 @@ They join [the public agent tests](../../security/controls/agent-tools-tests.md)
 - **A mail or push message with an approval link.** It teaches the habit that a false page needs.
 - **Changing the login by itself after each run,** and decoy logins that raise an alarm. Both stay ideas of the roadmap's Phase 10, each with its own ADR.
 
-## Choices for the owner, with the maintainer's suggestions
+## Choices the owner accepted (D48), as the maintainer suggested them
 
 1. **Where is the login used?** Suggestion: by a helper on your computer that runs only commands you wrote down. The cost: you set up each command once, start the helper with a passkey and keep its window open. With the agent in your own account, this protects against accidents and not against a hostile agent. For that, the agent needs an account, virtual machine or computer of its own. The other way, Keynest's server making the web request, keeps the password off your computer but works only for services with a web API, and it makes your server call them when an agent asks.
 2. **Is a passkey the only way to approve?** Suggestion: yes. A fake page can't collect one. The cost: without a passkey, the feature can't be used. It changes two things you accepted: the plan allowed a two-step code as well (D37), and a passkey so far comes on top of the password (D33). Here it is enough by itself, because your session was already given both.
 3. **What does the agent get back?** Suggestion: only whether the command worked, and its exit code. The cost: when a command fails, you read the error in the helper's window and tell the agent yourself. Sending the output would let the agent fix errors alone, but the output can hold the password in a form Keynest doesn't recognize, and it goes to the agent's company.
 
-**What accepting costs.** Six build steps and a hand check give a feature that works with made-up logins only. For real ones, a person outside the project has to review it first. That may cost money or take long, and nobody is found yet. You can accept and build now, and look for the reviewer meanwhile. Or you can accept, and let the build wait until there is one. Suggestion: build now, because the hand check shows whether the feature is worth a review.
+**What accepting costs.** Six build steps and a hand check give a feature that works with made-up logins only. For real ones, a person outside the project has to review it first. That may cost money or take long, and nobody is found yet. You can accept and build now, and look for the reviewer meanwhile. Or you can accept, and let the build wait until there is one. Suggestion: build now, because the hand check shows whether the feature is worth a review. The owner accepted the design; each build step still waits for its own yes.
 
 ## References
 

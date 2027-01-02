@@ -6,6 +6,8 @@
 
 **Owner decision, December 31, 2026 (D43).** The maintainer summarized the design: a token reads only the items the owner picks, for at most 90 days; changing the password or signing out everywhere ends every token; someone who steals a token can read its items from anywhere until it expires or is revoked; it goes ahead of milestone 3 and the owner's own AI model in the plan; it stays off until turned on; and each of the four parts still needs the owner's yes. The maintainer suggested accepting it. The owner answered: "Accept the design".
 
+**Amended by [ADR-0047](ADR-0047-agent-access-you-approve.md) (owner decision D48, January 2, 2027), once it is built.** The `keynest` command gains a second mode, `keynest helper`, with a session of its own. Run tokens stay as they are, and no agent surface accepts one.
+
 ## Context
 
 ### The problem

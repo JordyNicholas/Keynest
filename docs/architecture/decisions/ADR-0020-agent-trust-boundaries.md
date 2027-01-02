@@ -8,6 +8,8 @@ Accepted as a design contract through maintainer approval of reviewed PR #327 on
 
 **Amended by [ADR-0044](ADR-0044-read-only-agent-tools.md) (owner decision D44, December 31, 2026).** The first read-only surface is designed there. Keynest may use its own small approval code in place of the maintained authorization server asked for below, and it must pass an independent security review before it guards a login. Agents may also look up websites' published password rules from the pinned list, by a domain they name; the owner's question didn't spell that part out, as ADR-0044's Status says. Everything else here stands. The API part is built and off by default.
 
+**Amended by [ADR-0047](ADR-0047-agent-access-you-approve.md) (owner decision D48, January 2, 2027), once it is built.** An agent may ask for one run of a command the owner wrote down, and a helper on the owner's computer gets the login for it, never the agent. The helper's session is a second credential that can obtain secrets; it opens nothing without an approval. Such a run is never repeated by itself, and its destination is the owner's to judge. No real login is used with it before the independent review.
+
 ## Context and observed source
 
 At `24727e837d771e247230f41e78ab17128f4ee1ec`, Manager has [central HTTP authentication](../../security/controls/api-authentication.md), owner-scoped Vault operations and browser session bearers under [ADR-0007](ADR-0007-session-token-storage-and-browser-transport.md). These are not scoped agent credentials. Existing [HTTP security events](ADR-0009-sanitized-http-security-events.md) are not the durable agent audit required by the roadmap. Native restore's process-local review state is not a reusable multi-instance approval service.
