@@ -1,6 +1,7 @@
 package dev.keynest.manager.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -18,11 +19,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * ADR-0047 build step 2, on H2 and PostgreSQL: an agent asks, the owner approves exactly one plan with a passkey, and the
@@ -434,7 +440,7 @@ abstract class AgentRunHttpContract extends AgentRunHttpSupport {
         default -> disconnect(of);
       });
       if (kind == 3)
-        list(of.browser());
+        assertThat(answers.getLast()).as("disconnecting always works").isEqualTo(200);
       String state = jdbc.queryForObject("SELECT state FROM agent_runs WHERE id = ?", String.class, run);
       long released = events(of.owner(), "AGENT_RUN_RELEASE", "SUCCESS");
       if (answers.getFirst() == 200) {
@@ -445,6 +451,34 @@ abstract class AgentRunHttpContract extends AgentRunHttpSupport {
         assertThat(state).isIn("DECLINED", "WITHDRAWN");
       }
     }
+  }
+
+  /** Disconnecting doesn't take the owner's lock, so a pick-up waits for the connection's own row. */
+  @Test
+  void aPickUpWaitsForADisconnectThatIsUnderWay() throws Exception {
+    Set of = set();
+    UUID run = approved(of);
+    var transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+    var pickUp = transaction.execute(status -> {
+      jdbc.update(
+        "UPDATE agent_connections SET ended_at = ?, end_reason = 'DISCONNECTED', end_recorded = TRUE, "
+          + "code_digest = NULL, code_challenge = NULL, token_digest = NULL WHERE id = ?",
+        CLOCK.instant().atOffset(java.time.ZoneOffset.UTC), of.agent());
+      var started = CompletableFuture.supplyAsync(() -> {
+        try {
+          return pickUp(of.helper(), run, found()).getContentAsString();
+        } catch (Exception failed) {
+          throw new IllegalStateException(failed);
+        }
+      });
+      assertThatThrownBy(() -> started.get(700, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+      return started;
+    });
+    assertThat(pickUp.get(30, TimeUnit.SECONDS)).isEqualTo(NOT_READY);
+    assertThat(told(of.owner(), of.agent(), run)).as("nobody is connected to be told").isEqualTo("none");
+    assertThat(jdbc.queryForObject("SELECT state FROM agent_runs WHERE id = ?", String.class, run))
+      .isEqualTo("WITHDRAWN");
+    assertThat(events(of.owner(), "AGENT_RUN_RELEASE", "SUCCESS")).isZero();
   }
 
   @Test

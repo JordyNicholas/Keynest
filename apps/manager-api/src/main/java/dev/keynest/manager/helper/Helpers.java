@@ -187,7 +187,7 @@ public class Helpers {
 
   /**
    * Does {@code work} for the helper behind this session, in one transaction under its owner's lock, which every ending
-   * takes too. Empty when the session is unknown, over or ended, its owner may not sign in, or its row isn't what Keynest
+   * of the helper takes too. Empty when the session is unknown, over or ended, its owner may not sign in, or its row isn't what Keynest
    * sealed.
    */
   public <T> Optional<T> during(byte[] digest, Function<Caller, T> work) {

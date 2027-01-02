@@ -516,10 +516,12 @@ public class Runs {
           if (store.lockOwner(owner))
             settle(owner);
         });
-      } catch (RuntimeException unavailable) {
+      } catch (HelperSeals.Unavailable | DataKeyWrapFailure unavailable) {
         // Never log the cause: it may name envelope details.
         failed++;
         endWhatIsOver(owner);
+      } catch (RuntimeException other) {
+        failed++;
       }
     if (failed > 0)
       LOG.warn("The open agent runs of {} owners could not be checked; the next run will retry.", failed);
