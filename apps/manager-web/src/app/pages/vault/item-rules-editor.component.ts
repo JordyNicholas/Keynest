@@ -5,6 +5,7 @@ import { Subscription, defer, finalize } from 'rxjs';
 import { AuthService } from '../../auth/auth.service';
 import { MatButtonModule } from '@angular/material/button';
 import { CompanionReading, itemRulesInputError, itemRulesMessage, normalizeItemRules } from './item-rules';
+import { FixRulesComponent } from './fix-rules.component';
 import { SiteRulesLookup, siteRulesDifferences } from './site-rules';
 import { SessionFailures } from '../session-failure';
 import { AiProviderNoticeComponent } from '../ai-provider-notice.component';
@@ -30,7 +31,7 @@ const notApplied: Partial<Record<SiteRulesLookup['status'], string>> = {
  */
 @Component({
   selector: 'kn-item-rules-editor',
-  imports: [AiProviderNoticeComponent, MatButtonModule, NgTemplateOutlet, ProviderKeyInputDirective, SavedKeyNoteComponent],
+  imports: [AiProviderNoticeComponent, FixRulesComponent, MatButtonModule, NgTemplateOutlet, ProviderKeyInputDirective, SavedKeyNoteComponent],
   templateUrl: './item-rules-editor.component.html',
   styleUrls: ['../page-shared.css', './item-rules-editor.component.css'],
 })
@@ -45,7 +46,8 @@ export class ItemRulesEditorComponent {
   readonly url = input('');
   /**
    * ADR-0039 §2 step 3: the form's password and username at the moment of sending, so pasted text that contains either
-   * is refused in the browser. On rotation the saved password isn't in the page, so only the new one is given.
+   * is refused in the browser. On rotation the saved password isn't in the page, so only the new one is given. The
+   * password comes first: **Fix the rules** tests it against the corrected rules (ADR-0046 §2).
    */
   readonly secrets = input<() => readonly string[]>(() => []);
   /** The owner pressed **Stop using these rules**. */
@@ -90,6 +92,21 @@ export class ItemRulesEditorComponent {
     const code = notApplied[this.lookup()?.status ?? 'NOT_LISTED'];
     return code ? itemRulesMessage(code) : null;
   });
+
+  private readonly fix = viewChild.required(FixRulesComponent);
+  /** ADR-0046 §3: a correction starts from the rules in use: the confirmed ones, or the saved ones while an edit waits. */
+  readonly inForce = computed(() => this.confirmed() ?? (this.canStop() ? this.saved() : null));
+  /** Why this item's own rules couldn't apply, so there is nothing to correct, or null. */
+  readonly cannotFix = computed(() => {
+    const lookup = this.lookup();
+    if (lookup?.status === 'SWITCHED_OFF') return itemRulesMessage('item_rules.switched_off');
+    if (lookup?.site) return `${itemRulesMessage('item_rules.listed_site')} Generator options can still make a shorter or simpler password within them.`;
+    if (lookup && lookup.host === null) return itemRulesMessage('item_rules.needs_https');
+    return /^https:\/\//i.test(this.url().trim()) ? null : itemRulesMessage('item_rules.needs_https');
+  });
+  /** Rules in the field that aren't in use: a page reading, a suggestion or the owner's own typing. */
+  readonly unconfirmed = computed(() => this.normalized() !== null && this.normalized() !== this.inForce());
+  readonly formPassword = (): string => this.secrets()()[0] ?? '';
 
   readonly suggestion = inject(RulesSuggestion);
   /** The owner's saved keys, shared with the policy explanation (ADR-0041 §9). */
@@ -193,6 +210,19 @@ export class ItemRulesEditorComponent {
     this.stoppedSaved.set(false);
     this.confirmed.set(this.normalized());
     this.focusAfterRender(this.inUse);
+  }
+
+  /** ADR-0046 §2: opens **Fix the rules** and takes the owner to it. */
+  openFix(): void {
+    this.userOpened.set(true);
+    this.fix().show();
+  }
+
+  /** The owner chose the corrected rules: they are in use like any others the owner confirms. */
+  useCorrected(rules: string): void {
+    this.text.set(rules);
+    this.hadText.set(true);
+    this.use();
   }
 
   /** The steps are done with: drops a suggestion still on its way, which would replace the owner's choice, and the key. */

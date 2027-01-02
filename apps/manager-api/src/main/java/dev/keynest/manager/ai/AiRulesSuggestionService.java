@@ -2,12 +2,9 @@ package dev.keynest.manager.ai;
 
 import dev.keynest.manager.config.AiProperties;
 import dev.keynest.manager.policy.AccountPasswordPolicyService;
-import dev.keynest.policy.rules.PasswordRules;
+import dev.keynest.manager.policy.CheckedRules;
+import dev.keynest.manager.policy.StatedRules;
 import dev.keynest.policy.rules.PasswordRulesParser;
-import dev.keynest.policy.rules.PasswordRulesWriter;
-import dev.keynest.policy.schema.PasswordPolicyLoader;
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -17,7 +14,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * ADR-0039 §2 and §7: Password Rules suggested from the owner's pasted rule text. Only the text goes to the provider;
- * only a few fixed fields come back ({@link RulesFields}), and Keynest writes the rules from them. They are kept only if
+ * only a few fixed fields come back ({@link StatedRules}), and Keynest writes the rules from them. They are kept only if
  * both parsers accept them: the Password Rules parser with no notes and an exact writer round trip, and the Keynest
  * policy schema. The answer carries Keynest's own canonical string and
  * conversion, never the model's text. Nothing is stored.
@@ -59,13 +56,13 @@ public class AiRulesSuggestionService {
       throw new AiFailure(AiFailure.Code.AI_PROVIDER_UNSUPPORTED);
     if (!acceptable(text))
       throw new AiFailure(AiFailure.Code.AI_INVALID_REQUEST);
-    RulesFields fields = calls.call(owner, provider, key, credential -> provider.suggestRules(text, credential));
+    StatedRules fields = calls.call(owner, provider, key, credential -> provider.suggestRules(text, credential));
     if (fields == null || !fields.found() || fields.saysNothing())
       return Suggestion.NO_RULES;
     String proposed = fields.toRules();
     if (proposed == null)
       return Suggestion.UNREADABLE;
-    String canonical = checked(proposed);
+    String canonical = CheckedRules.canonical(proposed);
     if (canonical == null)
       return Suggestion.UNREADABLE;
     AccountPasswordPolicyService.Converted converted;
@@ -74,7 +71,7 @@ public class AiRulesSuggestionService {
     } catch (RuntimeException unreadable) {
       return Suggestion.NOT_USABLE;
     }
-    if (!converted.notes().isEmpty() || !schemaAccepts(converted.policyFile()))
+    if (!converted.notes().isEmpty() || !CheckedRules.policyFileAccepted(converted.policyFile()))
       return Suggestion.NOT_USABLE;
     return new Suggestion(true, canonical, converted, null);
   }
@@ -85,37 +82,6 @@ public class AiRulesSuggestionService {
       return false;
     return text.codePoints()
       .noneMatch(c -> (Character.isISOControl(c) && c != '\n' && c != '\r' && c != '\t') || c == 0x2028 || c == 0x2029);
-  }
-
-  /**
-   * The Password Rules half of the two-parser rule: parsed with no notes, written back, and read again to exactly the
-   * same rules. Answers the writer's canonical string, or {@code null}.
-   */
-  static String checked(String proposed) {
-    try {
-      PasswordRulesParser.Parsed parsed = PasswordRulesParser.parse(proposed);
-      if (!parsed.notes().isEmpty())
-        return null;
-      String canonical = PasswordRulesWriter.write(parsed.rules());
-      PasswordRulesParser.Parsed again = PasswordRulesParser.parse(canonical);
-      PasswordRules rules = parsed.rules();
-      return again.notes().isEmpty() && rules.equals(again.rules()) ? canonical : null;
-    } catch (RuntimeException unreadable) {
-      return null;
-    }
-  }
-
-  /** The Keynest half: the converted rules as a policy file must load through the policy schema. */
-  private static boolean schemaAccepts(String policyFile) {
-    if (policyFile == null)
-      return false;
-    try {
-      PasswordPolicyLoader.load(new ByteArrayInputStream(policyFile.getBytes(StandardCharsets.UTF_8)))
-        .toRuntimePolicy();
-      return true;
-    } catch (RuntimeException invalid) {
-      return false;
-    }
   }
 
   /**

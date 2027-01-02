@@ -3,6 +3,8 @@ package dev.keynest.manager.ai;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.policy.CheckedRules;
+import dev.keynest.manager.policy.StatedRules;
 import dev.keynest.policy.rules.PasswordRulesParser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -124,7 +126,7 @@ class PolicyHelpSuccessTextsTest {
     for (var expected : others) {
       if (expected.isNull())
         continue;
-      String written = AiRulesSuggestionService.checked(RulesFieldsFor.rules(expected.textValue()).toRules());
+      String written = CheckedRules.canonical(RulesFieldsFor.rules(expected.textValue()).toRules());
       assertThat(written).as(expected.textValue()).isNotNull();
       assertThat(sameRules(written, expected.textValue())).as("%s for %s", written, expected.textValue()).isTrue();
     }
@@ -141,14 +143,14 @@ class PolicyHelpSuccessTextsTest {
         assertThat(instructions).doesNotContain(text.path("expected").textValue());
     }
     assertThat(Pattern.compile("(?m)^- \"[^\"]+\" gives").matcher(instructions).results().count()).isEqualTo(3);
-    RulesFields ok = RulesFieldsFor.rules("minlength: 8;");
-    RulesFields first = new RulesFields(true, 12, 40, RulesFields.Use.REQUIRED, ok.lower(), ok.digit(), ok.symbol(),
-      false, false, RulesFields.Symbols.ONLY_LISTED, "+=?", null, RulesFields.Spaces.NOT_MENTIONED, null);
-    RulesFields second = new RulesFields(true, 10, null, ok.upper(), ok.lower(), RulesFields.Use.REQUIRED, ok.symbol(),
-      false, false, RulesFields.Symbols.ANY_EXCEPT_LISTED, "<>&", null, RulesFields.Spaces.NOT_ALLOWED, null);
-    assertThat(AiRulesSuggestionService.checked(first.toRules()))
+    StatedRules ok = RulesFieldsFor.rules("minlength: 8;");
+    StatedRules first = new StatedRules(true, 12, 40, StatedRules.Use.REQUIRED, ok.lower(), ok.digit(), ok.symbol(),
+      false, false, StatedRules.Symbols.ONLY_LISTED, "+=?", null, StatedRules.Spaces.NOT_MENTIONED, null);
+    StatedRules second = new StatedRules(true, 10, null, ok.upper(), ok.lower(), StatedRules.Use.REQUIRED, ok.symbol(),
+      false, false, StatedRules.Symbols.ANY_EXCEPT_LISTED, "<>&", null, StatedRules.Spaces.NOT_ALLOWED, null);
+    assertThat(CheckedRules.canonical(first.toRules()))
       .isEqualTo("required: upper; allowed: upper, lower, digit, [+=?]; minlength: 12; maxlength: 40;");
-    assertThat(AiRulesSuggestionService.checked(second.toRules()))
+    assertThat(CheckedRules.canonical(second.toRules()))
       .isEqualTo("required: digit; allowed: upper, lower, digit, [-!\"#$%'()*+,./:;=?@[\\^_`{|}~]]; minlength: 10;");
   }
 }

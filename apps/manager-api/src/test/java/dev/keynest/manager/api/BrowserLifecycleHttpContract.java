@@ -1680,6 +1680,13 @@ abstract class BrowserLifecycleHttpContract {
       "{\"providerId\":\"x\",\"text\":\"y\"}", ApiPaths.VAULT_BREACH_CHECK, "{\"companies\":[\"y\"]}").entrySet())
       assertThat(read(() -> json(post(route.getKey()), route.getValue()), session, null).getStatus())
         .as(route.getKey() + " without CSRF").isEqualTo(403);
+    // ADR-0046: correcting an item's own rules.
+    String correction = "{\"stated\":{\"maxLength\":12}}";
+    assertThat(read(() -> json(post(ApiPaths.VAULT_ITEM_RULES_CORRECT), correction), session, null).getStatus())
+      .as("correction without CSRF").isEqualTo(403);
+    assertThat(
+      read(() -> json(post(ApiPaths.VAULT_ITEM_RULES_CORRECT), correction), session, session.csrf()).getStatus())
+      .as("correction with CSRF").isEqualTo(200);
     assertThat(read(() -> json(post(ApiPaths.VAULT_BREACH_CHECK), "{\"companies\":[\"y\"]}"), session, session.csrf())
       .getStatus()).as("breach check with CSRF").isEqualTo(200);
     for (int i = 0; i < 3; i++)

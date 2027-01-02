@@ -12,13 +12,13 @@ import dev.keynest.manager.ai.AiFailure;
 import dev.keynest.manager.ai.AiProvider;
 import dev.keynest.manager.ai.PolicyFacts;
 import dev.keynest.manager.ai.ProviderCredential;
-import dev.keynest.manager.ai.RulesFields;
 import dev.keynest.manager.ai.SavedAiKeyTestAccess;
 import dev.keynest.manager.ai.SavedAiKeys;
 import dev.keynest.manager.ai.UnlimitedAiAdmission;
 import dev.keynest.manager.auth.secondfactor.TestAuthenticator;
 import dev.keynest.manager.auth.secondfactor.TotpCodes;
 import dev.keynest.manager.http.ApiPaths;
+import dev.keynest.manager.policy.StatedRules;
 import dev.keynest.manager.security.PasswordHashingService;
 import dev.keynest.manager.vault.export.EncryptedVaultBackup;
 import java.nio.charset.StandardCharsets;
@@ -130,7 +130,7 @@ abstract class SavedAiKeyHttpContract {
     }
 
     @Override
-    public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
+    public StatedRules suggestRules(String ruleText, ProviderCredential credential) {
       calls.incrementAndGet();
       seen(credential);
       return null;

@@ -1,5 +1,6 @@
 package dev.keynest.manager.ai;
 
+import dev.keynest.manager.policy.StatedRules;
 import dev.keynest.policy.charset.CharacterSet;
 import dev.keynest.policy.rules.PasswordRules;
 import dev.keynest.policy.rules.PasswordRulesParser;
@@ -19,14 +20,14 @@ public final class RulesFieldsFor {
   private RulesFieldsFor() {
   }
 
-  public static RulesFields rules(String rules) {
+  public static StatedRules rules(String rules) {
     PasswordRules parsed = PasswordRulesParser.parse(rules).rules();
     String allowed = parsed.allowed().characters();
     String allowedSymbols = symbols(allowed);
-    RulesFields.Use upper = has(allowed, UPPER) ? RulesFields.Use.ALLOWED : RulesFields.Use.NOT_ALLOWED;
-    RulesFields.Use lower = has(allowed, LOWER) ? RulesFields.Use.ALLOWED : RulesFields.Use.NOT_ALLOWED;
-    RulesFields.Use digit = has(allowed, DIGITS) ? RulesFields.Use.ALLOWED : RulesFields.Use.NOT_ALLOWED;
-    RulesFields.Use symbol = allowedSymbols.isEmpty() ? RulesFields.Use.NOT_ALLOWED : RulesFields.Use.ALLOWED;
+    StatedRules.Use upper = has(allowed, UPPER) ? StatedRules.Use.ALLOWED : StatedRules.Use.NOT_ALLOWED;
+    StatedRules.Use lower = has(allowed, LOWER) ? StatedRules.Use.ALLOWED : StatedRules.Use.NOT_ALLOWED;
+    StatedRules.Use digit = has(allowed, DIGITS) ? StatedRules.Use.ALLOWED : StatedRules.Use.NOT_ALLOWED;
+    StatedRules.Use symbol = allowedSymbols.isEmpty() ? StatedRules.Use.NOT_ALLOWED : StatedRules.Use.ALLOWED;
     boolean letter = false;
     boolean digitOrSymbol = false;
     String requiredSymbols = null;
@@ -36,15 +37,15 @@ public final class RulesFieldsFor {
       String rest = chars.chars().filter(c -> groupSymbols.indexOf(c) < 0)
         .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
       if (groupSymbols.isEmpty() && rest.equals(UPPER))
-        upper = RulesFields.Use.REQUIRED;
+        upper = StatedRules.Use.REQUIRED;
       else if (groupSymbols.isEmpty() && rest.equals(LOWER))
-        lower = RulesFields.Use.REQUIRED;
+        lower = StatedRules.Use.REQUIRED;
       else if (groupSymbols.isEmpty() && rest.equals(DIGITS))
-        digit = RulesFields.Use.REQUIRED;
+        digit = StatedRules.Use.REQUIRED;
       else if (groupSymbols.isEmpty() && sorted(rest).equals(sorted(UPPER + LOWER)))
         letter = true;
       else if (rest.isEmpty()) {
-        symbol = RulesFields.Use.REQUIRED;
+        symbol = StatedRules.Use.REQUIRED;
         requiredSymbols = narrower(groupSymbols, allowedSymbols);
       } else if (rest.equals(DIGITS)) {
         digitOrSymbol = true;
@@ -54,19 +55,19 @@ public final class RulesFieldsFor {
     }
     String punctuation = allowedSymbols.replace(" ", "");
     boolean space = allowedSymbols.contains(" ");
-    boolean any = punctuation.isEmpty() || punctuation.length() == RulesFields.PUNCTUATION.length();
-    RulesFields.Spaces spaces = punctuation.isEmpty()
-      ? RulesFields.Spaces.NOT_MENTIONED
+    boolean any = punctuation.isEmpty() || punctuation.length() == StatedRules.PUNCTUATION.length();
+    StatedRules.Spaces spaces = punctuation.isEmpty()
+      ? StatedRules.Spaces.NOT_MENTIONED
       : any
-        ? (space ? RulesFields.Spaces.NOT_MENTIONED : RulesFields.Spaces.NOT_ALLOWED)
-        : (space ? RulesFields.Spaces.ALLOWED : RulesFields.Spaces.NOT_MENTIONED);
-    return new RulesFields(true, parsed.minLength(), parsed.maxLength(), upper, lower, digit, symbol, letter,
-      digitOrSymbol, any ? RulesFields.Symbols.ANY : RulesFields.Symbols.ONLY_LISTED, any ? null : punctuation,
+        ? (space ? StatedRules.Spaces.NOT_MENTIONED : StatedRules.Spaces.NOT_ALLOWED)
+        : (space ? StatedRules.Spaces.ALLOWED : StatedRules.Spaces.NOT_MENTIONED);
+    return new StatedRules(true, parsed.minLength(), parsed.maxLength(), upper, lower, digit, symbol, letter,
+      digitOrSymbol, any ? StatedRules.Symbols.ANY : StatedRules.Symbols.ONLY_LISTED, any ? null : punctuation,
       requiredSymbols, spaces, parsed.maxConsecutive());
   }
 
   /** The provider's JSON object for these fields, as the schema names them. */
-  static String json(RulesFields fields) {
+  static String json(StatedRules fields) {
     var object = new java.util.LinkedHashMap<String, Object>();
     object.put("rules_found", fields.found());
     object.put("min_length", fields.minLength());
@@ -95,9 +96,9 @@ public final class RulesFieldsFor {
   }
 
   /** A provider's answer for a text with no rules. */
-  static RulesFields none() {
-    return new RulesFields(false, null, null, RulesFields.Use.ALLOWED, RulesFields.Use.ALLOWED, RulesFields.Use.ALLOWED,
-      RulesFields.Use.ALLOWED, false, false, RulesFields.Symbols.ANY, null, null, RulesFields.Spaces.NOT_MENTIONED,
+  static StatedRules none() {
+    return new StatedRules(false, null, null, StatedRules.Use.ALLOWED, StatedRules.Use.ALLOWED, StatedRules.Use.ALLOWED,
+      StatedRules.Use.ALLOWED, false, false, StatedRules.Symbols.ANY, null, null, StatedRules.Spaces.NOT_MENTIONED,
       null);
   }
 
@@ -112,7 +113,7 @@ public final class RulesFieldsFor {
   private static String symbols(String chars) {
     List<Character> found = new ArrayList<>();
     for (char c : chars.toCharArray()) {
-      if (c == ' ' || RulesFields.PUNCTUATION.indexOf(c) >= 0)
+      if (c == ' ' || StatedRules.PUNCTUATION.indexOf(c) >= 0)
         found.add(c);
     }
     StringBuilder out = new StringBuilder();

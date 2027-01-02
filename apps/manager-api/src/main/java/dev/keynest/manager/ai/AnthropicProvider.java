@@ -3,6 +3,7 @@ package dev.keynest.manager.ai;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.keynest.manager.config.AiOffer;
 import dev.keynest.manager.config.AiProperties;
+import dev.keynest.manager.policy.StatedRules;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -92,7 +93,7 @@ public final class AnthropicProvider implements AiProvider, AutoCloseable {
   }
 
   @Override
-  public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
+  public StatedRules suggestRules(String ruleText, ProviderCredential credential) {
     String input = "<<<KEYNEST_DATA\n" + ruleText + "\nKEYNEST_DATA>>>";
     return RulesFields.read(call(OpenAiProvider.RULES_INSTRUCTIONS, input, RulesFields.schema(), credential),
       credential);

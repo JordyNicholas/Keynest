@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import dev.keynest.manager.config.AiOffer;
 import dev.keynest.manager.config.AiProperties;
 
+import dev.keynest.manager.policy.StatedRules;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -121,7 +122,7 @@ final class ChatProvider implements AiProvider, AutoCloseable {
   }
 
   @Override
-  public RulesFields suggestRules(String ruleText, ProviderCredential credential) {
+  public StatedRules suggestRules(String ruleText, ProviderCredential credential) {
     return RulesFields.read(call(OpenAiProvider.RULES_INSTRUCTIONS, quoted(ruleText), "keynest_password_rules",
       RulesFields.schema(), credential), credential);
   }

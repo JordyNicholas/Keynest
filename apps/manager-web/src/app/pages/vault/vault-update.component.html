@@ -87,7 +87,7 @@
             Keynest recorded, so Keynest checks it against the rules its address finds. Enter the website’s rules again
             below if you still want them.</p>
         }
-        <kn-item-rules-editor [confirmed]="itemRules()" (confirmedChange)="itemRulesChanged($event)" (stopped)="stopItemRules()"
+        <kn-item-rules-editor #rulesEditor [confirmed]="itemRules()" (confirmedChange)="itemRulesChanged($event)" (stopped)="stopItemRules()"
                               [lookup]="currentRules()" [url]="selected.url ?? ''" [refused]="itemRulesRefused()" [saved]="selected.itemRules ?? null" [disabled]="pending()"
                               [secrets]="ruleSecrets" />
         @if (selected.itemRules && itemRules() === null && rulesStopped()) {
@@ -107,6 +107,7 @@
           <button mat-stroked-button type="button" [disabled]="pending() || !hasReplacement()" (click)="copyReplacement(replacement)">Copy replacement</button>
         </div>
         <div role="status">{{ copyStatus() }}</div>
+        <button mat-button type="button" class="website-refused" [disabled]="pending()" (click)="rulesEditor.openFix()">Did the website refuse it?</button>
         <details #generator class="rotation-generator" [open]="generatorOpen()"
                  (toggle)="setGeneratorOpen(generator.open)">
           <summary>Generator options</summary>

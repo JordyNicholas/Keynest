@@ -2,6 +2,7 @@ package dev.keynest.manager.ai;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.keynest.manager.policy.StatedRules;
 import dev.keynest.policy.PasswordPolicy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -284,7 +285,7 @@ class OpenAiProviderTest {
     try (var provider = provider(Duration.ofSeconds(2)); var credential = new ProviderCredential(AiCoreTest.KEY)) {
       var fields = provider.suggestRules(text, credential);
       assertThat(fields.minLength()).isEqualTo(10);
-      assertThat(fields.digit()).isEqualTo(RulesFields.Use.REQUIRED);
+      assertThat(fields.digit()).isEqualTo(StatedRules.Use.REQUIRED);
       var body = AiJson.MAPPER.readTree(requestBody.get());
       assertThat(body.get("input").textValue()).isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
       assertThat(body.get("store").booleanValue()).isFalse();

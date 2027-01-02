@@ -36,7 +36,45 @@ A website-password item whose site is not in the copy can be saved under a Passw
 - A refused string answers `400` with `{"code": "VAULT_ITEM_RULES", "violations": [code]}`, where the code is a parser code (`rules.*`), `item_rules.listed_site`, `item_rules.switched_off`, `item_rules.needs_https`, `item_rules.not_login`, `item_rules.needs_new_password`, `item_rules.cannot_apply`, `item_rules.too_short_to_generate` or `item_rules.not_ascii`.
 - Native backups carry `itemRules` for items whose rules are in force; restore refuses a file where a row's rules and policy ID disagree, where they do not parse, or where another kind carries rules. A `keynest.page.` row without rules, exported while its stored string did not match, is restored without them and reads as unavailable, as it did at the source.
 
+## Correct an item's own rules
+
+`POST /api/v1/vault/item-rules/correct` adds what a website said when it refused a password to an item's own rules ([ADR-0046](../architecture/decisions/ADR-0046-fix-refused-rules.md) §3). Manager Web calls it from **Fix the rules**. It uses no AI and makes no network call, reads only the account's password rules, changes nothing and answers with `no-store`. Saving the corrected rules is an ordinary save with a new password, as above. Authentication is the same as for the lookup, and the route counts toward the [rate limit](../operators/runtime.md#rate-limit-configuration) for each client.
+
+```json
+{"itemRules": "minlength: 8; allowed: ascii-printable;",
+ "stated": {"maxLength": 18, "digit": "REQUIRED", "symbolsAllowed": "ANY_EXCEPT_LISTED", "symbolsList": "#%"}}
+```
+
+`itemRules` is the string the item uses now; leave it out when the item has no rules of its own. Every field of `stated` is optional, and one left out says nothing:
+
+| Field | Value |
+| --- | --- |
+| `minLength`, `maxLength` | A whole number from 1 to 1,024 |
+| `maxConsecutive` | A whole number from 1 to 16 |
+| `uppercase`, `lowercase`, `digit`, `symbol` | `REQUIRED`, `ALLOWED` or `NOT_ALLOWED` |
+| `letterRequired` | `true` when a letter of either case is needed |
+| `digitOrSymbolRequired` | `true` when a number or a symbol is needed, either one |
+| `symbolsAllowed` | `ANY`, `ONLY_LISTED` or `ANY_EXCEPT_LISTED`; the last two read `symbolsList` |
+| `symbolsList` | At most 200 characters. Anything but ASCII punctuation is dropped |
+| `requiredSymbolsList` | The symbols a required one must come from, in the same form |
+| `spaces` | `ALLOWED`, `NOT_ALLOWED` or `NOT_MENTIONED` |
+
+A correction only narrows the rules. Where the old rules and the website's can't both be true, the website's win and `gaveWay` says what went. An item without rules of its own starts from the account's character sets, if it has any. The answer:
+
+| Field | Meaning |
+| --- | --- |
+| `rules` | The corrected Password Rules string, to send as `itemRules` |
+| `changed` | `false` when Keynest's rules for this item already cover all of it |
+| `gaveWay` | Any of `LENGTH`, `CHARACTERS`, `SYMBOLS`, `NOW_ALLOWED`, `REQUIRED`, or `ALL` when only the website's rules are left |
+| `item` | The corrected rules by themselves: `minLength`, `maxLength`, `characterSets` and `maxConsecutive` |
+| `before`, `after` | The same four for what applies to the item now and what would apply, account rules included |
+| `notKept` | Account rules that give way to the corrected ones, as in the lookup |
+
+The server doesn't know the item's address, so it can't say whether an item's own rules apply there; the lookup above does. A refusal is `400` with `{"code": "VAULT_ITEM_RULES", "violations": [code]}`. The code is a parser code or `item_rules.not_ascii` for `itemRules`, `item_rules.switched_off` when the account has site rules off, `item_rules.nothing_stated` when `stated` says nothing that narrows rules, `item_rules.contradicts` when its fields contradict each other, or `item_rules.cannot_apply` when no password could meet it together with the account's rules. Any other field, a wrong type or unreadable JSON is `400`, and a body over 16 KB is `413`.
+
 ## Error codes
+
+For `POST /api/v1/vault/site-rules`:
 
 | HTTP | Meaning |
 |---:|---|
