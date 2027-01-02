@@ -99,6 +99,14 @@ export function webDriver(driver, forwarded) {
     await command('POST', `/element/${field}/value`, { text });
     assert.ok(await command('GET', `/element/${field}/property/value`) === text, 'field holds the typed text');
   });
+  // A click lands where the heading was: if a late answer moves the page meanwhile, it opens nothing. So the section is
+  // read back, and its heading clicked again only while it is still closed.
+  const unfold = async details => eventually(async () => {
+    const isOpen = async () => await command('GET', `/element/${await find(details)}/property/open`) === true;
+    if (await isOpen()) return;
+    await click(`${details} > summary`);
+    assert.ok(await isOpen(), 'section open');
+  });
   const textOf = async css => command('GET', `/element/${await find(css)}/text`);
   const waitText = (css, expected, timeout) => eventually(async () => assert.equal(await textOf(css), expected), timeout);
   const waitTextStarts = (css, expected, timeout) =>
@@ -145,8 +153,8 @@ export function webDriver(driver, forwarded) {
     } catch { return 'unknown'; }
   }
 
-  return { wd, command, elements, find, arrives, click, type, textOf, waitText, waitTextStarts, gone, path, keynestCookies,
-    start, end, where };
+  return { wd, command, elements, find, arrives, click, unfold, type, textOf, waitText, waitTextStarts, gone, path,
+    keynestCookies, start, end, where };
 }
 
 /** Bootstraps the first owner and adds one item through the API, outside the browser (no Origin header). */

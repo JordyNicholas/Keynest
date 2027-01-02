@@ -6,3 +6,5 @@ legend { padding: 0; margin-bottom: .4rem; }
 .choices input { inline-size: auto; min-block-size: 0; }
 .connect-facts { margin: 0 0 1rem; padding-inline-start: 1.25rem; line-height: 1.6; color: var(--kn-color-muted); }
 .connect-facts strong, .connect-host { color: var(--kn-color-ink); overflow-wrap: anywhere; }
+/* A long address has nowhere to break, and would otherwise widen the form past a phone’s side. */
+#connect-account { overflow-wrap: anywhere; }
