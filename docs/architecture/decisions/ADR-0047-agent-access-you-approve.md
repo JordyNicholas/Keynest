@@ -2,15 +2,17 @@
 
 ## Status
 
-**Accepted** — January 2, 2027 (America/Sao_Paulo; #642, owner decision D48, [roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Nothing is built yet. It is step 5 of the [AI plan](ADR-0038-ai-plan.md) (owner decision D37) and feature 3 of [the ranked AI features](../../design/ai/next-features.md#3-agent-access-you-approve). The owner had asked for the plan's next item the same day ("You can follow up with the implementation plan while i test it here").
+**Accepted** — January 2, 2027 (America/Sao_Paulo; #642, owner decision D48, [roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Build step 1, the setup on the server, is built and off by default ([API](../../api/agent-runs.md)). It releases no login, and the steps after it aren't built. It is step 5 of the [AI plan](ADR-0038-ai-plan.md) (owner decision D37) and feature 3 of [the ranked AI features](../../design/ai/next-features.md#3-agent-access-you-approve). The owner had asked for the plan's next item the same day ("You can follow up with the implementation plan while i test it here").
 
 Accepting covers the design only. Each build step needs the owner's yes before it merges. **No real login may be used with it before an independent security review has passed** (§9).
 
 **Owner decision, January 2, 2027 (D48).** The maintainer summarized the design and suggested its three choices: a helper program on the owner's computer that runs commands written down beforehand; a passkey as the only way to approve, which changes the accepted plan, where a two-step code was allowed too; and only the result and the exit code for the agent. It named two limits: a hostile agent in the owner's own account could still take the password while the command runs, and real logins wait for a security review by a person outside the project, whom nobody has found yet. It asked: "Should I accept and merge the agent access design?" The owner answered: "Accept the design". So:
 
 1. The login is used by the helper, as §1 and §6 describe.
-2. Only a passkey approves (§4). The question named the change to ADR-0038. It didn't spell out that a passkey is then enough without the password, which changes D33's "after the password, not instead of it". The design does (§10).
+2. Only a passkey approves (§4). The question named the change to ADR-0038. It didn't spell out that a passkey is then enough without the password, which changes D33's "after the password, not instead of it". The design does (§10). The owner was asked about that part by itself afterwards (D49, below).
 3. The agent learns the result and the exit code, never the output (§3).
+
+**Owner decision, January 2, 2027 (D49).** The maintainer said that one thing was missing in that question: "approving with a passkey wouldn't ask for your password again, unlike Keynest's other passkey steps". It suggested a passkey alone, because it still checks a fingerprint, face or PIN, and gave three options: "Passkey alone", "Passkey and password", where the password is typed at each approval too, and "Not yet". The owner answered: "Passkey alone". That confirms §4 and its exception to D33, and started build step 1. Merging that step needs another yes.
 
 It amends [ADR-0020](ADR-0020-agent-trust-boundaries.md), [ADR-0027](ADR-0027-shared-security-state.md), [ADR-0034](ADR-0034-passkeys.md), [ADR-0038](ADR-0038-ai-plan.md), [ADR-0043](ADR-0043-keynest-run.md) and [ADR-0044](ADR-0044-read-only-agent-tools.md) as §10 says.
 
@@ -292,7 +294,7 @@ The reviewer gets this page, the threat model and the public tests. Every findin
 | ADR-0020: refuse an operation that can't be safely repeated or checked; review its destination | The owner's own command may run once. Nothing repeats it, and Keynest says when it doesn't know the result. Its destination is the owner's to judge (§5) |
 | ADR-0043 §2, which amended ADR-0020: one kind of scoped token | A second credential that can obtain secrets, the helper's session. It lasts 12 hours at most and opens nothing without an approval (§6) |
 | ADR-0027 §7: events can be dropped; fixed event fields | Except starting a helper, allowing, approving and releasing. One more field, the run's ID (§8) |
-| ADR-0034 (D33): a passkey is a second factor, given after the password | In this feature a passkey alone confirms a step, in a session that was already given the password and a second step. **Part of choice 2** |
+| ADR-0034 (D33): a passkey is a second factor, given after the password | In this feature a passkey alone confirms a step, in a session that was already given the password and a second step. **Part of choice 2, and confirmed by itself (D49)** |
 | ADR-0034: the check of the person is preferred; a challenge names the kind of step | The check is required. Four more steps, each bound to its exact content (§4) |
 | ADR-0044 §1 and §9: every answer comes from the release, no text a person typed is in one, every tool only reads | Three more tools, whose answers hold task names the owner typed for agents, and run states. `keynest_request_run` creates a request, so it isn't marked read-only, and `keynest_status` says so |
 | ADR-0044 §9: the review comes before step 5 uses its approval code. ADR-0038: nothing reaches agents before it | Before the first real login, which is how D44 itself puts it. Building and trying with made-up logins comes first (§9) |
@@ -326,7 +328,7 @@ The reviewer gets this page, the threat model and the public tests. Every findin
 - **A password already used can't be unused.** Only changing it helps. Java can't wipe it from memory either, so it may stay in the helper's memory until the helper closes.
 - **The agent's company** learns your task names, when they ran and whether they worked.
 
-**Threat model, when built:** a new row, T33, for runs: what the table above says, rated by the owner with build step 1. T16 and T31 name the new tools, T25 the copied page, T06 the tasks and the helper, and T11's log canary gains a start code, a helper session, a task, a plan and its secrets.
+**Threat model, when built:** a new row, T33, for runs: what the table above says, rated by the owner with build step 1. T16 and T31 name the new tools, T25 the copied page (with the pages of step 4), T06 the tasks and the helper, and T11's log canary gains a start code, a helper session, a task, a plan and its secrets.
 
 ## Build order
 
@@ -337,7 +339,7 @@ Small steps, each with its own review, tests and the owner's yes. Nothing an age
 | 1 | **API, setup:** helpers, their start code and session, passkey challenges bound to their content, reported tasks, allowing a task, **May ask to run tasks**, the two settings. One migration. No login is released | A new credential that opens no login yet |
 | 2 | **API, runs:** the plan, the passkey approval, the states, the release, the record. One migration. Tests stand in for the agent and the helper | The first release of a login on an approval |
 | 3 | **The helper** in `apps/cli`, tested on Windows, Linux and macOS | A program that runs the owner's commands |
-| 4 | **Manager Web:** Agent tasks, Agent requests, **May ask to run tasks** and receipts | New passkey steps |
+| 4 | **Manager Web:** Agent tasks, Agent requests, **May ask to run tasks** and receipts. Each part of a command is shown apart, because letters written from right to left can change the order of the text beside them | New passkey steps |
 | 5 | **The three agent tools** | The first time an agent can ask |
 | 6 | **Guides and the public test page:** both setups of §6, **Apart** for Windows first, and the operator page | None |
 | 7 | **The hand check,** with made-up logins only (below) | None |

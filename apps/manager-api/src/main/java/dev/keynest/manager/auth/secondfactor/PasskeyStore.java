@@ -25,7 +25,9 @@ final class PasskeyStore {
     /** ADR-0043 §5: making a run token. */
     RUN_TOKEN,
     /** ADR-0044 §4: approving an AI agent. */
-    AGENT_APPROVE
+    AGENT_APPROVE,
+    /** ADR-0047 §4: starting a helper, allowing a task, and letting an agent ask; each for one exact content. */
+    AGENT_HELPER, AGENT_TASK, AGENT_ASK
   }
 
   /** One stored passkey. The public key is the COSE key; nothing here is secret. */
@@ -39,7 +41,8 @@ final class PasskeyStore {
   }
 
   /** One ceremony, read under its row lock. */
-  record Ceremony(UUID ownerId, Purpose purpose, byte[] boundTo, byte[] passwordDigest, Instant expiresAt) {
+  record Ceremony(UUID ownerId, Purpose purpose, byte[] boundTo, byte[] passwordDigest, Instant expiresAt,
+    byte[] contentDigest) {
     @Override
     public String toString() {
       return "PasskeyCeremony[" + purpose + "]";
@@ -165,22 +168,25 @@ final class PasskeyStore {
 
   // ---- ceremonies --------------------------------------------------------------------------------------------------
 
+  /** {@code contentDigest} is {@code null} for a step that is only named, and never for one made for an exact content. */
   void insertCeremony(byte[] digest, UUID owner, Purpose purpose, byte[] boundTo, byte[] passwordDigest,
-    Instant expiresAt) {
+    Instant expiresAt, byte[] contentDigest) {
     jdbc.update(
-      "INSERT INTO passkey_ceremonies (challenge_digest, owner_id, purpose, bound_to, password_digest, expires_at) "
-        + "VALUES (?, ?, ?, ?, ?, ?)",
-      digest, owner, purpose.name(), boundTo, passwordDigest, at(expiresAt));
+      "INSERT INTO passkey_ceremonies (challenge_digest, owner_id, purpose, bound_to, password_digest, expires_at, "
+        + "content_digest) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      digest, owner, purpose.name(), boundTo, passwordDigest, at(expiresAt), contentDigest);
   }
 
   /** The owner's ceremony with this digest, locked; another owner's is never found. */
   Optional<Ceremony> lockCeremony(UUID owner, byte[] digest) {
-    return jdbc.query(
-      "SELECT owner_id, purpose, bound_to, password_digest, expires_at FROM passkey_ceremonies "
-        + "WHERE challenge_digest = ? AND owner_id = ? FOR UPDATE",
-      (rs, row) -> new Ceremony(rs.getObject(1, UUID.class), Purpose.valueOf(rs.getString(2)), rs.getBytes(3),
-        rs.getBytes(4), instant(rs.getObject(5, OffsetDateTime.class))),
-      digest, owner).stream().findFirst();
+    return jdbc
+      .query(
+        "SELECT owner_id, purpose, bound_to, password_digest, expires_at, content_digest FROM passkey_ceremonies "
+          + "WHERE challenge_digest = ? AND owner_id = ? FOR UPDATE",
+        (rs, row) -> new Ceremony(rs.getObject(1, UUID.class), Purpose.valueOf(rs.getString(2)), rs.getBytes(3),
+          rs.getBytes(4), instant(rs.getObject(5, OffsetDateTime.class)), rs.getBytes(6)),
+        digest, owner)
+      .stream().findFirst();
   }
 
   void deleteCeremony(byte[] digest) {

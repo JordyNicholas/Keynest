@@ -155,7 +155,7 @@ final class KeyringOperations {
     Compromised compromise(Instant now);
 
     /** What the compromise procedure did to the tables. */
-    record Compromised(int retiredDataKeys, int deletedAiKeys, int deletedRunTokens) {
+    record Compromised(int retiredDataKeys, int deletedAiKeys, int deletedRunTokens, int deletedHelpers) {
     }
 
     /** Over {@code user_data_keys} through {@code jdbc}, one transaction for the retirement. */
@@ -175,7 +175,7 @@ final class KeyringOperations {
         @Override
         public Compromised compromise(Instant now) {
           return transactions.execute(status -> new Compromised(store.retireActive(KeyringCodes.ALL, now),
-            store.deleteSavedAiKeys(), store.deleteRunTokens()));
+            store.deleteSavedAiKeys(), store.deleteRunTokens(), store.deleteAgentHelpers()));
         }
       };
     }
@@ -478,6 +478,10 @@ final class KeyringOperations {
     if (tables.deletedRunTokens() > 0)
       LOG.warn("Compromise procedure: {} run tokens deleted. Their owners can make new ones; the secrets those tokens "
         + "covered may have been read, as every item may.", tables.deletedRunTokens());
+    if (tables.deletedHelpers() > 0)
+      LOG
+        .warn("Compromise procedure: {} agent run helpers deleted, with their tasks and every permission to ask. Their "
+          + "owners can set them up again.", tables.deletedHelpers());
     KeyringFile replaced = keyring.afterCompromise(random, now);
     replace(keyring, replaced);
     try {

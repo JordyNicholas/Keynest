@@ -64,4 +64,16 @@ BEGIN
   END IF;
 END;
 $agent_connections$;
+-- V36 agent runs (ADR-0047 §7) are optional for older databases. A restore could bring back a helper's session, a task
+-- its owner no longer allows or a permission to ask, so all of them go. Permissions went with their connections above. The
+-- helpers' names stay: a helper reports its tasks again when its owner starts it.
+DO $agent_runs$
+BEGIN
+  IF to_regclass('agent_helpers') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM agent_helper_sessions';
+    EXECUTE 'DELETE FROM agent_tasks';
+    EXECUTE 'DELETE FROM agent_ask_permissions';
+  END IF;
+END;
+$agent_runs$;
 COMMIT;

@@ -126,6 +126,21 @@ public final class ApiPaths {
   public static final String ACCOUNT_AGENTS_ADDED = ACCOUNT_AGENTS + "/added";
   public static final String ACCOUNT_AGENT_ADDED_REMOVE = ACCOUNT_AGENTS_ADDED + "/{id}/remove";
 
+  /** ADR-0047: the setup for agent runs; changes that give access take a browser session and a passkey. */
+  public static final String ACCOUNT_AGENT_RUNS = API_V1 + "/account/agent-runs";
+  public static final String ACCOUNT_AGENT_RUNS_OPTIONS = ACCOUNT_AGENT_RUNS + "/options";
+  public static final String ACCOUNT_HELPERS_START = ACCOUNT_AGENT_RUNS + "/helpers/start";
+  public static final String ACCOUNT_HELPER_REMOVE = ACCOUNT_AGENT_RUNS + "/helpers/{id}/remove";
+  public static final String ACCOUNT_TASK_ALLOW = ACCOUNT_AGENT_RUNS + "/tasks/{id}/allow";
+  public static final String ACCOUNT_TASK_DISALLOW = ACCOUNT_AGENT_RUNS + "/tasks/{id}/disallow";
+  public static final String ACCOUNT_ASKING_ALLOW = ACCOUNT_AGENT_RUNS + "/agents/{id}/allow";
+  public static final String ACCOUNT_ASKING_DISALLOW = ACCOUNT_AGENT_RUNS + "/agents/{id}/disallow";
+  /** The helper's own routes: using its start code, then only with its session. */
+  public static final String HELPER = API_V1 + "/helper";
+  public static final String HELPER_SESSION = HELPER + "/session";
+  public static final String HELPER_TASKS = HELPER + "/tasks";
+  public static final String HELPER_END = HELPER + "/end";
+
   /**
    * POST surfaces throttled for brute-force / oracle abuse (#17).
    * Keep in sync with controller mappings that use these constants.
@@ -142,7 +157,9 @@ public final class ApiPaths {
     ACCOUNT_PASSWORD_POLICY_PREVIEW, AI_RULES_SUGGEST, ACCOUNT_AI_KEYS, ACCOUNT_AI_KEYS_CONFIRM, ACCOUNT_AI_KEY_REMOVE,
     VAULT_BREACH_CHECK, AI_BREACH_CLEAN, AI_BREACH_READ, ACCOUNT_RUN_TOKENS, RUN_SECRETS, AGENTS_TOKEN, AGENTS_REVOKE,
     ACCOUNT_AGENTS_CHECK, ACCOUNT_AGENTS_APPROVE, ACCOUNT_AGENT_DISCONNECT, ACCOUNT_AGENTS_ADDED,
-    ACCOUNT_AGENT_ADDED_REMOVE, VAULT_ITEM_RULES_CORRECT, AI_RULES_READ_ERROR);
+    ACCOUNT_AGENT_ADDED_REMOVE, VAULT_ITEM_RULES_CORRECT, AI_RULES_READ_ERROR, ACCOUNT_AGENT_RUNS_OPTIONS,
+    ACCOUNT_HELPERS_START, ACCOUNT_HELPER_REMOVE, ACCOUNT_TASK_ALLOW, ACCOUNT_TASK_DISALLOW, ACCOUNT_ASKING_ALLOW,
+    ACCOUNT_ASKING_DISALLOW, HELPER_SESSION);
 
   private ApiPaths() {
   }

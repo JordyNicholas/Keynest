@@ -28,6 +28,8 @@ const LABELS: Record<string, string> = {
   AI_KEY_CONFIRM: 'Entered a code for the saved AI key', AI_KEY_CONFIRM_PASSKEY: 'Used a passkey to confirm the saved AI key',
   RUN_TOKEN_CREATE: 'Made a run token', RUN_TOKEN_REVOKE: 'Ended a run token',
   AGENT_APPROVE: 'Approved an AI agent', AGENT_CONNECT: 'An AI agent connected', AGENT_END: 'An AI agent was disconnected',
+  AGENT_HELPER_START: 'Started a helper for agents', AGENT_HELPER_END: 'A helper for agents stopped',
+  AGENT_TASK_ALLOW: 'Allowed a command for agents', AGENT_ASK_ALLOW: 'Let an AI agent ask to run commands',
   ACCOUNT_POLICY_PREVIEW: 'Checked the impact of new password rules',
 };
 

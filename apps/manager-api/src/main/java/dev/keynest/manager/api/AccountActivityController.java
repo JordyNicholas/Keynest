@@ -54,7 +54,9 @@ public class AccountActivityController {
     // ADR-0043 §6: run tokens made and ended. RUN_TOKEN_USE stays out, so a busy CI job can't push a reveal off the list.
     "RUN_TOKEN_CREATE", "RUN_TOKEN_REVOKE",
     // ADR-0044 §7: connected AI agents. AGENT_CALL stays out, so a busy agent can't push a reveal off the list.
-    "AGENT_APPROVE", "AGENT_CONNECT", "AGENT_END");
+    "AGENT_APPROVE", "AGENT_CONNECT", "AGENT_END",
+    // ADR-0047 §8: every passkey step of an agent run's setup, and the end of a helper.
+    "AGENT_HELPER_START", "AGENT_HELPER_END", "AGENT_TASK_ALLOW", "AGENT_ASK_ALLOW");
   private static final String EVENTS = "SELECT occurred_at, action, outcome FROM security_events"
     + " WHERE account_id = ? AND occurred_at > ? AND action IN ("
     + String.join(", ", Collections.nCopies(SHOWN.size(), "?")) + ") ORDER BY occurred_at DESC FETCH FIRST " + LIMIT

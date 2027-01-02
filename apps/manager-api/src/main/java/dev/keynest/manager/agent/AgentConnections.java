@@ -166,6 +166,23 @@ public class AgentConnections {
     return store.list(owner, LISTED_ENDED).stream().map(connection -> summary(connection, now)).toList();
   }
 
+  /** A live connection of an agent on the owner's own computer, which an owner may let ask for runs (ADR-0047 §3). */
+  public record OnThisComputer(UUID id, String name, Instant approvedAt, Instant expiresAt) {
+  }
+
+  /**
+   * The owner's agents that collected their token and get their answers on the computer they run on. One that a company
+   * hosts isn't among them, because its one-time code went to another computer.
+   */
+  public List<OnThisComputer> onThisComputer(UUID owner) {
+    Instant now = clock.instant();
+    return store.list(owner, 0).stream()
+      .filter(one -> one.endedAt() == null && one.exchangedAt() != null && one.expiresAt().isAfter(now)
+        && one.resource().equals(addresses.resource()) && allowed(one)
+        && ReturnAddress.parse(one.returnAddress()).filter(ReturnAddress::local).isPresent())
+      .map(one -> new OnThisComputer(one.id(), one.name(), one.approvedAt(), one.expiresAt())).toList();
+  }
+
   public int live(UUID owner, String clientId) {
     return store.live(owner, clientId, clock.instant());
   }

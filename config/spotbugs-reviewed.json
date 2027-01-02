@@ -177,7 +177,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.BrowserSessionTransactions",
-    "source_sha256": "d1f8a2ff5e4d20dc13725c68f542b15555480dff72b64dd7844f1bbae6eaa379",
+    "source_sha256": "e54c1242511964c5f66506595f568c6d28c4d105aac37f55b2ba3f3383b1e279",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -291,7 +291,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.PasswordChangeTransactions",
-    "source_sha256": "d5c91935469f3bf53511b3b12b04fec08c0c8aa17c5231cf7d2aa90b74a3f28e",
+    "source_sha256": "c22979d7c5fc722447f402880e4955eb06faa52f1c9425daac613980148eed9b",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -314,6 +314,14 @@
         "priority": 2,
         "method": "<init>",
         "field": "runTokens",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "helpers",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -322,7 +330,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.auth.SessionRevocationTransactions",
-    "source_sha256": "7de4898f710a7706dc186eb4dab065c764c32956b196216822da0dc9b36b7267",
+    "source_sha256": "293600aaede88ab83f00b738b284fb12c86bfb80e2231dc4954bf0f0d09ad442",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -345,6 +353,14 @@
         "priority": 2,
         "method": "<init>",
         "field": "runTokens",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "helpers",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -1015,7 +1031,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultSealMigrator",
-    "source_sha256": "a5293ae0f598ac9f270bd352cfcdd62eb9d9a83b8a8ac12e33b5314fdaee4127",
+    "source_sha256": "24bb6529b2d32f7c048c0917a86f2775889f259314b0e129bddfb9fe6d9f91c7",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1046,6 +1062,14 @@
         "priority": 2,
         "method": "<init>",
         "field": "runTokens",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "helpers",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -1085,7 +1109,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.vault.VaultDataKeyReseal",
-    "source_sha256": "f952a2d60131aab9a59e73b5fe6b9e027ca732c35b55cf248ec8dcf719f60115",
+    "source_sha256": "fd801d77c252898ac7a425880434d5d8c5a1c9200cace5cc61f9b44e3cb2d634",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1116,6 +1140,14 @@
         "priority": 2,
         "method": "<init>",
         "field": "runTokens",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "helpers",
         "count": 1,
         "reason": "managed-dependency"
       }
@@ -1315,7 +1347,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.security.SecurityEventLogger",
-    "source_sha256": "1c94b8fcd0d2642b8a4511a28efd265451526835331802e6d04b2cdfb6255f94",
+    "source_sha256": "624bdebeb7563198061d6803cc78dc0c8207fc0688331299dd5eea85bd4d3132",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",
@@ -1611,6 +1643,91 @@
         "priority": 2,
         "method": "<init>",
         "field": "connections",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.AgentRunController",
+    "source_sha256": "9a5bdfd2132d161a0258609be191b0c7af983ad2bc2359e84a73be464bc3b523",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "agents",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "helpers",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "tasks",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.HelperController",
+    "source_sha256": "c05249b91450e5d179684034e26057d9faf60dc135f9582e97ae1081713bbdcf",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "helpers",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "tasks",
+        "count": 1,
+        "reason": "managed-dependency"
+      }
+    ]
+  },
+  {
+    "module": "apps/manager-api",
+    "class": "dev.keynest.manager.api.HelperGateFilter",
+    "source_sha256": "04a81c51337edabd6aa712fe5a6372cd72d39cd377a20ca68a455bf49d21c616",
+    "findings": [
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "helpers",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "limits",
+        "count": 1,
+        "reason": "managed-dependency"
+      },
+      {
+        "type": "EI_EXPOSE_REP2",
+        "priority": 2,
+        "method": "<init>",
+        "field": "windows",
         "count": 1,
         "reason": "managed-dependency"
       }

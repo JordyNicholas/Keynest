@@ -14,7 +14,7 @@
 
 **Amended by [ADR-0044](ADR-0044-read-only-agent-tools.md) (owner decision D44, December 31, 2026), once its step 1 is built.** Agent routes get a limit per purpose with their own keys, and security events gain two fields, for the agent connection and the tool, and name the owner on the agent events that ADR-0044 §7 lists.
 
-**Amended by [ADR-0047](ADR-0047-agent-access-you-approve.md) (owner decision D48, January 2, 2027), once it is built.** Starting a helper, allowing a task, letting an agent ask, approving a run and releasing a login write their events in the same transaction, so those can't be dropped. Security events gain one field, the run's ID.
+**Amended by [ADR-0047](ADR-0047-agent-access-you-approve.md) (owner decision D48, January 2, 2027), once it is built.** Starting a helper, allowing a task, letting an agent ask, approving a run and releasing a login write their events in the same transaction, so those can't be dropped. Security events gain one field, the run's ID. The first three are built; the last two and the field aren't yet.
 
 This is the M2 Track A item "shared limiter and audit storage, with operation on more than one API instance" ([roadmap §4A](../../contributing/project/roadmap.md#4a-post-release-operating-model-and-milestones)). D20 moved it from M1 to M2 on December 11, 2026. It answers review finding E3 ([December 2 review](../../design/2026-12-02-source-product-market-review.md)), which recommends PostgreSQL first and moving the limiter and the audit together, and ADR-0025 part 5, which says the anchor needs a store that serializes writers across instances before several instances are supported.
 

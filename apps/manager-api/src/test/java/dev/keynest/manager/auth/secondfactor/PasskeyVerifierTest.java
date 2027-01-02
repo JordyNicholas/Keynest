@@ -189,7 +189,7 @@ class PasskeyVerifierTest {
   }
 
   private JsonNode requestOptions(PasskeyStore.Passkey passkey) {
-    return json(verifier.requestOptions(settings, bytes(32), List.of(passkey)));
+    return json(verifier.requestOptions(settings, bytes(32), List.of(passkey), false));
   }
 
   private PasskeyVerifier.Use signIn(TestAuthenticator authenticator, PasskeyStore.Passkey passkey,

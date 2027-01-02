@@ -26,6 +26,28 @@ The PostgreSQL part starts a database in Docker, and is skipped without one. Eve
 | **Off means off** | Every route answers `404`, and the start ends every connection | `AgentToolsSwitchTest` |
 | **The whole journey** | In Chrome and Firefox over HTTPS, a signed-out owner opens the page, signs in with two steps, approves, and a script in the agent's place asks all three questions while the account holds passwords, an AI key and recovery codes. Then Cancel, a request that wants to return elsewhere, the page inside another site, and Disconnect | [`verify-browser-session.mjs`](../../../apps/manager-web/scripts/verify-browser-session.mjs) ([guide](../../operators/browser-sessions.md)) |
 
+## Agent runs, the setup
+
+[Agent access you approve](../../architecture/decisions/ADR-0047-agent-access-you-approve.md) is being built. Its first step sets up helpers, tasks and the permission to ask, and releases no login ([threat T33](../threat-model.md)). Run its tests with:
+
+```sh
+mvn -pl apps/manager-api -am -Dsurefire.failIfNoSpecifiedTests=false "-Dtest=AgentRun*Test,*AgentRunSetupHttpIntegrationTest,*KeyringHelperTest" test
+```
+
+| Claim | How it is tried | Where |
+| --- | --- | --- |
+| **One passkey tap confirms one exact thing** | A challenge for one name, command, login, version, agent or number of days is used for another, each of the three steps in place of the others, and every ordinary step in place of each. Then used twice, late, from another session, from another owner's passkey, and without a fingerprint, face or PIN. A command changes between the page and the tap | `AgentRunSetupHttpContract` |
+| **Nothing else confirms** | A password, a code or a recovery code is offered, a session that isn't a browser's, a request without the CSRF value or from another site. Six wrong answers at once count as five | `AgentRunSetupHttpContract` |
+| **A start code works once** | Used twice, three times at once, late, and after a newer one. Every refusal reads the same | `AgentRunSetupHttpContract` |
+| **Each credential works only where it should** | A helper's session and start code against every route in the catalog that needs a credential, and every other kind of credential against the helper's routes | `AgentRunSetupHttpContract`, `AgentToolsHttpContract`, `RunTokenHttpContract` |
+| **Rows someone changed give nothing** | A state, an end date or a sealed value edited in the database, or taken from another owner | `AgentRunSetupHttpContract` |
+| **It ends when it should** | Its time, each change to how the owner signs in, the switch, a data key rotation, the compromise procedure and the recovery scripts | `AgentRunSetupHttpContract`, `AgentRunSwitchTest`, `KeyringHelperContract`, the recovery tests |
+| **No access is given without its record** | The database can't write the event: no helper starts, no task or agent is allowed, and no helper's session is ended by its owner, by itself or by a password change. The same code and tap work afterwards. Taking back a task or a permission, and the switch, write no event | `AgentRunSetupHttpContract` |
+| **Nothing private gets out** | Every case again with logging at its most detailed, searched for codes, sessions and their digests, helper, task and variable names, a command, the password and a login | `AgentRunLoggingTest` |
+| **Off means off** | Every route answers `404`, and a start without what the feature needs stops | `AgentRunSwitchTest` |
+
+Known limit: an older row that is put back whole, such as a command allowed before, is accepted as it was then.
+
 ## What they don't show
 
 - **A real agent.** A script plays the agent everywhere. No agent, such as Claude Code, has connected yet.

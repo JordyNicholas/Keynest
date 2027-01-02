@@ -128,13 +128,14 @@ final class PasskeyVerifier {
   }
 
   /** {@code PublicKeyCredentialRequestOptionsJSON} for {@code navigator.credentials.get}. */
-  Map<String, Object> requestOptions(PasskeySettings settings, byte[] challenge, List<PasskeyStore.Passkey> allowed) {
+  Map<String, Object> requestOptions(PasskeySettings settings, byte[] challenge, List<PasskeyStore.Passkey> allowed,
+    boolean personRequired) {
     Map<String, Object> options = new LinkedHashMap<>();
     options.put("challenge", B64.encodeToString(challenge));
     options.put("timeout", TIMEOUT_MILLIS);
     options.put("rpId", settings.rpId());
     options.put("allowCredentials", descriptors(allowed));
-    options.put("userVerification", "preferred");
+    options.put("userVerification", personRequired ? "required" : "preferred");
     options.put("hints", List.of());
     options.put("extensions", Map.of());
     return options;

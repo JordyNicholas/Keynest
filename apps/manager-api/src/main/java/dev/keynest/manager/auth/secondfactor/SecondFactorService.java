@@ -3,6 +3,7 @@ package dev.keynest.manager.auth.secondfactor;
 import dev.keynest.manager.auth.SessionTransport;
 import dev.keynest.manager.auth.UserAccount;
 import dev.keynest.manager.auth.UserAccountRepository;
+import dev.keynest.manager.helper.HelperEndings;
 import dev.keynest.manager.runtoken.RunTokens;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -19,6 +20,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -141,10 +143,12 @@ public class SecondFactorService {
   private final TransactionTemplate transaction;
   private final PasskeyCeremonies passkeys;
   private final RunTokens runTokens;
+  private final HelperEndings helpers;
 
   SecondFactorService(SecondFactorStore store, SecondFactorSecrets secrets, UserAccountRepository users,
     EntityManager em, JdbcTemplate jdbc, Clock clock, PlatformTransactionManager transactions,
-    PasskeyCeremonies passkeys, RunTokens runTokens) {
+    PasskeyCeremonies passkeys, RunTokens runTokens, HelperEndings helpers) {
+    this.helpers = helpers;
     this.runTokens = runTokens;
     this.passkeys = passkeys;
     this.store = store;
@@ -226,6 +230,7 @@ public class SecondFactorService {
       jdbc.update("DELETE FROM auth_sessions WHERE user_id = ? AND token_digest <> ?", owner, keepSessionDigest);
       // ADR-0043 §5: and so do run tokens, as with everything that signs the owner out elsewhere.
       runTokens.endAll(owner);
+      helpers.endAll(owner);
       return new RecoveryCodesIssued(codes);
     });
   }
@@ -266,6 +271,8 @@ public class SecondFactorService {
       } else
         method = proveStepUp(factor, account, proof, sessionDigest, PasskeyStore.Purpose.DISABLE);
       store.deleteAll(owner);
+      // ADR-0047 §7: agent runs need a passkey, so their helpers and permissions end with the last one.
+      helpers.endAll(owner);
       return method;
     });
   }
@@ -594,6 +601,85 @@ public class SecondFactorService {
     if (step < 0)
       return matchesAnyStep(active, proof.code(), now) ? AgentVerdict.ALREADY_USED : AgentVerdict.WRONG;
     return store.acceptStep(owner, step) ? AgentVerdict.CODE : AgentVerdict.ALREADY_USED;
+  }
+
+  // ---- the passkey steps of agent runs (ADR-0047 §4) -------------------------------------------------------------
+
+  /** A step that takes a passkey and nothing else, with the person checked, for one exact content. */
+  public enum ExactStep {
+    START_HELPER(PasskeyStore.Purpose.AGENT_HELPER), ALLOW_TASK(PasskeyStore.Purpose.AGENT_TASK), LET_AGENT_ASK(
+      PasskeyStore.Purpose.AGENT_ASK);
+
+    private final PasskeyStore.Purpose purpose;
+
+    ExactStep(PasskeyStore.Purpose purpose) {
+      this.purpose = purpose;
+    }
+  }
+
+  /** What an answer to such a step came to. Only {@code WRONG} counts as a wrong answer. */
+  public enum ExactVerdict {
+    CONFIRMED, WRONG,
+    /** The right passkey, but the device didn't check the person. */
+    PERSON_NOT_CHECKED,
+    /** The step can't be taken now, which the caller knows from {@code content}; no challenge was spent. */
+    NOT_NOW
+  }
+
+  /** {@code done} is what the step gave, only when it was confirmed. */
+  public record ExactResult<T>(ExactVerdict verdict, T done) {
+    @Override
+    public String toString() {
+      return "ExactResult[" + verdict + "]";
+    }
+  }
+
+  /**
+   * Passkey request options for one exact content, from a browser session. Under the owner's lock, {@code content} gives
+   * the content's SHA-256 digest in hexadecimal, or {@code null} when the step can't be taken, which this returns too. No
+   * password is asked for: the session was given it, and a second step (D49).
+   */
+  public java.util.Map<String, Object> askForExactly(UUID owner, String sessionDigest, ExactStep step,
+    Runnable authorizationCheck, java.util.function.Supplier<String> content) {
+    Objects.requireNonNull(sessionDigest, "sessionDigest");
+    requirePasskeys();
+    return inOwnerTransaction(owner, authorizationCheck, account -> {
+      requireActive(owner);
+      String digest = content.get();
+      return digest == null
+        ? null
+        : passkeys.issueRequest(owner, step.purpose, PasskeyCeremonies.sessionBinding(sessionDigest),
+          account.getPasswordHash(), clock.instant().plusMillis(PasskeyVerifier.TIMEOUT_MILLIS),
+          HexFormat.of().parseHex(digest));
+    });
+  }
+
+  /**
+   * Under the owner's lock, checks a passkey's answer for exactly this content and runs {@code confirmed} in the same
+   * transaction. A wrong passkey spends its challenge.
+   */
+  public <T> ExactResult<T> confirmExactly(UUID owner, String sessionDigest, ExactStep step, String passkey,
+    Runnable authorizationCheck, java.util.function.Supplier<String> content,
+    java.util.function.Supplier<T> confirmed) {
+    Objects.requireNonNull(sessionDigest, "sessionDigest");
+    requirePasskeys();
+    return inOwnerTransaction(owner, authorizationCheck, account -> {
+      requireActive(owner);
+      String digest = content.get();
+      if (digest == null)
+        return new ExactResult<>(ExactVerdict.NOT_NOW, null);
+      return switch (passkeys.verifyFor(owner, step.purpose, PasskeyCeremonies.sessionBinding(sessionDigest),
+        account.getPasswordHash(), passkey, HexFormat.of().parseHex(digest))) {
+        case RIGHT -> new ExactResult<>(ExactVerdict.CONFIRMED, confirmed.get());
+        case WRONG -> new ExactResult<>(ExactVerdict.WRONG, null);
+        case PERSON_NOT_CHECKED -> new ExactResult<>(ExactVerdict.PERSON_NOT_CHECKED, null);
+      };
+    });
+  }
+
+  private void requirePasskeys() {
+    if (!passkeys.enabled())
+      throw new SecondFactorFailure(PASSKEY_UNAVAILABLE);
   }
 
   /** ADR-0041 §5: ends the confirmations of all the owner's browser sessions, in the caller's transaction. */

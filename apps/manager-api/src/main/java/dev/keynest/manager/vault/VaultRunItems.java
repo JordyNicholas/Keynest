@@ -25,6 +25,8 @@ public class VaultRunItems {
   /** Never an authenticator key or recovery codes: a script must not hold a password and its second factor. */
   private static final Set<CredentialKind> KINDS = EnumSet.of(CredentialKind.LOGIN, CredentialKind.API_TOKEN,
     CredentialKind.BACKUP_PASSPHRASE);
+  /** ADR-0047 §2: an agent's task gets website passwords and API tokens only. */
+  private static final Set<CredentialKind> TASK_KINDS = EnumSet.of(CredentialKind.LOGIN, CredentialKind.API_TOKEN);
 
   /** The secrets of the items that passed every check, and the items that didn't. */
   public record Opened(Map<UUID, String> secrets, Set<UUID> unavailable) {
@@ -55,14 +57,22 @@ public class VaultRunItems {
   @Transactional(propagation = Propagation.MANDATORY)
   public Set<UUID> refused(UUID owner, Collection<UUID> ids) {
     Set<UUID> refused = new HashSet<>(ids);
-    refused.removeAll(usable(owner, ids).keySet());
+    refused.removeAll(usable(owner, ids, KINDS).keySet());
+    return refused;
+  }
+
+  /** Which of {@code ids} may not be a login of an agent's task (ADR-0047 §2), without opening any secret. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Set<UUID> refusedForTask(UUID owner, Collection<UUID> ids) {
+    Set<UUID> refused = new HashSet<>(ids);
+    refused.removeAll(usable(owner, ids, TASK_KINDS).keySet());
     return refused;
   }
 
   /** Opens the items, in the transaction that checked the token. */
   @Transactional(propagation = Propagation.MANDATORY)
   public Opened open(UUID owner, Collection<UUID> ids) {
-    Map<UUID, VaultItem> usable = usable(owner, ids);
+    Map<UUID, VaultItem> usable = usable(owner, ids, KINDS);
     Map<UUID, String> secrets = new HashMap<>();
     Set<UUID> unavailable = new HashSet<>();
     for (UUID id : ids) {
@@ -85,8 +95,8 @@ public class VaultRunItems {
     return new Opened(secrets, unavailable);
   }
 
-  /** The owner's items among {@code ids} that are in the Vault, match the anchor and are of a kind a token may cover. */
-  private Map<UUID, VaultItem> usable(UUID owner, Collection<UUID> ids) {
+  /** The owner's items among {@code ids} that are in the Vault, match the anchor and are of one of these kinds. */
+  private Map<UUID, VaultItem> usable(UUID owner, Collection<UUID> ids, Set<CredentialKind> kinds) {
     Map<UUID, VaultAnchor.Mismatch> mismatched = new HashMap<>();
     Map<UUID, VaultItem> usable = new HashMap<>();
     for (VaultItem item : anchor.listing(mismatched, () -> items.findByUserIdAndIdIn(owner, ids))) {
@@ -94,7 +104,7 @@ public class VaultRunItems {
         continue;
       if (item.isMetadataUnreadable())
         requireKeyring(owner, item);
-      else if (VaultItemKinds.agrees(item) && KINDS.contains(VaultItemKinds.require(item)))
+      else if (VaultItemKinds.agrees(item) && kinds.contains(VaultItemKinds.require(item)))
         usable.put(item.getId(), item);
     }
     return usable;

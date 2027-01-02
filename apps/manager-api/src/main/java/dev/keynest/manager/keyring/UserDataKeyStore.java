@@ -109,6 +109,15 @@ final class UserDataKeyStore {
     return jdbc.update("DELETE FROM run_tokens");
   }
 
+  /**
+   * ADR-0047 §7: deletes every agent run helper, with its session and tasks, and every permission to ask, for the
+   * compromise procedure; returns how many helpers there were.
+   */
+  int deleteAgentHelpers() {
+    jdbc.update("DELETE FROM agent_ask_permissions");
+    return jdbc.update("DELETE FROM agent_helpers");
+  }
+
   /** Users with at least one retiring data key, in ID order after {@code after} ({@code null} for the first page). */
   List<UUID> usersWithRetiringKeys(UUID after, int limit) {
     return after == null
