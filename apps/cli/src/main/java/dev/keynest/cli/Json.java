@@ -35,6 +35,60 @@ final class Json {
     return value;
   }
 
+  /** Writes what {@link #read} gives: maps with text as names, lists, text, numbers, booleans and {@code null}. */
+  static String write(Object value) {
+    var text = new StringBuilder();
+    write(value, text);
+    return text.toString();
+  }
+
+  private static void write(Object value, StringBuilder text) {
+    if (value instanceof Map<?, ?> object) {
+      String before = "{";
+      for (Map.Entry<?, ?> entry : object.entrySet()) {
+        text.append(before);
+        quote(entry.getKey().toString(), text);
+        text.append(':');
+        write(entry.getValue(), text);
+        before = ",";
+      }
+      text.append(object.isEmpty() ? "{}" : "}");
+    } else if (value instanceof List<?> array) {
+      text.append('[');
+      for (int i = 0; i < array.size(); i++) {
+        if (i > 0)
+          text.append(',');
+        write(array.get(i), text);
+      }
+      text.append(']');
+    } else if (value == null || value instanceof Boolean || value instanceof Integer)
+      text.append(value);
+    else if (value instanceof String string)
+      quote(string, text);
+    else
+      throw new IllegalArgumentException("no JSON for this");
+  }
+
+  private static void quote(String string, StringBuilder text) {
+    text.append('"');
+    for (int i = 0; i < string.length(); i++) {
+      char c = string.charAt(i);
+      if (c == '"' || c == '\\')
+        text.append('\\').append(c);
+      else if (c < 0x20 || Character.isSurrogate(c) && !paired(string, i))
+        text.append(String.format("\\u%04x", (int) c));
+      else
+        text.append(c);
+    }
+    text.append('"');
+  }
+
+  private static boolean paired(String string, int at) {
+    return Character.isHighSurrogate(string.charAt(at))
+      ? at + 1 < string.length() && Character.isLowSurrogate(string.charAt(at + 1))
+      : at > 0 && Character.isHighSurrogate(string.charAt(at - 1));
+  }
+
   private Object value(int depth) throws Malformed {
     if (depth > MAX_DEPTH)
       throw new Malformed();

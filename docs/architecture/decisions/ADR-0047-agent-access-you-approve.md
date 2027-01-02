@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — January 2, 2027 (America/Sao_Paulo; #642, owner decision D48, [roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Build steps 1 and 2, the setup and the runs on the server, are built and off by default ([API](../../api/agent-runs.md)). An approved run hands its login to the owner's helper, but there is no helper program yet, and no way for an agent to ask. The steps after them aren't built. It is step 5 of the [AI plan](ADR-0038-ai-plan.md) (owner decision D37) and feature 3 of [the ranked AI features](../../design/ai/next-features.md#3-agent-access-you-approve). The owner had asked for the plan's next item the same day ("You can follow up with the implementation plan while i test it here").
+**Accepted** — January 2, 2027 (America/Sao_Paulo; #642, owner decision D48, [roadmap §7](../../contributing/project/roadmap.md#7-honest-limitations-and-maintainer-decisions)). Build steps 1 to 3 are built: the setup and the runs on the server, off by default ([API](../../api/agent-runs.md)), and the helper program, `keynest helper`. There is no page and no way for an agent to ask yet, so nothing of it can be used. The steps after them aren't built. It is step 5 of the [AI plan](ADR-0038-ai-plan.md) (owner decision D37) and feature 3 of [the ranked AI features](../../design/ai/next-features.md#3-agent-access-you-approve). The owner had asked for the plan's next item the same day ("You can follow up with the implementation plan while i test it here").
 
 Accepting covers the design only. Each build step needs the owner's yes before it merges. **No real login may be used with it before an independent security review has passed** (§9).
 
@@ -228,6 +228,14 @@ An owner can have 3 helpers by name. The session opens the helper's routes and n
 - The command gets no input. Its output shows in the helper's window, where exact secrets of 8 characters or more are always hidden.
 - When the command ends, its minutes are over or the owner presses Ctrl+C, the helper ends everything the command started. `keynest run` lets such programs live on. **[needs verification]** how surely that can be done on Linux and macOS. Where the helper can't confirm it, it says so and closes.
 - The helper writes nothing to the disk.
+
+**As built (step 3),** the helper looks every fifth of a second at what runs below the command. At the end of a run it ends what it saw and what still runs below that. On Linux and macOS it asks each program first and uses force after 5 seconds; Windows knows only force. On Linux it also finds the programs that still show `KEYNEST_RUN`, the run's ID, in their environment. What it can miss, and then can't report:
+
+- On Linux, a program that cleared its environment, or hides it from others as `ssh-agent` may, and lost its parent within that fifth of a second.
+- On macOS, the same, and one of Apple's own programs, such as `/bin/sh`, that lost its parent as quickly. macOS hides their environment.
+- On Windows, a program whose parent was there only for a moment, or any program after the clock was set back during the run. Closing the helper ends that one too, unless it left the helper's job on purpose.
+
+The helper also refuses a command that can't be started before it asks for the login. When Keynest's answer to a pick-up is lost, it starts nothing and tells Keynest so. The run then reads as not started, and as unknown only when Keynest doesn't hear that either.
 
 **Who can reach what.** Any program can read the environment of another program of the same user. On Linux the [rule](https://man7.org/linux/man-pages/man2/ptrace.2.html) is a matching user, and on Windows [access](https://learn.microsoft.com/en-us/windows/win32/procthread/process-security-and-access-rights) follows the account that started the program. An agent in the owner's account can also use the owner's browser, see the screen, and change the `keynest` program or the task file. So the line has to go around the agent, not around the helper:
 

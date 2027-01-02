@@ -86,7 +86,7 @@ None of it goes into `.keynest` exports.
 
 ## Agent runs, being built
 
-[Agent access you approve](../architecture/decisions/ADR-0047-agent-access-you-approve.md) will let a connected agent ask for one run of a command its owner wrote down. Only the server side exists so far ([API](../api/agent-runs.md)): there is no helper program to start, no page, and no way for an agent to ask. Leave it off unless you work on Keynest.
+[Agent access you approve](../architecture/decisions/ADR-0047-agent-access-you-approve.md) will let a connected agent ask for one run of a command its owner wrote down. Only the server side ([API](../api/agent-runs.md)) and the helper program exist so far: there is no page, and no way for an agent to ask. Leave it off unless you work on Keynest.
 
 | Setting | Default | Effect |
 | --- | --- | --- |

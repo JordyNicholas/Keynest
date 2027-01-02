@@ -3,11 +3,31 @@ package dev.keynest.cli;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /** Starts the command, waits for it and returns its exit code (ADR-0043 §7). */
 final class Runner {
+  /** Told just before the command starts, and as soon as it runs. */
+  interface Watcher {
+    void starting();
+
+    void started(Process process);
+  }
+
+  /**
+   * Where a command runs and what it gets besides its secrets.
+   *
+   * @param folder    {@code null} for the folder {@code keynest} was started in
+   * @param input     whether it gets the input of {@code keynest}; otherwise it has none
+   * @param variables set after everything else
+   */
+  record Place(Path folder, boolean input, Map<String, String> variables) {
+    static final Place HERE = new Place(null, true, Map.of());
+  }
+
   /** How long to wait for output after the command ended, when something it left running keeps it open. */
   private static final long LEFTOVER_NANOS = 2_000_000_000L;
   /** The most a pipe holds: 1 MiB on Linux, and less by default and elsewhere. */
@@ -16,24 +36,32 @@ final class Runner {
   private final Host host;
   private final OutputStream out;
   private final OutputStream err;
-  private final StopSignals signals;
+  private final Watcher watcher;
   private final Consumer<String> messages;
 
-  Runner(Host host, OutputStream out, OutputStream err, StopSignals signals, Consumer<String> messages) {
+  Runner(Host host, OutputStream out, OutputStream err, Watcher watcher, Consumer<String> messages) {
     this.host = host;
     this.out = out;
     this.err = err;
-    this.signals = signals;
+    this.watcher = watcher;
     this.messages = messages;
   }
 
   int run(List<String> command, List<Secret> secrets, boolean masking) throws RunFailure {
+    return run(command, secrets, masking, Place.HERE);
+  }
+
+  int run(List<String> command, List<Secret> secrets, boolean masking, Place place) throws RunFailure {
     var builder = new ProcessBuilder(CommandLine.of(command, host));
     ChildEnvironment.prepare(builder.environment(), secrets, host, messages);
-    builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
+    builder.environment().putAll(place.variables());
+    if (place.folder() != null)
+      builder.directory(place.folder().toFile());
+    if (place.input())
+      builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
     if (!masking)
       builder.redirectOutput(ProcessBuilder.Redirect.INHERIT).redirectError(ProcessBuilder.Redirect.INHERIT);
-    signals.install();
+    watcher.starting();
     // Already waiting when the command starts, see Copying.copy.
     var stdout = new Copying(new Masking(secrets, host.encoding(), out));
     var stderr = new Copying(new Masking(secrets, host.encoding(), err));
@@ -50,6 +78,7 @@ final class Runner {
     Process process;
     try {
       process = builder.start();
+      watcher.started(process);
       stdout.from = outPipe == null ? process.getInputStream() : outPipe.reading();
       stderr.from = errPipe == null ? process.getErrorStream() : errPipe.reading();
     } catch (IOException | IllegalArgumentException refused) {
@@ -61,7 +90,12 @@ final class Runner {
         errPipe.close();
       throw CommandLine.notStarted(command, host);
     }
-    signals.started(process);
+    if (!place.input())
+      try {
+        process.getOutputStream().close();
+      } catch (IOException over) {
+        // It reads nothing either way.
+      }
     if (!masking)
       return finished(process);
     int code = finished(process);

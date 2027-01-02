@@ -65,12 +65,32 @@ public final class Child {
         System.exit(44);
       }
       case "leave" -> {
-        // Something that keeps the output open for longer than keynest waits.
+        // Something that keeps the output open for longer than keynest waits, or as long as it is told to.
         Process left = new ProcessBuilder(ProcessHandle.current().info().command().orElseThrow(), "-cp",
-          System.getProperty("java.class.path"), Child.class.getName(), "sleep").inheritIO().start();
+          System.getProperty("java.class.path"), Child.class.getName(), "sleep", args.length > 1 ? args[1] : "20")
+          .inheritIO().start();
         out.println("left " + left.pid());
       }
-      case "sleep" -> Thread.sleep(20_000);
+      case "sleep" -> Thread.sleep(args.length > 1 ? 1000L * Integer.parseInt(args[1]) : 20_000);
+      case "helper" -> {
+        // What a run of keynest helper gets, and its own exit code.
+        out.println("folder " + escaped(java.nio.file.Path.of("").toRealPath().toString()));
+        out.println("input " + System.in.readAllBytes().length);
+        out.println("run " + System.getenv("KEYNEST_RUN"));
+        out.println(args[1] + "=" + System.getenv(args[1]));
+        System.exit(7);
+      }
+      case "family" -> {
+        // A program that starts one, which starts another, and all go on.
+        if (args.length == 1 || !args[1].equals("last")) {
+          String next = args.length == 1 ? "first" : "last";
+          new ProcessBuilder(ProcessHandle.current().info().command().orElseThrow(), "-cp",
+            System.getProperty("java.class.path"), Child.class.getName(), "family", next).inheritIO().start();
+        }
+        if (args.length > 1)
+          out.println((args[1].equals("first") ? "child " : "grandchild ") + ProcessHandle.current().pid());
+        Thread.sleep(60_000);
+      }
       default -> throw new IllegalArgumentException();
     }
   }

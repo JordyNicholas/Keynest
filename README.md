@@ -372,7 +372,7 @@ commit secrets.
 | `KEYNEST_BROWSER_SESSION_ENABLED` | `auto` | Cookie sessions when `KEYNEST_BROWSER_ORIGIN` is set |
 | `KEYNEST_CORS_ALLOWED_ORIGINS` | `http://localhost:4200` | Exact browser origins, no trailing slash |
 | `KEYNEST_AGENT_TOOLS_ENABLED` | `false` | AI agents an owner connects may read public password rules, never the Vault; needs browser sessions ([design](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md)). The owner approves an agent at `/connect` in Manager Web ([guide](docs/operators/agent-tools.md)) |
-| `KEYNEST_AGENT_RUNS_ENABLED` | `false` | Leave it off: [agent access you approve](docs/architecture/decisions/ADR-0047-agent-access-you-approve.md) is being built, and only its server side exists: there is no helper program or page yet, and no agent can ask. Needs agent tools, passkeys and the next setting |
+| `KEYNEST_AGENT_RUNS_ENABLED` | `false` | Leave it off: [agent access you approve](docs/architecture/decisions/ADR-0047-agent-access-you-approve.md) is being built, and only its server side and the helper program exist: there is no page yet, and no agent can ask. Needs agent tools, passkeys and the next setting |
 | `KEYNEST_AGENT_RUNS_UNREVIEWED` | empty | Must be exactly `made-up-logins-only` to turn the setting above on, until a person outside the project has reviewed it |
 | `KEYNEST_AI_ENABLED` | `false` | Optional BYOK policy explanation |
 | `KEYNEST_AI_RULES_SUGGEST_ENABLED` | `false` | Rules suggested from pasted text; also needs `KEYNEST_AI_ENABLED` |
@@ -420,7 +420,7 @@ credentials. Short version for `main`:
 | [`apps/manager-api`](apps/manager-api/) | Spring Boot Manager API |
 | [`apps/manager-web`](apps/manager-web/) | Angular Manager UI |
 | [`apps/browser-companion`](apps/browser-companion/) | Optional MV3 companion |
-| [`apps/cli`](apps/cli/) | The `keynest run` command |
+| [`apps/cli`](apps/cli/) | The `keynest` command: `keynest run`, and `keynest helper`, which is being built |
 | [`deploy`](deploy/) | API image and Compose files |
 | [`examples/external-consumer`](examples/external-consumer/) | Standalone library consumer (no Keynest parent) |
 | [`docs`](docs/README.md) | Guides, ADRs, threat model, API reference |

@@ -35,8 +35,10 @@ static class Keynest {
     try {
       using (Process java = Process.Start(start)) {
         java.WaitForExit();
-        // What the command left running stays, as it would without keynest.
-        Limit(job, BreakawayOk);
+        // What keynest run's command left running stays, as it would without keynest. What a helper's run left has a login
+        // that was given for that run only, so it ends with the helper (ADR-0047).
+        if (arguments.Length == 0 || arguments[0] != "helper")
+          Limit(job, BreakawayOk);
         return java.ExitCode;
       }
     } catch (Win32Exception failure) {
