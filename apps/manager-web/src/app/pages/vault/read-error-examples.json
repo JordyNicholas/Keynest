@@ -17,7 +17,11 @@
     "Go to login.example.co.uk:8443/reset",
     "example.com?token=abc",
     "example.com#reset",
-    "exemplo.com.br/senha"
+    "exemplo.com.br/senha",
+    "EXAMPLE.COM/RESET",
+    "пример.рф/пароль",
+    "10.0.0.1/reset",
+    "Go to 192.168.1.20:8443/reset"
   ],
   "accepted": [
     "Your password can't be longer than 18 characters.",
@@ -29,6 +33,8 @@
     "Only A-Z a-z 0-9@._- are allowed",
     "Use at least one of: a@, b#, c$",
     "Must be 8-12 characters.Use a number.",
+    "8-12 characters.Uppercase/lowercase letters",
+    "At least 8 characters.Letters/numbers only",
     "Ratio 1/2 :// is odd",
     "Error 400: bad password (code 12/34)",
     "Invalid character: w.w.w"

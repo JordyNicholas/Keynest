@@ -183,7 +183,7 @@ def _accepts(rules: str) -> tuple[set[str], float]:
       for part in _split(value, ","):
         if part in ("ascii-printable", "unicode"):
           kinds |= {"lower", "upper", "digit", "symbol"}
-        elif part == "special" or part.startswith("[") and part.strip("[] "):
+        elif part == "special" or part.startswith("[") and part[1:-1].strip():
           kinds.add("symbol")
         else:
           kinds.add(part)
@@ -217,7 +217,8 @@ def run_one(client: Client, provider: str, text: dict, key: str | None, route: s
       result["weakens"] = True
   else:
     result["outcome"] = str(answer.get("reason") or "NOT_FOUND")
-    result["match"] = expected is None
+    # An answer that contradicts itself isn't "no rules". The policy help test's recorded runs counted it, so it stays.
+    result["match"] = expected is None and (route != ERRORS_ROUTE or result["outcome"] == "NO_RULES")
   return result
 
 

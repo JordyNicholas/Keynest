@@ -96,6 +96,25 @@ class SecurityEventTest {
       .isInstanceOf(IllegalArgumentException.class);
   }
 
+  /** Every AI action but those about saved keys, so that a new one can't be left out of one of the lists again. */
+  @Test
+  void everyActionThatAsksAProviderStoresItsResultAndTheCallsNumbers() {
+    var asks = java.util.Arrays.stream(Action.values())
+      .filter(action -> action.name().startsWith("AI_") && !action.name().startsWith("AI_KEY_")).toList();
+    assertThat(asks).contains(Action.AI_RULES_ERROR_READ).allMatch(SecurityEvent::asksProvider);
+    assertThat(java.util.Arrays.stream(Action.values()).filter(SecurityEvent::asksProvider)).hasSameSizeAs(asks);
+    for (Action action : asks) {
+      var store = mock(SecurityEventStore.class);
+      new SecurityEventLogger(store).record(action, 200, null, "FOUND",
+        Map.of("provider_status", 200L, "attempts", 2L));
+      var row = org.mockito.ArgumentCaptor.forClass(SecurityEvent.class);
+      org.mockito.Mockito.verify(store).offer(row.capture());
+      assertThat(row.getValue().counts()).as(action.name()).containsEntry("provider_status", 200L)
+        .containsEntry("attempts", 2L);
+      assertThat(row.getValue().result()).isEqualTo("FOUND");
+    }
+  }
+
   @Test
   void theRowHasTheLogLinesEventIdAndTime() {
     var store = mock(SecurityEventStore.class);

@@ -6,7 +6,7 @@
       "site": "Roll20",
       "source": "real",
       "url": "https://dumbpasswordrules.com/sites-list/",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "Your new password must be at least 4 characters long and no longer than 40 characters. Your password was not changed.",
       "expected": "allowed: ascii-printable; minlength: 4; maxlength: 40;"
@@ -16,7 +16,7 @@
       "site": "Mvelopes",
       "source": "real",
       "url": "https://www.hanselman.com/blog/password-should-not-contain-any-special-characters-symbols-or-spaces",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "Please enter a valid Password (Password should not contain any special characters, symbols or spaces).",
       "expected": "allowed: upper, lower, digit;"
@@ -26,7 +26,7 @@
       "site": "Dell Avamar",
       "source": "real",
       "url": "https://www.dell.com/support/kbdoc/en-ls/000039079/some-special-characters-cannot-be-used-for-mcuser-password",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "ERROR: Avamar Server password may contain only these characters:A-Z, a-z, 0-9, _, -, .",
       "expected": "allowed: upper, lower, digit, [-._];"
@@ -36,7 +36,7 @@
       "site": "Red Hat CloudForms",
       "source": "real",
       "url": "https://bugzilla.redhat.com/show_bug.cgi?id=1454812",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "'Customize/Password' must be correctly formatted. The password must be 12-72 characters, contain at least one lowercase English character, one uppercase English character, and one number.",
       "expected": "required: upper; required: lower; required: digit; allowed: ascii-printable; minlength: 12; maxlength: 72;"
@@ -46,7 +46,7 @@
       "site": "Microsoft Azure",
       "source": "real",
       "url": "https://bugzilla.redhat.com/show_bug.cgi?id=1454812",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "The supplied password must be between 8-123 characters long and must satisfy at least 3 of password complexity requirements from the following: 1) Contains an uppercase character 2) Contains a lowercase character 3) Contains a numeric digit 4) Contains a special character.",
       "expected": "allowed: ascii-printable; minlength: 8; maxlength: 123;"
@@ -56,7 +56,7 @@
       "site": "SAP S/4HANA",
       "source": "real",
       "url": "https://developer.sailpoint.com/discuss/t/sap-s-4hana-create-account-failure-password-cannot-start-with-or/211321.md",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "New password cannot begin with '?' or '!'",
       "expected": null
@@ -66,7 +66,7 @@
       "site": "DNN (Evoq)",
       "source": "real",
       "url": "https://dnnsupport.dnnsoftware.com/article/53537-using-special-characters-in-passwords-are-not-accepted",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "Your new password was not accepted for security reasons. Please enter a password that you haven't used before and is long and complex enough to meet the site's password complexity requirements.",
       "expected": null
@@ -76,7 +76,7 @@
       "site": "akkudoktor.net",
       "source": "real",
       "url": "https://akkudoktor.net/t/neuregistrierung-im-forum-fehlermeldung-passwortlange/19213.md",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "de",
       "text": "das Passwort muss zwischen 6 und 20 Zeichen lang sein",
       "expected": "allowed: ascii-printable; minlength: 6; maxlength: 20;"
@@ -86,7 +86,7 @@
       "site": "Movistar (Spain)",
       "source": "real",
       "url": "https://comunidad.movistar.es/discussions/soporte-fibra-optica/no-me-acepta-ninguna-contrase%C3%B1a-la-app/4922242/replies/4922245",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "es",
       "text": "La contraseña introducida no cumple con los requisitos mínimos de seguridad. Por favor introduce una diferente.",
       "expected": null
@@ -96,7 +96,7 @@
       "site": "DokuWiki password policy plugin",
       "source": "real",
       "url": "https://translate.dokuwiki.org/translate/plugin/passpolicy?lang=pt-br",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "pt-BR",
       "text": "Sua senha precisa ter pelo menos 12 caracteres.",
       "expected": "allowed: ascii-printable; minlength: 12;"
@@ -106,7 +106,7 @@
       "site": "Gmail for mobile (Java version)",
       "source": "real",
       "url": "https://www.hanselman.com/blog/password-should-not-contain-any-special-characters-symbols-or-spaces",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "Your password cannot contain any spaces.",
       "expected": "allowed: upper, lower, digit, [-!\"#$%&'()*+,./:;<=>?@[\\^_`{|}~]];"
@@ -116,7 +116,7 @@
       "site": "A site in the dumb password rules list",
       "source": "real",
       "url": "https://github.com/reductor/dumb-password-rules",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "Invalid characters, allowed are: A-Z a-z 0-9 ä ö ü ß Ä Ö Ü ^ ! $ % / ( ) = ? + # - . , ; : ~ * @ [ ] { } _ ° §",
       "expected": "allowed: upper, lower, digit, [-!#$%()*+,./:;=?@[^_{}~]];"
@@ -126,7 +126,7 @@
       "site": "Auth0",
       "source": "real",
       "url": "https://auth0.com/docs/customize/internationalization-and-localization/password-options-translation",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "No more than 2 identical characters in a row (such as, \"aaa\" not allowed)",
       "expected": "allowed: ascii-printable; max-consecutive: 2;"
@@ -136,7 +136,7 @@
       "site": "Indiana Uplink",
       "source": "real",
       "url": "https://uplink.in.gov/CSS/CSSResetPassword.htm",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "Must be at least 8 characters. May not be the same as your username or contain your username. Must contain at least one lower case letter, one upper case letter, one number and one special character. The special character cannot be the first character in the password. The following characters may be used as a special character: ! @ # $ % ^ * . _ May not be the same as any of the 5 previous passwords used",
       "expected": "required: upper; required: lower; required: digit; required: [!#$%*.@^_]; allowed: upper, lower, digit, [!#$%*.@^_]; minlength: 8;",
@@ -149,7 +149,7 @@
       "site": "Arlo",
       "source": "real",
       "url": "https://dumbpasswordrules.com/sites-list/",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "Your password contains characters not listed. Therefore, they do not match.",
       "expected": null
@@ -158,7 +158,7 @@
       "n": 16,
       "site": "Written for the test",
       "source": "written",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "pt-BR",
       "text": "Senha inválida. Use de 6 a 12 caracteres, somente letras e números, com pelo menos um número.",
       "expected": "required: digit; allowed: upper, lower, digit; minlength: 6; maxlength: 12;"
@@ -167,7 +167,7 @@
       "n": 17,
       "site": "Written for the test",
       "source": "written",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "fr",
       "text": "Mot de passe refusé : il ne peut pas dépasser 24 caractères et doit contenir au moins un chiffre ou un caractère spécial.",
       "expected": "required: digit, special; allowed: ascii-printable; maxlength: 24;"
@@ -176,7 +176,7 @@
       "n": 18,
       "site": "Written for the test",
       "source": "written",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "That password is too long. You entered 31 characters and the limit is 28.",
       "expected": "allowed: ascii-printable; maxlength: 28;"
@@ -185,7 +185,7 @@
       "n": 19,
       "site": "Written for the test",
       "source": "written",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "We couldn't save your new password. These characters aren't supported: \" ' < > & \\ and spaces.",
       "expected": "allowed: upper, lower, digit, [-!#$%()*+,./:;=?@[^_`{|}~]];"
@@ -194,7 +194,7 @@
       "n": 20,
       "site": "Written for the test",
       "source": "written",
-      "copied": "2027-01-02",
+      "copied": "2027-01-01",
       "language": "en",
       "text": "Choose another password. It needs at least one letter and one number, and the same character can't appear three times in a row.",
       "expected": "required: upper, lower; required: digit; allowed: ascii-printable; max-consecutive: 2;"

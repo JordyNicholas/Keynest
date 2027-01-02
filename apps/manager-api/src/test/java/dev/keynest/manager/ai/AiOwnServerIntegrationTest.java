@@ -48,6 +48,8 @@ class AiOwnServerIntegrationTest {
   dev.keynest.manager.testing.TestAccounts accounts;
   @Autowired
   MockMvc mvc;
+  @Autowired
+  org.springframework.jdbc.core.JdbcTemplate jdbc;
   private String bearer;
 
   private static HttpServer server() {
@@ -159,6 +161,13 @@ class AiOwnServerIntegrationTest {
     assertThat(CALLS).hasValue(1);
     var sent = AiJson.MAPPER.readTree(LAST.get());
     assertThat(sent.at("/messages/0/content").textValue()).startsWith(RulesFields.ERROR_INSTRUCTIONS);
+    // The event of a real call is stored too, with its numbers. The background writer does it in its own time.
+    String found = "SELECT COUNT(*) FROM security_events WHERE action = 'AI_RULES_ERROR_READ' AND result = 'FOUND' "
+      + "AND counts LIKE '%provider_status=200%attempts=1%'";
+    long deadline = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
+    while (jdbc.queryForObject(found, Long.class) == 0 && System.nanoTime() < deadline)
+      Thread.sleep(50);
+    assertThat(jdbc.queryForObject(found, Long.class)).isEqualTo(1);
     assertThat(sent.at("/messages/1/content").textValue()).isEqualTo("<<<KEYNEST_DATA\n" + text + "\nKEYNEST_DATA>>>");
   }
 

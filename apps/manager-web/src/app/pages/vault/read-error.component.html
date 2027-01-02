@@ -1,6 +1,6 @@
 <div class="read-error" role="group" aria-labelledby="read-error-title">
   <p id="read-error-title" class="read-error-title">Paste the website’s error <span class="optional">(optional)</span></p>
-  <p id="read-error-hint">An AI provider reads it and fills in the form below. Paste only the error, not the whole page.</p>
+  <p id="read-error-hint">An AI provider reads it and fills in the form below, in place of what is there. Paste only the error, not the whole page.</p>
   <label>The website’s error
     <textarea #box name="siteError" rows="3" spellcheck="false" autocomplete="off" aria-describedby="read-error-hint" [attr.maxlength]="maxText"
               placeholder="For example: Your password can’t be longer than 18 characters." [disabled]="busy()" (input)="error.set(null)"></textarea>

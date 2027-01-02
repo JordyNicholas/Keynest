@@ -370,6 +370,7 @@ commit secrets.
 | `KEYNEST_AGENT_TOOLS_ENABLED` | `false` | AI agents an owner connects may read public password rules, never the Vault; needs browser sessions ([design](docs/architecture/decisions/ADR-0044-read-only-agent-tools.md)). The owner approves an agent at `/connect` in Manager Web ([guide](docs/operators/agent-tools.md)) |
 | `KEYNEST_AI_ENABLED` | `false` | Optional BYOK policy explanation |
 | `KEYNEST_AI_RULES_SUGGEST_ENABLED` | `false` | Rules suggested from pasted text; also needs `KEYNEST_AI_ENABLED` |
+| `KEYNEST_AI_RULES_ERROR_ENABLED` | `false` | Let an AI provider read the error of a website that refused a password; also needs `KEYNEST_AI_ENABLED` ([guide](docs/api/policy-help.md#read-a-websites-error)) |
 | `KEYNEST_AI_BREACH_HELPER_ENABLED` | `false` | Let an AI provider read a pasted breach email, with private details taken out; also needs `KEYNEST_AI_ENABLED` ([guide](docs/api/breach-helper.md)) |
 | `KEYNEST_AI_SAVED_KEYS_ENABLED` | `false` | Owners with two-step sign-in may save their AI key, sealed; also needs `KEYNEST_AI_ENABLED` and browser sessions ([guide](docs/operators/saved-ai-keys.md)) |
 | `KEYNEST_RUN_TOKENS_ENABLED` | `false` | Owners may make run tokens, each of which reads a few chosen Vault secrets for at most 90 days ([ADR-0043](docs/architecture/decisions/ADR-0043-keynest-run.md)); also needs browser sessions |

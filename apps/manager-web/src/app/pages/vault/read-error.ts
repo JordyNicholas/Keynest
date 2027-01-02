@@ -13,9 +13,12 @@ export type ErrorReading = { found: boolean; reason?: 'NO_RULES' | 'UNREADABLE';
   stated?: { [K in keyof Stated]?: unknown } };
 
 // The server has the same rules in PastedError.java, tested with the same read-error-examples.json.
-const site = '(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]{0,62})\\.){1,10}\\p{L}{2,24}';
+const labels = '(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]{0,62})\\.){1,10}';
+const site = `${labels}\\p{L}{2,24}`;
+// Not "characters.Uppercase", which is two sentences without a space; or an IP address.
+const host = `(?:${labels}(?:[\\p{Ll}\\p{Lo}]{2,24}|\\p{Lu}{2,24})|(?:[0-9]{1,3}\\.){3}[0-9]{1,3})(?![\\p{L}\\p{N}])`;
 const email = new RegExp(`[\\p{L}\\p{N}][._%+'\\-]{0,10}@${site}`, 'u');
-const link = new RegExp(`[a-zA-Z][a-zA-Z0-9+.\\-]{1,20}://|(?<![\\p{L}\\p{N}])[wW]{3}\\.[\\p{L}\\p{N}]|${site}(?::[0-9]{1,5})?(?:/|[?#][\\p{L}\\p{N}])`, 'u');
+const link = new RegExp(`[a-zA-Z][a-zA-Z0-9+.\\-]{1,20}://|(?<![\\p{L}\\p{N}])[wW]{3}\\.[\\p{L}\\p{N}]|${host}(?::[0-9]{1,5})?(?:/|[?#][\\p{L}\\p{N}])`, 'u');
 
 /** Whether the text holds an email address or a link; a plain site name such as acme.com is neither. */
 export function holdsAddress(text: string): boolean {

@@ -104,8 +104,7 @@ public class SecurityEventLogger {
    * outside their fixed ranges are dropped, never logged.
    */
   public void record(Action action, int status, UUID accountId, String aiResult, Map<?, ?> aiCall) {
-    boolean ai = action == Action.AI_RULES_SUGGEST || action == Action.AI_POLICY_EXPLAIN
-      || action == Action.AI_RULES_ERROR_READ || action == Action.AI_BREACH_READ;
+    boolean ai = SecurityEvent.asksProvider(action);
     String result = ai && aiResult != null && SecurityEvent.AI_RESULTS.contains(aiResult) ? aiResult : null;
     Map<String, Long> call = ai ? SecurityEvent.aiCall(aiCall) : Map.of();
     Outcome outcome = outcome(status);

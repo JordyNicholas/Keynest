@@ -1315,7 +1315,7 @@
   {
     "module": "apps/manager-api",
     "class": "dev.keynest.manager.security.SecurityEventLogger",
-    "source_sha256": "74f9953df52df4350e72764827ebca8e808b9724091c4c96d11a68d14ce070ed",
+    "source_sha256": "1c94b8fcd0d2642b8a4511a28efd265451526835331802e6d04b2cdfb6255f94",
     "findings": [
       {
         "type": "EI_EXPOSE_REP2",

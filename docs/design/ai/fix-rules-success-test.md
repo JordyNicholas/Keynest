@@ -1,6 +1,6 @@
 # Fix-rules success test (ADR-0046 §6)
 
-**Status: not run yet.** The errors and the expected answers were fixed on January 2, 2027, before the instruction that goes to the provider was written.
+**Status: not run yet.** The errors and the expected answers were fixed on January 1, 2027, before the instruction that goes to the provider was written.
 
 It asks whether reading a website's error with AI is good enough to turn on. **Fix the rules** itself doesn't depend on it: the form works without AI.
 

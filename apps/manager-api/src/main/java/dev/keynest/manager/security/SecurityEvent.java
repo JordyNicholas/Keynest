@@ -117,12 +117,16 @@ public record SecurityEvent(UUID eventId, Instant occurredAt, Action action, Out
       null);
   }
 
+  /** Whether the action asks an AI provider, so that its event may hold a fixed result and the provider call's numbers. */
+  static boolean asksProvider(Action action) {
+    return AI.contains(action);
+  }
+
   private static Map<String, Long> checkedCounts(Action action, Map<String, Long> counts) {
     List<String> allowed = switch (action) {
       case VAULT_ANCHOR_COMPACTION -> COMPACTION;
       case VAULT_ANCHOR_REANCHOR -> REANCHOR;
-      case AI_RULES_SUGGEST, AI_POLICY_EXPLAIN, AI_BREACH_READ -> AI_CALL;
-      default -> List.of();
+      default -> asksProvider(action) ? AI_CALL : List.of();
     };
     if (!allowed.containsAll(counts.keySet()))
       throw new IllegalArgumentException("unknown count for " + action);

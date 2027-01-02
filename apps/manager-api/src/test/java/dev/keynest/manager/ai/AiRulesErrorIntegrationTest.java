@@ -112,7 +112,7 @@ class AiRulesErrorIntegrationTest {
       assertThat(capture.list).hasSize(1);
       assertThat(capture.list.getFirst().getFormattedMessage())
         .contains("action=AI_RULES_ERROR_READ outcome=SUCCESS", "result=FOUND")
-        .doesNotContain(AiCoreTest.KEY, "Fernhollow", "maxlength", "18");
+        .doesNotContain(AiCoreTest.KEY, "Fernhollow", "maxlength");
     } finally {
       logger.detachAppender(capture);
       capture.stop();

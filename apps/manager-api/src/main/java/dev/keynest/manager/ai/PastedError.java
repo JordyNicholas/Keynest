@@ -12,14 +12,17 @@ import java.util.regex.Pattern;
 final class PastedError {
   /** The most characters of an error: one is short, and the limit stops a whole page from being pasted by accident. */
   static final int MAX_LENGTH = 1_000;
+  private static final String LABELS = "(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]{0,62})\\.){1,10}";
   /** {@code acme.com} or {@code login.acme.co.uk}: labels with a dot between them, the last one of letters. */
-  private static final String SITE = "(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]{0,62})\\.){1,10}\\p{L}{2,24}";
+  private static final String SITE = LABELS + "\\p{L}{2,24}";
+  /** The same, but not {@code characters.Uppercase}, which is two sentences without a space; or an IP address. */
+  private static final String HOST = "(?:" + LABELS
+    + "(?:[\\p{Ll}\\p{Lo}]{2,24}|\\p{Lu}{2,24})|(?:\\d{1,3}\\.){3}\\d{1,3})(?![\\p{L}\\p{N}])";
   /** A letter or a digit before the @, perhaps with the other characters an address ends its name with. */
   private static final Pattern EMAIL = Pattern.compile("[\\p{L}\\p{N}][._%+'-]{0,10}@" + SITE);
-  /** A scheme, {@code www.} or a site name with a path. */
-  private static final Pattern LINK = Pattern
-    .compile("[a-z][a-z0-9+.-]{1,20}://|(?<![\\p{L}\\p{N}])www\\.[\\p{L}\\p{N}]|" + SITE
-      + "(?::\\d{1,5})?(?:/|[?#][\\p{L}\\p{N}])", Pattern.CASE_INSENSITIVE);
+  /** A scheme, {@code www.}, or a site name or an IP address with a path. */
+  private static final Pattern LINK = Pattern.compile("[a-zA-Z][a-zA-Z0-9+.-]{1,20}://"
+    + "|(?<![\\p{L}\\p{N}])[wW]{3}\\.[\\p{L}\\p{N}]|" + HOST + "(?::\\d{1,5})?(?:/|[?#][\\p{L}\\p{N}])");
 
   private PastedError() {
   }

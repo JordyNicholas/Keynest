@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { AuthService } from '../../auth/auth.service';
-import { API_BASE_URL } from '../../injectionTokens';
+import { API_BASE_URL, SESSION_TRANSPORT } from '../../injectionTokens';
 import { ItemRulesEditorComponent } from './item-rules-editor.component';
 
 const settings = '/api/v1/account/password-policy';
@@ -173,7 +173,8 @@ describe('Reading a website’s error in Fix the rules (ADR-0046 §2 and §4)', 
 
   it('asks which provider first, clears a key typed for another one, and sends none to a server that needs none', () => {
     const home = { id: 'custom-home', name: 'Home computer', model: 'small', needsKey: false, ownServer: 'private' };
-    const fixture = open({ aiRulesError: true, aiProviders: [gemini, home] });
+    const openai = { id: 'openai', name: 'OpenAI', model: 'test' };
+    const fixture = open({ aiRulesError: true, aiProviders: [gemini, openai, home] });
     enter(fixture, '[name="siteError"]', errorText);
     press(fixture, 'Read the error');
     expect(part(fixture).textContent).toContain('Choose an AI provider first.');
@@ -184,9 +185,10 @@ describe('Reading a website’s error in Fix the rules (ADR-0046 §2 and §4)', 
       fixture.detectChanges();
     };
     choose('gemini');
+    expect(part(fixture).textContent).not.toContain('Choose an AI provider first.');
     enter(fixture, '[name="fixAiKey"]', 'synthetic-key');
-    choose('custom-home');
-    choose('gemini');
+    choose('openai');
+    expect(part(fixture).textContent).toContain('Your OpenAI API key');
     expect(find<HTMLInputElement>(fixture, '[name="fixAiKey"]').value).toBe('');
     choose('custom-home');
     press(fixture, 'Read the error');
@@ -220,5 +222,39 @@ describe('Reading a website’s error in Fix the rules (ADR-0046 §2 and §4)', 
     expect(fields).toHaveLength(3);
     for (const field of fields) expect(field.labels?.[0]?.textContent?.trim()).toBeTruthy();
     for (const control of [select, ...Array.from(host.querySelectorAll('button'))]) expect(control.getBoundingClientRect().height).toBeGreaterThanOrEqual(36);
+  });
+});
+
+describe('Reading a website’s error with a saved AI key (ADR-0041 §9)', () => {
+  const key = { providerId: 'gemini', providerName: 'Google Gemini', savedAt: '2026-12-31T10:00:00Z', lastUsedAt: null, refusedAt: null };
+
+  it('sends the error with the saved key and never a key of its own', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+      { provide: API_BASE_URL, useValue: '/api/v1' }, { provide: SESSION_TRANSPORT, useValue: 'browser-cookie' }] });
+    TestBed.inject(AuthService).setBrowserSession('synthetic@example.test', 'session-csrf');
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(ItemRulesEditorComponent);
+    fixture.componentRef.setInput('url', 'https://shop.example.test');
+    fixture.detectChanges();
+    fixture.componentInstance.openFix();
+    fixture.detectChanges();
+    http.expectOne(settings).flush({ mode: 'default', aiRulesError: true, aiProviders: [gemini] });
+    http.expectOne('/api/v1/account/ai-keys').flush({ available: true, secondFactor: true, providers: [gemini], keys: [key], uses: 0,
+      confirmation: { until: '2999-01-01T00:00:00Z', usesLeft: 50, saveUntil: null } });
+    fixture.detectChanges();
+    const host = fixture.nativeElement.querySelector('kn-read-error') as HTMLElement;
+    expect(host.querySelector('[name="fixAiKey"]')).toBeNull();
+    expect(host.textContent).toContain('Using your saved Google Gemini key.');
+    host.querySelector('textarea')!.value = errorText;
+    Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Read the error'))!.click();
+    const request = http.expectOne(readError);
+    expect(request.request.body).toEqual({ providerId: 'gemini', text: errorText, savedKey: true });
+    expect(request.request.headers.has('X-Keynest-AI-Key')).toBe(false);
+    request.flush({ error: 'AI_SAVED_KEY_MISSING' }, { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Your saved Google Gemini key is gone, so nothing was sent.');
+    http.match('/api/v1/account/ai-keys');
+    http.verify();
+    TestBed.inject(AuthService).clearSession();
   });
 });

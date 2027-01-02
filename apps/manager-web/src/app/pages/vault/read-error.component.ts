@@ -59,7 +59,7 @@ export class ReadErrorComponent implements OnDestroy {
       const id = this.ai.chosen()?.id;
       if (id === provider) return;
       provider = id;
-      untracked(() => { this.another.set(false);this.clearKey(); });
+      untracked(() => { this.another.set(false);this.clearKey();this.error.set(null); });
     });
   }
 
@@ -80,9 +80,10 @@ export class ReadErrorComponent implements OnDestroy {
     if (!provider) { this.error.set('Choose an AI provider first.');return; }
     if (typeof key === 'string' && !/^[\x21-\x7e]{1,4096}$/.test(key)) { this.error.set(`Enter the ${name} API key without spaces.`);return; }
     this.error.set(null);
-    this.started.emit();
     const session = this.auth.token();
     const send = () => defer(() => {
+      // Only now: closing the question about a saved key leaves the page as it was.
+      this.started.emit();
       this.asking.set(true);
       const headers = this.auth.authHeaders();
       const body = { providerId: provider.id, text };

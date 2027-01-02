@@ -57,6 +57,7 @@ class FakeKeynest(BaseHTTPRequestHandler):
       error = next(e for e in ERRORS if e['text'] == body['text'])
       rules = FakeKeynest.wrong.get(error['n'], error['expected'])
       self.reply(200, {'found': False, 'reason': 'NO_RULES'} if rules is None
+        else {'found': False, 'reason': 'UNREADABLE'} if rules == 'UNREADABLE'
         else {'found': True, 'rules': rules, 'stated': {}})
     elif self.path == '/api/v1/ai/rules/suggest':
       text = next(t for t in TEXTS if t['text'] == body['text'])
@@ -193,6 +194,12 @@ class SuccessTestScriptTest(unittest.TestCase):
     _, output, _ = self.run_script('--errors')
     self.assertIn('weakens a password: not met.', output)
     self.assertNotIn('Wrong in a way', output)
+
+  def test_an_answer_that_contradicts_itself_is_a_miss_even_where_there_are_no_rules(self):
+    FakeKeynest.wrong = {6: 'UNREADABLE'}
+    _, output, _ = self.run_script('--errors')
+    self.assertIn('Error  6: miss', output)
+    self.assertIn('19 of 20 match', output)
 
   def test_stops_when_the_server_does_not_read_errors(self):
     FakeKeynest.reads_errors = False

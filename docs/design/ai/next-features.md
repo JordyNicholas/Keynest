@@ -1,6 +1,6 @@
 # Which AI features to add next
 
-**Status:** a ranked list from December 31, 2026. The owner chose feature 1, the breach helper, to build first (D45) and accepted the design of the agent tools that feature 3 depends on (D44). Feature 1 is built in [ADR-0045](../../architecture/decisions/ADR-0045-breach-helper.md). The owner accepted the design of feature 2, [ADR-0046](../../architecture/decisions/ADR-0046-fix-refused-rules.md) (D47); it isn't built yet. The rest is a proposal, and each feature needs its own ADR and the owner's yes.
+**Status:** a ranked list from December 31, 2026. The owner chose feature 1, the breach helper, to build first (D45) and accepted the design of the agent tools that feature 3 depends on (D44). Feature 1 is built in [ADR-0045](../../architecture/decisions/ADR-0045-breach-helper.md). The owner accepted the design of feature 2, [ADR-0046](../../architecture/decisions/ADR-0046-fix-refused-rules.md) (D47); it is built, and its AI part is off and untested with a real provider. The rest is a proposal, and each feature needs its own ADR and the owner's yes.
 
 It follows the [AI plan](../../architecture/decisions/ADR-0038-ai-plan.md) and draws on the [idea catalog](../ideas/CATALOG.md), whose intake is closed: features 1 and 2 are new, the rest come from it.
 
